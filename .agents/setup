@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+cd -P "$(dirname "${BASH_SOURCE[0]}")/.."
+
+echo "Installing the locked CAD Workshop core and running doctor"
+SECONDS=0
+bash setup/install.sh
+echo "Core development environment ready in ${SECONDS}s"
