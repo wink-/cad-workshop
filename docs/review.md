@@ -112,6 +112,29 @@ Run `./cad mcp studio --config` or `.\cad.cmd mcp studio --config` on each machi
 
 The server uses newline-delimited JSON-RPC over stdio. It opens no ports. It cannot browse other projects, write files through tools, execute arbitrary code, sync, buy items or operate printers. It rejects linked inputs and stale record hashes. The revision tools read generated reports and geometry. The assembly and live commands are CLI-only. MCP excludes drawings unless the operator supplies `--allow-preview` when generating the configuration. Even numeric tool results can expose private measurements and labels to a model provider. Choose the agent and project deliberately. An agent's independent shell or file permissions remain separate from MCP.
 
+## Optional machine access
+
+To share station summaries with a trusted client, run `./cad mcp studio --allow-machine --config` or `.\cad.cmd mcp studio --allow-machine --config`. Replace `studio` with a project already approved for review. **The connection still includes the four project review tools.** Preview and [catalog access](catalog-mcp.md) each require their own flag. Replace the local server entry and reconnect. To revoke machine access, regenerate without `--allow-machine` and reconnect.
+
+| Machine tool | Inputs and result |
+|---|---|
+| `machine_inventory` | Empty object. Hardware and software inventory |
+| `machine_capabilities` | Empty object. Capabilities and verification status |
+| `machine_resources` | Empty object. Resource availability for planning |
+| `machine_benchmarks` | Empty object. Saved benchmark summaries |
+| `machine_limitations` | Empty object. Known limits and missing checks |
+| `machine_recommend` | Required `task` and optional per-job resource estimates. Returns planning guidance |
+
+For example, pass this object to `machine_recommend` for a render estimated to need 4 GiB of RAM, 2 GiB of GPU memory and 512 MiB of disk space per job.
+
+```json
+{"task":"render","ram_mib":4096,"vram_mib":2048,"disk_mib":512}
+```
+
+Choose `render`, `preview`, `build`, `simulation`, `manufacturing` or `inference`. Supply estimates as whole MiB from 1 to 2,147,483,647. Omit unknown estimates. Extra arguments are rejected. Review the reported limitations before relying on a recommendation. Resource availability can change between calls.
+
+Machine tools read summaries only. They accept no paths, commands or project selectors. They cannot run a render or benchmark, change settings, reserve resources or approve a design. The server withholds raw logs, local paths and private settings and rejects machine responses above 64 KiB. Station details may still identify a computer to the connected model provider. Keep them private.
+
 ## Custom parts and cabinets
 
 The same revision, lock, inspection and read-only MCP commands work with these new projects. For a custom enclosure, try `--lock parameters.wall` and inspect the named features and through-bores. For a cabinet, compare panel records, shelf heights and clear width. The STEP overlay shows projected edges, including hidden edges, in a common coordinate system. Inspect the 3D file to resolve ambiguous overlaps. See [experiments and handoff](studio.md) for side-by-side options and local archives.

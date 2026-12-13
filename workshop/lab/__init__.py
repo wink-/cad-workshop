@@ -88,6 +88,10 @@ def dispatch(args):
         else:
             root = args.folder
         data = devices.assess(root)
+        if args.action == "devices":
+            from .. import capabilities
+
+            capabilities.automatic(capabilities.history.campaign, root, data)
         dest = root / "review" if args.action == "devices" else args.output
         if dest:
             write(

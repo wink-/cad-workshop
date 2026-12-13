@@ -23,6 +23,35 @@ def skills():
     return result
 
 
+def machine_plan(request):
+    """Keep explicit station questions out of inference and project context."""
+    match = re.fullmatch(
+        r"machine\s+recommend\s+([a-z]+)", request["message"].strip(), re.I
+    )
+    if not match:
+        return None
+    from .. import capabilities
+
+    active = request.get("skills", ["machine"])
+    if not isinstance(active, list) or "machine" not in active:
+        return "Enable the machine skill or open Fleet to plan a job."
+    task = match[1].lower()
+    if task not in capabilities.TASKS:
+        return "Choose one task from " + ", ".join(capabilities.TASKS) + "."
+    try:
+        plan = capabilities.read("recommend", task=task)
+    except (ValueError, OSError):
+        return "Machine advice unavailable. Check this station locally."
+    return " ".join(
+        [
+            f"{task.title()} · {plan['status']} · suggested job limit {plan['max_jobs']}.",
+            *plan["reasons"],
+            *plan["next_steps"],
+            "Open Fleet to check resource estimates.",
+        ]
+    )
+
+
 def chat(info, request, model):
     query = request["message"].strip()
     require(0 < len(query) <= 2000, "Ask a question of up to 2,000 characters.")
@@ -38,7 +67,7 @@ def chat(info, request, model):
         )
     query = query.lower().rstrip("?.")
     if query in ("help", "commands"):
-        return "Ask for dimensions, revision history, checks, or a skill such as manufacturing. Try “set width to 85” to preview a change in source units."
+        return "Ask for dimensions, checks, or a skill such as manufacturing. Try “set width to 85” for a preview or “machine recommend render” for local planning."
     if "review" in active and re.search(
         r"\b(checks?|risks?|review|warnings?|validat\w*)\b", query
     ):

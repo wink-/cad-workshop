@@ -22,6 +22,10 @@ For an evaluation use the [benchmark skill](.agents/skills/workshop-benchmarks/S
 - Use the [intent skill](.agents/skills/workshop-intent/SKILL.md) for measured requirements and corrections. Check for intent.json, preserve the approved brief, use only authorized parameters and recheck the saved design. Never relax a target to pass a check.
 - Use the [tool review skill](.agents/skills/workshop-tool-review/SKILL.md) for a proposed tool, model, skill, MCP integration or upgrade. Use only synthetic trials, retain failures and require independent review before changing defaults. A checksum or passing trial alone does not establish trust.
 
+## Plan a machine-intensive job
+
+Use the [machine skill](.agents/skills/workshop-machine/SKILL.md) and [machine guide](docs/capabilities.md). Check `cad machine capabilities` and `cad machine recommend TASK --json` before expensive work. Include measured or estimated peak MiB per job if known. Use the six read-only machine tools only on a connection with explicit machine access. Recheck resource availability after a delay or failure. Keep unknowns visible, honor renderer preferences and preserve the editable master and engineering tolerances. Never transfer a capability database between machines or publish private station data.
+
 ## Engineering lab
 
 Inspect `cad hardware-info` and [station checks](docs/hardware.md) before a native render. Use `cad hardware-probe` on synthetic inputs. Add `--save` only for an intended station change. For stock CPU versus GPU comparisons use `cad lab devices` and replay with `cad lab devices-report`. Keep evidence outside the checkout. Never interpret a device list or CPU fallback as a successful accelerator trial.

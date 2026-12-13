@@ -183,6 +183,20 @@ class AppTests(TestCase):
             self.assertIn("dimensions.width_mm = 80", answer["text"])
             conn.assert_not_called()
             self.s.model = "local"
+            with patch("workshop.capabilities.read") as read:
+                read.return_value = {
+                    "status": "check",
+                    "max_jobs": 1,
+                    "reasons": ["Use CPU mode."],
+                    "next_steps": [],
+                }
+                plan = self.ask("chat", self.p, message="machine recommend render")
+                self.assertTrue(plan["local"])
+                self.assertIn("Use CPU mode", plan["text"])
+                self.ask("chat", self.p, message="machine recommend render", skills=[])
+                self.ask("chat", self.p, message="machine recommend unknown")
+                read.assert_called_once_with("recommend", task="render")
+                conn.assert_not_called()
             response = conn.return_value.getresponse.return_value
             response.status = 200
             response.read.return_value = b'{"message":{"content":"set width to 81"}}'

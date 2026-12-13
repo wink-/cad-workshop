@@ -30,6 +30,16 @@ TOOLS = {
 }
 PAGE_SIZE = 12
 MAX_CATALOG_BYTES = 16_384
+MAX_MACHINE_BYTES = 65_536
+
+MACHINE_TOOLS = {
+    "machine_inventory": "Read this station's hardware and software inventory.",
+    "machine_capabilities": "Check available capabilities and verification status.",
+    "machine_resources": "Read local resource availability for planning.",
+    "machine_benchmarks": "Read saved benchmark summaries without running a trial.",
+    "machine_limitations": "Check machine limits and missing verification.",
+    "machine_recommend": "Plan a task using optional per-job requirements in MiB.",
+}
 
 
 def _string(limit, description):
@@ -81,11 +91,16 @@ def register(sub):
         help="also allow queries against the public built-in CAD catalog",
     )
     p.add_argument(
+        "--allow-machine",
+        action="store_true",
+        help="also allow read-only station summaries and task recommendations",
+    )
+    p.add_argument(
         "--config", action="store_true", help="print a client configuration and exit"
     )
 
 
-def config(name, preview=False, catalog=False):
+def config(name, preview=False, catalog=False, machine=False):
     core.valid_name(name)
     return {
         "mcpServers": {
@@ -98,7 +113,8 @@ def config(name, preview=False, catalog=False):
                     name,
                 ]
                 + (["--allow-preview"] if preview else [])
-                + (["--allow-catalog"] if catalog else []),
+                + (["--allow-catalog"] if catalog else [])
+                + (["--allow-machine"] if machine else []),
             }
         }
     }
@@ -110,7 +126,7 @@ def text_result(data, failed=False):
     return {"content": [content], "isError": failed}
 
 
-def tools_for(preview, catalog=False):
+def tools_for(preview, catalog=False, machine=False):
     schemas = {
         name: (description, {k: {"type": "string"} for k in keys}, keys)
         for name, (description, keys) in TOOLS.items()
@@ -118,6 +134,20 @@ def tools_for(preview, catalog=False):
     }
     if catalog:
         schemas.update(CATALOG_TOOLS)
+    if machine:
+        from ..capabilities import TASKS
+
+        schemas.update({k: (desc, {}, []) for k, desc in MACHINE_TOOLS.items()})
+        fields = {
+            key: {"type": "integer", "minimum": 1, "maximum": 2_147_483_647}
+            for key in ("ram_mib", "vram_mib", "disk_mib")
+        }
+        fields["task"] = {"type": "string", "enum": sorted(TASKS)}
+        schemas["machine_recommend"] = (
+            MACHINE_TOOLS["machine_recommend"],
+            fields,
+            ["task"],
+        )
     return {
         name: {
             "name": name,
@@ -139,8 +169,8 @@ def tools_for(preview, catalog=False):
     }
 
 
-def _catalog_args(name, args):
-    _, fields, required = CATALOG_TOOLS[name]
+def _lookup_args(schema, args):
+    fields, required = schema["properties"], schema["required"]
     if not isinstance(args, dict) or not set(required) <= args.keys() <= fields.keys():
         return False
     for key, value in args.items():
@@ -150,6 +180,9 @@ def _catalog_args(name, args):
                 type(value) is not int
                 or not field["minimum"] <= value <= field["maximum"]
             ):
+                return False
+        elif "enum" in field:
+            if not isinstance(value, str) or value not in field["enum"]:
                 return False
         elif not (
             isinstance(value, str)
@@ -161,10 +194,25 @@ def _catalog_args(name, args):
     return True
 
 
+def _machine_call(name, args):
+    """Use only the store's public projections. Never return local diagnostics."""
+    try:
+        from .. import capabilities
+
+        data = capabilities.read(name.removeprefix("machine_"), **args)
+        reply = text_result(data)
+        if (
+            isinstance(data, dict)
+            and len(reply["content"][0]["text"]) <= MAX_MACHINE_BYTES
+        ):
+            return reply
+    except Exception:  # noqa: BLE001 - contain all station details at the RPC boundary
+        pass
+    return text_result("Machine summary unavailable. Check the station locally.", True)
+
+
 def _catalog_call(name, args):
     """Only built-in records. Never resolve a project, local catalog or inventory."""
-    if not _catalog_args(name, args):
-        return text_result("Invalid catalog arguments. Check the tool schema.", True)
     try:
         from ..catalog import records as catalog
 
@@ -215,17 +263,24 @@ def _catalog_call(name, args):
 
 
 class Server:
-    def __init__(self, name, preview=False, catalog=False):
+    def __init__(self, name, preview=False, catalog=False, machine=False):
         core.valid_name(name)
         self.name = name
-        self.tools = tools_for(preview, catalog)
+        self.tools = tools_for(preview, catalog, machine)
         self.ready = False
         self.initialized = False
 
     def call(self, name, args):
         if name not in self.tools:
             return text_result("Unknown tool", True)
-        if name in CATALOG_TOOLS:
+        if name in CATALOG_TOOLS or name in MACHINE_TOOLS:
+            if not _lookup_args(self.tools[name]["inputSchema"], args):
+                kind = "catalog" if name in CATALOG_TOOLS else "machine"
+                return text_result(
+                    f"Invalid {kind} arguments. Check the tool schema.", True
+                )
+            if name in MACHINE_TOOLS:
+                return _machine_call(name, args)
             return _catalog_call(name, args)
         keys = TOOLS[name][1]
         if (
@@ -326,14 +381,22 @@ class Server:
 
 
 def run(args):
+    flags = args.allow_preview, args.allow_catalog, args.allow_machine
     if args.config:
-        print(
-            json.dumps(
-                config(args.name, args.allow_preview, args.allow_catalog), indent=2
-            )
-        )
+        print(json.dumps(config(args.name, *flags), indent=2))
         return 0
-    server = Server(args.name, args.allow_preview, args.allow_catalog)
+    if args.allow_machine:
+        from .. import machine
+
+        try:
+            machine.apply(machine.load())
+        except Exception:  # noqa: BLE001 - avoid leaking private paths to the client
+            print("Check local machine settings before starting MCP.", file=sys.stderr)
+            return 1
+    return _serve(Server(args.name, *flags))
+
+
+def _serve(server):
     # Keep native kernel diagnostics out of the JSON-RPC stream.
     sys.stdout.flush()
     wire = os.fdopen(os.dup(sys.stdout.fileno()), "wb")

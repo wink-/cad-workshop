@@ -10,7 +10,7 @@ from .. import intent
 from ..benchmark import write
 from ..parts.catalog import require
 from ..review import model, records
-from . import devices, fixtures, hardware, station, stock
+from . import devices, fixtures, hardware, inventory, station, stock
 
 
 def render_checked(root, expected, blender_dir):
@@ -20,8 +20,24 @@ def render_checked(root, expected, blender_dir):
         not blender_dir or sandbox,
         "Use cad machine configure --app for native Blender.",
     )
-    device = "CPU" if blender_dir else hardware.status()["selected"]
     exe = None if blender_dir else devices.executable()
+    if not exe:
+        return _trial(root, expected, blender_dir, None, "CPU", sandbox)
+    from .. import capabilities
+
+    info = inventory.discover()
+    renderer = hardware.fingerprint(info, exe)
+    device = hardware.resolve(info, exe, hardware.settings(), renderer)["selected"]
+    ok = False
+    try:
+        result = _trial(root, expected, blender_dir, exe, device, sandbox)
+        ok = True
+        return result
+    finally:
+        capabilities.automatic(capabilities.remember_render, renderer, device, ok)
+
+
+def _trial(root, expected, blender_dir, exe, device, sandbox):
     if sandbox:
         if exe and exe != Path("/usr/bin/blender").resolve():
             blender_dir = exe.parent

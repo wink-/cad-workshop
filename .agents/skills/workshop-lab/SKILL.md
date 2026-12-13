@@ -9,6 +9,8 @@ Read [the lab guide](../../../docs/lab.md) and the [tool review skill](../worksh
 
 ## Stock devices
 
+Use the [machine skill](../workshop-machine/SKILL.md) to check `cad machine recommend render` and `cad machine benchmarks`. Current synthetic measurements can inform resource estimates. Only a verified device check can enable acceleration. For a previous stock campaign use `cad machine record FOLDER` to replay local evidence before using its measurements.
+
 Read the [station guide](../../../docs/hardware.md). Run `cad hardware-info` locally. Verify Blender with `cad hardware-probe` before recommending acceleration. Use `--save` for a requested automatic selection. Check both path tracing reports, Windows discrete GPU counters and CPU reference images. Keep EEVEE Vulkan separate from Cycles. Recheck after a driver or executable change.
 
 Use `cad lab devices --device HIP --repeats 3 --output "../device trial"` with the requested accelerator and an unused external folder. Run serially, then replay with `cad lab devices-report "../device trial" --json`. Check all pairs, both views, recovery, peak memory and flags. Name the four-thread CPU control. Report missing counters and failures. Use only trusted stock Blender with these commands.

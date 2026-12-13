@@ -1,5 +1,7 @@
 # Fleet setup and recovery
 
+The installer updates this checkout's [machine capability store](capabilities.md). See `cad machine recommend build` for local scheduling advice. Keep private inventory and evidence separate from portable fleet reports. A portable report cannot activate a renderer on a second machine.
+
 Use a separate Git checkout on each computer. Keep each checkout in a writable local directory. The public repository distributes the software. Keep your designs in a [personal workspace](workspaces.md). Each design has its own local folder and optional separate Git history. Machine settings, printer corrections, project files, backups and comparison reports stay out of the workshop repository.
 
 Personal catalog records, inventory and prices are station-local. Use the [separate catalog backup and restore procedure](catalog.md#transfer-or-recover-a-station) for a private transfer. Fleet fingerprints cover built-in records and exclude private balances.

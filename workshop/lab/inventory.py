@@ -4,6 +4,7 @@ import json
 import os
 import platform
 import re
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -14,8 +15,13 @@ PCI_ADDRESS = re.compile(r"[0-9a-f]{4}:[0-9a-f]{2}:[0-9a-f]{2}\.[0-7]", re.I)
 def _run(*args):
     """Optional diagnostics can be absent, slow or unsupported on this host."""
     try:
+        # MCP clients can start in arbitrary directories. Never search that
+        # directory implicitly when resolving a native diagnostic.
+        exe = shutil.which(args[0])
+        if not exe or not Path(exe).is_absolute():
+            return ""
         return subprocess.run(
-            args,
+            [exe, *args[1:]],
             check=True,
             capture_output=True,
             stdin=subprocess.DEVNULL,

@@ -32,6 +32,8 @@ The side panel edits simple decimal fields and named wall, door, window, level a
 
 ## Work areas
 
+With the machine skill enabled, type `machine recommend render` in the Workshop assistant, or substitute `preview`, `build`, `simulation`, `manufacturing` or `inference`. These exact requests use the local planner even with an Ollama model selected. The app excludes the question and reply from subsequent model history. Use **Fleet → Machine capabilities** for per-job estimates and the [machine guide](capabilities.md) for the verification rules.
+
 | Area | What you can do |
 |---|---|
 | Projects | Search by name, filter by type and see recent activity. Start a part, custom solid, profile, plan, building, architecture, cabinet or wood project. A stale or unbuilt design must be rebuilt before inspection. |
@@ -43,9 +45,21 @@ The side panel edits simple decimal fields and named wall, door, window, level a
 | Engineering | Revalidate CAD, inspect assumptions, review study settings and run a compatible screening calculation. **Verify latest** checks for changed evidence. Use the [simulation CLI](simulation.md) for optional native solves. A successful file check does not establish physical performance. |
 | Skills | Enable or disable built-in guidance for this browser session. Inspect the actual guide text. Selection changes assistant context only. It grants no extra permissions. |
 | Benchmarks | Download the [challenge pack](benchmarks.md), score agent submissions, review drawings, replay evidence and compare trial results. Save JSON reports before stopping the server. |
-| Fleet | Use **Inspect hardware** for local CPU, memory, GPU, driver and [verified renderer](hardware.md) details. This read-only action keeps hardware details out of portable reports. Run a local acceptance check, save its portable JSON, and import reports from other installations. Compare version, Python, dependency lock, engine fingerprint and measured results. Recheck each computer after updates. |
+| Fleet | Use **Inspect hardware** for CPU, memory, GPU, driver and [verified renderer](hardware.md) details. Use **Check availability** to plan a job. Run a local acceptance check, save its portable JSON, and import reports from other installations. Compare version, Python, dependency lock, engine fingerprint and measured results. Recheck each computer after updates. |
 
 The [manufacturing](manufacturing.md), [engineering](simulation.md) and [catalog](catalog-project.md) guides describe the data required for a real project. Verify physical fit, material properties, stock, loading, machine setup and professional requirements independently.
+
+## Check whether a job will fit
+
+Open **Fleet → Machine capabilities**. Choose a task and enter any known RAM, VRAM and disk estimates for **one job** in whole MiB (1 GiB = 1024 MiB). Leave unknown estimates blank. Choose **Check availability** to sample this computer and see the suggested number of parallel jobs. Changing an input clears the previous advice.
+
+- **Ready** means the checks passed for the supplied estimates. A sample reserves no resources. Check again if the workload changes.
+- **Wait** means a limit was reached. Review the reasons before starting or retrying a job.
+- **Needs review** calls out missing information or a check you need to perform. Unknown measurements stay separate from measured zeroes.
+
+**Render history** shows saved probes and comparisons. A negative change means the edit, save and render cycle took less time than the CPU control. Historical results cannot enable acceleration. Expand **Software inventory** for detected tools or **Repeat this check from the command line** to reproduce the request. Use `cad machine refresh` to update a stale local record and [verify rendering separately](hardware.md).
+
+Even in demo mode the hardware and availability checks read this computer. They launch no jobs, change no machine settings and add no device details to portable installation reports.
 
 ## Assistant and privacy
 

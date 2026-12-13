@@ -77,7 +77,7 @@ class Session:
                 projects.build(folder, self.config)
 
     def dispatch(self, q):
-        from .. import fleet, wood
+        from .. import capabilities, fleet, wood
         from ..parts import catalog, design
         from ..review import records
         from . import assistant, services
@@ -103,6 +103,7 @@ class Session:
                 "kinds": core.TEMPLATES,
                 "parts": list(design.PARTS),
                 "hardware": list(catalog.hardware()),
+                "tasks": capabilities.TASKS,
                 "families": wood.FAMILIES,
                 "units": self.config["units"],
                 "skills": assistant.skills(),
@@ -126,6 +127,27 @@ class Session:
             from ..lab import hardware
 
             return hardware.status()
+        if op == "capabilities":
+            task = q.get("task", "render")
+            require(
+                isinstance(task, str) and task in capabilities.TASKS,
+                "Select a supported task.",
+            )
+            estimates = {k: v for k, v in q.items() if k not in ("op", "task")}
+            require(
+                estimates.keys() <= {"ram_mib", "vram_mib", "disk_mib"}
+                and all(
+                    type(n) is int and 1 <= n <= 2_147_483_647
+                    for n in estimates.values()
+                ),
+                "Supply only positive whole MiB estimates for RAM, VRAM and disk.",
+            )
+            try:
+                return capabilities.overview(task=task, **estimates)
+            except (ValueError, OSError):
+                raise ValueError(
+                    "Could not check this computer. Inspect local machine settings."
+                ) from None
         if op == "fleet":
             return fleet.check(machine.load())
         if op == "stations":
@@ -199,6 +221,8 @@ class Session:
         if op == "process":
             return services.process(folder, q)
         if op == "chat":
+            if answer := assistant.machine_plan(q):
+                return {"text": answer, "local": True}
             info = p.describe(folder)
             change = assistant.proposal(info, q["message"])
             if change:

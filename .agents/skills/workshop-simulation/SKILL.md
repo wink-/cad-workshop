@@ -5,6 +5,8 @@ description: Run and audit engineering studies on checked CAD Workshop designs. 
 
 # Engineering studies
 
+Use the [machine skill](../workshop-machine/SKILL.md) and `cad machine recommend simulation` before a large solve. Check installed solvers and completed examples separately. Supply peak memory and scratch estimates when known. Defer a job that does not fit. Preserve mesh requirements, convergence tests, loads and acceptance limits.
+
 Read AGENTS.md, the project brief, the editable design, [simulation guide](../../../docs/simulation.md) and the selected method guide. Use `./cad` or `.\cad.cmd` at the repository root. Preserve the private project's state and previous studies.
 
 1. Identify the physical question, reference faces, units, material evidence, load combinations, environmental assumptions and acceptance limits. State which are hypothetical. For an unconfirmed setup, start with `cad example simulation --study STUDY`. Do not infer mechanical properties from a slicer profile.

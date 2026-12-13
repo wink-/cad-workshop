@@ -235,7 +235,23 @@ def example(study="all", *, native=False):
 
 def run(args):
     if args.command == "example":
-        data = example(args.study or "all", native=args.native)
+        from .. import capabilities
+
+        study = args.study or "all"
+        try:
+            data = example(study, native=args.native)
+        except (OSError, ValueError):
+            if study in STUDIES:
+                capabilities.automatic(
+                    capabilities.remember_studies, [study], args.native, False
+                )
+            raise
+        capabilities.automatic(
+            capabilities.remember_studies,
+            [r["study"] for r in data["studies"]],
+            args.native,
+            True,
+        )
     else:
         data = project_run(
             core.project(args.name),

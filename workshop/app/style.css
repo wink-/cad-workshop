@@ -734,6 +734,21 @@ label.row {
   font-size: 13px;
   justify-content: space-between;
 }
+#jobNeeds {
+  align-items: flex-end;
+}
+#jobNeeds label {
+  display: grid;
+  gap: 5px;
+  font-size: 13px;
+  color: var(--muted);
+}
+#jobNeeds input {
+  width: 128px;
+}
+#capabilityStatus .tiles > div {
+  min-width: 0;
+}
 .import {
   position: relative;
 }

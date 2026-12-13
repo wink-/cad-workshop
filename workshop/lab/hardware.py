@@ -44,16 +44,23 @@ def fingerprint(info, exe):
     )
 
 
+def passed(row):
+    return (
+        isinstance(row, dict)
+        and row.get("ok") is True
+        and all(
+            score.finite(t) and t > 0
+            for t in (row.get("preview_ms"), row.get("iteration_ms"))
+        )
+    )
+
+
 def winner(tests):
     """Minimize time to the first preview plus one saved edit. CPU wins ties."""
 
     def cost(key):
-        row = tests.get(key, {})
-        if isinstance(row, dict) and row.get("ok") is True:
-            times = [row.get(k) for k in ("preview_ms", "iteration_ms")]
-            if all(score.finite(t) and t > 0 for t in times):
-                return sum(times)
-        return float("inf")
+        row = tests.get(key)
+        return row["preview_ms"] + row["iteration_ms"] if passed(row) else float("inf")
 
     if cost("CPU") == float("inf"):
         return "CPU"
@@ -63,6 +70,13 @@ def winner(tests):
 def status():
     info = inventory.discover()
     path = apps.locate("blender")
+    saved = settings()
+    signature = fingerprint(info, Path(path).resolve()) if path and saved else None
+    return resolve(info, path, saved, signature)
+
+
+def resolve(info, path, saved, signature):
+    """Use one hardware sample and one executable hash across all station views."""
     report = dict(
         inventory=info,
         blender=bool(path),
@@ -75,12 +89,7 @@ def status():
         tests={},
         vulkan_test=None,
     )
-    saved = settings()
-    if (
-        not path
-        or not saved
-        or saved.get("fingerprint") != fingerprint(info, Path(path).resolve())
-    ):
+    if not path or not signature or saved.get("fingerprint") != signature:
         return report
     if not (
         isinstance(saved.get("tests"), dict)
@@ -136,8 +145,10 @@ def probe(root, save):
     info = inventory.discover()
     signature = fingerprint(info, exe)
     if save:
-        # A failed or interrupted recheck cannot leave acceleration enabled.
-        preference("CPU")
+        # Do not let a later switch back to auto revive a failed qualification.
+        machine.write_local(
+            machine.render_settings(), {"mode": "CPU", "incomplete": True}
+        )
     capabilities = stock.invoke(exe, root, "devices", {})
     require("CYCLES" in capabilities["engines"], "This Blender lacks Cycles.")
     tests = {}
@@ -231,6 +242,10 @@ def run(args):
             data = probe(root, args.save)
         except subprocess.TimeoutExpired as exc:
             raise ValueError("Stock Blender capability check timed out.") from exc
+        if args.save:
+            from .. import capabilities
+
+            capabilities.automatic(capabilities.refresh)
         code = int(any(not row["ok"] for row in data["tests"].values()))
     print(json.dumps(data, indent=2, allow_nan=False))
     return code

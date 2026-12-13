@@ -10,6 +10,12 @@ Run `./cad workspace show` after installation. For a new personal folder, use `.
 
 This public source tree starts at **v0.14.5**. Use a fresh clone. Keep your projects, measured hardware, inventory and printer profiles in a [separate personal workspace](docs/workspaces.md). Existing installations with unrelated Git history need a separate checkout. Avoid publishing branches, archives or tags from an earlier repository.
 
+## Phase 18.2 · Machine capability store and agent awareness
+
+Run `./cad machine refresh` once on an existing checkout. Use `./cad machine recommend render` before a job, or open **Fleet → Machine capabilities**. The workshop combines verified local tests, live resource availability and synthetic measurements. It keeps device identities and history in the ignored checkout data. On Windows use `.\cad.cmd` for `./cad`.
+
+[Machine guide](docs/capabilities.md) · [Read-only MCP tools](docs/review.md#optional-machine-access) · [Machine skill](.agents/skills/workshop-machine/SKILL.md)
+
 ## Phase 18.1 · Hardware-aware rendering
 
 Run `./cad hardware-info` to inspect a station and `./cad hardware-probe --save` to test stock Blender and select a verified Cycles backend. Use **Fleet → Inspect hardware** to review the result in the local app. On Windows use `.\cad.cmd` for `./cad`.

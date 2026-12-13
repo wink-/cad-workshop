@@ -5,6 +5,8 @@ description: Prepare and verify print orientations, filament estimates, two-mate
 
 # Manufacturing review
 
+Check `cad machine recommend manufacturing` for resource constraints. A detected slicer or a passing reference build cannot establish machine-specific settings or authorize equipment operation.
+
 Read AGENTS.md, the private brief, [manufacturing guide](../../../docs/manufacturing.md) and selected process guide. Run from the checkout using `./cad` or `.\cad.cmd`. Preserve uncommitted work, machine-specific settings and existing job history.
 
 1. Identify the intended output, actual material, dimensions, datum, mating faces, physical tolerances, stock and equipment. Keep defaults visibly hypothetical if these are unknown. Use `cad example manufacturing --process PROCESS` for a reference job.

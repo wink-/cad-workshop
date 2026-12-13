@@ -1,6 +1,7 @@
 """Optional headless UI acceptance test. Run outside the pinned CAD environment."""
 
 import argparse
+import json
 import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -28,6 +29,9 @@ def exercise(page, url):
     expect(page.locator(".card")).to_have_count(6)
     click('[data-name="mounting-plate"]')
     page.wait_for_selector("#object canvas")
+    page.fill("#question", "machine recommend render")
+    page.press("#question", "Enter")
+    contains("#thread", "Open Fleet to check resource estimates")
     page.fill("#question", "set width to 88")
     page.press("#question", "Enter")
     contains("#preview", "Preview ready")
@@ -79,14 +83,35 @@ def exercise(page, url):
     contains("#hardwareStatus", "Stock Blender")
     contains("#hardwareStatus", "RAM available / total")
     contains("#hardwareStatus", "Cycles device")
+    status = page.locator("#capabilityStatus")
+    expect(status).to_be_empty()
+    page.select_option("#jobTask", "simulation")
+    page.fill('#jobNeeds [name="ram_mib"]', "1024")
+    page.fill('#jobNeeds [name="disk_mib"]', "512")
+    click("#checkCapacity")
+    contains("#capabilityStatus", "Suggested parallel jobs")
+    contains("#capabilityStatus", "Render history")
+    contains("#capabilityStatus", "Available resources")
+    contains(
+        "#capabilityStatus",
+        "machine recommend simulation --ram-mib 1024 --disk-mib 512",
+    )
+    page.set_viewport_size({"width": 390, "height": 844})
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    page.set_viewport_size({"width": 1280, "height": 720})
+    page.select_option("#jobTask", "render")
+    expect(status).to_be_empty()
     click("#scan")
     with page.expect_download() as report:
         click("#report0")
+    portable = report.value.path().read_bytes()
+    private = {"resources", "benchmarks", "recommend", "inventory", "capabilities"}
+    assert private.isdisjoint(json.loads(portable))
     page.locator("#import").set_input_files(
         {
             "name": "station.json",
             "mimeType": "application/json",
-            "buffer": report.value.path().read_bytes(),
+            "buffer": portable,
         }
     )
     contains("#stations", "match")

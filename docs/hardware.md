@@ -1,5 +1,7 @@
 # Hardware-aware rendering
 
+The [machine capability store](capabilities.md) uses these checks to advise agents. A saved probe updates private measurements. New stock device campaigns record their replayed summary automatically. Their files remain outside the checkout. Use `cad machine recommend render` before starting work.
+
 Use the same stock Blender installation for the CPU control, accelerator tests and project renders. Only the renderer changes. Editable masters, design validation, printer settings and simulation results remain independent.
 
 ## Set up a station

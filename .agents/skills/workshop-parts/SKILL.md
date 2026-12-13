@@ -5,6 +5,8 @@ description: Create or change a CAD Workshop printable part, specify a hardware 
 
 # Printable parts and mating components
 
+Before a batch build use the [machine skill](../workshop-machine/SKILL.md) and `cad machine recommend build`. Supply known peak RAM per job. Keep writes to a single project's files serial.
+
 Work from the workshop root with `./cad` or Windows `.\cad.cmd`. Read AGENTS.md, docs/mechanical.md and the local brief. Preserve uncommitted changes. Confirm which face locates the part, the measured bolt pattern, finished dimensions, printer and material. If real fit is unknown, keep the generic printer assumption visible.
 
 1. Check `cad parts`, `cad hardware M4 --json` or the specified hardware. For a new example run `cad new part fixture --type plate --hardware M4`. Work in projects/fixture/design.toml in mm. Never overwrite an existing project.

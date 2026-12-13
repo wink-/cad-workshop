@@ -94,6 +94,11 @@ def main():
     )
     doctor.add_argument("--profile", action="append", default=[], choices=apps.PROFILES)
     doctor.add_argument(
+        "--refresh-machine",
+        action="store_true",
+        help="also update the private machine capability store",
+    )
+    doctor.add_argument(
         "--json", action="store_true", help="print a machine-readable report"
     )
     native = sub.add_parser(
@@ -204,6 +209,10 @@ def main():
         return fleet.run(args, config)
     if args.command == "doctor":
         report = core.doctor([*config["required"], *args.profile], config["printer"])
+        if args.refresh_machine:
+            from . import capabilities
+
+            capabilities.automatic(capabilities.refresh, report)
         if args.json:
             print(json.dumps(report, indent=2))
         else:
@@ -217,6 +226,10 @@ def main():
         return 0 if report["ok"] else 1
     if args.command == "apps":
         apps.provision(args.profiles, args.install)
+        if args.install:
+            from . import capabilities
+
+            capabilities.automatic(capabilities.refresh)
     elif args.command == "example":
         if args.kind == "architecture":
             from .architecture import showcase

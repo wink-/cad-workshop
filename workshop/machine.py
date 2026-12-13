@@ -75,10 +75,13 @@ def render_settings():
 
 
 def register(sub):
+    from .capabilities import cli
+
     machine = sub.add_parser(
-        "machine", help="set local drawing, printer and application defaults"
+        "machine", help="inspect station capabilities and set local preferences"
     )
     actions = machine.add_subparsers(dest="action", required=True)
+    cli.register(actions)
     actions.add_parser("show", help="show local settings, including private paths")
     actions.add_parser(
         "reset", help="restore core defaults without deleting calibration files"
@@ -111,6 +114,10 @@ def register(sub):
 
 def run(args):
     config = defaults() if args.action == "reset" else load()
+    if args.action not in ("show", "configure", "reset"):
+        from .capabilities import cli
+
+        return cli.run(args, config)
     if args.action == "configure":
         if args.units:
             config["units"] = args.units

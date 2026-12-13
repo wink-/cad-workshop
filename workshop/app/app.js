@@ -707,13 +707,16 @@ async function design(p, ticket) {
     el.disabled = true;
     el.value = "";
     const history = chat
+      .filter((row) => !row.local)
       .slice(-8)
       .map((x) => ({ ...x, content: x.content.slice(0, 4000) }));
-    chat.push({ role: "user", content: message });
+    const question = { role: "user", content: message };
+    chat.push(question);
     thread();
     try {
       const r = await api("chat", { message, history, skills: active }, p);
-      chat.push({ role: "assistant", content: r.text });
+      if (r.local) question.local = true;
+      chat.push({ role: "assistant", content: r.text, local: r.local });
       if (ticket === generation && r.changes) {
         for (const i of inputs)
           if (i.dataset.key in r.changes) i.value = r.changes[i.dataset.key];
@@ -1016,6 +1019,7 @@ function skills() {
       }),
   );
 }
+const launcherFor = (os) => (os === "Windows" ? ".\\cad.cmd" : "./cad");
 function hardwarePanel(data) {
   const { os, cpu, ram, gpus, vulkan } = data.inventory;
   const memory = (n) =>
@@ -1041,7 +1045,7 @@ function hardwarePanel(data) {
     "Vulkan runtime": vulkan.version || "Unknown",
     "Vulkan devices": adapters?.join(", ") || (vulkan.available === false ? "None detected" : "Unknown"),
   });
-  const launcher = os === "Windows" ? ".\\cad.cmd" : "./cad";
+  const launcher = launcherFor(os);
   const advice = data.blender
     ? `To test devices and save the selection, run <code>${launcher} hardware-probe --save</code> in the checkout, then inspect again.`
     : `Blender was not found. Check the installation with <code>${launcher} doctor --profile render</code>.`;
@@ -1050,11 +1054,11 @@ function hardwarePanel(data) {
     "Stock Blender": data.blender ? data.version || "Detected" : "Missing",
     "Cycles device": data.blender ? data.selected || "Unknown" : "Unavailable",
     "Render check": verified ? "Verified" : "No current verification",
-      ...(data.vulkan_test && {
-        "EEVEE Vulkan": data.vulkan_test.ok
-          ? "Verified on " + data.vulkan_test.model
-          : "Unverified",
-      }),
+    ...(data.vulkan_test && {
+      "EEVEE Vulkan": data.vulkan_test.ok
+        ? "Verified on " + data.vulkan_test.model
+        : "Unverified",
+    }),
     ...(data.current && {
       "Checked at": data.verified_at || "Unknown",
       Engines: data.engines.join(", ") || "Unknown",
@@ -1072,6 +1076,77 @@ function hardwarePanel(data) {
  <div><h3>Project renders</h3>${renderer}<p>${advice}</p></div></div>
  ${checks.length ? table(["Cycles backend", "Devices", "Render check", "Iteration (ms)"], checks) : ""}`;
 }
+function capabilityPanel(data, estimates) {
+  const { capabilities: c, resources: r, recommend: plan } = data;
+  const list = (items) => items.map((s) => `<p>${esc(s)}</p>`).join("");
+  const percent = (n) => (Number.isFinite(n) ? n.toFixed(1) + "%" : "Unknown");
+  const mib = (n) =>
+    Number.isFinite(n) ? n.toLocaleString() + " MiB" : "Unknown";
+  const availability = facts({
+    "CPU use": percent(r.cpu_percent),
+    "RAM available / total": `${mib(r.ram_available_mib)} / ${mib(r.ram_total_mib)}`,
+    "RAM use": percent(r.ram_used_percent),
+    "Disk free": mib(r.disk_free_mib),
+    "Temporary space free": mib(r.temp_free_mib),
+    "VRAM free": mib(r.gpu_free_mib),
+    "GPU use": percent(r.gpu_used_percent),
+  });
+  const advice = facts({
+    "Suggested parallel jobs": plan.max_jobs,
+    ...(plan.renderer && { "Suggested renderer": plan.renderer }),
+    "Capability store": c.store,
+    "Renderer setting": c.mode,
+    "Selected device": c.selected,
+    "Verified backends": (c.current && c.verified.join(", ")) || "None",
+    "EEVEE Vulkan": c.current && c.vulkan_verified ? "Verified" : "Unverified",
+  });
+  const software = entries(data.inventory.software).map(([name, app]) => [
+    name,
+    app.installed ? "Detected" : "Not found",
+    app.version || "—",
+    app.matches_pin == null ? "—" : app.matches_pin ? "Yes" : "No",
+  ]);
+  const measurement = (n) => (Number.isFinite(n) ? +n.toFixed(1) : "—");
+  const history = data.benchmarks.items.map((item) => [
+    item.recorded_at.slice(0, 19).replace("T", " "),
+    item.backend,
+    item.kind === "probe" ? "Probe" : `${item.pairs}/${item.requested} pairs`,
+    item.ok ? "Passed" : "Failed",
+    item.current ? "Current" : "Historical",
+    measurement(item.preview_ms),
+    measurement(item.iteration_ms),
+    Number.isFinite(item.iteration_change_percent)
+      ? percent(item.iteration_change_percent)
+      : "—",
+    measurement(item.peak_ram_mib),
+    measurement(item.peak_vram_mib),
+  ]);
+  const columns = [
+    "Recorded (UTC)", "Backend", "Test", "Result", "Evidence", "Preview (ms)",
+    "Iteration (ms)", "Iteration vs CPU", "Peak RSS (MiB)", "Peak VRAM (MiB)",
+  ];
+  const launcher = launcherFor(data.inventory.os);
+  const command = [
+    launcher,
+    "machine recommend",
+    plan.task,
+    ...entries(estimates).map(([k, n]) => `--${k.replace("_", "-")} ${n}`),
+  ].join(" ");
+  return `<div class="tiles"><div>
+ <h3>${label(plan.task)} <span class="tag ${plan.status === "ready" ? "good" : ""}">${plan.status === "check" ? "Needs review" : label(plan.status)}</span></h3>
+ ${list(plan.reasons)}${advice}
+ ${plan.next_steps.length ? "<h3>Next steps</h3>" + list(plan.next_steps) : ""}
+ </div><div><h3>Available resources</h3>${availability}
+ ${data.limitations.items.length ? "<h3>Limitations</h3>" + list(data.limitations.items) : ""}
+ </div></div>
+ <h3>Render history</h3>
+ ${history.length ? table(columns, history) +
+   "<p>Campaign times are medians of passing pairs. A negative change means a faster edit, save and render cycle than on CPU. Peak RSS measures process memory. Historical results cannot verify a device.</p>"
+   : "<p>No local measurements recorded.</p>"}
+ <details><summary>Software inventory</summary>${table(["Tool", "Installation", "Version", "Matches pin"], software)}</details>
+ ${details("Repeat this check from the command line", command)}
+ ${["missing", "stale"].includes(c.store) ? `<p>To update the local record, run <code>${launcher} machine refresh</code> in the checkout.</p>` : ""}`;
+}
 function fleet() {
   screen.innerHTML =
     title(
@@ -1085,7 +1160,38 @@ function fleet() {
  <section class="panel pad"><div class="row"><h2>Hardware and rendering</h2><div class="grow"></div>
  ${btn("inspectHardware", "Inspect hardware", "fleet")}</div>
  <p>Read local hardware and saved Blender checks. These details stay out of installation reports.</p>
- <div id="hardwareStatus" role="status"></div></section>`;
+ <div id="hardwareStatus" role="status"></div></section>
+ <section class="panel pad"><h2>Machine capabilities</h2>
+ <p>Check this computer before starting a job. Enter optional estimates in MiB per job. This check runs no jobs and saves no data.</p>
+ <div id="jobNeeds" class="actions"><label>Task${select("jobTask", db.tasks, "render", "Task")}</label>
+ ${["RAM", "VRAM", "Disk"].map((name) =>
+   `<label>${name} (MiB)<input name="${name.toLowerCase()}_mib" type="number" min="1" max="2147483647" step="1" inputmode="numeric"></label>`,
+ ).join("")}
+ ${btn("checkCapacity", "Check availability", "check")}</div>
+ <div id="capabilityStatus" role="status"></div></section>`;
+  const results = $("#capabilityStatus");
+  const fields = all("#jobNeeds select, #jobNeeds input");
+  fields.forEach((field) => (field.oninput = () => results.replaceChildren()));
+  click("#checkCapacity", async () => {
+    const estimates = {};
+    for (const input of all("#jobNeeds input")) {
+      if (!input.reportValidity()) return;
+      if (input.value) estimates[input.name] = input.valueAsNumber;
+    }
+    fields.forEach((field) => (field.disabled = true));
+    results.textContent = "Checking this computer…";
+    try {
+      const data = await api("capabilities", {
+        task: $("#jobTask").value,
+        ...estimates,
+      });
+      results.innerHTML = capabilityPanel(data, estimates);
+    } catch (error) {
+      results.innerHTML = note(error.message);
+    } finally {
+      fields.forEach((field) => (field.disabled = false));
+    }
+  });
   click("#inspectHardware", async () => {
     const panel = $("#hardwareStatus");
     panel.textContent = "Reading local hardware…";

@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import platform
 import sys
 from datetime import UTC, datetime
 from pathlib import Path
@@ -22,6 +23,13 @@ def executable():
 def binary_digest(path):
     with path.open("rb") as stream:
         return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def driver_digests():
+    return {
+        name: sha((core.ROOT / "integrations" / name).read_bytes())
+        for name in ("live.py", "lab_worker.py", "lab_blender.py")
+    }
 
 
 def plan(device, repeats):
@@ -73,11 +81,9 @@ def run(root, device, repeats):
         "repeats": repeats,
         "created": datetime.now(UTC).isoformat(),
         "inventory": inventory.discover(),
+        "os_release": platform.version(),
         "blender_sha256": binary_digest(exe),
-        "drivers": {
-            name: sha((core.ROOT / "integrations" / name).read_bytes())
-            for name in ("live.py", "lab_worker.py", "lab_blender.py")
-        },
+        "drivers": driver_digests(),
         "scenes": {},
         "trials": [],
     }

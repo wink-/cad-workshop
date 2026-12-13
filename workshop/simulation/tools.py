@@ -7,6 +7,17 @@ from pathlib import Path
 from .. import apps, freecad
 
 
+def bundled(desktop, name):
+    """Locate a bundled executable without starting it or qualifying FreeCAD."""
+    launcher = Path(desktop)
+    if launcher.name == "AppRun" and (launcher.parent / "usr/bin" / name).is_file():
+        return [desktop, name]
+    cmd = Path(freecad.console(desktop)[0])
+    exe = cmd.with_name(name + (".exe" if os.name == "nt" else ""))
+    if exe.is_file() and os.access(exe, os.X_OK):
+        return [str(exe)]
+
+
 def command(name):
     """Resolve only installed programs, never a command supplied by a project."""
     if name not in ("ccx", "gmsh"):
@@ -21,16 +32,8 @@ def command(name):
     if desktop:
         try:
             freecad.require(desktop)
-            launcher = Path(desktop)
-            if (
-                launcher.name == "AppRun"
-                and (launcher.parent / "usr/bin" / name).is_file()
-            ):
-                return [desktop, name]
-            cmd = Path(freecad.console(desktop)[0])
-            exe = cmd.with_name(name + (".exe" if os.name == "nt" else ""))
-            if exe.is_file() and os.access(exe, os.X_OK):
-                return [str(exe)]
+            if found := bundled(desktop, name):
+                return found
         except ValueError:
             if os.environ.get("CAD_FREECAD"):
                 raise

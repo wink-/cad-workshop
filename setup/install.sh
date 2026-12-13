@@ -44,4 +44,4 @@ export UV_PROJECT_ENVIRONMENT="$PWD/.cad/venv"
 export UV_OFFLINE="$offline"
 "$uv" sync --locked --no-build --no-dev --python "$(cat .python-version)"
 [[ -x cad ]] || chmod u+x cad
-./cad doctor
+./cad doctor --refresh-machine

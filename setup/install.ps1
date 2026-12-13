@@ -62,7 +62,7 @@ try {
     $pythonVersion = (Get-Content -LiteralPath '.python-version' -Raw).Trim()
     & $uv sync --locked --no-build --no-dev --python $pythonVersion
     if ($LASTEXITCODE -ne 0) { throw "uv sync failed ($LASTEXITCODE)." }
-    if ($windowsHost) { & .\cad.cmd doctor } else { & sh ./cad doctor }
+    if ($windowsHost) { & .\cad.cmd doctor --refresh-machine } else { & sh ./cad doctor --refresh-machine }
     if ($LASTEXITCODE -ne 0) { throw 'CAD verification failed. See the checks above.' }
 } finally {
     $env:UV_PROJECT_ENVIRONMENT = $oldEnv
