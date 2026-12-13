@@ -35,6 +35,7 @@ from . import (
     workspace,
 )
 from .architecture import exchange as architectural_exchange
+from .lab import hardware
 from .parts import cli
 from .review import cli as review
 from .review import records, server
@@ -64,6 +65,8 @@ def main():
         "benchmark": benchmark,
         "intent": intent,
         "lab": lab,
+        "hardware-info": hardware,
+        "hardware-probe": hardware,
         "vet": vet,
         "catalog": catalog,
         "manufacture": manufacturing,

@@ -44,7 +44,7 @@ class BootstrapTests(unittest.TestCase):
     @patch("workshop.apps.subprocess.run")
     @patch("workshop.apps.locate", return_value=None)
     def test_apps_preview_never_installs(self, locate, run):
-        with patch.dict(os.environ, {}, clear=True):
+        with patch.object(os, "environ", {}):
             apps.provision(["workstation", "print"], False)
         run.assert_not_called()
 

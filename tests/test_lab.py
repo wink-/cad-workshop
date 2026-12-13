@@ -266,6 +266,62 @@ class Replay(TestCase):
         with self.assertRaisesRegex(ValueError, "Changed evidence"):
             score.assess(self.root)
 
+    def test_stock_device_replay_rejects_fallback_and_tampering(self):
+        from workshop.lab import devices, stock
+
+        self.data.update(
+            suite="stock-cycles-1", device="HIP", inventory={"os": "Windows"}
+        )
+        for row in self.data["trials"]:
+            key = row["key"]
+            arm = "CPU" if key.endswith("-blender") else "HIP"
+            row["key"] = key.split("-")[0] + "-" + arm
+            path = self.root / row["key"]
+            (self.root / key).rename(path)
+            receipt = json.loads((path / "receipt.json").read_bytes())
+            sample = dict(
+                samples=4, source="windows-pdh-pid", busy_pct=81, used_mib=700
+            )
+            receipt.update(
+                engine="blender",
+                version="5.3.1",
+                rejected=True,
+                telemetry={},
+                system_used_mib=4000,
+            )
+            lines = ""
+            for view in stock.VIEWS:
+                identity = "[CPU]" if arm == "CPU" else "[HIP_Model_0]"
+                selected = [] if arm == "CPU" else ["Model"]
+                receipt[view].update(device=arm, selected=selected)
+                receipt["telemetry"][view + "_render"] = sample
+                lines += (
+                    f"STEP {view}_render\n | Path tracing on: Model ({arm}) {identity}\n"
+                    f" | Rendered {station.SAMPLES} samples in 0.1 seconds\n"
+                )
+            campaign.write(path / "receipt.json", receipt)
+            (path / "cycles.log").write_text(lines)
+            row["files"] = stock.digests(path)
+        self.save()
+        result = devices.assess(self.root)
+        self.assertEqual(result["passed_pairs"], 2)
+        self.assertIn("data:image/png", report.device_html(self.root, result))
+        path = self.folder / "1-HIP"
+        log = path / "cycles.log"
+        log.write_text(log.read_text().replace("[HIP_Model_0]", "[CPU]", 1))
+        with self.assertRaisesRegex(ValueError, "Changed evidence"):
+            devices.assess(self.root)
+        self.data["trials"][1]["files"] = stock.digests(path)
+        self.save()
+        result = devices.assess(self.root)
+        self.assertEqual(result["passed_pairs"], 1)
+        self.assertEqual(result["status"], "blocked")
+        self.assertFalse(result["pairs"][0]["HIP"]["checks"]["backend"])
+        self.data["trials"][0]["key"] = "../elsewhere"
+        self.save()
+        with self.assertRaisesRegex(ValueError, "order"):
+            devices.assess(self.root)
+
     def test_regressed_and_missing(self):
         before = score.assess(self.root)
         self.data["trials"].pop()

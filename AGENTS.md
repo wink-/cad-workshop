@@ -24,6 +24,8 @@ For an evaluation use the [benchmark skill](.agents/skills/workshop-benchmarks/S
 
 ## Engineering lab
 
+Inspect `cad hardware-info` and [station checks](docs/hardware.md) before a native render. Use `cad hardware-probe` on synthetic inputs. Add `--save` only for an intended station change. For stock CPU versus GPU comparisons use `cad lab devices` and replay with `cad lab devices-report`. Keep evidence outside the checkout. Never interpret a device list or CPU fallback as a successful accelerator trial.
+
 Use the [lab skill](.agents/skills/workshop-lab/SKILL.md) for release monitoring, isolated renderer comparisons and GPU trials. Keep unreviewed tools away from personal files. Run Baku only through the pinned synthetic lab. Use stock Blender for project renders. Preserve unsuccessful trials, verify actual device usage and keep technical measurements separate from adoption decisions.
 
 ## Design workflow

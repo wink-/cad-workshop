@@ -20,10 +20,19 @@ def register(sub):
         ("scan", "discover public repositories and watch releases"),
         ("fetch", "download and verify the pinned Baku archive without running it"),
         ("bench", "benchmark stock Blender and Baku on synthetic scenes"),
+        ("devices", "pair stock Blender CPU and GPU on synthetic scenes"),
+        ("devices-report", "verify a stock device campaign offline"),
         ("report", "recheck the trial evidence and make a report"),
         ("compare", "compare two campaigns for regressions"),
     ]:
         p = actions.add_parser(name, help=info)
+        if name == "devices":
+            from .stock import BACKENDS
+
+            p.add_argument("--device", choices=BACKENDS[1:], required=True)
+            p.add_argument("--repeats", type=int, choices=range(2, 9), default=3)
+        if name == "devices-report":
+            p.add_argument("folder", type=Path)
         if name == "studio":
             p.add_argument("name")
             p.add_argument("--blender-dir", type=Path)
@@ -51,7 +60,9 @@ def register(sub):
         if name == "compare":
             p.add_argument("before", type=Path)
             p.add_argument("after", type=Path)
-        p.add_argument("--output", type=Path, required=name in ("bench", "fetch"))
+        p.add_argument(
+            "--output", type=Path, required=name in ("bench", "fetch", "devices")
+        )
         p.add_argument("--json", action="store_true")
 
 
@@ -68,7 +79,28 @@ def run(args):
 
 def dispatch(args):
     status = 0
-    if args.action == "studio":
+    if args.action in ("devices", "devices-report"):
+        from . import devices, report
+
+        if args.action == "devices":
+            root = args.output
+            devices.run(root, args.device, args.repeats)
+        else:
+            root = args.folder
+        data = devices.assess(root)
+        dest = root / "review" if args.action == "devices" else args.output
+        if dest:
+            write(
+                {"index.html": report.device_html(root, data), "results.json": data},
+                "devices",
+                devices.destination(dest),
+            )
+            data["directory"] = str(dest)
+        if not args.json:
+            data.pop("pairs")
+            data.pop("by_case")
+        status = int(data["status"] != "passed")
+    elif args.action == "studio":
         from .studio import render
 
         data = render(args)

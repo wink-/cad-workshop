@@ -26,6 +26,9 @@ LABELS = {
     "inspect": "Read geometry",
     "rss_mib": "Peak sampled RSS",
     "wall": "Whole worker",
+    "system_used_mib": "Peak system RAM in use",
+    "used_mib": "Peak GPU memory",
+    "busy_pct": "Peak GPU engine activity",
 }
 
 
@@ -117,18 +120,29 @@ def csv_file(result):
 
 
 def metric(value, key):
-    return f"{value:.1f} MiB" if key == "rss_mib" else f"{value / 1000:.3f} s"
+    if value is None:
+        return "—"
+    if key == "busy_pct":
+        return f"{value:.1f}%"
+    return f"{value:.1f} MiB" if key.endswith("_mib") else f"{value / 1000:.3f} s"
 
 
-def table(summary, full=True):
+def table(summary, full=True, arms=station.ENGINES):
     rows = ""
+    first, second = arms
+    labels = ("Blender", "Baku") if arms == station.ENGINES else arms
     for k, v in summary.items():
         if not full and k not in ("preview", "iteration", "rss_mib"):
             continue
-        pct = v["paired_change_pct"]
-        rows += f'<tr><th>{LABELS[k]}</th><td>{metric(v["blender"], k)}</td><td>{metric(v["baku"], k)}</td><td class="{"more" if pct > 0 else "less"}">{pct:+.1f}%</td></tr>'
+        pct = v.get("paired_change_pct")
+        change = (
+            "—"
+            if pct is None
+            else f'<span class="{"more" if pct > 0 else "less"}">{pct:+.1f}%</span>'
+        )
+        rows += f"<tr><th>{LABELS[k]}</th><td>{metric(v[first], k)}</td><td>{metric(v[second], k)}</td><td>{change}</td></tr>"
     return (
-        '<div class="scroll"><table><thead><tr><th>Measurement</th><th>Blender</th><th>Baku</th><th>Paired Δ</th></tr></thead><tbody>'
+        f'<div class="scroll"><table><thead><tr><th>Measurement</th><th>{escape(labels[0])}</th><th>{escape(labels[1])}</th><th>Paired Δ</th></tr></thead><tbody>'
         + rows
         + "</tbody></table></div>"
     )
@@ -166,6 +180,19 @@ def html(root, result):
         body += """<p>Times and memory are medians across passing pairs. Paired Δ is the median of the individual Baku changes relative to Blender. Negative values indicate less time or memory. The two engine versions can also affect these numbers.</p>"""
     else:
         body += "<p>No complete passing pair. Performance comparison withheld.</p>"
+    body += scenes(root, result, data, receipts, station.ENGINES)
+    body += "<h2>Checks and limits</h2><ul>"
+    for msg in result["blocked"] + result["pending"]:
+        body += "<li>" + escape(msg) + "</li>"
+    body += """</ul><p>Each saved scene is checked for IDs, vertex and face counts, material names, metric units and component bounds within 0.01 mm. Both images must have visible contrast, differ between cameras and match the other renderer at SSIM ≥ 0.95 and mean channel error ≤ 8. These tests do not certify solid geometry or artistic quality.</p>
+    <p>Cycles · 640 × 400 · 24 samples · four render threads · fixed seed · no denoising. RSS is sampled every 50 ms across the worker processes and can include shared pages more than once. Restore uses a saved file in stock Blender and a snapshot in Baku. Setup of the common input file is excluded. No language model, tokens or provider fees were measured.</p>"""
+    body += f"<footer>Review by {escape(result['review_by'])} &nbsp; / &nbsp; Workshop render 18.1 &nbsp; / &nbsp; {escape(result['manifest_sha256'][:12])}</footer></main></html>"
+    return body
+
+
+def scenes(root, result, data, receipts, arms):
+    body = ""
+    pairs = result["pairs"]
     for name in fixtures.CASES:
         items = [p for p in pairs if p["case"] == name]
         if not items:
@@ -179,25 +206,60 @@ def html(root, result):
                 if view == "warm":
                     body += "<details><summary>Compare the second camera</summary>"
                 body += '<div class="grid">'
-                for arm in station.ENGINES:
+                for arm in arms:
                     key = f"{name}/{n}-{arm}"
                     filename = view + ".png"
                     png = score.load(root / key, filename, receipts[key][filename])
                     img = b64encode(png).decode("ascii")
-                    body += f'<figure><img alt="{arm} {view} view of {name}" src="data:image/png;base64,{img}"><figcaption>{arm.title()} · Round {n}</figcaption></figure>'
+                    label = arm.title() if arms == station.ENGINES else arm
+                    body += f'<figure><img alt="{arm} {view} view of {name}" src="data:image/png;base64,{img}"><figcaption>{label} · Round {n}</figcaption></figure>'
                 measurement = choice["images"][view]
                 body += f"</div><p>Structural similarity {measurement['ssim']:.5f} &nbsp; · &nbsp; Mean absolute channel error {measurement['mae']:.3f} / 255</p>"
                 if view == "warm":
                     body += "</details>"
         if result["by_case"][name]:
-            body += table(result["by_case"][name], False)
+            body += table(result["by_case"][name], arms != station.ENGINES, arms)
         body += "</section>"
-    body += "<h2>Checks and limits</h2><ul>"
-    for msg in result["blocked"] + result["pending"]:
-        body += "<li>" + escape(msg) + "</li>"
-    body += """</ul><p>Each saved scene is checked for IDs, vertex and face counts, material names, metric units and component bounds within 0.01 mm. Both images must have visible contrast, differ between cameras and match the other renderer at SSIM ≥ 0.95 and mean channel error ≤ 8. These tests do not certify solid geometry or artistic quality.</p>
-    <p>Cycles · 640 × 400 · 24 samples · four render threads · fixed seed · no denoising. RSS is sampled every 50 ms across the worker processes and can include shared pages more than once. Restore uses a saved file in stock Blender and a snapshot in Baku. Setup of the common input file is excluded. No language model, tokens or provider fees were measured.</p>"""
-    body += f"<footer>Review by {escape(result['review_by'])} &nbsp; / &nbsp; Workshop render 18.1 &nbsp; / &nbsp; {escape(result['manifest_sha256'][:12])}</footer></main></html>"
+    return body
+
+
+def device_html(root, result):
+    data = intent.read(root / "campaign.json")
+    require(intent.digest(data) == result["manifest_sha256"], "Campaign changed.")
+    css = Path(__file__).with_name("lab.css").read_text("utf8")
+    receipts = {r["key"]: r["files"] for r in data["trials"]}
+    device = result["device"]
+    arms = ("CPU", device)
+    pairs = result["pairs"]
+    passed = [p for p in pairs if p["ok"]]
+    body = f"""<!doctype html><html lang="en"><meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>Stock Blender · CPU and {device}</title><style>{css}</style>
+    <main><header>CAD WORKSHOP &nbsp; / &nbsp; 18.1 <span>STOCK BLENDER</span></header>
+    <h1>CPU and {device}</h1>
+    <p>Blender {escape(result["version"] or "unavailable")} · Cycles · 640 × 400 · 24 samples · four threads · seed 18 · denoising off</p>
+    <div class="summary"><div><strong>{len(passed)} / {result["requested_pairs"]}</strong>Pairs passed</div>
+    <div><strong>{sum(s["objects"] for s in data["scenes"].values())}</strong>Scene components</div>
+    <div><strong>{result["status"].title()}</strong>Device comparison</div></div>"""
+    if passed:
+        worst = max(p[a]["geometry"]["max_error_mm"] for p in passed for a in arms)
+        similarity = min(v["ssim"] for p in passed for v in p["images"].values())
+        error = max(v["mae"] for p in passed for v in p["images"].values())
+        body += f"""<p>Passing pairs preserved component IDs, mesh counts, materials, units and bounds.
+        Maximum bounds difference was {worst:.6f} mm. Minimum SSIM was {similarity:.6f} and maximum mean channel error was {error:.4f} / 255.
+        Both processes rejected a missing camera, recovered the saved view and reopened the scene.</p>"""
+        body += table(result["summary"], arms=arms)
+        body += f"""<p>Each column gives the median over passing pairs. Paired Δ is the median percentage change from CPU to {device} within each pair.
+        Negative time changes mean faster results. A dash means no measurement or no comparison.
+        Memory and activity are per-run peaks. System RAM includes other applications.</p>"""
+    for pair in pairs:
+        if not pair["ok"]:
+            body += f"<p>Inspect {NAMES[pair['case']]} round {pair['round']} in results.json.</p>"
+    body += scenes(root, result, data, receipts, arms)
+    body += f"""<p>Each process opens the same scene for its pair. The repeat render follows a camera edit and save.
+    Device verification uses both Cycles path tracing reports. Preview timing excludes common scene preparation.
+    These visual checks do not certify engineering accuracy.</p>
+    <footer>Campaign SHA-256 &nbsp; / &nbsp; {result["manifest_sha256"][:12]}</footer></main></html>"""
     return body
 
 

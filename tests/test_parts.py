@@ -3,6 +3,7 @@
 import csv
 import json
 import math
+import os
 import tomllib
 from dataclasses import replace
 from pathlib import Path
@@ -275,7 +276,7 @@ class PrintWorkflow(TestCase):
         exe = self.base / "dummy slicer"
         exe.touch()
         with (
-            patch.dict("os.environ", {"CAD_SLICER": str(exe)}),
+            patch("os.environ", dict(os.environ, CAD_SLICER=str(exe))),
             patch("workshop.parts.workflow.subprocess.Popen") as launch,
             patch("builtins.print"),
         ):

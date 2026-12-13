@@ -33,9 +33,12 @@ def version():
                 ["git", "rev-parse", "--verify", "HEAD"],
                 cwd=root,
                 text=True,
+                # A demo server may be waiting on its own Windows control pipe.
+                stdin=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
+                timeout=10,
             ).strip()
-        except (OSError, subprocess.CalledProcessError):
+        except (OSError, subprocess.SubprocessError):
             pass
     return dict(
         version=core.read_toml(root / "pyproject.toml")["project"]["version"],

@@ -101,7 +101,7 @@ class StudyTests(TestCase):
     def test_no_partial_publication_or_silent_fallback(self):
         old = self.invoke()
         with (
-            patch.dict(os.environ, CAD_GMSH="missing-executable"),
+            patch("os.environ", dict(os.environ, CAD_GMSH="missing-executable")),
             self.assertRaisesRegex(ValueError, "CAD_GMSH"),
         ):
             self.invoke("--native")
@@ -203,12 +203,12 @@ class StudyTests(TestCase):
                 optimization.settings(c | change)
 
     def test_explicit_tools_and_fail_closed(self):
-        with patch.dict(os.environ, CAD_CCX=sys.executable):
+        with patch("os.environ", dict(os.environ, CAD_CCX=sys.executable)):
             self.assertEqual(tools.command("ccx"), [sys.executable])
         with self.assertRaises(ValueError):
             tools.command("custom-script")
         with (
-            patch.dict(os.environ, {}, clear=True),
+            patch("os.environ", {}),
             patch.object(tools.apps, "locate", return_value=None),
             patch("shutil.which", return_value=None),
             self.assertRaisesRegex(ValueError, "CAD_GMSH"),

@@ -26,7 +26,8 @@ class MachineTests(TestCase):
         self.settings = self.base / "checkout with spaces" / ".cad/machine.json"
         self.settings.parent.mkdir(parents=True)
         self.enterContext(patch.object(machine, "SETTINGS", self.settings))
-        self.enterContext(patch.dict(os.environ, {}))
+        # Restoring os.environ with putenv drops empty Git settings on Windows.
+        self.enterContext(patch.object(os, "environ", os.environ.copy()))
 
     def invoke(self, *args):
         out = StringIO()

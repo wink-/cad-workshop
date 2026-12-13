@@ -172,7 +172,7 @@ outline = [[0,0],[2000,0],[2000,3000],[0,3000]]
 
     def test_no_silent_fallback(self):
         with (
-            patch.dict(os.environ, {"CAD_ENERGYPLUS": str(self.base / "missing")}),
+            patch("os.environ", dict(os.environ, CAD_ENERGYPLUS=str(self.base / "missing"))),
             self.assertRaisesRegex(ValueError, "CAD_ENERGYPLUS"),
         ):
             energy.run(self.config, self.base, self.output, native=True)

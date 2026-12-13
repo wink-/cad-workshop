@@ -121,6 +121,11 @@ class Session:
             return p.describe(folder)
         if op == "materials":
             return services.materials(services.inventory(self.home, self.demo))
+        if op == "hardware-info":
+            require(len(q) == 1, "Hardware inspection accepts no options.")
+            from ..lab import hardware
+
+            return hardware.status()
         if op == "fleet":
             return fleet.check(machine.load())
         if op == "stations":

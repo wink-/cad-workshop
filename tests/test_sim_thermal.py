@@ -160,7 +160,7 @@ class ThermalStudy(unittest.TestCase):
 
     def test_native_never_falls_back_or_accepts_bad_nodes(self):
         with (
-            patch.dict(os.environ, {"CAD_ELMER_SOLVER": "relative-name"}),
+            patch("os.environ", dict(os.environ, CAD_ELMER_SOLVER="relative-name")),
             self.assertRaisesRegex(ValueError, "absolute"),
         ):
             thermal.run(self.config, self.src, self.out, native=True)

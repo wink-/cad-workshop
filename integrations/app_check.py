@@ -75,6 +75,10 @@ def exercise(page, url):
     nav("skills")
     click('input[value="review"]')
     nav("fleet")
+    click("#inspectHardware")
+    contains("#hardwareStatus", "Stock Blender")
+    contains("#hardwareStatus", "RAM available / total")
+    contains("#hardwareStatus", "Cycles device")
     click("#scan")
     with page.expect_download() as report:
         click("#report0")

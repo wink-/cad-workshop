@@ -10,6 +10,12 @@ Run `./cad workspace show` after installation. For a new personal folder, use `.
 
 This public source tree starts at **v0.14.5**. Use a fresh clone. Keep your projects, measured hardware, inventory and printer profiles in a [separate personal workspace](docs/workspaces.md). Existing installations with unrelated Git history need a separate checkout. Avoid publishing branches, archives or tags from an earlier repository.
 
+## Phase 18.1 · Hardware-aware rendering
+
+Run `./cad hardware-info` to inspect a station and `./cad hardware-probe --save` to test stock Blender and select a verified Cycles backend. Use **Fleet → Inspect hardware** to review the result in the local app. On Windows use `.\cad.cmd` for `./cad`.
+
+Compare stock CPU and GPU renders with `./cad lab devices --device HIP --repeats 3 --output "../device trial"`. The [station guide](docs/hardware.md) covers HIP, CUDA, OptiX, Metal, oneAPI, EEVEE Vulkan, local evidence and CPU recovery. [Baku remains experimental](docs/baku-compatibility.md).
+
 ## Phase 18 · Engineering lab
 
 Use `./cad lab studio NAME` to render a checked local design in stock Blender. On an isolated Linux x86-64 station, use `./cad lab fetch --output out/baku` and `./cad lab bench --kit out/baku --output out/cpu` to compare Blender with Baku 0.6.0. The four synthetic scenes cover a printed enclosure, a workbench, a shed frame and a garage. Review the saved images, geometry, time and memory in out/cpu/review/index.html. Pending adoption returns exit code 2.

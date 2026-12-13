@@ -126,7 +126,7 @@ class DoorMotion(TestCase):
 
     def test_native_errors_do_not_fall_back(self):
         with (
-            patch.dict(os.environ, {"CAD_PYCHRONO": "relative-python"}),
+            patch("os.environ", dict(os.environ, CAD_PYCHRONO="relative-python")),
             self.assertRaisesRegex(ValueError, "absolute"),
         ):
             self.simulate(native=True)

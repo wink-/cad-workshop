@@ -35,6 +35,8 @@ Use `./cad` from the checkout root. In Windows PowerShell use `.\cad.cmd`. The c
 | CAD and slicing | `./cad machine configure --require workstation --require print` |
 | [FreeCAD 26.3 and NativeIFC](freecad.md) | `./cad apps bim --install`, then `./cad bim-check` and `./cad machine configure --require bim` |
 | Rendering | `./cad machine configure --require render` |
+| Check stock Blender devices and use the fastest verified option | [`./cad hardware-probe --save`](hardware.md) |
+| Return project rendering to CPU | `./cad machine configure --renderer CPU` |
 | Printer calibration | `./cad machine configure --printer shop-pla` after saving that profile |
 | Custom app location | `./cad machine configure --app "freecad=/opt/FreeCAD/bin/FreeCAD"` |
 | Resume normal app discovery | `./cad machine configure --clear-app freecad` |

@@ -40,7 +40,8 @@ def gpu_info(device):
 
 def box(input_dir, output, device, engine, dist=None, blender=None):
     require(
-        device in DEVICES and engine in (*ENGINES, "prepare"),
+        (device in DEVICES and engine in (*ENGINES, "prepare"))
+        or (engine == "studio" and device in (*DEVICES, "HIP", "ONEAPI")),
         "Unknown station configuration.",
     )
     env = ["bwrap", "--unshare-all", "--new-session", "--die-with-parent", "--clearenv"]
@@ -63,7 +64,7 @@ def box(input_dir, output, device, engine, dist=None, blender=None):
         ["live.py", "lab_blender.py"]
         if engine == "prepare"
         else ["lab_worker.py", "lab_blender.py"]
-        if engine == "blender"
+        if engine in ("blender", "studio")
         else ["lab_worker.py"]
     ):
         bind(driver / name, "/driver/" + name)
@@ -82,7 +83,23 @@ def box(input_dir, output, device, engine, dist=None, blender=None):
         )
         bind(blender, "/blender")
         path = "/blender:" + path
-    if device != "CPU" and engine != "prepare":
+    if engine == "studio" and device in ("HIP", "ONEAPI"):
+        for dev in Path("/dev/dri").glob("renderD[0-9]*"):
+            if dev.is_char_device():
+                bind(dev, flag="--dev-bind")
+        if device == "HIP" and Path("/dev/kfd").is_char_device():
+            bind("/dev/kfd", flag="--dev-bind")
+        for folder in (
+            "/sys/bus/pci",
+            "/sys/devices",
+            "/sys/class/drm",
+            "/sys/class/kfd",
+            "/opt/rocm",
+            "/etc/OpenCL/vendors",
+        ):
+            if Path(folder).is_dir():
+                bind(folder)
+    elif device != "CPU" and engine != "prepare":
         for dev in Path("/dev").glob("nvidia*"):
             if dev.is_char_device() and re.fullmatch(
                 "nvidia([0-9]+|ctl|-uvm|-uvm-tools|-modeset)", dev.name
@@ -106,6 +123,10 @@ def box(input_dir, output, device, engine, dist=None, blender=None):
     bind(input_dir, "/input")
     bind(output, "/work", "--bind")
     env.extend(["--chdir", "/work"])
+    if engine == "studio":
+        from . import stock
+
+        return env + stock.command("blender", "trial", sandbox=True)
     if engine == "prepare":
         return env + [
             "blender",

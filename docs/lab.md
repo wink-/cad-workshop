@@ -2,9 +2,13 @@
 
 Compare the existing Blender handoff with Baku as a separately installed, opt-in renderer. CAD and BIM masters remain authoritative. Stock Blender remains the default. The check uses actual renders and reopened scenes. No model provider is involved.
 
+## Choose a verified device
+
+Use [hardware-aware rendering](hardware.md) for native stock Blender device checks and CPU versus GPU campaigns. Keep the output outside the checkout. These trials never invoke a candidate. Read the [Baku build review](baku-compatibility.md) before proposing another platform.
+
 ## Render a project locally
 
-On the Linux reference station, build and validate the project. Run `./cad lab studio NAME` for two stock Blender CPU renders, an editable studio.blend scene and checks.json. Use `--assembly` for a checked assembly or `--framing` for structural members of a building. Use an unused `--output` directory for an explicit destination. By default the output goes under the project's out directory. The command respects intent.json and verifies the source revision again before publishing. It never sends a project to Baku. Material colors and lighting are illustrative. Keep the renders and scene private. This workflow requires a 3D model.
+Build and validate the project. Run `./cad lab studio NAME` for two stock Blender renders, an editable studio.blend scene and checks.json. The default is CPU until a station saves a passing, faster device check. Use `--assembly` for a checked assembly or `--framing` for structural members of a building. Use an unused `--output` directory for an explicit destination. By default the output goes under the project's out directory. The command respects intent.json and verifies the source revision again before publishing. It never sends a project to Baku. Material colors and lighting are illustrative. Keep the renders and scene private. This workflow requires a 3D model.
 
 ## Discover and monitor
 

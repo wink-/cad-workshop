@@ -8,8 +8,12 @@ from pathlib import Path
 import bpy
 from mathutils import Vector
 
-CONFIG = json.loads(Path("/input/job.json").read_bytes())
-SCENE = "/input/source.blend"
+LOCAL = sys.argv[-1].startswith("stock-")
+INPUT = Path.cwd() if LOCAL else Path("/input")
+WORK = Path.cwd() if LOCAL else Path("/work")
+CONFIG = json.loads((INPUT / "job.json").read_bytes())
+SCENE = str(INPUT / "source.blend")
+SAVED = str(WORK / "saved.blend")
 
 
 def finish(name):
@@ -62,8 +66,8 @@ def finish(name):
 
 def prepare():
     bpy.ops.wm.read_factory_settings(use_empty=True)
-    bridge = runpy.run_path("/driver/live.py")
-    objects = bridge["load"]("/input/live.json")
+    bridge = runpy.run_path(str(Path(__file__).with_name("live.py")))
+    objects = bridge["load"](INPUT / "live.json")
     scene = bridge["blender"](objects)
     bpy.context.window.scene = scene
     for other in list(bpy.data.scenes):
@@ -139,7 +143,7 @@ def prepare():
             ((max(xs) + min(xs)) / 2, (max(ys) + min(ys)) / 2, 0)
         )
         scene.camera = ob
-    bpy.ops.wm.save_as_mainfile(filepath="/work/source.blend")
+    bpy.ops.wm.save_as_mainfile(filepath=str(WORK / "source.blend"))
 
 
 def inspect():
@@ -166,7 +170,7 @@ def command(msg):
     op = msg["op"]
     if op in ("open", "reopen", "restore"):
         bpy.ops.wm.open_mainfile(
-            filepath=SCENE if op == "open" else "/work/saved.blend",
+            filepath=SCENE if op == "open" else SAVED,
             load_ui=False,
             use_scripts=False,
         )
@@ -177,19 +181,25 @@ def command(msg):
     if op == "inspect":
         return inspect()
     if op == "save":
-        bpy.ops.wm.save_as_mainfile(filepath="/work/saved.blend")
+        bpy.ops.wm.save_as_mainfile(filepath=SAVED)
         return True
+    if op == "invalid_camera":
+        try:
+            command({"op": "camera", "name": "__missing_camera__"})
+        except KeyError:
+            return True
+        return False
     if op == "camera":
         scene.camera = bpy.data.objects[msg["name"]]
         return scene.camera.name
     if op == "render":
         device = CONFIG["device"]
+        selected = []
         scene.cycles.device = "CPU"
         if device != "CPU":
             pref = bpy.context.preferences.addons["cycles"].preferences
             pref.compute_device_type = device
             pref.refresh_devices()
-            selected = []
             for dev in pref.devices:
                 dev.use = dev.type == device
                 if dev.use:
@@ -200,7 +210,7 @@ def command(msg):
         scene.render.filepath = msg["path"]
         if "FINISHED" not in bpy.ops.render.render(write_still=True, scene=scene.name):
             raise ValueError("Render failed")
-        return {"device": device, "samples": scene.cycles.samples}
+        return {"device": device, "samples": scene.cycles.samples, "selected": selected}
     raise ValueError("Unknown operation")
 
 
@@ -208,7 +218,54 @@ def send(value):
     print("LAB-REPLY " + json.dumps(value, allow_nan=False), flush=True)
 
 
-if sys.argv[-1] == "prepare":
+def discover():
+    scene = bpy.context.scene
+    engines = []
+    for engine in (
+        "CYCLES",
+        "BLENDER_EEVEE",
+        "BLENDER_EEVEE_NEXT",
+        "BLENDER_WORKBENCH",
+    ):
+        try:
+            scene.render.engine = engine
+        except (TypeError, ValueError):
+            continue
+        engines.append(engine)
+    devices = {}
+    if "CYCLES" in engines:
+        pref = bpy.context.preferences.addons["cycles"].preferences
+        pref.refresh_devices()
+        for entry in pref.devices:
+            devices.setdefault(entry.type, []).append(entry.name)
+    send(dict(version=bpy.app.version_string, engines=engines, devices=devices))
+
+
+def vulkan():
+    import gpu
+
+    scene = bpy.context.scene
+    scene.render.engine = CONFIG["engine"]
+    scene.render.resolution_x = 256
+    scene.render.resolution_y = 160
+    scene.render.resolution_percentage = 100
+    scene.render.filepath = str(WORK / "preview.png")
+    if "FINISHED" not in bpy.ops.render.render(write_still=True):
+        raise ValueError("EEVEE render failed")
+    send(
+        dict(
+            backend=gpu.platform.backend_type_get(),
+            model=gpu.platform.renderer_get(),
+            vendor=gpu.platform.device_type_get(),
+        )
+    )
+
+
+if sys.argv[-1] == "stock-devices":
+    discover()
+elif sys.argv[-1] == "stock-vulkan":
+    vulkan()
+elif sys.argv[-1] in ("prepare", "stock-prepare"):
     prepare()
 else:
     send(bpy.app.version_string)

@@ -1016,6 +1016,62 @@ function skills() {
       }),
   );
 }
+function hardwarePanel(data) {
+  const { os, cpu, ram, gpus, vulkan } = data.inventory;
+  const memory = (n) =>
+    Number.isFinite(n) ? (n / 1024).toFixed(1) + " GiB" : "Unknown";
+  const graphics = gpus.length
+    ? table(
+        ["Graphics adapter", "VRAM", "Driver"],
+        gpus.map((g) => [
+          g.model || "Unknown",
+          memory(g.vram_mib),
+          g.driver || "Unknown",
+        ]),
+      )
+    : "<p>No graphics adapters reported.</p>";
+  const adapters = vulkan.devices?.map((d) =>
+    [d.model, d.api_version].filter(Boolean).join(" · "),
+  );
+  const system = facts({
+    System: os === "Darwin" ? "macOS" : os || "Unknown",
+    Processor: cpu.model || "Unknown",
+    "Cores / threads": `${cpu.physical_cores ?? "—"} / ${cpu.logical_cores ?? "—"}`,
+    "RAM available / total": `${ram.available_estimate ? "≈ " : ""}${memory(ram.available_mib)} / ${memory(ram.total_mib)}`,
+    "Vulkan runtime": vulkan.version || "Unknown",
+    "Vulkan devices": adapters?.join(", ") || (vulkan.available === false ? "None detected" : "Unknown"),
+  });
+  const launcher = os === "Windows" ? ".\\cad.cmd" : "./cad";
+  const advice = data.blender
+    ? `To test devices and save the selection, run <code>${launcher} hardware-probe --save</code> in the checkout, then inspect again.`
+    : `Blender was not found. Check the installation with <code>${launcher} doctor --profile render</code>.`;
+  const verified = data.current && data.tests[data.selected]?.ok;
+  const renderer = facts({
+    "Stock Blender": data.blender ? data.version || "Detected" : "Missing",
+    "Cycles device": data.blender ? data.selected || "Unknown" : "Unavailable",
+    "Render check": verified ? "Verified" : "No current verification",
+      ...(data.vulkan_test && {
+        "EEVEE Vulkan": data.vulkan_test.ok
+          ? "Verified on " + data.vulkan_test.model
+          : "Unverified",
+      }),
+    ...(data.current && {
+      "Checked at": data.verified_at || "Unknown",
+      Engines: data.engines.join(", ") || "Unknown",
+    }),
+  });
+  const checks = data.current
+    ? entries(data.tests).map(([backend, result]) => [
+        backend,
+        data.devices[backend]?.join(", ") || "—",
+        result.ok ? "Passed" : result.error || "Failed",
+        result.ok ? result.iteration_ms ?? "—" : "—",
+      ])
+    : [];
+  return `<div class="tiles"><div><h3>This computer</h3>${system}${graphics}</div>
+ <div><h3>Project renders</h3>${renderer}<p>${advice}</p></div></div>
+ ${checks.length ? table(["Cycles backend", "Devices", "Render check", "Iteration (ms)"], checks) : ""}`;
+}
 function fleet() {
   screen.innerHTML =
     title(
@@ -1025,7 +1081,20 @@ function fleet() {
     ) +
     `<section class="panel pad"><h2>Installation reports</h2><p>Use a fresh report on each computer. Imported reports stay in memory until the tab closes.</p>
  <div class="actions"><label class="import">Import reports<input type="file" id="import" accept=".json" multiple></label>${btn("clear", "Clear")}</div>
- <div id="stations"></div></section>`;
+ <div id="stations"></div></section>
+ <section class="panel pad"><div class="row"><h2>Hardware and rendering</h2><div class="grow"></div>
+ ${btn("inspectHardware", "Inspect hardware", "fleet")}</div>
+ <p>Read local hardware and saved Blender checks. These details stay out of installation reports.</p>
+ <div id="hardwareStatus" role="status"></div></section>`;
+  click("#inspectHardware", async () => {
+    const panel = $("#hardwareStatus");
+    panel.textContent = "Reading local hardware…";
+    try {
+      panel.innerHTML = hardwarePanel(await api("hardware-info"));
+    } catch (error) {
+      panel.innerHTML = note(error.message);
+    }
+  });
   const show = async () => {
     if (!$("#stations")) return;
     $("#stations").innerHTML = reports

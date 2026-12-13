@@ -182,7 +182,7 @@ class Momentum(TestCase):
 
     def test_solver_setup_and_timeout(self):
         with (
-            patch.dict(os.environ, CAD_OPENFOAM_BIN="relative"),
+            patch("os.environ", dict(os.environ, CAD_OPENFOAM_BIN="relative")),
             self.assertRaisesRegex(ValueError, "absolute"),
         ):
             foam.executable("icoFoam")

@@ -1,11 +1,19 @@
 ---
 name: workshop-lab
-description: Discover CAD tool releases, run isolated Blender and Baku trials, and report verified visual and timing differences.
+description: Discover hardware and releases, verify stock Blender devices, run isolated candidate trials and report measured differences.
 ---
 
 # Workshop lab
 
 Read [the lab guide](../../../docs/lab.md) and the [tool review skill](../workshop-tool-review/SKILL.md). For a GPU Orb use the [runbook](../../../docs/orb.md). Work in a fresh checkout. Keep logs, downloaded binaries, trial files and credentials local.
+
+## Stock devices
+
+Read the [station guide](../../../docs/hardware.md). Run `cad hardware-info` locally. Verify Blender with `cad hardware-probe` before recommending acceleration. Use `--save` for a requested automatic selection. Check both path tracing reports, Windows discrete GPU counters and CPU reference images. Keep EEVEE Vulkan separate from Cycles. Recheck after a driver or executable change.
+
+Use `cad lab devices --device HIP --repeats 3 --output "../device trial"` with the requested accelerator and an unused external folder. Run serially, then replay with `cad lab devices-report "../device trial" --json`. Check all pairs, both views, recovery, peak memory and flags. Name the four-thread CPU control. Report missing counters and failures. Use only trusted stock Blender with these commands.
+
+## Candidate comparisons
 
 1. Separate discovery from execution. Use public metadata only with explicit network intent. Never execute a fetched installer, load a discovered skill or change a version pin from a search result.
 2. Check the exact renderer build, station isolation and available hardware. Use the synthetic kit with the pinned checksum and release signature. No account credentials or private files in the workers. Keep each MCP session isolated. Never pass an arbitrary script, path or scene to the candidate.

@@ -111,8 +111,10 @@ def device_ok(receipt, device):
             sample = receipt.get("telemetry", {}).get(view + "_render", {})
             if not (
                 sample.get("samples", 0) > 0
-                and sample.get("busy_pct", 0) > 0
-                and sample.get("used_mib", 0) > 0
+                and finite(sample.get("busy_pct"))
+                and sample["busy_pct"] > 0
+                and finite(sample.get("used_mib"))
+                and sample["used_mib"] > 0
             ):
                 return False
             if any("fallback" in str(w).lower() for w in result.get("warnings", [])):
@@ -120,7 +122,7 @@ def device_ok(receipt, device):
     return True
 
 
-def evaluate(receipt, arm, device, expected, frames, seconds):
+def evaluate(receipt, arm, device, expected, frames, seconds, *, stock_log=None):
     require(receipt["engine"] == arm, "Mixed renderer receipts.")
     if arm == "baku":
         require(
@@ -151,6 +153,12 @@ def evaluate(receipt, arm, device, expected, frames, seconds):
         ),
         "view_change": cv2.absdiff(frames["first"], frames["warm"]).mean() > 2,
     }
+    if stock_log is not None:
+        from .stock import device_proof
+
+        require(arm == "blender", "Stock diagnostics require Blender.")
+        checks["backend"] = device_proof(receipt, device, stock_log)
+        checks["recovery"] &= receipt["rejected"] is True
     metrics = {
         k: ms[k]
         for k in ("startup", "first_render", "warm_render", "restore", "inspect")
@@ -198,19 +206,17 @@ def evaluate_trial(root, row, expected, scene, device):
     return evaluate(receipt, arm, device, expected, frames, process["wall_s"]), frames
 
 
-def aggregate(pairs):
+def aggregate(pairs, engines=station.ENGINES):
     valid = [p for p in pairs if p["ok"]]
     values = {}
     if not valid:
         return values
     for metric in METRICS:
-        x, y = (
-            [p[engine]["metrics"][metric] for p in valid] for engine in station.ENGINES
-        )
+        x, y = ([p[engine]["metrics"][metric] for p in valid] for engine in engines)
         require(min(x) > 0, "Missing baseline time or memory.")
         values[metric] = {
-            "blender": round(median(x), 3),
-            "baku": round(median(y), 3),
+            engines[0]: round(median(x), 3),
+            engines[1]: round(median(y), 3),
             "paired_change_pct": round(
                 median((b / a - 1) * 100 for a, b in zip(x, y)), 2
             ),

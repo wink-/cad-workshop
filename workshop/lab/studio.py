@@ -1,6 +1,7 @@
 """One-way stock Blender handoff. The candidate never sees personal geometry."""
 
 import json
+import platform
 from datetime import UTC, datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -9,7 +10,45 @@ from .. import intent
 from ..benchmark import write
 from ..parts.catalog import require
 from ..review import model, records
-from . import fixtures, score, station
+from . import devices, fixtures, hardware, station, stock
+
+
+def render_checked(root, expected, blender_dir):
+    """Use the saved station choice only for the executable that was tested."""
+    sandbox = platform.system() == "Linux"
+    require(
+        not blender_dir or sandbox,
+        "Use cad machine configure --app for native Blender.",
+    )
+    device = "CPU" if blender_dir else hardware.status()["selected"]
+    exe = None if blender_dir else devices.executable()
+    if sandbox:
+        if exe and exe != Path("/usr/bin/blender").resolve():
+            blender_dir = exe.parent
+            require(
+                exe.name == "blender", "Select a self-contained Blender distribution."
+            )
+        station.prepare(root, expected, "CPU", blender_dir)
+    else:
+        stock.prepare(exe, root, expected)
+    output = root / "result"
+    source = records.sha((root / "source.blend").read_bytes())
+    stock.trial(exe, root, output, device, sandbox=sandbox, blender=blender_dir)
+    result, _ = stock.evaluate(
+        output,
+        expected,
+        device,
+        source,
+        stock.digests(output),
+        system=platform.system(),
+    )
+    require(
+        result["ok"],
+        f"Stock Blender {device} failed device or scene validation. "
+        "Check the renderer with cad hardware-probe or configure --renderer CPU.",
+    )
+    result.update(device=device, blend_sha256=source)
+    return result
 
 
 def render(args):
@@ -30,26 +69,11 @@ def render(args):
     with TemporaryDirectory() as tmp:
         root = Path(tmp)
         (root / "live.json").write_text(json.dumps(scene))
-        station.prepare(root, expected, "CPU", args.blender_dir)
         output = root / "result"
-        state = station.trial(root, output, "blender", "CPU", None, args.blender_dir)
-        require(state["exit"] == 0, "Stock Blender failed. " + state.get("error", ""))
-        receipt = intent.read(output / "receipt.json")
-        images = {
-            v: score.image((output / (v + ".png")).read_bytes())
-            for v in ("first", "warm")
-        }
-        result = score.evaluate(
-            receipt, "blender", "CPU", expected, images, state["wall_s"]
-        )
-        require(
-            result["ok"],
-            "The checked scene failed validation. Inspect CAD naming, camera framing and units.",
-        )
+        result = render_checked(root, expected, args.blender_dir)
         result.update(
             source=rec.identity(),
             intent_sha256=intent.digest(spec),
-            blend_sha256=state["source_sha256"],
         )
         require(
             records.read(folder).identity() == rec.identity()
@@ -71,6 +95,7 @@ def render(args):
         )
     return {
         "directory": str(dest),
+        "device": result["device"],
         "checks": result["checks"],
         "components": len(expected),
     }

@@ -2,15 +2,12 @@
 
 import json
 import re
-import resource
 import subprocess
 import sys
 import threading
 import time
 from pathlib import Path
 
-JOB = json.loads(Path("/input/job.json").read_bytes())
-DEVICE = JOB["device"]
 INSPECT = """
 const objects={};
 C.view_layer.update();
@@ -225,6 +222,30 @@ def utilization(stop, data):
             )
 
 
+def sequence(app, data, measure, which, output="/work", inject_failure=False):
+    """One camera edit, save, warm render and recovery in both lab protocols."""
+    data["version"] = app.version
+
+    def call(key, op=None, **params):
+        return measure(key, app.call, op or key, **params)
+
+    call("open")
+    data["first"] = call("first_render", "render", path=output + "/first.png")
+    data["edit"] = call("edit", "camera", name="Detail")
+    call("save")
+    data["warm"] = call("warm_render", "render", path=output + "/warm.png")
+    if which == "baku":
+        call("snapshot")
+    data["changed"] = call("disturb", "camera", name="Hero")
+    if inject_failure:
+        data["rejected"] = call("invalid_camera")
+    call("restore")
+    data["recovered"] = call("recovered", "current")
+    call("reopen")
+    data["scene"] = call("inspect")
+    measure("shutdown", app.close)
+
+
 def run(which):
     timings = {}
     data = {"engine": which, "ms": timings, "peak_rss_kib": 0, "status": "failed"}
@@ -245,24 +266,7 @@ def run(which):
 
     try:
         app = measure("startup", Baku if which == "baku" else Blender)
-        data["version"] = app.version
-
-        def call(key, op=None, **params):
-            return measure(key, app.call, op or key, **params)
-
-        call("open")
-        data["first"] = call("first_render", "render", path="/work/first.png")
-        data["edit"] = call("edit", "camera", name="Detail")
-        call("save")
-        data["warm"] = call("warm_render", "render", path="/work/warm.png")
-        if which == "baku":
-            call("snapshot")
-        data["changed"] = call("disturb", "camera", name="Hero")
-        call("restore")
-        data["recovered"] = call("recovered", "current")
-        call("reopen")
-        data["scene"] = call("inspect")
-        measure("shutdown", app.close)
+        sequence(app, data, measure, which)
         if which == "baku":
             data["cli"] = subprocess.check_output(
                 ["ba", "--version"], text=True
@@ -280,5 +284,9 @@ def run(which):
 
 
 if __name__ == "__main__":
+    import resource
+
+    JOB = json.loads(Path("/input/job.json").read_bytes())
+    DEVICE = JOB["device"]
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
     run(sys.argv[1])

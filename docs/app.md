@@ -43,7 +43,7 @@ The side panel edits simple decimal fields and named wall, door, window, level a
 | Engineering | Revalidate CAD, inspect assumptions, review study settings and run a compatible screening calculation. **Verify latest** checks for changed evidence. Use the [simulation CLI](simulation.md) for optional native solves. A successful file check does not establish physical performance. |
 | Skills | Enable or disable built-in guidance for this browser session. Inspect the actual guide text. Selection changes assistant context only. It grants no extra permissions. |
 | Benchmarks | Download the [challenge pack](benchmarks.md), score agent submissions, review drawings, replay evidence and compare trial results. Save JSON reports before stopping the server. |
-| Fleet | Run a local acceptance check, save its portable JSON, and import reports from other installations. Compare version, Python, dependency lock, engine fingerprint and measured results. Reports are snapshots. Recheck each computer after updates. |
+| Fleet | Use **Inspect hardware** for local CPU, memory, GPU, driver and [verified renderer](hardware.md) details. This read-only action keeps hardware details out of portable reports. Run a local acceptance check, save its portable JSON, and import reports from other installations. Compare version, Python, dependency lock, engine fingerprint and measured results. Recheck each computer after updates. |
 
 The [manufacturing](manufacturing.md), [engineering](simulation.md) and [catalog](catalog-project.md) guides describe the data required for a real project. Verify physical fit, material properties, stock, loading, machine setup and professional requirements independently.
 

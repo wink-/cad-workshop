@@ -21,7 +21,7 @@ class FreeCADTests(TestCase):
         tmp = TemporaryDirectory(prefix="cad tests ")
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
-        self.enterContext(patch.dict(os.environ, {}, clear=False))
+        self.enterContext(patch.object(os, "environ", os.environ.copy()))
         os.environ.pop("CAD_FREECAD", None)
         self.enterContext(patch.object(freecad, "HOME", self.root / "managed"))
 
