@@ -18,6 +18,7 @@ from workshop.review import records
 class PublicSourceTests(TestCase):
     def test_path_policy(self):
         for name in (
+            ".agents/unreviewed",
             "projects/fixture/design.toml",
             ".cad/settings.json",
             "profiles/local/desk.toml",
@@ -31,6 +32,7 @@ class PublicSourceTests(TestCase):
         ):
             self.assertFalse(privacy.path_ok(name), name)
         for name in (
+            ".agents/setup",
             "README.md",
             "projects/README.md",
             "workshop/core.py",
