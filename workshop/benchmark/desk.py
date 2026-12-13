@@ -71,6 +71,13 @@ class Desk:
             return run
         if action == "review":
             return self.add(results.review(run, q["ratings"]))
+        if action == "feedback":
+            from . import feedback
+
+            require(not run["reference"], "Choose a participant submission.")
+            return feedback.request(
+                run["entry"], {k: v.decode() for k, v in suite.contents().items()}
+            )
         if action == "verify":
             return results.replay(run)
         if action in ("html", "blind"):

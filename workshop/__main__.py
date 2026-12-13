@@ -21,6 +21,7 @@ from . import (
     desk,
     fleet,
     handoff,
+    intent,
     layout,
     machine,
     manufacturing,
@@ -29,12 +30,13 @@ from . import (
     simulation,
     sync,
     variants,
+    vet,
     workspace,
 )
 from .architecture import exchange as architectural_exchange
 from .parts import cli
 from .review import cli as review
-from .review import server
+from .review import records, server
 from .wood import FAMILIES, templates
 
 
@@ -59,6 +61,8 @@ def main():
     addons = {
         "app": app,
         "benchmark": benchmark,
+        "intent": intent,
+        "vet": vet,
         "catalog": catalog,
         "manufacture": manufacturing,
         "verify-manufacturing": manufacturing,
@@ -253,6 +257,10 @@ def main():
         )
     elif args.command in ("build", "validate", "print", "measure", "calibrate"):
         folder = core.project(args.name)
+        if args.command in ("validate", "print"):
+            spec = intent.current(folder)
+            if spec is not None:
+                intent.enforce(records.read(folder), spec)
         kind = core.read_toml(folder / "design.toml").get("kind")
         if kind == "architecture":
             engine = core.workflow(kind)

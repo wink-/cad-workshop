@@ -19,6 +19,8 @@ def register(sub):
         "pack": "write the shared task ZIP and editable JSON template",
         "reference": "run the built-in known-good CAD control",
         "run": "score a completed submission",
+        "feedback": "check the submitted design against the public brief before scoring",
+        "revise": "check a corrected submission and retain previously passing tasks",
         "review": "attach visual ratings to a report",
         "verify": "rebuild and compare the original evidence",
         "compare": "compare two or more reports, baseline first",
@@ -29,7 +31,11 @@ def register(sub):
             parser.add_argument(
                 "inputs",
                 type=Path,
-                nargs="+" if action == "compare" else 2 if action == "review" else 1,
+                nargs="+"
+                if action == "compare"
+                else 2
+                if action in ("review", "revise")
+                else 1,
             )
         if action != "verify":
             parser.add_argument("--output", type=Path, help="new output directory")
@@ -93,6 +99,28 @@ def run(args):
             "protocol": results.protocol(),
             "tasks": list(suite.TASKS),
         }
+    elif action == "revise":
+        from . import feedback
+
+        first, proposal = [read(p, results.LIMIT) for p in args.inputs]
+        results.validate(first)
+        results.validate(proposal)
+        entry, data = feedback.revise(
+            first, proposal, {k: v.decode() for k, v in suite.contents().items()}
+        )
+        results.validate(entry)
+        files = {"submission.json": entry, "review.json": data}
+        status = int(not data["ok"])
+    elif action == "feedback":
+        from . import feedback
+
+        entry = read(args.inputs[0], results.LIMIT)
+        results.validate(entry)
+        data = feedback.request(
+            entry, {k: v.decode() for k, v in suite.contents().items()}
+        )
+        files = {"feedback.json": data}
+        status = int(not data["ok"])
     elif action == "verify":
         data = results.replay(read(args.inputs[0], results.REPORT_LIMIT))
         print(json.dumps(data, indent=2))
@@ -139,5 +167,16 @@ def run(args):
             )
         if action == "compare":
             print("Regressions detected" if data["regressions"] else "No lost checks")
-        print(dest / ("challenges.zip" if action == "pack" else "index.html"))
+        if action == "feedback":
+            for k, case in data["cases"].items():
+                for msg in case["corrections"]:
+                    print(k, msg)
+        print(
+            dest
+            / {
+                "pack": "challenges.zip",
+                "feedback": "feedback.json",
+                "revise": "review.json",
+            }.get(action, "index.html")
+        )
     return status

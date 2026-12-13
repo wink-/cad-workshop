@@ -17,6 +17,11 @@ Read [the application guide](docs/app.md) before using or changing the local UI.
 
 For an evaluation use the [benchmark skill](.agents/skills/workshop-benchmarks/SKILL.md) and [protocol](docs/benchmarks.md). Run the common challenges in isolation, keep the reference separate from participant results and compare the evidence to the previous baseline. Preserve trial records outside Git. When taking a benchmark, work from the supplied brief and avoid evaluator code, controls and other participants' submissions.
 
+## Requirements and new tools
+
+- Use the [intent skill](.agents/skills/workshop-intent/SKILL.md) for measured requirements and corrections. Check for intent.json, preserve the approved brief, use only authorized parameters and recheck the saved design. Never relax a target to pass a check.
+- Use the [tool review skill](.agents/skills/workshop-tool-review/SKILL.md) for a proposed tool, model, skill, MCP integration or upgrade. Use only synthetic trials, retain failures and require independent review before changing defaults. A checksum or passing trial alone does not establish trust.
+
 ## Design workflow
 
 1. Identify measured dimensions, fixed constraints and intended deliverables. Record assumptions explicitly. Ask about missing information that materially changes fit, safe use or cost. Keep moving on independent work.

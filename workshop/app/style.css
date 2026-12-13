@@ -994,3 +994,47 @@ dialog .primary {
 #benchmarkDiff summary {
   overflow-wrap: anywhere;
 }
+
+#intent {
+  margin: 12px 0;
+  overflow-wrap: anywhere;
+}
+.intentRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(70px, 25%) auto;
+  gap: 6px;
+  align-items: center;
+  margin-bottom: 10px;
+}
+.intentRow select,
+.intentRow input {
+  min-width: 0;
+  margin: 0;
+}
+.requirement .scroll {
+  max-height: 215px;
+  overflow: auto;
+}
+#feedback td,
+.requirement td {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+#feedback .scroll {
+  margin: 14px 0;
+}
+.allowed {
+  max-height: 44vh;
+  overflow: auto;
+  margin: 14px 0;
+}
+.allowed label {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  overflow-wrap: anywhere;
+}
+.allowed input {
+  width: auto;
+  margin: 0;
+}

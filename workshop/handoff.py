@@ -14,7 +14,7 @@ from tempfile import TemporaryDirectory
 from zipfile import ZIP_DEFLATED, ZIP_STORED, BadZipFile, ZipFile
 from zlib import error as ZlibError
 
-from . import apps, core, fleet
+from . import apps, core, fleet, intent
 from .parts.catalog import require
 from .review import records
 
@@ -148,10 +148,12 @@ def verify(path, expected=None):
 
 
 def release(folder):
+    spec = intent.current(folder)
     before = records.read(folder)
     workflow = core.workflow(before.kind)
     checked = workflow.validate(folder)[0]
     require(checked == before.directory, "Latest build changed during validation")
+    intent.enforce(before, spec)
     review = records.describe(before)
     m = dict(
         schema=1,
@@ -164,6 +166,8 @@ def release(folder):
         scope="Core design and checked exports only. Review physical fit, materials, fabrication, structure and site requirements separately.",
         sha256={**before.report["sha256"], "checks.json": before.digest},
     )
+    if spec is not None:
+        m["intent_sha256"] = intent.digest(spec)
     output = folder / "releases"
     output.mkdir(exist_ok=True)
     records.regular(output, True)
@@ -182,7 +186,8 @@ def release(folder):
                 archive.write(records.regular(checked / key), key)
         result = verify(stage)
         require(
-            records.read(folder).identity() == before.identity(),
+            records.read(folder).identity() == before.identity()
+            and intent.digest(intent.current(folder)) == intent.digest(spec),
             "Revision changed during packaging",
         )
         # Reserve the final name exclusively, even when two releases race.

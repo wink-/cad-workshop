@@ -11,6 +11,20 @@ Start `./cad app --demo --open` on Linux or macOS, or `.\cad.cmd app --demo --op
 3. Inspect failed measurements, tolerances and drawings. Use **Anonymous sheets** to collect an independent visual review. Enter six ratings and select **Create scored copy**. The reviewer should avoid identifiers in captions.
 4. Choose a baseline and compare results. Export **Save JSON**, **HTML report** and **Save comparison** before stopping the app. The running server holds up to 24 reports in memory across its tabs. Clearing them affects all tabs. Keep downloaded reports private.
 
+## Check one revision
+
+Decide before a trial whether feedback is allowed. Keep the original submission and score it separately. In the app use **Check brief** on a participant entry. On the command line run the following steps, supplying one new submission after inspecting feedback.json.
+
+```sh
+./cad benchmark feedback first.json --output out/brief-review
+./cad benchmark revise first.json proposal.json --output out/revision
+./cad benchmark run out/revision/submission.json --output out/rechecked
+```
+
+Feedback compares the generated work with the public brief. It supplies measurements and unmet requirements without calling the reference scorer. Keep the same suite, agent and model, give the proposal a distinct trial ID and include cumulative time and cost when known. Use a distinct skill label to describe any assistance. Record every attempt.
+
+Inspect each decision in review.json. Only passing replacements of previously failed tasks are accepted. Passing originals stay fixed. Unresolved tasks keep the original answers for diagnostic scoring. Feedback and revision exit 1 when problems remain. Score the resulting file independently and compare it with the original. Report solver assistance, human-translated requirements and model-only changes separately. Use [tool review](tool-review.md) for repeatability and adoption decisions.
+
 ## Reproduce from the terminal
 
 Use `.\cad.cmd` in place of `./cad` on Windows. The following paths are examples. Omit `--output` to create a fresh timestamped folder under `out/benchmarks`. Explicit output directories must be unused. All commands support `--json`.

@@ -1,11 +1,11 @@
 """Explicit, per-project Git transfers. Workshop remotes and existing repos stay separate."""
 
 import json
-from pathlib import Path
 import re
 import subprocess
-from tempfile import TemporaryDirectory
 import tomllib
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from . import core
 
@@ -112,7 +112,7 @@ def linked(path):
 
 
 def portable(path):
-    if path in BASE:
+    if path in BASE or path == "intent.json":
         return True
     parts = path.split("/")
     return (

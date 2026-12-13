@@ -10,7 +10,7 @@ from zipfile import ZIP_DEFLATED, BadZipFile, ZipFile
 from . import core
 from .sync import BASE, design, linked, require
 
-TOP = BASE | {"AGENTS.md"}
+TOP = BASE | {"AGENTS.md", "intent.json"}
 
 
 def register(sub):

@@ -2,6 +2,12 @@
 
 The application runs the same Python engine as the command line. A current desktop browser is the only additional requirement. Installation uses the existing pinned environment. No web build step, cloud account or model is required.
 
+## Try a measured correction
+
+Follow the [mounting plate walkthrough](intent.md) in demo mode. **Record requirements** creates a separate brief for a project. **Find correction** lets you choose which dimensions may change. Check the preview, then explicitly save. If the proposal misses a requirement, review the brief and permitted variables. The saved master stays unchanged.
+
+In **Benchmarks**, load a participant submission and choose **Check brief** to see measured discrepancies. Use the [command line](benchmarks.md#check-one-revision) to compare the original and revised submissions. New tools can be evaluated separately with [cad vet](tool-review.md).
+
 ## Open a workshop
 
 Run one command in the [installed checkout](../README.md#install-manually-on-a-new-computer).

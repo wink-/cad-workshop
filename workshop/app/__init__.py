@@ -138,6 +138,30 @@ class Session:
             return p.compare(folder, q)
         rec = records.read(folder)
         require(q.get("digest") == rec.digest, "Refresh this project first.")
+        if op in ("intent-list", "intent-create", "intent-propose"):
+            from .. import intent
+
+            intent.checked(rec)
+            if op == "intent-list":
+                return intent.measure(rec)
+            if op == "intent-propose":
+                variables = q.get("variables")
+                require(
+                    isinstance(variables, list)
+                    and all(isinstance(v, str) for v in variables),
+                    "Select the dimensions that may change.",
+                )
+                spec = intent.current(folder)
+                require(spec is not None, "Record requirements first.")
+                return intent.propose(folder, rec, spec, variables)
+            targets = q.get("targets")
+            require(
+                isinstance(targets, dict) and 1 <= len(targets) <= 512,
+                "Select requirements.",
+            )
+            p.guard(folder, q)
+            intent.create(rec, targets, [])
+            return p.describe(folder)
         if op == "mesh":
             return {"mesh": p.mesh(rec, q.get("framing") is True)}
         if op == "file":
@@ -154,6 +178,10 @@ class Session:
                 dest == rec.directory and report == rec.report,
                 "Build changed during validation.",
             )
+            from .. import intent
+
+            intent.enforce(rec, intent.current(folder))
+            p.guard(folder, q)
             return {"revision": dest.name, "checks": report.get("checks", {})}
         if op == "cut":
             return services.cut(folder)

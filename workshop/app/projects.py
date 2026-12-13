@@ -8,7 +8,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from .. import core
+from .. import core, intent
 from ..parts.catalog import require
 from ..review import delta, model, records
 from . import dimensions
@@ -64,8 +64,14 @@ def describe(folder):
         try:
             rec = records.read(folder)
             review = records.describe(rec)
+            spec = intent.current(folder)
+            assessment = intent.evaluate(rec, spec) if spec is not None else None
             info.update(
-                status="Review" if review["findings"] else "Current",
+                intent=assessment,
+                intent_sha=intent.digest(spec),
+                status="Review"
+                if review["findings"] or (assessment and not assessment["ok"])
+                else "Current",
                 files=list(rec.report["sha256"]),
                 metrics=review["metrics"],
                 findings=review["findings"],
@@ -103,6 +109,10 @@ def projects(root):
 
 
 def guard(folder, request):
+    require(
+        request.get("intent_sha") == intent.digest(intent.current(folder)),
+        "Requirements changed. Refresh the project.",
+    )
     versions = history(folder)
     raw = records.regular(folder / "design.toml").read_bytes()
     require(
@@ -179,9 +189,15 @@ def candidate(folder, request, config):
 
 def edit(folder, request, config):
     with candidate(folder, request, config) as rec:
+        spec = intent.current(folder)
+        assessment = None
+        if spec is not None:
+            intent.checked(rec)
+            assessment = intent.evaluate(rec, spec)
         if request["op"] == "preview":
             info = records.describe(rec)
             return {
+                "intent": assessment,
                 "metrics": info["metrics"],
                 "findings": info["findings"],
                 "mesh": mesh(rec),
@@ -193,7 +209,13 @@ def edit(folder, request, config):
                 request.get("preview") == rec.identity()["source_sha256"],
                 "Preview these exact changes before saving.",
             )
-        core.workflow(rec.kind).validate(rec.folder)
+        if assessment is not None:
+            require(
+                assessment["ok"],
+                "Correction required. " + " ".join(assessment["corrections"][:4]),
+            )
+        else:
+            core.workflow(rec.kind).validate(rec.folder)
         dest = folder / "out" / rec.directory.name
         source = folder / "design.toml"
         shutil.copymode(source, rec.folder / "design.toml")

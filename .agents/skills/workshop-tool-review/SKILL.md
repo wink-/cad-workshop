@@ -1,0 +1,13 @@
+---
+name: workshop-tool-review
+description: Qualify a proposed CAD tool, model, skill, MCP integration or version using disposable fixtures and recorded evidence before any adoption.
+---
+
+# Evaluate a tool
+
+Read [the tool guide](../../../docs/tool-review.md). Agree on the capability and baseline first. Do not install, execute, trust or connect a candidate on the strength of a recommendation or checksum.
+
+1. Identify the exact package, version, publisher, license, recurring costs, updates, permissions, data retention and rollback method. Dismiss a claimed signature unless independently verified. Use `cad vet init` on a local artifact to create a fresh kit.
+2. Keep the current environment unchanged. Only use authorized, isolated test stations and synthetic inputs. Do not expose account sessions, MCP secrets, private projects or machine controls. An unknown tool may require a separate security assessment.
+3. Record separate attempts from clean sessions. Collect the required measurements or raw challenge submissions, including failures. Complete the reviewer card with supporting evidence and leave unknowns pending.
+4. Run `cad vet check` and retain decision.json and the HTML report. Investigate missed checks and regressions. A technical pass never authorizes installation. Escalate proposed changes to a maintainer for review, pilot and rollback testing. Requalify on changes to the artifact, privileges, workflow, or station and before expiry.

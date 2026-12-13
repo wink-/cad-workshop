@@ -93,6 +93,7 @@ const scope = (p) => ({
   sha: p.sha,
   revision: p.revision,
   digest: p.digest,
+  intent_sha: p.intent_sha,
 });
 const size = (p) => {
   const m = p.metrics || {},
@@ -436,6 +437,70 @@ function bindExports(p) {
 function viewTools() {
   return `<div class="tools">${["Iso", "Top", "Front", "Right", "Edges"].map((k) => btn(k.toLowerCase(), k)).join("")}${tiny("out", "Zoom out", "minus")}${tiny("in", "Zoom in", "plus")}</div>`;
 }
+function requirementPanel(report) {
+  if (!report) return btn("addIntent", "Record requirements", "plus");
+  const count = report.checks.filter((c) => c.passed).length;
+  return `<details class="requirement" ${report.ok ? "" : "open"}><summary>${count} / ${report.checks.length} requirements met</summary>
+  ${report.ok ? "" : warnings(report.corrections)}
+  ${table(
+    ["Field", "Observed", "Required"],
+    report.checks.map((c) => [c.field, c.observed, c.expected]),
+  )}
+  <p>To revise the brief, edit intent.json in this project and refresh.</p></details>`;
+}
+
+async function recordRequirements(p, ticket) {
+  const values = await api("intent-list", {}, p);
+  if (ticket !== generation || dirty) return;
+  const names = Object.keys(values).sort(
+    (a, b) =>
+      Number(!a.startsWith("step.")) - Number(!b.startsWith("step.")) ||
+      a.localeCompare(b),
+  );
+  dialog.innerHTML = `<div class="row"><h2>Record requirements</h2><div class="grow"></div>${tiny("cancel", "Close", "close")}</div>
+    <p>Enter the values from the brief. Keep the current value to lock it. Source dimensions use the design units. STEP lengths are in millimeters.</p>
+    <div id="targets"></div>
+    ${btn("another", "Add requirement", "plus")}
+    <p>Creates intent.json in this project. Saves and design releases must meet all recorded requirements.</p>
+    <div id="dialogError" role="status"></div>
+    ${btn("writeIntent", "Record requirements", "check", "primary")}`;
+  function row() {
+    const el = document.createElement("div");
+    el.className = "intentRow";
+    el.innerHTML = `<select aria-label="Measurement">${names.map((k) => `<option value="${esc(k)}">${esc(k)}</option>`).join("")}</select>
+    <input type="number" step="any" aria-label="Required value" required><button type="button" aria-label="Remove requirement">${icon("close")}</button>`;
+    const select = el.querySelector("select"),
+      input = el.querySelector("input");
+    const used = all("#targets select").map((x) => x.value);
+    select.value = names.find((n) => !used.includes(n)) || names[0];
+    select.onchange = () => {
+      input.value = values[select.value];
+    };
+    select.onchange();
+    el.querySelector("button").onclick = () => el.remove();
+    $("#targets").append(el);
+  }
+  row();
+  click("#cancel", () => dialog.close());
+  click("#another", row);
+  click("#writeIntent", async () => {
+    const targets = Object.create(null);
+    for (const el of all("#targets .intentRow")) {
+      const k = el.querySelector("select").value,
+        v = el.querySelector("input").valueAsNumber;
+      if (!Number.isFinite(v) || k in targets)
+        throw Error("Choose distinct measurements and enter numbers.");
+      targets[k] = v;
+    }
+    if (!Object.keys(targets).length) throw Error("Add a requirement.");
+    await api("intent-create", { targets }, p);
+    dialog.close();
+    await refresh(p.name, "design", true);
+    toast("Requirements recorded.");
+  });
+  dialog.showModal();
+}
+
 async function design(p, ticket) {
   const fields = entries(p.parameters),
     plan = p.kind === "plan";
@@ -468,10 +533,13 @@ async function design(p, ticket) {
      )
      .join("") || "<p>No simple numeric fields in this design.</p>"
  }</div>
+ <div id="intent">${requirementPanel(p.intent)}</div>
+ ${p.intent && !p.intent.ok && fields.length ? btn("suggest", "Find correction", "search") : ""}
  <div id="preview" role="status">Edit a dimension to preview it.</div><div id="findings">${warnings(p.findings)}</div>
  <div class="actions">${btn("revert", "Reset")}${btn("save", "Save revision", null, "primary")}</div>
  <details><summary>Measurements</summary><div id="facts">${facts(p.metrics)}</div></details>
  ${details("Design assumptions", p.assumptions)}</section></div>`;
+  if (!p.intent) click("#addIntent", () => recordRequirements(p, ticket));
   click("#files", () => {
     dialog.innerHTML = `<div class="row"><h2>Saved exports</h2><div class="grow"></div>${tiny("cancel", "Close", "close")}</div>${downloads(p)}`;
     bindExports(p);
@@ -526,6 +594,9 @@ async function design(p, ticket) {
     $("#save").disabled = true;
     $("#revert").disabled = !dirty;
     $("#validate").disabled = dirty;
+    if ($("#suggest")) $("#suggest").disabled = dirty;
+    if (p.intent) $("#intent").innerHTML = requirementPanel(p.intent);
+    else $("#addIntent").disabled = dirty;
     $("#files").disabled = dirty;
     if ($("#frame")) {
       $("#frame").disabled = dirty;
@@ -552,8 +623,13 @@ async function design(p, ticket) {
         $("#facts").innerHTML = facts(r.metrics);
         $("#size").innerHTML = "Preview · " + size(r);
         $("#findings").innerHTML = warnings(r.findings);
-        $("#preview").textContent = "Preview ready · Unsaved";
-        $("#save").disabled = false;
+        if (r.intent) $("#intent").innerHTML = requirementPanel(r.intent);
+        const blocked = r.intent && !r.intent.ok;
+        $("#preview").textContent = blocked
+          ? "Correction required · Unsaved"
+          : "Preview ready · Unsaved";
+        $("#preview").className = blocked ? "problem" : "";
+        $("#save").disabled = !!blocked;
       } catch (e) {
         if (ticket === generation && seq === n) {
           $("#preview").textContent = e.message;
@@ -566,6 +642,32 @@ async function design(p, ticket) {
       }
     }, 480);
   }
+  click("#suggest", () => {
+    dialog.innerHTML = `<div class="row"><h2>Find a correction</h2><div class="grow"></div>${tiny("cancel", "Close", "close")}</div>
+      <p>Select up to eight continuous dimensions the solver may change. Workshop rebuilds temporary designs and checks every requirement. This can take several minutes.</p>
+      <div class="allowed">${fields.map(([k, v]) => `<label><input type="checkbox" value="${esc(k)}">${esc(k)} · ${fmt(v)}</label>`).join("")}</div>
+      <div id="dialogError" role="status"></div>${btn("solve", "Calculate preview", "check", "primary")}`;
+    click("#cancel", () => dialog.close());
+    click("#solve", async () => {
+      const variables = all(".allowed input:checked").map((e) => e.value);
+      if (!variables.length || variables.length > 8)
+        throw Error("Choose one to eight dimensions.");
+      $("#dialogError").textContent = "Rebuilding and measuring candidates…";
+      const r = await api("intent-propose", { variables }, p);
+      if (!dialog.open || ticket !== generation || dirty) return;
+      if (!r.ok)
+        throw Error(
+          "No verified correction with these inputs. " +
+            r.review.corrections[0],
+        );
+      for (const input of inputs)
+        if (Object.hasOwn(r.changes, input.dataset.key))
+          input.value = r.changes[input.dataset.key];
+      dialog.close();
+      change();
+    });
+    dialog.showModal();
+  });
   inputs.forEach((i) => (i.oninput = change));
   click("#revert", () => {
     for (const el of inputs) el.value = p.parameters[el.dataset.key];
@@ -1087,7 +1189,32 @@ async function benchmarks(ticket) {
    ],
  )}
  <p>Reported seconds · ${fmt(meta.seconds ?? "—")} &nbsp; USD · ${fmt(meta.cost_usd ?? "—")} &nbsp; Engine evaluation · ${fmt(run.evaluation_seconds)} s</p>
- <p id="verification" role="status"></p>`;
+ <p id="verification" role="status"></p>
+ ${run.reference ? "" : btn("preflight", "Check brief", "check")}<div id="feedback" role="status"></div>`;
+  if (!run.reference)
+    click("#preflight", async () => {
+      const node = $("#feedback");
+      node.textContent = "Rebuilding the design and checking the brief…";
+      const feedback = await get("feedback");
+      const rows = entries(feedback.cases).flatMap(([key, c]) =>
+        c.corrections.map((text) => [key, text]),
+      );
+      node.innerHTML = rows.length
+        ? table(["Task", "Correction requested"], rows)
+        : "<p>All recorded requirements passed.</p>";
+      node.insertAdjacentHTML(
+        "beforeend",
+        btn("downloadCorrections", "Save review", "download"),
+      );
+      click("#downloadCorrections", () =>
+        download(
+          "feedback.json",
+          new Blob([JSON.stringify(feedback, null, 2)], {
+            type: "application/json",
+          }),
+        ),
+      );
+    });
   $("#runSelect").onchange = task((e) => {
     selectedRun = e.target.value;
     return go("benchmarks");
