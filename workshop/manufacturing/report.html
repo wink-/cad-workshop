@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' data:; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'">
+<title>{{TITLE}} · CAD Workshop</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f1f4f6;color:#172d44;font:15px/1.48 system-ui,sans-serif}
+a{color:#195d88;text-underline-offset:3px;text-decoration:none}a:hover{text-decoration:underline}button{font:inherit;cursor:pointer;color:inherit}
+aside,header{background:#12263a;color:#fff}aside{width:242px;position:fixed;inset:0 auto 0 0;overflow:auto;padding:30px 16px;display:flex;flex-direction:column}
+header{display:flex;gap:11px;align-items:center;padding:0 8px;font-size:19px;letter-spacing:-.02em;font-weight:680}
+.single header{padding:16px 4%}small,.menu-label{display:block;font:650 12px/1.55 ui-monospace,monospace;letter-spacing:.09em;text-transform:uppercase;color:#446481}
+header small{color:#afc5d8;letter-spacing:.13em;font-size:11px}.menu-label{color:#8ca9be;margin:54px 12px 15px}
+nav a{display:flex;gap:12px;align-items:center;padding:13px 12px;margin-bottom:6px;color:#d7e4ef;font-size:14px;font-weight:540;border-radius:7px;white-space:nowrap}
+nav svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.65;stroke-linejoin:round;stroke-linecap:round}
+nav a:hover{background:#233e56;text-decoration:none}nav a[aria-current]{background:#314b61;color:#fff}nav a[aria-current] svg{color:#ffd271}
+.note{margin:auto 10px 0;border-top:1px solid #365169;padding-top:20px;color:#adc4d6;font-size:13px}
+.library main{margin-left:242px}main{padding:36px clamp(16px,3.2vw,56px)}article{max-width:1320px;margin:auto}
+.heading,.bar{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px}
+.heading{margin-bottom:26px}h1,h2,h3{margin:0;line-height:1.2}h1{font-size:clamp(28px,3.1vw,44px);letter-spacing:-.035em;margin-top:5px;font-weight:680}h2{font-size:17px;letter-spacing:-.015em}h3{font-size:16px}
+.actions{display:flex;flex-wrap:wrap;gap:10px}.actions a:not([download]){background:#24445e;color:#fff}.action{background:#f6c352;color:#16293e;font-size:14px;font-weight:700;border-radius:6px;padding:12px 18px}.action:hover{background:#ffd77e;text-decoration:none}
+.layout{display:grid;grid-template-columns:minmax(0,1.85fr) minmax(305px,1fr);gap:18px}
+section{background:#fff;min-width:0;border:1px solid #d2dde5;border-radius:10px;overflow:hidden}
+.bar{border-bottom:1px solid #e0e6ec;padding:16px 20px;font-size:13px;font-weight:600;min-height:62px}
+.drawing{display:flex;flex-direction:column}.drawing>a{cursor:zoom-in;display:grid;place-items:center;flex:1;padding:12px}
+img{display:block;width:100%;height:auto;object-fit:contain;max-height:475px}
+.badge{font-size:12px;font-weight:600;color:#146250;background:#e5f5ee;border-radius:5px;padding:4px 9px}
+dl{margin:0;padding:6px 20px 14px;max-height:460px;overflow:auto}dl div{display:flex;align-items:baseline;justify-content:space-between;gap:12px;padding:12px 0;border-bottom:1px solid #e1e7ec}
+dl div:last-child{border-bottom:0}dt{font-size:14px;color:#425a6f;overflow-wrap:anywhere}dd{white-space:nowrap;margin:0;text-align:right;font:600 15px ui-monospace,monospace}
+dl div:first-child dd{color:#12628c;font-size:20px}
+.warn{margin-top:18px;padding:16px 20px;background:#fff7e4;border:1px solid #ead39f;border-radius:9px;color:#6e440e;font-size:14px}
+ul{margin:8px 0 0;padding-left:20px}li+li{margin-top:6px}
+.info{margin-top:18px}.tabs{display:none}.tabs button{background:transparent;border:none;padding:16px 8px;border-bottom:3px solid transparent;font-size:14px;font-weight:620;white-space:nowrap;color:#4c6377}
+.tabs button[aria-pressed=true]{color:#144a73;border-color:#196b9d}.js .tabs{display:flex;gap:16px;overflow:auto;padding:0 16px;border-bottom:1px solid #d2dde5}.js .pane>h3{display:none}
+.pane{padding:20px 24px;overflow-wrap:anywhere}.cols{display:grid;grid-template-columns:1fr 1fr;gap:30px}
+.files{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(256px,100%),1fr));gap:6px 18px}
+.files a{display:flex;align-items:center;gap:10px;padding:9px 8px;background:#f5f8fa;border-radius:5px;font-size:14px}
+.files b{font:650 11px monospace;letter-spacing:.03em;color:#38617b;min-width:36px}.files span{margin-right:auto}
+pre{margin:0;font:14px/1.6 ui-monospace,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
+footer{font-size:12px;color:#587085;padding:20px 0 6px;overflow-wrap:anywhere}footer p{font-size:14px;margin:0 0 6px;color:#43596d}
+dialog{width:96vw;max-width:1800px;border:0;border-radius:9px;padding:0}dialog::backdrop{background:#071728ca}
+dialog img{max-height:none}dialog .sheet{max-height:80vh;overflow:auto}dialog button{background:#e8eff4;border:0;padding:7px 13px;border-radius:5px}
+@media(max-width:1110px){aside{position:static;width:100%;padding:16px 16px 0}.menu-label,.note{display:none}nav{display:flex;gap:8px;overflow:auto;margin-top:16px}nav a{padding:11px}.library main{margin:0}main{padding-top:24px}}
+@media(max-width:775px){.layout,.cols{grid-template-columns:100%}.heading{margin-bottom:18px}.pane{padding:16px}.bar{padding:12px 16px}.files{grid-template-columns:100%}dl{max-height:none}.js .tabs{gap:6px;padding:0 8px}}
+@media print{aside,header,.action,.tabs,.bar .zoom{display:none!important}.library main,main{margin:0;padding:0}dl{max-height:none}.js .pane[hidden],.js .pane>h3{display:block}section,.warn{break-inside:avoid}body{background:white}}
+</style></head>
+<body class="{{MODE}}">
+{{CHROME}}
+<main>{{BODY}}</main>
+<dialog><div class="bar"><button id="scale">Zoom 2×</button><button id="dismiss">Close ×</button></div><div class="sheet"><img alt="Enlarged geometry"></div></dialog>
+<script>
+const q=(selector,root=document)=>[...root.querySelectorAll(selector)];
+const nav=q('nav a'), pages=q('article'), modal=document.querySelector('dialog'), view=modal.querySelector('img');
+function show(){
+  const active=pages.find(p=>'#'+p.id===location.hash)||pages[0];
+  pages.forEach(p=>p.hidden=p!==active);
+  nav.forEach(a=>{if(a.dataset.route===active.id){a.setAttribute('aria-current','page');a.scrollIntoView({block:'nearest',inline:'nearest'});}else a.removeAttribute('aria-current')});
+  window.scrollTo(0,0);
+}
+pages.forEach(p=>{
+  const tabs=q('[data-tab]',p), panes=q('[data-pane]',p);
+  function select(i){tabs.forEach((b,j)=>b.setAttribute('aria-pressed',String(i===j)));panes.forEach((el,j)=>el.hidden=i!==j)}
+  tabs.forEach((b,i)=>b.onclick=()=>select(i)); select(0);
+});
+document.body.classList.add('js');
+show(); window.addEventListener('hashchange',show);
+const scale=document.getElementById('scale');
+const zoom=large=>{view.style.width=large?'200%':'100%';scale.textContent=large?'Fit width':'Zoom 2×'};
+q('.zoom').forEach(a=>a.onclick=e=>{if(!modal.showModal)return;e.preventDefault();view.src=a.closest('section').querySelector('img').src;zoom(false);modal.showModal()});
+document.getElementById('dismiss').onclick=()=>modal.close();
+scale.onclick=()=>zoom(view.style.width!=='200%');
+</script></body></html>

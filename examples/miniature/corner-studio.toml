@@ -1,0 +1,26 @@
+name = "corner-studio"
+kind = "plan"
+units = "mm"
+title = "Corner studio"
+revision = "01"
+paper = "a3"
+scale = 50
+
+# Wall centerlines, in millimeters. The outside envelope is 6000 by 4500.
+walls = [
+  { id = "south", start = [60, 60], end = [5940, 60], thickness = 120 },
+  { id = "east", start = [5940, 60], end = [5940, 2640], thickness = 120 },
+  { id = "recess", start = [5940, 2640], end = [3540, 2640], thickness = 120 },
+  { id = "return", start = [3540, 2640], end = [3540, 4440], thickness = 120 },
+  { id = "north", start = [3540, 4440], end = [60, 4440], thickness = 120 },
+  { id = "west", start = [60, 4440], end = [60, 60], thickness = 120 },
+]
+
+doors = [
+  { id = "D1", wall = "south", offset = 540, width = 900, height = 2050, hinge = "start", swing = "left" },
+]
+windows = [
+  { id = "W1", wall = "north", offset = 1140, width = 1200, height = 1200, sill = 900 },
+  { id = "W2", wall = "east", offset = 690, width = 1200, height = 1200, sill = 900 },
+]
+rooms = [{ name = "Studio", at = [1800, 2250] }]

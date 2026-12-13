@@ -1,0 +1,190 @@
+"""Pre-publication checks on Git objects, not just the current working tree."""
+
+import argparse
+import re
+import subprocess
+import sys
+from pathlib import PurePosixPath
+
+ROOT_FILES = {
+    ".gitattributes",
+    ".gitignore",
+    ".python-version",
+    "AGENTS.md",
+    "README.md",
+    "SECURITY.md",
+    "LICENSE",
+    "CONTRIBUTING.md",
+    "cad",
+    "cad.cmd",
+    "pyproject.toml",
+    "uv.lock",
+}
+ALLOWED = {
+    ".agents": {".md"},
+    ".github": {".yml", ".md"},
+    "docs": {".md"},
+    "examples": {".py", ".md", ".toml"},
+    "integrations": {".py", ".md"},
+    "library": {".csv", ".md", ".toml"},
+    "setup": {".py", ".ps1", ".sh", ".json", ".csv", ".toml"},
+    "templates": {".md", ".toml"},
+    "tests": {".py"},
+    "workshop": {".py", ".css", ".html"},
+}
+FIXED = {
+    "projects/README.md",
+    "profiles/README.md",
+    "profiles/print/generic-pla.toml",
+    ".githooks/pre-commit",
+    ".githooks/pre-push",
+    ".githooks/commit-msg",
+}
+BLOCKED = {
+    ".cad",
+    ".git",
+    "backups",
+    "personal",
+    "private",
+    "references",
+    "out",
+    "local",
+    "node_modules",
+}
+EMAIL = re.compile(r"[a-z0-9.+_%-]+@[a-z0-9.-]+\.[a-z]{2,}", re.IGNORECASE)
+RELAY = re.compile(
+    r"(?:[a-z0-9+._\[\]-]+@users\.noreply\.github\.com|noreply@github\.com)", re.IGNORECASE
+)
+HOME = re.compile(
+    r"(?:[A-Z]:[\\/]+Users[\\/]+|/(?:Users|home|workspace)/)[\w.-]+", re.IGNORECASE
+)
+KEY = re.compile(
+    r"-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----|\b(?:gh[pousr]_|github_pat_|sk-proj-)[\w-]{16,}|\bAKIA[A-Z0-9]{16}\b"
+)
+LIMIT = 3_000_000
+
+
+def git(*args):
+    return subprocess.check_output(["git", *args])
+
+
+def path_ok(path):
+    p = PurePosixPath(path)
+    return (
+        path in ROOT_FILES
+        or path in FIXED
+        or (
+            len(p.parts) > 1
+            and p.suffix in ALLOWED.get(p.parts[0], ())
+            and not any(
+                part.lower() in BLOCKED or part.startswith(".env") for part in p.parts
+            )
+        )
+    )
+
+
+def verify_text(value):
+    if b"\0" in value or len(value) > LIMIT:
+        raise ValueError("Binary or oversized file")
+    text = value.decode("utf-8")
+    if HOME.search(text) or KEY.search(text):
+        raise ValueError("Machine path or possible credential")
+    for match in EMAIL.finditer(text):
+        if match[0] != "git@github.com" and not RELAY.fullmatch(match[0]):
+            raise ValueError("Personal email address")
+
+
+def verify_identity(value):
+    match = re.search(rb"<([^<>]+)> [0-9]+ [+-]\d{4}$", value)
+    if not match or not RELAY.fullmatch(match[1].decode()):
+        raise ValueError("Use a GitHub no-reply identity before committing or tagging")
+
+
+def entries(raw, staged):
+    for row in raw.split(b"\0"):
+        if not row:
+            continue
+        meta, path = row.split(b"\t", 1)
+        mode, second, third = meta.split()
+        path = path.decode("utf8")
+        if (
+            mode not in (b"100644", b"100755")
+            or not path_ok(path)
+            or (staged and third != b"0")
+        ):
+            raise ValueError(
+                "Private, unresolved, linked or unexpected path in Git. Check git status locally."
+            )
+        verify_text(path.encode())
+        yield (second if staged else third).decode(), path
+
+
+def verify_objects(blobs):
+    # Stream the exact staged or committed blobs, including files deleted in later commits.
+    with subprocess.Popen(
+        ["git", "cat-file", "--batch"], stdin=subprocess.PIPE, stdout=subprocess.PIPE
+    ) as proc:
+        try:
+            for oid, path in blobs.items():
+                proc.stdin.write(oid.encode() + b"\n")
+                proc.stdin.flush()
+                head = proc.stdout.readline().split()
+                if len(head) != 3 or head[1] != b"blob" or int(head[2]) > LIMIT:
+                    raise ValueError("Unexpected or oversized Git object")
+                payload = proc.stdout.read(int(head[2]))
+                if proc.stdout.read(1) != b"\n":
+                    raise ValueError("Truncated Git object")
+                try:
+                    verify_text(payload)
+                except ValueError as exc:
+                    raise ValueError(f"{exc} in {path}") from exc
+        finally:
+            proc.stdin.close()
+
+
+def check(staged=False, message=None):
+    if message:
+        with open(message, "rb") as stream:
+            verify_text(stream.read())
+        return
+    blobs = {}
+    if staged:
+        for identity in ("GIT_AUTHOR_IDENT", "GIT_COMMITTER_IDENT"):
+            verify_identity(git("var", identity).strip())
+        blobs.update(entries(git("ls-files", "--stage", "-z"), True))
+    else:
+        if git("rev-parse", "--is-shallow-repository").strip() == b"true":
+            raise ValueError("Full Git history required")
+        ids = git("rev-list", "--all", "HEAD").splitlines()
+        for commit in ids:
+            meta = git("cat-file", "commit", commit.decode())
+            verify_text(meta)
+            for line in meta.split(b"\n\n", 1)[0].splitlines():
+                if line.startswith((b"author ", b"committer ")):
+                    verify_identity(line)
+            blobs.update(entries(git("ls-tree", "-r", "-z", commit.decode()), False))
+        for tag in git(
+            "for-each-ref", "--format=%(objecttype) %(objectname)", "refs/tags"
+        ).splitlines():
+            kind, oid = tag.split()
+            if kind == b"tag":
+                meta = git("cat-file", "tag", oid.decode())
+                verify_text(meta)
+                for line in meta.split(b"\n\n", 1)[0].splitlines():
+                    if line.startswith(b"tagger "):
+                        verify_identity(line)
+        verify_text(git("for-each-ref", "--format=%(refname)"))
+    if not blobs:
+        raise ValueError("No source files to check")
+    verify_objects(blobs)
+    print(f"Privacy checks passed for {len(blobs)} distinct Git file versions.")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--staged", action="store_true")
+    parser.add_argument("--message", metavar="FILE")
+    try:
+        check(**vars(parser.parse_args()))
+    except (OSError, ValueError, subprocess.CalledProcessError) as exc:
+        sys.exit(f"Privacy check failed. {exc}")

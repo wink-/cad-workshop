@@ -1,0 +1,182 @@
+"""Generate an interactive model and optional offline handoff from the selected revision."""
+
+import json
+from datetime import UTC, datetime
+from io import BytesIO
+from math import dist
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from ..buildings import viewer
+from ..parts.catalog import require
+from . import assembly, records
+from .delta import step_solid, step_solids
+
+
+def bodies(rec, assembled=False, framing=False):
+    if assembled:
+        require(not framing, "Choose one representation")
+        return assembly.check(rec)
+    if rec.kind == "architecture":
+        from ..architecture import parse, solids
+
+        require(not framing, "No separate framing model for architecture")
+        model = parse(rec.data)
+        return [
+            assembly.Item(p.id, solids.solid(p), p.role) for p in model.elements
+        ], rec.identity()
+    if rec.kind == "wood":
+        from ..wood import parse
+
+        require(not framing, "Framing requires a building project")
+        # Match verified geometry by placement, independent of STEP entity order.
+        solids = step_solids(rec.files["model.step"])
+        boxes = [s.bounding_box() for s in solids]
+        items = []
+        for piece in parse(rec.data).pieces:
+            hits = [
+                i
+                for i, box in enumerate(boxes)
+                if dist(box.min, piece.origin) < 0.001
+                and dist(box.size, piece.size) < 0.001
+            ]
+            require(len(hits) == 1, f"Cannot identify STEP piece {piece.id}")
+            index = hits[0]
+            boxes.pop(index)
+            items.append(assembly.Item(piece.id, solids.pop(index), piece.role))
+        require(not solids, "Unexpected stock in STEP assembly")
+        return items, rec.identity()
+    if rec.kind == "cabinet":
+        require(not framing, "Framing requires a building project")
+        solids = step_solids(rec.files["model.step"])
+        return [
+            assembly.Item(f"Solid {i}", body, "model")
+            for i, body in enumerate(solids, 1)
+        ], rec.identity()
+    if rec.kind in ("part", "custom", "profile"):
+        require(not framing, "Framing requires a building project")
+        return [
+            assembly.Item(rec.folder.name, step_solid(rec.files["model.step"]), "model")
+        ], rec.identity()
+    require(rec.kind == "building", "Use review.svg for a 2D plan")
+    from ..buildings.model import parse_building
+    from ..buildings.solids import solid
+
+    b = parse_building(rec.data, rec.report["paper"], rec.report["scale"])
+    return [
+        assembly.Item(p.id, solid(p), p.role) for p in (b.frame if framing else b.shell)
+    ], rec.identity()
+
+
+def mesh(item, brep=False):
+    from build123d import export_brep
+
+    body = item.body
+    data = {}
+    if brep:
+        stream = BytesIO()
+        require(export_brep(body, stream), "Could not prepare native shape")
+        data["brep"] = stream.getvalue().decode("ascii")
+    pts, faces = body.tessellate(0.04, 0.12)
+    bounds = body.bounding_box()
+    role = (
+        item.source.split(":")[0].split("-")[0]
+        if item.source.startswith(("bearing-", "washer-", "screw:"))
+        else item.source
+    )
+    size = " × ".join(f"{s:.2f}" for s in bounds.size)
+    return dict(
+        id=item.name,
+        detail=f"{item.name}  /  {item.source}  ·  {size} mm",
+        points=[[round(x, 6) for x in p] for p in pts],
+        faces=faces,
+        edges=[],
+        role=role,
+        **data,
+    )
+
+
+def inspection(folder, assembled):
+    rec = records.read(folder)
+    if rec.kind == "architecture" and not assembled:
+        return {**rec.identity(), "viewer": str(rec.directory / "model.html")}
+    items, report = bodies(rec, assembled)
+    if rec.kind == "wood":
+        from ..wood import parse, solids
+
+        meshes = solids.viewer_meshes(
+            parse(rec.data), [i.body for i in items], rec.report["size_mm"]
+        )
+    else:
+        meshes = [mesh(i) for i in items]
+    bad = {
+        name
+        for f in report.get("findings", [])
+        if f["code"] == "CLASH"
+        for name in f["location"].split(" / ")
+    }
+    for item, entry in zip(items, meshes):
+        if item.name in bad:
+            entry["role"] = "clash"
+    if len(items) > 1 and assembled:
+        ordered = sorted(
+            zip(items, meshes),
+            key=lambda x: (
+                x[0].source.startswith("screw:"),
+                x[0].body.bounding_box().center().Z,
+            ),
+        )
+        pitch = max(max(i.body.bounding_box().size) for i in items) * 0.45 / len(items)
+        for n, (_, entry) in enumerate(ordered):
+            entry["offset"] = [0, 0, (n - (len(items) - 1) / 2) * pitch]
+    page = viewer.page(
+        json.dumps([meshes], separators=(",", ":")),
+        folder.name,
+        f"{rec.directory.name}   /   {len(items)} solids"
+        + ("   /   Clash in red" if bad else ""),
+    )
+    out = folder / "out"
+    dest = out / datetime.now(UTC).strftime("inspection-%Y%m%d-%H%M%S-%fZ")
+    with TemporaryDirectory(dir=out) as temp:
+        stage = Path(temp) / "inspection"
+        stage.mkdir()
+        (stage / "model.html").write_text(page, encoding="utf8")
+        (stage / "inspection.json").write_text(
+            json.dumps(report, indent=2), encoding="utf8"
+        )
+        stage.rename(dest)
+    return {**report, "viewer": str(dest / "model.html")}
+
+
+def publish_live(folder, assembled, framing):
+    rec = records.read(folder)
+    items, report = bodies(rec, assembled, framing)
+    data = {
+        "schema": 1,
+        "units": "mm",
+        "revision": rec.directory.name,
+        "report": report,
+        "objects": [mesh(i, brep=True) for i in items],
+    }
+    if rec.kind == "architecture":
+        components = {r["id"]: r for r in rec.table("elements.csv")}
+        data["levels"] = {r["id"]: float(r["z_mm"]) for r in rec.table("levels.csv")}
+        for obj in data["objects"]:
+            row = components[obj["id"]]
+            obj.update(level=row["level"], material=row["material"])
+    out = folder / "out"
+    target = out / "live.json"
+    if target.exists():
+        old = json.loads(records.regular(target).read_bytes())
+        require(
+            isinstance(old, dict)
+            and old.get("schema") == 1
+            and "objects" in old
+            and "report" in old,
+            "Refusing to replace an unrelated file",
+        )
+    with TemporaryDirectory(dir=out) as tmp:
+        source = Path(tmp) / "snapshot.json"
+        source.write_text(json.dumps(data, separators=(",", ":")), encoding="utf8")
+        source.replace(target)
+    return {**report, "snapshot": str(target), "objects": len(items)}

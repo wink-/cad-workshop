@@ -1,0 +1,9 @@
+# Review assumptions. Confirm material, tolerances and revision before issuing.
+paper = "a3"                  # landscape a3 or a2
+scale = "auto"                # or an explicit drawing-to-part ratio, e.g. "2:1"
+revision = "A"
+material = "PLA (example)"
+general_tolerance_mm = 0.10   # external sizes and profile features
+coordinate_tolerance_mm = 0.05 # ± in each axis, from the centered blank
+other_bore_tolerance_mm = 0.05 # center or gauge bores only
+# Fastener bore acceptance is fixed by design.toml.

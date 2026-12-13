@@ -1,0 +1,105 @@
+# All coordinates are in mm. XYZ zero is the lower front left corner.
+name = "enclosure"
+kind = "custom"
+units = "mm"
+profile = "generic-pla"
+
+[parameters]
+width = 92
+depth = 62
+height = 27
+wall = 2.4
+floor = 3
+edge = 10
+boss = 9
+post = 8
+bore = 3.4
+port = 18
+
+# Illustrative values for the whole job, including travel and warmup.
+[estimate]
+density_g_cm3 = 1.24
+deposited_fraction = 0.75
+extra_percent = 8
+price_per_kg = 22
+currency = "USD"
+flow_mm3_s = 4.5
+setup_min = 7
+machine_per_hour = 0.30
+
+[[features]]
+id = "housing"
+op = "add"
+shape = "tray"
+at = [0, 0, 0]
+size = ["width", "depth", "height"]
+wall = "wall"
+floor = "floor"
+
+[[features]]
+id = "cable-port"
+op = "cut"
+shape = "box"
+at = ["(width-port)/2", -1, 9]
+size = ["port", "wall+2", 10]
+
+[[features]]
+id = "post-lf"
+op = "add"
+shape = "cylinder"
+at = ["edge", "edge", "floor"]
+diameter = "boss"
+height = "post"
+
+[[features]]
+id = "post-rf"
+op = "add"
+shape = "cylinder"
+at = ["width-edge", "edge", "floor"]
+diameter = "boss"
+height = "post"
+
+[[features]]
+id = "post-lr"
+op = "add"
+shape = "cylinder"
+at = ["edge", "depth-edge", "floor"]
+diameter = "boss"
+height = "post"
+
+[[features]]
+id = "post-rr"
+op = "add"
+shape = "cylinder"
+at = ["width-edge", "depth-edge", "floor"]
+diameter = "boss"
+height = "post"
+
+# Through bores are checked again after all later operations.
+[[features]]
+id = "hole-lf"
+op = "cut"
+shape = "through"
+xy = ["edge", "edge"]
+diameter = "bore"
+
+[[features]]
+id = "hole-rf"
+op = "cut"
+shape = "through"
+xy = ["width-edge", "edge"]
+diameter = "bore"
+
+[[features]]
+id = "hole-lr"
+op = "cut"
+shape = "through"
+xy = ["edge", "depth-edge"]
+diameter = "bore"
+
+[[features]]
+id = "hole-rr"
+op = "cut"
+shape = "through"
+xy = ["width-edge", "depth-edge"]
+diameter = "bore"

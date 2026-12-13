@@ -1,0 +1,15 @@
+# The top of the cap sits flush with the top of the vertical side.
+name = "rabbet"
+kind = "wood"
+family = "rabbet"
+units = "mm"
+currency = "USD"
+width_mm = 200
+depth_mm = 110
+height_mm = 160
+material = "birch-ply"
+
+side_thickness_mm = 18
+mate_thickness_mm = 18  # measured cap thickness
+housing_depth_mm = 6    # into the side from X+
+clearance_mm = 0.3      # between the cap end and rabbet root

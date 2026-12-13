@@ -1,0 +1,456 @@
+schema = 1
+# Planning sections, raw stock lengths and fitting interfaces, all in mm.
+# Confirm stock availability and actual hardware drawings before use.
+
+# Framing boards. Nominal trade names, dressed cross sections and gross lengths.
+
+[[items]]
+id = "spf-2x4-8ft"
+name = "SPF 2x4 framing board, 8 ft"
+category = "lumber"
+tags = ["spf", "timber", "2x4", "framing"]
+dimensions = { length_mm = 2438.4, width_mm = 88.9, thickness_mm = 38.1 }
+source = "Workshop section from examples/wood/workbench.toml and length from examples/cutting/cutting.toml."
+notes = "Check the dressed section, grade, end trim and straightness. A precut stud may be shorter."
+
+[[items]]
+id = "spf-2x4-10ft"
+name = "SPF 2x4 framing board, 10 ft"
+category = "lumber"
+tags = ["spf", "timber", "2x4", "framing"]
+dimensions = { length_mm = 3048, width_mm = 88.9, thickness_mm = 38.1 }
+source = "Workshop section from examples/wood/workbench.toml and length from examples/cutting/cutting.toml."
+notes = "Check the dressed section, grade, end trim and straightness. A precut stud may be shorter."
+
+[[items]]
+id = "spf-2x4-12ft"
+name = "SPF 2x4 framing board, 12 ft"
+category = "lumber"
+tags = ["spf", "timber", "2x4", "framing"]
+dimensions = { length_mm = 3657.6, width_mm = 88.9, thickness_mm = 38.1 }
+source = "Workshop section from examples/wood/workbench.toml and length from examples/cutting/cutting.toml."
+notes = "Check the dressed section, grade, end trim and straightness. A precut stud may be shorter."
+
+[[items]]
+id = "spf-2x4-14ft"
+name = "SPF 2x4 framing board, 14 ft"
+category = "lumber"
+tags = ["spf", "timber", "2x4", "framing"]
+dimensions = { length_mm = 4267.2, width_mm = 88.9, thickness_mm = 38.1 }
+source = "Workshop section from examples/wood/workbench.toml and length from examples/cutting/cutting.toml."
+notes = "Check the dressed section, grade, end trim and straightness. A precut stud may be shorter."
+
+[[items]]
+id = "spf-2x4-16ft"
+name = "SPF 2x4 framing board, 16 ft"
+category = "lumber"
+tags = ["spf", "timber", "2x4", "framing"]
+dimensions = { length_mm = 4876.8, width_mm = 88.9, thickness_mm = 38.1 }
+source = "Workshop section from examples/wood/workbench.toml and length from examples/cutting/cutting.toml."
+notes = "Check the dressed section, grade, end trim and straightness. A precut stud may be shorter."
+
+[[items]]
+id = "spf-2x4-18ft"
+name = "SPF 2x4 framing board, 18 ft"
+category = "lumber"
+tags = ["spf", "timber", "2x4", "framing"]
+dimensions = { length_mm = 5486.4, width_mm = 88.9, thickness_mm = 38.1 }
+source = "Workshop section from examples/wood/workbench.toml and length from examples/cutting/cutting.toml."
+notes = "Check the dressed section, grade, end trim and straightness. A precut stud may be shorter."
+
+[[items]]
+id = "spf-2x4-20ft"
+name = "SPF 2x4 framing board, 20 ft"
+category = "lumber"
+tags = ["spf", "timber", "2x4", "framing"]
+dimensions = { length_mm = 6096, width_mm = 88.9, thickness_mm = 38.1 }
+source = "Workshop section from examples/wood/workbench.toml and length from examples/cutting/cutting.toml."
+notes = "Check the dressed section, grade, end trim and straightness. A precut stud may be shorter."
+
+[[items]]
+id = "spf-2x6-8ft"
+name = "SPF 2x6 framing board, 8 ft"
+category = "lumber"
+tags = ["spf", "timber", "2x6", "framing"]
+dimensions = { length_mm = 2438.4, width_mm = 139.7, thickness_mm = 38.1 }
+source = "Workshop section from workshop/buildings/starter.py and length from examples/cutting/cutting.toml."
+notes = "Check dressing and grade. Allow for angled end cuts and verify spans separately."
+
+[[items]]
+id = "spf-2x6-10ft"
+name = "SPF 2x6 framing board, 10 ft"
+category = "lumber"
+tags = ["spf", "timber", "2x6", "framing"]
+dimensions = { length_mm = 3048, width_mm = 139.7, thickness_mm = 38.1 }
+source = "Workshop section from workshop/buildings/starter.py and length from examples/cutting/cutting.toml."
+notes = "Check dressing and grade. Allow for angled end cuts and verify spans separately."
+
+[[items]]
+id = "spf-2x6-12ft"
+name = "SPF 2x6 framing board, 12 ft"
+category = "lumber"
+tags = ["spf", "timber", "2x6", "framing"]
+dimensions = { length_mm = 3657.6, width_mm = 139.7, thickness_mm = 38.1 }
+source = "Workshop section from workshop/buildings/starter.py and length from examples/cutting/cutting.toml."
+notes = "Check dressing and grade. Allow for angled end cuts and verify spans separately."
+
+[[items]]
+id = "spf-2x6-14ft"
+name = "SPF 2x6 framing board, 14 ft"
+category = "lumber"
+tags = ["spf", "timber", "2x6", "framing"]
+dimensions = { length_mm = 4267.2, width_mm = 139.7, thickness_mm = 38.1 }
+source = "Workshop section from workshop/buildings/starter.py and length from examples/cutting/cutting.toml."
+notes = "Check dressing and grade. Allow for angled end cuts and verify spans separately."
+
+[[items]]
+id = "spf-2x6-16ft"
+name = "SPF 2x6 framing board, 16 ft"
+category = "lumber"
+tags = ["spf", "timber", "2x6", "framing"]
+dimensions = { length_mm = 4876.8, width_mm = 139.7, thickness_mm = 38.1 }
+source = "Workshop section from workshop/buildings/starter.py and length from examples/cutting/cutting.toml."
+notes = "Check dressing and grade. Allow for angled end cuts and verify spans separately."
+
+[[items]]
+id = "spf-2x6-18ft"
+name = "SPF 2x6 framing board, 18 ft"
+category = "lumber"
+tags = ["spf", "timber", "2x6", "framing"]
+dimensions = { length_mm = 5486.4, width_mm = 139.7, thickness_mm = 38.1 }
+source = "Workshop section from workshop/buildings/starter.py and length from examples/cutting/cutting.toml."
+notes = "Check dressing and grade. Allow for angled end cuts and verify spans separately."
+
+[[items]]
+id = "spf-2x6-20ft"
+name = "SPF 2x6 framing board, 20 ft"
+category = "lumber"
+tags = ["spf", "timber", "2x6", "framing"]
+dimensions = { length_mm = 6096, width_mm = 139.7, thickness_mm = 38.1 }
+source = "Workshop section from workshop/buildings/starter.py and length from examples/cutting/cutting.toml."
+notes = "Check dressing and grade. Allow for angled end cuts and verify spans separately."
+
+[[items]]
+id = "spf-2x8-8ft"
+name = "SPF 2x8 framing board, 8 ft"
+category = "lumber"
+tags = ["spf", "timber", "2x8", "framing"]
+dimensions = { length_mm = 2438.4, width_mm = 184.15, thickness_mm = 38.1 }
+source = "Workshop section from workshop/buildings/starter.py and length from examples/cutting/cutting.toml."
+notes = "Check usable length and grade. Header and joist capacity require separate review."
+
+[[items]]
+id = "spf-2x8-10ft"
+name = "SPF 2x8 framing board, 10 ft"
+category = "lumber"
+tags = ["spf", "timber", "2x8", "framing"]
+dimensions = { length_mm = 3048, width_mm = 184.15, thickness_mm = 38.1 }
+source = "Workshop section from workshop/buildings/starter.py and length from examples/cutting/cutting.toml."
+notes = "Check usable length and grade. Header and joist capacity require separate review."
+
+[[items]]
+id = "spf-2x8-12ft"
+name = "SPF 2x8 framing board, 12 ft"
+category = "lumber"
+tags = ["spf", "timber", "2x8", "framing"]
+dimensions = { length_mm = 3657.6, width_mm = 184.15, thickness_mm = 38.1 }
+source = "Workshop section from workshop/buildings/starter.py and length from examples/cutting/cutting.toml."
+notes = "Check usable length and grade. Header and joist capacity require separate review."
+
+[[items]]
+id = "spf-2x8-14ft"
+name = "SPF 2x8 framing board, 14 ft"
+category = "lumber"
+tags = ["spf", "timber", "2x8", "framing"]
+dimensions = { length_mm = 4267.2, width_mm = 184.15, thickness_mm = 38.1 }
+source = "Workshop section from workshop/buildings/starter.py and length from examples/cutting/cutting.toml."
+notes = "Check usable length and grade. Header and joist capacity require separate review."
+
+[[items]]
+id = "spf-2x8-16ft"
+name = "SPF 2x8 framing board, 16 ft"
+category = "lumber"
+tags = ["spf", "timber", "2x8", "framing"]
+dimensions = { length_mm = 4876.8, width_mm = 184.15, thickness_mm = 38.1 }
+source = "Workshop section from workshop/buildings/starter.py and length from examples/cutting/cutting.toml."
+notes = "Check usable length and grade. Header and joist capacity require separate review."
+
+[[items]]
+id = "spf-2x8-18ft"
+name = "SPF 2x8 framing board, 18 ft"
+category = "lumber"
+tags = ["spf", "timber", "2x8", "framing"]
+dimensions = { length_mm = 5486.4, width_mm = 184.15, thickness_mm = 38.1 }
+source = "Workshop section from workshop/buildings/starter.py and length from examples/cutting/cutting.toml."
+notes = "Check usable length and grade. Header and joist capacity require separate review."
+
+[[items]]
+id = "spf-2x8-20ft"
+name = "SPF 2x8 framing board, 20 ft"
+category = "lumber"
+tags = ["spf", "timber", "2x8", "framing"]
+dimensions = { length_mm = 6096, width_mm = 184.15, thickness_mm = 38.1 }
+source = "Workshop section from workshop/buildings/starter.py and length from examples/cutting/cutting.toml."
+notes = "Check usable length and grade. Header and joist capacity require separate review."
+
+# Planed maple blanks for joinery samples.
+
+[[items]]
+id = "maple-60x20-8ft"
+name = "Maple plank blank, 60 x 20 mm, 8 ft"
+category = "lumber"
+tags = ["maple", "plank", "joinery"]
+dimensions = { length_mm = 2438.4, width_mm = 60, thickness_mm = 20 }
+source = "Section from examples/joinery/dowel.toml, shortest length in examples/cutting/wood.toml."
+notes = "Assumes material already milled to section. Measure after acclimation and allow extra stock for dressing."
+
+[[items]]
+id = "maple-55x24-8ft"
+name = "Maple stile blank, 55 x 24 mm, 8 ft"
+category = "lumber"
+tags = ["maple", "stile", "joinery"]
+dimensions = { length_mm = 2438.4, width_mm = 55, thickness_mm = 24 }
+source = "Section from examples/joinery/mortise-tenon.toml, shortest length in examples/cutting/wood.toml."
+notes = "Assumes material already milled to section. Measure after acclimation and allow extra stock for dressing."
+
+[[items]]
+id = "maple-54x24-8ft"
+name = "Maple rail blank, 54 x 24 mm, 8 ft"
+category = "lumber"
+tags = ["maple", "rail", "joinery"]
+dimensions = { length_mm = 2438.4, width_mm = 54, thickness_mm = 24 }
+source = "Section from examples/joinery/mortise-tenon.toml, shortest length in examples/cutting/wood.toml."
+notes = "Assumes material already milled to section. Measure after acclimation and allow extra stock for dressing."
+
+# The two sheet footprints are distinct. Grain refers to the long direction.
+
+[[items]]
+id = "birch-ply-18-4x8"
+name = "Birch plywood, 18 mm, 4 x 8 ft"
+category = "sheet"
+tags = ["birch-ply", "panel", "4x8"]
+grain = true
+dimensions = { length_mm = 2438.4, width_mm = 1219.2, thickness_mm = 18 }
+source = "Material from examples/wood/workbench.toml, sheet footprint from examples/cutting/wood.toml."
+notes = "Match face grain and measure thickness across the sheet before fitting dados."
+
+[[items]]
+id = "hardboard-6-4x8"
+name = "Hardboard, 6 mm, 4 x 8 ft"
+category = "sheet"
+tags = ["hardboard", "panel", "4x8"]
+grain = false
+dimensions = { length_mm = 2438.4, width_mm = 1219.2, thickness_mm = 6 }
+source = "Material from examples/wood/workbench.toml, sheet footprint from examples/cutting/wood.toml."
+notes = "Assumes no directional pattern. Confirm face orientation, thickness and backing attachment."
+
+[[items]]
+id = "maple-ply-12-4x8"
+name = "Maple plywood, 12 mm, 4 x 8 ft"
+category = "sheet"
+tags = ["maple-ply", "panel", "4x8"]
+grain = true
+dimensions = { length_mm = 2438.4, width_mm = 1219.2, thickness_mm = 12 }
+source = "Material from examples/wood/workbench.toml, sheet footprint from examples/cutting/wood.toml."
+notes = "Allow for face selection. Check drawer side thickness and slide attachment depth."
+
+[[items]]
+id = "birch-ply-18-2440"
+name = "Birch plywood, 18 mm, 2440 x 1220 mm"
+category = "sheet"
+tags = ["birch-ply", "panel", "2440"]
+grain = true
+dimensions = { length_mm = 2440, width_mm = 1220, thickness_mm = 18 }
+source = "Material from examples/wood/workbench.toml, sheet footprint from examples/cutting/cutting.toml."
+notes = "Match face grain and measure thickness across the sheet before fitting dados."
+
+[[items]]
+id = "hardboard-6-2440"
+name = "Hardboard, 6 mm, 2440 x 1220 mm"
+category = "sheet"
+tags = ["hardboard", "panel", "2440"]
+grain = false
+dimensions = { length_mm = 2440, width_mm = 1220, thickness_mm = 6 }
+source = "Material from examples/wood/workbench.toml, sheet footprint from examples/cutting/cutting.toml."
+notes = "Assumes no directional pattern. Confirm face orientation, thickness and backing attachment."
+
+[[items]]
+id = "maple-ply-12-2440"
+name = "Maple plywood, 12 mm, 2440 x 1220 mm"
+category = "sheet"
+tags = ["maple-ply", "panel", "2440"]
+grain = true
+dimensions = { length_mm = 2440, width_mm = 1220, thickness_mm = 12 }
+source = "Material from examples/wood/workbench.toml, sheet footprint from examples/cutting/cutting.toml."
+notes = "Allow for face selection. Check drawer side thickness and slide attachment depth."
+
+# Additional generic panel assumptions. No supplier size or grade is implied.
+
+[[items]]
+id = "birch-ply-12-4x8"
+name = "Birch plywood, 12 mm, 4 x 8 ft"
+category = "sheet"
+tags = ["birch-ply", "panel", "4x8"]
+grain = true
+dimensions = { length_mm = 2438.4, width_mm = 1219.2, thickness_mm = 12 }
+source = "Generic workshop thickness assumption on the 4 x 8 ft footprint in examples/cutting/wood.toml."
+notes = "Check face direction, ply count and actual thickness before sizing a groove."
+
+[[items]]
+id = "birch-ply-6-4x8"
+name = "Birch plywood, 6 mm, 4 x 8 ft"
+category = "sheet"
+tags = ["birch-ply", "panel", "4x8"]
+grain = true
+dimensions = { length_mm = 2438.4, width_mm = 1219.2, thickness_mm = 6 }
+source = "Generic workshop thickness assumption on the 4 x 8 ft footprint in examples/cutting/wood.toml."
+notes = "Use actual face grain when cutting backs. Check panel flatness and groove fit."
+
+[[items]]
+id = "mdf-18-4x8"
+name = "Plain MDF, 18 mm, 4 x 8 ft"
+category = "sheet"
+tags = ["mdf", "panel", "4x8"]
+grain = false
+dimensions = { length_mm = 2438.4, width_mm = 1219.2, thickness_mm = 18 }
+source = "Generic workshop thickness assumption on the 4 x 8 ft footprint in examples/cutting/wood.toml."
+notes = "Assumes an unfaced board. Confirm thickness and edge fastening with a sample."
+
+[[items]]
+id = "mdf-12-4x8"
+name = "Plain MDF, 12 mm, 4 x 8 ft"
+category = "sheet"
+tags = ["mdf", "panel", "4x8"]
+grain = false
+dimensions = { length_mm = 2438.4, width_mm = 1219.2, thickness_mm = 12 }
+source = "Generic workshop thickness assumption on the 4 x 8 ft footprint in examples/cutting/wood.toml."
+notes = "Check stock thickness and flatness before using it for templates."
+
+# Generic interfaces. The ID matches the scheduled hardware kind for the default bench.
+
+[[items]]
+id = "case-screw"
+name = "Case screw clearance and pilot"
+category = "cabinet"
+tags = ["case-screw", "fitting"]
+dimensions = { clearance_mm = 4.5, pilot_diameter_mm = 3, pilot_depth_mm = 25 }
+source = "workshop/wood/furniture/cases.py and examples/cabinet/bookcase.toml."
+notes = "Wood case pilot is in the mating panel. Choose thread, length and head separately. The bookcase schedules clearance only."
+
+[[items]]
+id = "top-screw"
+name = "Removable top screw clearance and pilot"
+category = "cabinet"
+tags = ["top-screw", "fitting"]
+dimensions = { clearance_mm = 5, pilot_diameter_mm = 3, pilot_depth_mm = 25 }
+source = "workshop/wood/furniture/frame.py."
+notes = "Pilot depth is into the rail. Select a screw for actual top thickness, seating and available thread engagement."
+
+[[items]]
+id = "shelf-pin"
+name = "Shelf pin with 5 mm bore"
+category = "cabinet"
+tags = ["shelf-pin", "fitting"]
+dimensions = { pin_diameter_mm = 5, pin_depth_mm = 10, pin_drop_mm = 3, pin_pitch_mm = 32 }
+source = "workshop/wood/furniture/cases.py and examples/wood/workbench.toml."
+notes = "The 32 mm pitch describes adjustable shelf rows. Check pin insertion, seat offset and load with the chosen support."
+
+[[items]]
+id = "hinge"
+name = "Concealed hinge and plate drilling reference"
+category = "cabinet"
+tags = ["hinge", "fitting"]
+dimensions = { cup_diameter_mm = 35, cup_depth_mm = 12, cup_edge_gap_mm = 5, screw_centers_mm = 45, plate_centers_mm = 32, plate_setback_mm = 37 }
+source = "workshop/wood/furniture/cases.py."
+notes = "Generic cup, mounting plate and pilot layout. Verify cup depth, overlay, handedness, support count and swing on the actual door."
+
+[[items]]
+id = "handle"
+name = "Cabinet pull, 96 mm centers"
+category = "cabinet"
+tags = ["handle", "fitting"]
+dimensions = { pull_centers_mm = 96, clearance_mm = 5 }
+source = "workshop/wood/furniture/cases.py and examples/wood/workbench.toml."
+notes = "Check bolt length through each front stack and confirm projection, hand clearance and thread."
+
+[[items]]
+id = "slide"
+name = "Side mount drawer slide, 500 mm, one side"
+category = "cabinet"
+tags = ["slide", "drawer"]
+dimensions = { length_mm = 500, slide_clearance_mm = 12.7, front_offset_mm = 37, rear_offset_mm = 45, pilot_diameter_mm = 2.5, pilot_depth_mm = 9 }
+source = "Generic length from examples/wood/workbench.toml, drilling from workshop/wood/furniture/cases.py."
+notes = "One rail per side. Confirm pairs per package, hole positions, travel and load. Clearance is per side."
+
+[[items]]
+id = "slide-450"
+name = "Side mount drawer slide, 450 mm, one side"
+category = "cabinet"
+tags = ["slide", "drawer"]
+dimensions = { length_mm = 450, slide_clearance_mm = 12.7, front_offset_mm = 37, rear_offset_mm = 45, pilot_diameter_mm = 2.5, pilot_depth_mm = 9 }
+source = "Generic length from workshop/wood/furniture/__init__.py, drilling from workshop/wood/furniture/cases.py."
+notes = "One rail per side. Confirm pairs per package, hole positions, travel and load. Clearance is per side."
+
+[[items]]
+id = "slide-250"
+name = "Side mount drawer slide, 250 mm, one side"
+category = "cabinet"
+tags = ["slide", "drawer"]
+dimensions = { length_mm = 250, slide_clearance_mm = 12.7, front_offset_mm = 37, rear_offset_mm = 45, pilot_diameter_mm = 2.5, pilot_depth_mm = 9 }
+source = "Generic length from examples/wood/shelves.toml, drilling from workshop/wood/furniture/cases.py."
+notes = "One rail per side. Confirm pairs per package, hole positions, travel and load. Clearance is per side."
+
+[[items]]
+id = "dowel-8x40-mm"
+name = "Wood dowel, 8 x 40 mm"
+category = "cabinet"
+tags = ["dowel-8x40-mm", "dowel", "joinery"]
+dimensions = { diameter_mm = 8, length_mm = 40, bore_diameter_mm = 8.1, bore_depth_mm = 21 }
+source = "examples/joinery/dowel.toml and workshop/wood/joints.py."
+notes = "The sample adds 0.1 mm on bore diameter and 1 mm at each end. Test the fit with the actual dowel and adhesive."
+
+# Manufacturer family references. Never substitute for a generic drilling pattern by name alone.
+
+[[items]]
+id = "blum-71b3550"
+name = "Blum CLIP top BLUMOTION 110 degree full overlay hinge"
+category = "cabinet"
+tags = ["blum", "concealed", "full-overlay"]
+supplier = "Blum"
+part_number = "71B3550"
+dimensions = { cup_diameter_mm = 35, screw_centers_mm = 45 }
+source = "Blum CLIP top BLUMOTION 110 degree screw-on hinge, reference 71B3550. Family overview https://www.blum.com/us/en/products/hingesystems/clip-top-blumotion/programme/"
+notes = "Reference dimensions only. Consult the current planning sheet for cup depth, screw offset, overlay and compatible mounting plate."
+
+[[items]]
+id = "blum-71t3550"
+name = "Blum CLIP top 110 degree full overlay hinge"
+category = "cabinet"
+tags = ["blum", "concealed", "full-overlay"]
+supplier = "Blum"
+part_number = "71T3550"
+dimensions = { cup_diameter_mm = 35, screw_centers_mm = 45 }
+source = "Blum CLIP top 110 degree screw-on hinge, reference 71T3550. Family overview https://www.blum.com/us/en/products/hingesystems/clip-top/programme/"
+notes = "Reference dimensions only. Consult the current planning sheet for cup depth, screw offset, overlay and compatible mounting plate."
+
+[[items]]
+id = "accuride-dz3832-0050"
+name = "Accuride DZ3832 drawer slide, 500 mm"
+category = "cabinet"
+tags = ["accuride", "drawer", "ball-bearing"]
+supplier = "Accuride"
+part_number = "DZ3832-0050"
+dimensions = { length_mm = 500, section_height_mm = 45.7, section_thickness_mm = 12.7 }
+source = "Accuride Europe DZ3832 full extension slide, manufacturer reference DZ3832-0050."
+notes = "Section thickness is a profile dimension. Confirm installation clearance, hole chart, travel, load and package quantity for this variant."
+
+[[items]]
+id = "kreg-sml-c125-100"
+name = "Kreg coarse thread pocket screw, 1-1/4 inch"
+category = "cabinet"
+tags = ["kreg", "pocket-hole", "screw"]
+supplier = "Kreg"
+part_number = "SML-C125-100"
+dimensions = { length_mm = 31.75 }
+source = "Kreg Zinc Pocket-Hole Screws, SML-C125-100, 1 1/4 in at 25.4 mm/in. https://www.kregtool.com/shop/pocket-hole-joinery/pocket-hole-screws-plugs/zinc-pocket-hole-screws/SMLZINCSCREWS.html"
+notes = "Indoor zinc Maxi-Loc head, coarse thread, 100 screws per listed pack. Confirm joint material and jig setting separately."

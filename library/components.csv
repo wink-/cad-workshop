@@ -1,0 +1,15 @@
+id,family,bore_mm,outside_mm,height_mm,reference
+bearing-608,bearing,8,22,7,608 boundary dimensions
+bearing-625,bearing,5,16,5,625 boundary dimensions
+bearing-6000,bearing,10,26,8,6000 boundary dimensions
+bearing-6001,bearing,12,28,8,6001 boundary dimensions
+bearing-6201,bearing,12,32,10,6201 boundary dimensions
+bearing-6202,bearing,15,35,11,6202 boundary dimensions
+bearing-623,bearing,3,10,4,623 boundary dimensions
+bearing-624,bearing,4,13,5,624 boundary dimensions
+washer-m3,washer,3.2,7,0.5,ISO 7089 nominal
+washer-m4,washer,4.3,9,0.8,ISO 7089 nominal
+washer-m5,washer,5.3,10,1,ISO 7089 nominal
+washer-m6,washer,6.4,12,1.6,ISO 7089 nominal
+washer-m8,washer,8.4,16,1.6,ISO 7089 nominal
+washer-m10,washer,10.5,20,2,ISO 7089 nominal

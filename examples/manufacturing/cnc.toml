@@ -1,0 +1,23 @@
+# Geometric assumptions only. Replace with measured values in mm.
+# Stock starts at finished thickness. Margins apply on both sides.
+margin_x_mm = 24
+margin_y_mm = 12
+backing_mm = 12
+skin_mm = 0.50
+breakthrough_mm = 0.25
+minimum_web_mm = 1.2
+
+# One vertical flat end mill. Stickout is measured to the holder face.
+tool_diameter_mm = 3
+flute_mm = 12
+stickout_mm = 18
+holder_diameter_mm = 22
+minimum_bore_gap_mm = 0.25  # radial difference between bore and tool
+
+# Opposing clamp envelopes centered along the left and right stock edges.
+clamp_overlap_mm = 8
+clamp_overhang_mm = 12
+clamp_length_mm = 18
+clamp_height_mm = 9
+clearance_mm = 2
+clearance_plane_mm = 14  # above stock top

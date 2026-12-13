@@ -1,0 +1,13 @@
+# Illustrative shop assumptions only. Check stock and bend coupons first.
+material = "Low carbon steel"
+inside_radius_mm = 5
+k_factor = 0.42
+# Each leg is the straight length above its 90 degree arc. Zero omits that side.
+negative_y_leg_mm = 25
+positive_y_leg_mm = 25
+# Straight extension beyond each original web edge before the arc begins.
+landing_mm = 5
+# Example process-specific limits. Hole gap starts at the near tangent.
+minimum_radius_mm = 5
+minimum_straight_mm = 15
+minimum_hole_gap_mm = 10

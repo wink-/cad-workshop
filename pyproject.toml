@@ -1,0 +1,19 @@
+[project]
+name = "cad-workshop"
+license = "MIT"
+version = "0.14.5"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+  "build123d==0.10.0",
+  "cadquery-ocp==7.8.1.1.post1",
+  "lib3mf==2.5.0",
+  "ezdxf==1.4.5",
+  "ifcopenshell==0.9.0.post1",
+  "numpy==2.3.5",
+  "scipy==1.18.1",
+  "opencv-python-headless==4.13.0.92",
+  "shapely==2.1.2",
+  "reportlab==4.4.9",
+  "pypdf==7.3.1",
+  "pypdfium2==5.6.0",
+]

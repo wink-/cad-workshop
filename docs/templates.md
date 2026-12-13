@@ -1,0 +1,55 @@
+# Print wood templates at actual size
+
+`cad templates` makes a local PDF from the latest checked wood revision. It sends nothing to a printer. The marks use the same piece IDs, dimensions, faces and cutting depths as the stock and operations schedules.
+
+## Start with a small sample
+
+Choose an unused name. On Windows use `.\cad.cmd` in place of `./cad`.
+
+```sh
+./cad new wood pin-fit --family dowel
+./cad build pin-fit
+./cad validate pin-fit
+./cad templates pin-fit --paper letter --json
+```
+
+Open the resulting `projects/pin-fit/out/templates-…Z/templates.pdf`. The [dowel sample](joinery.md) has two patterns. Check the center spacing and the opposite viewing directions. Each face should show three 8.1 mm bores at X = 30, 100 and 170 mm.
+
+## Select the work
+
+For an existing workbench named `bench`, use the piece IDs from `panels.csv` or `cut-list.csv` and the face from `operations.csv`.
+
+```sh
+./cad templates bench --piece top-01 --face z+ --paper a3
+```
+
+- Omit both filters to include every machined face and the principal stock face of each unmachined piece.
+- `--piece ID` selects one piece. Adding `--face` selects the requested face, even if it is blank. A blank pattern shows the rectangular stock outline. Check the other faces for machining.
+- `--face x+` by itself selects the matching machined faces across pieces. Valid faces are `x+`, `x-`, `y+`, `y-`, `z+` and `z-`.
+- Choose `a4` (default), `letter`, `legal`, `a3` or `tabloid`. Each face uses portrait or landscape to minimize the tile count. A single PDF may use both orientations.
+- A set above 24 pages requires either a piece selection or `--all`. A single selection is limited to 1,000 pages. For example, the starter workbench's first top panel measures 1828.8 × 762 mm and takes 48 A4 pages. Review the page count before printing.
+
+The neighboring `checks.json` records the source revision and hashes, face order, first pages, dimensions, tile counts and PDF checksum. Export checks the current schedules against that revision and reopens the PDF to check page boxes, scale bars, stock edges, registration marks, pocket edges, bore centers and diameters. Rebuild after editing the design.
+
+## Orient each piece
+
+Look straight at the **outside** of the named face. Keep the printed side toward you. The header identifies the directions and the zero corner of the whole face. Coordinates are local to that piece in millimetres. The DXF and `operations.csv` always use increasing U and V from the piece minimum. The printable view reverses the horizontal direction on three faces so that paper can lie directly on the stock.
+
+| Face | U increases | V increases | Face zero |
+| --- | --- | --- | --- |
+| X+ | Y right | Z up | lower left |
+| X- | Y left | Z up | lower right |
+| Y+ | X left | Z up | lower right |
+| Y- | X right | Z up | lower left |
+| Z+ | X right | Y up | lower left |
+| Z- | X left | Y up | lower right |
+
+The solid outline marks the stock edge. Orange crosshairs mark bore centers and shaded rectangles indicate material removed. A rectangular operation's U and V locate its low coordinate corner, which appears on the right when U increases leftward. Depth goes into the piece. Check the depth and operation ID in the schedule before transferring marks. Kerf and tool-radius compensation are separate.
+
+## Check scale and join tiles
+
+1. Choose the matching paper, **Actual size or 100%**, one page per sheet and single-sided printing. Disable fitting, shrinking and mirroring. Print one test page first.
+2. Measure the horizontal and vertical bars between the outer ticks. Each must measure **100 mm** to the accuracy your fit requires. If either misses, correct the printer settings and repeat. A PDF scale check cannot measure printer distortion.
+3. Use the small locator grid. Column 1 is on the left and row 1 at the bottom. Check the revision ID in each header and keep all titles upright. The dashed edges continue onto a neighboring page. Adjacent tiles share **12 mm** of the pattern.
+4. Trim one margin up to its registration crosses. Overlay the corresponding pair on the next sheet with a light behind the paper. Align both marks, confirm grid continuity and tape the sheets. The pale grid is spaced 50 mm apart. Count a repeated hole or pocket in the overlap once.
+5. Check the full assembled span and a known center-to-edge distance against the schedule. Mark the stock datums, confirm the face and try a scrap fit before using the intended material.

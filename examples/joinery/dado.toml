@@ -1,0 +1,18 @@
+# Two pieces of test stock, assembled outside dimensions in millimetres.
+name = "dado"
+kind = "wood"
+family = "dado"
+units = "mm"
+currency = "USD"
+width_mm = 200
+depth_mm = 110
+height_mm = 160
+material = "birch-ply"
+
+# Replace both thicknesses with measured values.
+side_thickness_mm = 18
+mate_thickness_mm = 18
+housing_depth_mm = 6   # into the side from X+
+clearance_mm = 0.3     # between the shelf end and housing root
+shelf_z_mm = 70        # underside above the side bottom
+slot_allowance_mm = 0.2  # extra space above the shelf

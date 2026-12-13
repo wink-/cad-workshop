@@ -1,0 +1,19 @@
+# A second color on the top 1 mm. All stock properties and prices are examples.
+cap_mm = 1.0
+currency = "USD"
+
+[base]
+name = "Lagoon"
+polymer = "PLA"
+color = "#187889"
+density_g_cm3 = 1.24
+filament_mm = 1.75
+price_per_kg = 22.00
+
+[cap]
+name = "Marigold"
+polymer = "PLA"
+color = "#F2A438"
+density_g_cm3 = 1.24
+filament_mm = 1.75
+price_per_kg = 25.00

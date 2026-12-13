@@ -1,0 +1,71 @@
+name: Verify CAD installations
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  install:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-latest, macos-15, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          path: CAD Workshop
+      - name: Install and test on Linux or macOS
+        if: runner.os != 'Windows'
+        working-directory: CAD Workshop
+        run: |
+          bash setup/install.sh
+          bash setup/install.sh --offline
+          ./cad apps bim --install
+          ./cad machine configure --require bim
+          ./cad bim-check --json
+          ./cad example catalog --json
+          ./cad example manufacturing --json
+          ./cad example simulation --json
+          ./cad example simulation --study structural --native --json
+          ./cad example simulation --study optimization --native --json
+          ./cad example workshop
+          ./cad example capture
+          ./cad example wood
+          ./cad example architecture
+          ./cad fleet check --json
+          .cad/venv/bin/python -Es -m unittest discover -s tests -v
+      - name: Install and test with Windows PowerShell
+        if: runner.os == 'Windows'
+        working-directory: CAD Workshop
+        shell: powershell
+        run: |
+          .\setup\install.ps1
+          .\setup\install.ps1 -Offline
+          .\cad.cmd apps bim --install
+          if ($LASTEXITCODE -ne 0) { throw 'FreeCAD setup failed' }
+          .\cad.cmd machine configure --require bim
+          if ($LASTEXITCODE -ne 0) { throw 'FreeCAD profile failed' }
+          .\cad.cmd bim-check --json
+          if ($LASTEXITCODE -ne 0) { throw 'NativeIFC round trip failed' }
+          .\cad.cmd example catalog --json
+          if ($LASTEXITCODE -ne 0) { throw 'Catalog validation failed' }
+          .\cad.cmd example manufacturing --json
+          if ($LASTEXITCODE -ne 0) { throw 'Manufacturing examples failed' }
+          .\cad.cmd example simulation --json
+          if ($LASTEXITCODE -ne 0) { throw 'Simulation examples failed' }
+          .\cad.cmd example simulation --study structural --native --json
+          if ($LASTEXITCODE -ne 0) { throw 'Gmsh + CalculiX study failed' }
+          .\cad.cmd example simulation --study optimization --native --json
+          if ($LASTEXITCODE -ne 0) { throw 'Native stock comparison failed' }
+          .\cad.cmd example workshop
+          if ($LASTEXITCODE -ne 0) { throw 'Workshop example failed' }
+          .\cad.cmd example capture
+          if ($LASTEXITCODE -ne 0) { throw 'Capture examples failed' }
+          .\cad.cmd example wood
+          if ($LASTEXITCODE -ne 0) { throw 'Wood examples failed' }
+          .\cad.cmd example architecture
+          if ($LASTEXITCODE -ne 0) { throw 'Architecture examples failed' }
+          .\cad.cmd fleet check --json
+          if ($LASTEXITCODE -ne 0) { throw 'Fleet check failed' }
+          .\.cad\venv\Scripts\python.exe -Es -m unittest discover -s tests -v

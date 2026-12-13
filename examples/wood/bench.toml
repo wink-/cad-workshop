@@ -1,0 +1,21 @@
+# Front left floor corner at XYZ zero. Overall envelope in millimetres.
+name = "bench"
+kind = "wood"
+family = "bench"
+units = "mm"
+currency = "USD"
+width_mm = 1371.6
+depth_mm = 406.4
+height_mm = 457.2
+material = "birch-ply"
+thickness_mm = 18
+
+[frame]
+# Bay contents run left to right. Split tops meet on cross rails.
+bays = ["open"]
+top_sections = 1
+material = "spf"
+thickness_mm = 38.1  # measured narrow dimension
+width_mm = 88.9
+inset_mm = 25.4
+lower_rail_z_mm = 70

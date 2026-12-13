@@ -1,0 +1,57 @@
+# Machine state
+.cad/
+.venv/
+__pycache__/
+*.py[cod]
+.ruff_cache/
+.pytest_cache/
+.env
+.env.*
+!.env.example
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+# Reproducible outputs and CAD auto-saves
+out/
+*.FCStd[0-9]*
+*.FCBak
+*.blend[0-9]*
+*.dxf~
+*.gcode
+# Keep local designs private until deliberately added
+projects/*
+!projects/README.md
+
+# Local printer dimensions and measured corrections
+profiles/local/
+
+# Personal workspaces, databases, archives and exported designs
+cad-workshop-personal/
+private/
+personal/
+backups/
+references/
+*.sqlite*
+*.db
+*.db-*
+*.zip
+*.bundle
+*.bak
+*.key
+*.pem
+*.p12
+*.pfx
+*.kdbx
+*.log
+*.FCStd
+*.fcstd
+*.blend
+*.3mf
+*.stl
+*.dxf
+*.step
+*.stp
+*.ifc
+*.dwg
+*.pdf

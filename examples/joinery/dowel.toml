@@ -1,0 +1,19 @@
+# Two planks with long grain along X. Use the same left end as datum.
+name = "dowel"
+kind = "wood"
+family = "dowel"
+units = "mm"
+currency = "USD"
+width_mm = 200
+depth_mm = 120
+height_mm = 20  # common measured board thickness
+material = "maple"
+
+seam_y_mm = 60        # front plank width
+dowel_count = 3       # equally spaced
+edge_offset_mm = 30   # outer hole centers from left and right ends
+dowel_diameter_mm = 8
+dowel_length_mm = 40
+clearance_mm = 0.1    # total increase in bore diameter
+end_gap_mm = 1        # extra depth beyond each pin tip
+dowel_unit_cost = 0.15  # example price per pin

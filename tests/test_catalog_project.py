@@ -1,0 +1,192 @@
+"""Read-only project suggestions based on real CAD and cut revisions."""
+
+import hashlib
+import json
+import unittest
+from copy import deepcopy
+from dataclasses import asdict
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
+
+from workshop import core, cutting
+from workshop.catalog.project import demand
+from workshop.parts.catalog import hardware
+
+
+class CatalogProjectTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        tmp = TemporaryDirectory(prefix="catalog projects ")
+        cls.addClassCleanup(tmp.cleanup)
+        cls.root = Path(tmp.name)
+        cls.home = cls.root / "projects"
+        data = core.read_toml(core.ROOT / "library/catalog/stock.toml")
+        cls.catalog = {item["id"]: item for item in data["items"]}
+        cls.catalog["M4"] = {
+            "id": "M4",
+            "category": "fastener",
+            "dimensions": asdict(hardware()["M4"]),
+        }
+        for name, kind, kwargs in (
+            ("bench", "wood", {"family": "workbench"}),
+            ("case", "cabinet", {}),
+            ("flange", "part", {"part": "flange"}),
+            ("coupon", "part", {"part": "coupon"}),
+        ):
+            folder = core.new_project(kind, name, base=cls.home, **kwargs)
+            if kind == "part":
+                core.workflow(kind).build(folder, "generic-pla")
+            else:
+                core.workflow(kind).build(folder)
+                if kind == "wood":
+                    cutting.build(folder)
+                else:
+                    cls.case_cut, _ = cutting.build(folder, kerf_mm=3, trim_mm=8)
+        core.new_project("plan", "rooms", base=cls.home)
+
+    def plan(self, name, items=None):
+        with patch.object(core, "ROOT", self.root):
+            result = demand(name, self.catalog if items is None else items)
+        self.assertEqual(result["project"], name)
+        self.assertTrue(result["revision"])
+        for row in result["lines"]:
+            self.assertIs(type(row["quantity"]), int)
+            self.assertGreater(row["quantity"], 0)
+            self.assertTrue(row["reason"])
+        json.dumps(result, allow_nan=False)
+        return result
+
+    def test_mixed_full_stock_and_fitting_counts(self):
+        result = self.plan("bench")
+        self.assertEqual(result["kind"], "wood")
+        lines = {line["id"]: line for line in result["lines"]}
+        for category, expected in (("lumber", 7), ("sheet", 9), ("cabinet", 52)):
+            self.assertEqual(
+                sum(
+                    row["quantity"]
+                    for uid, row in lines.items()
+                    if self.catalog[uid]["category"] == category
+                ),
+                expected,
+            )
+        self.assertEqual(lines["slide"]["quantity"], 4)
+        self.assertEqual(lines["shelf-pin"]["quantity"], 8)
+        self.assertNotIn("slide-450", lines)
+        self.assertEqual(lines["spf-2x4-14ft"]["length_mm"], 4267.2)
+        panel = lines["birch-ply-18-4x8"]
+        self.assertEqual(
+            (panel["length_mm"], panel["width_mm"], panel["grain"]),
+            (2438.4, 1219.2, True),
+        )
+        self.assertFalse(lines["hardboard-6-4x8"]["grain"])
+
+    def test_full_metric_sheets_and_unpriced_scope(self):
+        before = {
+            p.relative_to(self.home): p.stat().st_mtime_ns for p in self.home.rglob("*")
+        }
+        result = self.plan("case")
+        after = {
+            p.relative_to(self.home): p.stat().st_mtime_ns for p in self.home.rglob("*")
+        }
+        self.assertEqual(before, after)
+        self.assertEqual(
+            {r["id"]: r["quantity"] for r in result["lines"]},
+            {
+                "birch-ply-18-2440": 1,
+                "hardboard-6-2440": 1,
+                "shelf-pin": 12,
+                "case-screw": 8,
+            },
+        )
+        warnings = " ".join(result["warnings"])
+        for detail in ("tip-restraint", "back-bond", "3 mm kerf", "8 mm trim"):
+            self.assertIn(detail, warnings)
+
+    def test_ambiguous_missing_and_wrong_grain(self):
+        catalog = deepcopy(self.catalog)
+        catalog["birch-ply-18-2440"]["grain"] = False
+        catalog["other"] = {**catalog["hardboard-6-2440"], "id": "other"}
+        catalog["shelf-pin"]["dimensions"]["pin_diameter_mm"] = 3
+        result = self.plan("case", catalog)
+        self.assertEqual([r["id"] for r in result["lines"]], ["case-screw"])
+        notes = " ".join(result["warnings"])
+        self.assertIn("Ambiguous", notes)
+        self.assertIn("birch-ply", notes)
+        self.assertIn("shelf-pin", notes)
+        self.assertFalse(self.plan("case", {})["lines"])
+
+    def test_bore_suggestions_exclude_gauges_and_center(self):
+        case = self.plan("flange")
+        self.assertEqual([(r["id"], r["quantity"]) for r in case["lines"]], [("M4", 6)])
+        self.assertIn("suggestions only", " ".join(case["warnings"]))
+        self.assertEqual(self.plan("coupon")["lines"], [])
+        self.assertEqual(self.plan("flange", {})["lines"], [])
+
+    def test_changed_source_settings_or_cut_files_rejected(self):
+        folder = self.home / "case"
+        for file in (
+            folder / "design.toml",
+            folder / "src/cutting.toml",
+            self.case_cut / "stock.csv",
+            self.case_cut / "shop.csv",
+        ):
+            old = file.read_bytes() if file.exists() else None
+            try:
+                file.write_bytes((old or b"") + b"\nsheet_size_mm=[2550,1250]\n")
+                with self.subTest(file=file), self.assertRaises(ValueError):
+                    self.plan("case")
+            finally:
+                if old is None:
+                    file.unlink()
+                else:
+                    file.write_bytes(old)
+
+    def test_missing_and_outdated_plan_rejected(self):
+        folder = core.new_project("wood", "joint", base=self.home, family="dowel")
+        core.workflow("wood").build(folder)
+        with self.assertRaisesRegex(ValueError, "cad cut"):
+            self.plan("joint")
+        cutting.build(folder)
+        self.assertEqual(
+            {r["id"]: r["quantity"] for r in self.plan("joint")["lines"]},
+            {"dowel-8x40-mm": 3, "maple-60x20-8ft": 1},
+        )
+        core.workflow("wood").build(folder)
+        with self.assertRaisesRegex(ValueError, "cad cut"):
+            self.plan("joint")
+
+    def test_framing_is_section_only(self):
+        folder = core.new_project("building", "shed", base=self.home)
+        core.workflow("building").build(folder)
+        _, report = cutting.build(folder)
+        catalog = {k: v for k, v in self.catalog.items() if k.startswith("spf-2x4-")}
+        plan = self.plan("shed", catalog)
+        count = sum(line["quantity"] for line in plan["lines"])
+        self.assertGreater(count, 0)
+        self.assertLess(count, report["stock_count"])
+        warnings = " ".join(plan["warnings"])
+        self.assertIn("Concept framing", warnings)
+        self.assertIn("No exact catalog match", warnings)
+        self.assertTrue(all(line["id"] in catalog for line in plan["lines"]))
+
+    def test_bore_role_tampering_with_rehashed_schedule(self):
+        revision = next((self.home / "coupon/out").glob("build-*Z"))
+        bores, checks = revision / "bores.csv", revision / "checks.json"
+        original, raw = bores.read_bytes(), checks.read_bytes()
+        try:
+            changed = original.replace(b"gauge", b"fastener", 1)
+            self.assertNotEqual(original, changed)
+            bores.write_bytes(changed)
+            report = json.loads(raw)
+            report["sha256"]["bores.csv"] = hashlib.sha256(changed).hexdigest()
+            checks.write_text(json.dumps(report), encoding="utf-8")
+            with self.assertRaises(ValueError):
+                self.plan("coupon")
+        finally:
+            bores.write_bytes(original)
+            checks.write_bytes(raw)
+
+    def test_unsupported_project(self):
+        with self.assertRaisesRegex(ValueError, "Catalog plans"):
+            self.plan("rooms")

@@ -1,0 +1,45 @@
+# Keep projects separate from the application
+
+The application repository is public. It contains the engine, reusable catalogs, example inputs, agent instructions, tests and installers. Keep your real designs and supplier data outside this repository. CAD Workshop works offline after setup.
+
+## Start with a personal folder
+
+Run from the application checkout. Use `.\cad.cmd` in Windows PowerShell.
+
+```sh
+./cad workspace show
+./cad workspace init
+./cad workspace show --json
+```
+
+Use `init` once for a new empty workspace. By default this creates `cad-workshop-personal` alongside your checkout. Supply a new folder to choose another location, for example `./cad workspace init "$HOME/My CAD data"`. For an existing initialized folder use `./cad workspace use PATH`. Relative paths are resolved from the application root.
+
+The location printed by `workspace show` is private. Keep the output out of issues and public logs. The marker and pointer files are local state. There is no automatic upload, file transfer or account connection.
+
+| Location | Contents |
+| --- | --- |
+| Personal folder — `projects/` | Editable inputs, project history, references, builds and checked designs |
+| Personal folder — `profiles/local/` | Printer profiles and calibration evidence |
+| Personal folder — `.cad/` | Private catalog database, project backups and workspace marker |
+| Personal folder — `out/` | Project dashboards, catalog reports and backups, imported reference reports and drawing callouts |
+| Application — `.cad/` | Runtime, local tools, machine settings, recovery state, workspace pointer and fleet reports |
+| Application — `out/` | Isolated reference examples |
+
+Project paths in other guides are relative to the active data location. Run commands from the application root. Built-in printer profiles, templates and reference data always come from the checkout. Recheck the selected printer and calibration on each physical machine.
+
+## How selection works
+
+An explicit selection is recorded in the checkout's ignored `.cad/workspace.json`. If the selected folder disappears or is invalid, repair the selection with `workspace use PATH`. Commands requiring personal data fail instead of opening another database. Personal folders must be real directories, separate from the application. Avoid symlinks and directory junctions.
+
+Without a selection, an initialized sibling named `cad-workshop-personal` is discovered when there are no existing project folders, printer overrides or local ledger to hide. Otherwise the original ignored checkout-local paths remain active. Use `workspace show` before and after switching. Selecting a different folder never merges, moves or deletes your old files. Keep the workspace on storage you control. A folder name and Git ignore rules do not encrypt data.
+
+## Move between installations
+
+The first public release has an independent Git history. Use a fresh clone and an unused destination. Do not merge, force-push or push tags from a different repository into this one. A checkout that predates the public history cannot be updated across this boundary with `cad update`.
+
+1. Make private copies of your original data first. For a project, `cad backup NAME --references` includes permitted reference files. Keep separate copies of any original scans, output revisions and native files outside the backup scope. Check [backup limits](fleet.md).
+2. Use the [catalog backup procedure](catalog.md#transfer-or-recover-a-station) for inventory, quotes and personal catalog items. Preserve the digest separately.
+3. From the new checkout run `cad workspace init` for a new folder or `cad workspace use PATH` to reuse one on the same machine. Restore project backups with `cad restore ARCHIVE` into unused names. Transfer local profiles only if they belong to the printer being used.
+4. Run `cad build NAME`, `cad validate NAME`, `cad catalog check` and `cad fleet check`. Verify important measurements, physical clearances and prices before relying on the results. Keep the original backup.
+
+For a separate private Git remote per design, see [project sync](fleet.md#private-project-sync). Neither a public checkout nor a Git clone backs up the personal workspace. Keep one authoritative inventory. Avoid concurrent use of a ledger over a shared network filesystem.

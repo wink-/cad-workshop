@@ -1,0 +1,19 @@
+# Vertical stile on the left, horizontal rail on the right.
+name = "mortise-tenon"
+kind = "wood"
+family = "mortise-tenon"
+units = "mm"
+currency = "USD"
+width_mm = 210
+depth_mm = 24    # common measured board thickness
+height_mm = 160
+material = "maple"
+
+stile_width_mm = 55
+rail_height_mm = 54
+rail_z_mm = 53        # rail underside above the stile bottom
+tenon_thickness_mm = 8
+tenon_height_mm = 32
+tenon_length_mm = 24
+clearance_mm = 0.2    # total increase in each mortise opening dimension
+end_gap_mm = 1        # extra depth beyond the tenon tip

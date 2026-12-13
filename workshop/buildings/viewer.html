@@ -1,0 +1,197 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>@TITLE@ | CAD Workshop</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#183b42;background:#f2f5f3;font:15px system-ui,sans-serif}
+main{height:100dvh;display:grid;grid-template-rows:auto auto 1fr auto;max-width:1900px;margin:auto}
+header,footer,nav,.tabs,.tools{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+header,footer{padding:20px 4%;justify-content:space-between}
+header{border-bottom:1px solid #cedcd7}footer{border-top:1px solid #cedcd7;color:#476571;font-size:13px}
+small{font-size:11px;font-weight:bold;letter-spacing:2px;color:#006f68}h1{font-size:clamp(22px,3vw,31px);margin:.12em 0}
+p{color:#476571;margin:0;font-size:14px;white-space:pre-wrap}.tabs{background:#dbe6e3;border-radius:10px;padding:4px;gap:2px}
+button{font:600 14px system-ui;background:white;border:1px solid #d2dfdb;color:#203e41;cursor:pointer;padding:10px 14px;border-radius:7px}
+.tabs button{border:none;background:transparent}button[aria-pressed=true]{background:#11635f;color:white}
+button:hover{box-shadow:0 0 0 2px #7fbeb4}section{position:relative;min-height:230px;background:radial-gradient(ellipse 41% 9% at 50% 78%,#0d313614,transparent),radial-gradient(ellipse at center,#fff,transparent 68%)}
+canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:grab}
+canvas:active{cursor:grabbing}output{position:absolute;left:50%;bottom:3%;transform:translateX(-50%);width:max-content;max-width:96%;background:#143f46;color:white;padding:9px 16px;border-radius:6px;white-space:pre-wrap;font-size:13px;pointer-events:none}
+output:empty{display:none}strong{color:#125956} @media(max-width:700px){header,footer{padding:12px 3%}nav{gap:5px}button{font-size:12px;padding:8px 9px}footer{font-size:11px}output{font-size:11px}}
+.tools{font-size:13px;justify-content:center;padding:8px;gap:10px;background:#e7efed;border-bottom:1px solid #d2dfda}
+.tools label{display:flex;align-items:center;gap:7px;font-weight:600}
+select{font:inherit;padding:5px 9px;border:1px solid #c7d5d3;border-radius:6px;background:white;color:inherit}
+input{accent-color:#11635f;width:clamp(76px,15vw,190px)}
+.tools span{font-variant-numeric:tabular-nums;min-width:62px}
+[hidden]{display:none}
+@media(max-width:600px){.tools{font-size:12px;gap:6px}.tools input{width:85px}}
+</style>
+<main><header><div><small>CAD WORKSHOP &nbsp; / &nbsp; CONCEPT</small><h1>@TITLE@</h1><p>@INFO@</p></div>
+<nav aria-label="Model controls"><div class="tabs"><button id="shell" aria-pressed="true">Envelope</button><button id="frame" aria-pressed="false">Framing</button></div>
+<label id="storeys" hidden>View <select id="storey" aria-label="Storey or system"></select></label>
+<button id="roof" aria-pressed="true">Roof on</button><button id="reset">Reset view</button></nav></header>
+<div class="tools"><label>Cutaway <select id="axis"><option value="-1">Off</option><option value="0">X</option><option value="1">Y</option><option value="2">Z</option></select></label>
+<label><input aria-label="Section position" type="range" id="cut" value="50" disabled><span id="position">—</span></label>
+<label id="spread">Explode <input type="range" id="explode" value="0"></label></div>
+<section><canvas tabindex="0" aria-label="Interactive 3D model. Use arrow keys to orbit and plus or minus to zoom."></canvas><output></output></section>
+<footer><span>Drag to orbit &nbsp; / &nbsp; Scroll or + − to zoom &nbsp; / &nbsp; Select a member for details</span><strong>Concept only &nbsp; · &nbsp; Verify dimensions and structure</strong></footer></main>
+<script>
+"use strict";
+const sets=@MODEL@;
+const canvas=document.querySelector("canvas"), info=document.querySelector("output"), gl=canvas.getContext("webgl",{antialias:true,alpha:true});
+if(!gl){
+  document.querySelector("nav").hidden=true;
+  document.querySelector(".tools").hidden=true;
+  document.querySelector("footer span").hidden=true;
+  info.textContent="WebGL unavailable. Use a WebGL-enabled browser or open the CAD export in a desktop viewer.";
+  throw Error("WebGL required");
+}
+const program=gl.createProgram();
+function shader(type,code){
+  const s=gl.createShader(type);gl.shaderSource(s,code);gl.compileShader(s);
+  if(!gl.getShaderParameter(s,gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(s));
+  gl.attachShader(program,s);
+}
+shader(gl.VERTEX_SHADER,`
+attribute vec3 position, color;
+attribute float part;
+uniform vec3 right, up, eye;
+uniform vec2 scale;
+uniform float selected;
+uniform bool picking;
+uniform vec3 normal;
+uniform float limit;
+varying float distanceToCut;
+varying vec3 tint;
+void main(){
+  distanceToCut=dot(position,normal)-limit;
+  gl_Position=vec4(dot(position,right)*scale.x,dot(position,up)*scale.y,-dot(position,eye)*0.48,1.);
+  tint=picking ? vec3(mod(part,256.),floor(part/256.),0.)/255. :
+    (part==selected ? mix(color,vec3(0.05,0.8,0.68),0.64) : color);
+}`);
+shader(gl.FRAGMENT_SHADER,`precision highp float; varying vec3 tint; varying float distanceToCut; void main(){if(distanceToCut>0.)discard;gl_FragColor=vec4(tint,1.);}`);
+gl.linkProgram(program); if(!gl.getProgramParameter(program,gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(program));
+gl.useProgram(program);gl.enable(gl.DEPTH_TEST);gl.disable(gl.DITHER);
+const uniform=n=>gl.getUniformLocation(program,n), byId=id=>document.getElementById(id);
+if(sets.length===1){
+  document.querySelector(".tabs").hidden=true;byId("roof").hidden=true;
+  byId("spread").hidden=sets[0].length<2;
+}
+const architecture=sets.length===1 && sets[0].some(p=>p.level);
+const storey=byId("storey");
+if(architecture){
+  byId("storeys").hidden=false;
+  byId("roof").hidden=!sets[0].some(p=>["roof","roof-infill","porch-roof"].includes(p.role));
+  storey.add(new Option("Whole building",""));
+  for(const level of new Set(sets[0].map(p=>p.level).filter(Boolean)))storey.add(new Option(level,"level:"+level));
+  if(sets[0].some(p=>/^(electrical|plumbing)-/.test(p.role)))storey.add(new Option("Utilities","services"));
+  if(sets[0].some(p=>p.role==="terrain"))storey.add(new Option("Site & terrain","site"));
+  storey.onchange=()=>{
+    const floor=storey.value.startsWith("level:");
+    byId("roof").disabled=floor||storey.value==="services";
+    tilt=floor||storey.value==="services"?1.06:.38;
+    yaw=floor||storey.value==="services"?.18:.59;
+    zoom=floor?1.13:1;update()
+  };
+}
+const points=sets.flatMap(group=>group.filter(p=>!architecture||p.role!=="terrain").flatMap(p=>p.points));
+const axes=[0,1,2].map(i=>points.map(v=>v[i]));
+const bounds=axes.map(a=>a.reduce(([l,h],x)=>[Math.min(l,x),Math.max(h,x)],[Infinity,-Infinity]));
+const center=bounds.map(([l,h])=>(l+h)/2);
+const modelRadius=points.reduce((r,p)=>Math.max(r,Math.hypot(...p.map((x,i)=>x-center[i]))),0);
+const siteRadius=architecture?sets[0].reduce((r,p)=>p.points.reduce((v,a)=>Math.max(v,Math.hypot(...a.map((x,i)=>x-center[i]))),r),modelRadius):modelRadius;
+let radius=modelRadius;
+const colors={model:[.38,.64,.71],screw:[.89,.49,.18],washer:[.47,.52,.58],bearing:[.59,.65,.74],clash:[.96,.24,.14],"roof-zone":[.19,.36,.40],"floor-zone":[.37,.48,.51],wall:[.97,.92,.81],gable:[.96,.88,.73],
+  header:[.82,.43,.21],king:[.88,.50,.26],jack:[.92,.59,.35],rafter:[.27,.56,.55],lookout:[.33,.62,.61],joist:[.74,.54,.36],rim:[.65,.44,.30]};
+const buffer=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,buffer);
+for(const [name,size,offset] of [["position",3,0],["color",3,3],["part",1,6]]){
+  const loc=gl.getAttribLocation(program,name);gl.enableVertexAttribArray(loc);gl.vertexAttribPointer(loc,size,gl.FLOAT,false,28,4*offset);
+}
+let yaw,tilt,zoom,active=0,roof=true,selected=0,triCount,lineCount;
+function update(){
+  const faces=[],lines=[];
+  const view=storey.value;
+  radius=view==="site"?siteRadius:modelRadius;
+  const axis=Number(byId("axis").value), spread=Number(byId("explode").value)/100;
+  const [lo,hi]=bounds[axis]||[0,0], pos=lo+(hi-lo)*Number(byId("cut").value)/100;
+  const threshold=axis<0?1:(pos-center[axis])/radius;
+  byId("cut").disabled=axis<0;
+  byId("position").textContent=axis<0?"—":pos.toFixed(2)+" mm";
+  gl.uniform3f(uniform("normal"),+(axis===0),+(axis===1),+(axis===2));
+  gl.uniform1f(uniform("limit"),threshold);
+  sets[active].forEach(({points,faces:tris,edges,role,offset,color,level},i)=>{
+    if(architecture){
+      if(role==="terrain"&&view!=="site")return;
+      if(view.startsWith("level:")&&(level!==view.slice(6)||["roof","roof-infill","porch-roof"].includes(role)))return;
+      if(role==="context"&&view!=="services")return;
+      if(view==="services"&&role!=="context"&&!/^(electrical|plumbing)-/.test(role))return;
+      if(!roof&&["roof","roof-infill","porch-roof"].includes(role))return;
+    }
+    if(!roof && ["rafter","lookout","roof-zone","gable","gable-stud"].includes(role))return;
+    const shift=offset||center.map((v,j)=>(points.reduce((sum,p)=>sum+p[j],0)/points.length-v)*.55);
+    const vertices=points.map(p=>p.map((x,j)=>(x+spread*shift[j]-center[j])/radius));
+    for(const tri of tris){
+      const [a,b,c]=tri.map(k=>vertices[k]),u=b.map((x,j)=>x-a[j]),v=c.map((x,j)=>x-a[j]);
+      const [x,y,z]=[u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0]];
+      if(axis>=0){
+        const cross=[];
+        for(const [p,q] of [[a,b],[b,c],[c,a]]){
+          if((p[axis]<threshold)!==(q[axis]<threshold)){
+            const t=(threshold-p[axis])/(q[axis]-p[axis]);
+            const pt=p.map((v,k)=>v+(q[k]-v)*t);
+            pt[axis]=threshold-1e-6;
+            cross.push(pt);
+          }
+        }
+        if(cross.length===2)for(const pt of cross)lines.push(...pt,.96,.29,.06,i+1);
+      }
+      const shade=.68+.32*Math.abs((x*.13-y*.50+z*.85)/Math.hypot(x,y,z));
+      const rgb=(color||(Object.hasOwn(colors,role)?colors[role]:[.96,.74,.48])).map(n=>n*shade);
+      for(const k of tri)faces.push(...vertices[k],...rgb,i+1);
+    }
+    const pen=role==="context"?[.55,.63,.64]:/^(electrical|plumbing)-/.test(role)&&color?color:[.12,.23,.25];
+    for(const edge of edges)for(const k of edge)lines.push(...vertices[k],...pen,i+1);
+  });
+  gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(faces.concat(lines)),gl.STATIC_DRAW);
+  triCount=faces.length/7;lineCount=lines.length/7;
+  byId("shell").setAttribute("aria-pressed",active===0);byId("frame").setAttribute("aria-pressed",active===1);
+  const roofVisible=roof&&!byId("roof").disabled;
+  byId("roof").setAttribute("aria-pressed",roofVisible);byId("roof").textContent=roofVisible?"Roof on":"Roof off";
+  selected=0;info.textContent="";draw();
+}
+function draw(pick=false){
+  const w=canvas.width,h=canvas.height, sin=Math.sin(yaw),cos=Math.cos(yaw),s=Math.sin(tilt),c=Math.cos(tilt);
+  const size=Math.min(w*.88,h*1.03)*zoom/(1+Number(byId("explode").value)*.0038);
+  gl.viewport(0,0,w,h);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+  gl.uniform3f(uniform("right"),cos,sin,0);gl.uniform3f(uniform("up"),-sin*s,cos*s,c);gl.uniform3f(uniform("eye"),sin*c,-cos*c,s);
+  gl.uniform2f(uniform("scale"),size/w,size/h);gl.uniform1f(uniform("selected"),selected);
+  gl.uniform1i(uniform("picking"),pick?1:0);gl.enable(gl.POLYGON_OFFSET_FILL);gl.polygonOffset(1,1);
+  gl.drawArrays(gl.TRIANGLES,0,triCount);gl.disable(gl.POLYGON_OFFSET_FILL);
+  if(!pick)gl.drawArrays(gl.LINES,triCount,lineCount);
+}
+for(const id of ["axis","cut","explode"])byId(id).oninput=update;
+function reset(){if(architecture){storey.value="";roof=true;byId("roof").disabled=false}yaw=.59;tilt=.38;zoom=1;byId("axis").value=-1;byId("cut").value=50;byId("explode").value=0;update()}
+function orbit(dx,dy,factor=1){yaw+=dx;tilt=Math.max(-1.56,Math.min(1.56,tilt+dy));zoom=Math.max(.5,Math.min(4,zoom*factor));draw()}
+byId("shell").onclick=()=>{active=0;update()};byId("frame").onclick=()=>{active=1;update()};
+byId("roof").onclick=()=>{roof=!roof;update()};byId("reset").onclick=reset;
+let drag=null;
+canvas.onpointerdown=e=>{canvas.setPointerCapture(e.pointerId);drag=[e.clientX,e.clientY,0]};
+canvas.onpointermove=e=>{
+  if(!drag)return;
+  let dx=e.clientX-drag[0],dy=e.clientY-drag[1];drag=[e.clientX,e.clientY,drag[2]+Math.hypot(dx,dy)];
+  orbit(-dx*.009,dy*.009);
+};
+canvas.onpointercancel=()=>drag=null;
+canvas.onpointerup=e=>{
+  if(drag&&drag[2]<5){
+    const r=canvas.getBoundingClientRect(),pixel=new Uint8Array(4);draw(true);
+    gl.readPixels(Math.floor((e.clientX-r.left)*canvas.width/r.width),Math.floor((r.bottom-e.clientY)*canvas.height/r.height),1,1,gl.RGBA,gl.UNSIGNED_BYTE,pixel);
+    selected=pixel[0]+256*pixel[1];info.textContent=sets[active][selected-1]?.detail||"";draw();
+  }
+  drag=null;
+};
+canvas.onwheel=e=>{e.preventDefault();orbit(0,0,Math.exp(-e.deltaY*.001))};
+canvas.onkeydown=e=>{
+  const keys={ArrowLeft:[-.12,0],ArrowRight:[.12,0],ArrowUp:[0,.12],ArrowDown:[0,-.12],"+":[0,0,1.1],"-":[0,0,.91]};
+  if(Object.hasOwn(keys,e.key)){e.preventDefault();orbit(...keys[e.key])}
+};
+reset();
+new ResizeObserver(()=>{const d=Math.min(devicePixelRatio,2);canvas.width=canvas.clientWidth*d;canvas.height=canvas.clientHeight*d;draw()}).observe(canvas);
+</script></html>

@@ -1,0 +1,511 @@
+"""Reproducible stock allocation for checked building, cabinet and wood revisions."""
+
+import csv
+import io
+import json
+import math
+import re
+import tomllib
+from collections import defaultdict
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from decimal import ROUND_HALF_UP, Decimal
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from ..apps import ROOT
+from ..parts.catalog import require
+from ..review import records
+from . import packing
+from .packing import TICKS, Piece, mm, ticks
+from .view import dim, labels, render, render_mixed
+from .wood import budget
+
+DEFAULTS = ROOT / "examples/cutting/cutting.toml"
+FILES = (
+    "cutting.html",
+    "labels.html",
+    "shop.csv",
+    "stock.csv",
+    "offcuts.csv",
+    "settings.json",
+)
+WOOD_FILES = FILES + ("shopping.csv",)
+
+
+def price(value):
+    require(
+        type(value) in (int, float) and 0 <= value <= 1e9,
+        "Expected a nonnegative unit price",
+    )
+    return Decimal(str(value))
+
+
+def options(folder, overrides, *, kind=None):
+    design = folder / "design.toml"
+    if kind is None and design.is_file():
+        kind = tomllib.loads(
+            records.regular(design).read_text(encoding="utf-8-sig")
+        ).get("kind")
+    defaults = DEFAULTS.with_name("wood.toml") if kind == "wood" else DEFAULTS
+    cfg = tomllib.loads(defaults.read_text(encoding="utf8"))
+    src = folder / "src"
+    if src.exists() or src.is_symlink():
+        path = records.regular(src, True) / "cutting.toml"
+        if path.exists() or path.is_symlink():
+            user = tomllib.loads(records.regular(path).read_text(encoding="utf-8-sig"))
+            require(not (user.keys() - cfg.keys()), "Unexpected cutting settings")
+            # Custom base rates must not inherit sample per-group prices.
+            cfg["prices"] = {}
+            cfg.update(user)
+    cfg.update(overrides)
+    require(type(cfg["rotate"]) is bool, "rotate must be true or false")
+    require(
+        isinstance(cfg["currency"], str) and re.fullmatch("[A-Z]{3}", cfg["currency"]),
+        "Use a three-letter currency code",
+    )
+    require(isinstance(cfg["prices"], dict), "Expected a prices table")
+    for rate in (cfg["board_per_m3"], cfg["sheet_each"], *cfg["prices"].values()):
+        price(rate)
+    for key in ("kerf_mm", "trim_mm"):
+        require(type(cfg[key]) in (int, float), f"{key} must be a number")
+        ticks(cfg[key], zero=True)
+    sizes = cfg["sheet_size_mm"]
+    lengths = cfg["board_lengths_mm"]
+    require(
+        isinstance(sizes, list) and len(sizes) == 2,
+        "Expected sheet_size_mm = [grain length, cross length]",
+    )
+    require(
+        isinstance(lengths, list) and 1 <= len(lengths) <= 32,
+        "Provide 1 to 32 available board lengths",
+    )
+    for n in sizes + lengths:
+        require(type(n) in (int, float), "Stock dimensions must be numbers")
+        ticks(n)
+    return cfg
+
+
+def schedule(rec, cfg, *, sheet=None):
+    require(
+        rec.kind in ("cabinet", "building", "wood"),
+        "Cut planning needs a cabinet, wood or building revision",
+    )
+    is_sheet = rec.kind == "cabinet" if sheet is None else sheet
+    items = {}
+    rates = {}
+    sections = {}
+    groups = defaultdict(list)
+    for row in rec.table("panels.csv" if is_sheet else "cut-list.csv"):
+        uid = row["id"]
+        require(uid and uid not in items, "Duplicate or empty piece ID")
+        if rec.kind == "wood":
+            require(row["material"].strip(), f"Missing material for {uid}")
+            if not is_sheet:
+                require(
+                    ticks(row["long_mm"]) == ticks(row["short_mm"])
+                    and ticks(row["start_deg"], zero=True)
+                    == ticks(row["end_deg"], zero=True)
+                    == 0,
+                    f"Expected square-ended wood blank for {uid}",
+                )
+                row = dict(
+                    row,
+                    start_off_square_deg=row["start_deg"],
+                    end_off_square_deg=row["end_deg"],
+                )
+        items[uid] = row
+        if is_sheet:
+            group = f"{row['material']} {dim(ticks(row['thickness_mm']))} mm"
+            require(
+                row["grain"] in ("width", "height", "none"), f"Invalid grain on {uid}"
+            )
+            piece = Piece(
+                uid,
+                group,
+                ticks(row["width_mm"]),
+                ticks(row["height_mm"]),
+                row["grain"],
+            )
+            unit = price(cfg["sheet_each"])
+        else:
+            face, depth = ticks(row["face_mm"]), ticks(row["depth_mm"])
+            group = (
+                f"{row['material']} {dim(face)} x {dim(depth)} mm"
+                if rec.kind == "wood"
+                else f"Timber {mm(face):g} x {mm(depth):g} mm"
+            )
+            require(
+                sections.setdefault(group, (face, depth)) == (face, depth),
+                "Ambiguous section in takeoff",
+            )
+            # Parallel plumb cuts offset the two rafter edges by depth × pitch / 12.
+            # Reserve a square-ended blank, without relying on shared angled cuts.
+            extra = 0
+            if rec.kind == "building" and row.get("role") == "rafter":
+                extra = math.ceil(depth * Decimal(str(rec.report["pitch"])) / 12)
+            piece = Piece(uid, group, ticks(row["long_mm"]) + extra)
+            unit = price(cfg["board_per_m3"]) * face * depth / (1000 * TICKS) ** 2
+        groups[group].append(piece)
+        rates[group] = price(cfg["prices"][group]) if group in cfg["prices"] else unit
+    require(groups or rec.kind == "wood", "Empty cut schedule")
+    if rec.kind == "building":
+        takeoff = {
+            row["material"]: Decimal(row["net"])
+            for row in rec.table("takeoff.csv")
+            if row["unit"] == "m"
+        }
+        require(takeoff.keys() == groups.keys(), "Stock sections differ from takeoff")
+        for label, pieces in groups.items():
+            # CSV rounds long lengths to 0.00001 mm and takeoff to 0.00001 m.
+            net = Decimal(sum(ticks(items[p.id]["long_mm"]) for p in pieces)) / (
+                1000 * TICKS
+            )
+            require(
+                abs(net - takeoff[label])
+                <= Decimal("0.000005") + len(pieces) * Decimal("0.000000005"),
+                f"Takeoff mismatch for {label}",
+            )
+    return items, groups, rates
+
+
+def _table(rows):
+    stream = io.StringIO(newline="")
+    writer = csv.DictWriter(stream, fieldnames=rows[0], lineterminator="\n")
+    writer.writeheader()
+    for row in rows[1:]:
+        writer.writerow(
+            {k: _safe(v) if isinstance(v, str) else v for k, v in row.items()}
+        )
+    return stream.getvalue().encode("utf8")
+
+
+def _safe(text):
+    return "'" + text if text.lstrip().startswith(("=", "+", "-", "@")) else text
+
+
+@dataclass
+class _Plan:
+    stock: list
+    items: dict
+    shop: list
+    rows: list
+    remnants: list
+
+    def extend(self, other):
+        require(
+            self.items.keys().isdisjoint(other.items),
+            "Duplicate piece ID across boards and panels",
+        )
+        self.stock.extend(other.stock)
+        self.items.update(other.items)
+        # Retain a single header for each combined schedule.
+        self.rows.extend(other.rows[1:])
+        self.shop.extend(other.shop[1:])
+        self.remnants.extend(other.remnants[1:])
+
+
+def _plan(rec, cfg, sheet):
+    """Keep the board and sheet material balances in their native units."""
+    items, groups, rates = schedule(rec, cfg, sheet=sheet)
+    trim = ticks(cfg["trim_mm"], zero=True)
+    kerf = ticks(cfg["kerf_mm"], zero=True)
+    stock = []
+    for _, parts in sorted(groups.items()):
+        if sheet:
+            result = packing.sheets(
+                parts,
+                tuple(map(ticks, cfg["sheet_size_mm"])),
+                trim,
+                kerf,
+                cfg["rotate"],
+                search=rec.kind == "wood",
+            )
+        else:
+            lengths = sorted(set(map(ticks, cfg["board_lengths_mm"])))
+            result = packing.boards(
+                parts, lengths, trim, kerf, search=rec.kind == "wood"
+            )
+        packing.verify(result, parts, kerf, cfg["rotate"])
+        stock.extend(result)
+    units = "m2" if sheet else "m"
+    divisor = (1000 * TICKS) ** (2 if sheet else 1)
+    shop = [
+        [
+            "stock",
+            "slot",
+            "id",
+            "x_mm",
+            "y_mm",
+            "x_span_mm",
+            "y_span_mm",
+            "rotated_90",
+            "grain",
+            "host",
+            "opening",
+            "role",
+            "long_mm",
+            "short_mm",
+            "start_off_square_deg",
+            "end_off_square_deg",
+        ]
+    ]
+    rows = [
+        [
+            "stock",
+            "group",
+            "x_mm",
+            "y_mm",
+            "unit",
+            "gross",
+            "used",
+            "plumb_allowance",
+            "trim",
+            "kerf",
+            "offcuts",
+            "price_basis",
+            "rate",
+            "cost",
+            "currency",
+        ]
+    ]
+    remnants = [["stock", "group", "x_mm", "y_mm", "x_span_mm", "y_span_mm"]]
+    total = Decimal(0)
+    for idx, s in enumerate(stock, 1):
+        label = ("S" if sheet else "B") + f"{idx:03d}"
+
+        def dims(box):
+            return {
+                "x_mm": mm(box.x),
+                "y_mm": mm(box.y) if sheet else "",
+                "x_span_mm": mm(box.w),
+                "y_span_mm": mm(box.h) if sheet else "",
+            }
+
+        for slot, (uid, box, rotated) in enumerate(s.layouts, 1):
+            src = items[uid]
+            shop.append(
+                {
+                    "stock": label,
+                    "slot": slot,
+                    "id": uid,
+                    **dims(box),
+                    "rotated_90": "yes" if rotated else "no",
+                    **{
+                        k: src.get(k, "")
+                        for k in (
+                            "grain",
+                            "host",
+                            "opening",
+                            "role",
+                            "long_mm",
+                            "short_mm",
+                            "start_off_square_deg",
+                            "end_off_square_deg",
+                        )
+                    },
+                }
+            )
+        for rem in s.offcuts:
+            remnants.append({"stock": label, "group": s.group, **dims(rem)})
+        rate = rates[s.group]
+        cost = (rate if sheet else rate * s.w / (1000 * TICKS)).quantize(
+            Decimal(".01"), rounding=ROUND_HALF_UP
+        )
+        total += cost
+        scheduled = (
+            s.used
+            if sheet
+            else sum(ticks(items[uid]["long_mm"]) for uid, _, _ in s.layouts)
+        )
+        rows.append(
+            {
+                "stock": label,
+                "group": s.group,
+                "x_mm": mm(s.w),
+                "y_mm": mm(s.h) if sheet else "",
+                "unit": units,
+                "gross": s.w * s.h / divisor,
+                "used": scheduled / divisor,
+                "plumb_allowance": (s.used - scheduled) / divisor,
+                "trim": (s.w * s.h - s.inner.area) / divisor,
+                "kerf": sum(r.area for r in s.cuts) / divisor,
+                "offcuts": sum(r.area for r in s.offcuts) / divisor,
+                "price_basis": "sheet" if sheet else "m",
+                "rate": rate,
+                "cost": cost,
+                "currency": cfg["currency"],
+            }
+        )
+    gross = sum(x.w * x.h for x in stock)
+    reserved = sum(x.used for x in stock)
+    used = reserved if sheet else sum(ticks(item["long_mm"]) for item in items.values())
+
+    def amount(value):
+        return round(value / divisor, 8)
+
+    report = {
+        **rec.identity(),
+        "format": "sheet" if sheet else "board",
+        "unit": units,
+        "pieces": len(items),
+        "stock_count": len(stock),
+        "currency": cfg["currency"],
+        "estimated_cost": float(total),
+        "gross": amount(gross),
+        "used": amount(used),
+        "utilization_percent": round(100 * used / gross, 2) if gross else None,
+        "unused": amount(gross - used),
+        "plumb_allowance": amount(reserved - used),
+        "kerf_loss": amount(sum(r.area for s in stock for r in s.cuts)),
+        "trim_loss": amount(sum(s.w * s.h - s.inner.area for s in stock)),
+        "offcuts": amount(sum(r.area for s in stock for r in s.offcuts)),
+        "stock_groups": sorted(groups),
+        "kerf_mm": cfg["kerf_mm"],
+        "trim_mm": cfg["trim_mm"],
+        "assumptions": "Budget estimate for stock only. Defaults are example prices. Verify stock, joints, blade, tolerances and costs before purchasing or cutting.",
+    }
+    return _Plan(stock, items, shop, rows, remnants), report
+
+
+def layouts(rec, cfg):
+    files = {}
+    if rec.kind == "wood":
+        plan, boards = _plan(rec, cfg, False)
+        panels, sheets = _plan(rec, cfg, True)
+        plan.extend(panels)
+        shopping, report = budget(rec, cfg, plan.items, plan.rows[1:], boards, sheets)
+        files["shopping.csv"] = _table(shopping)
+        page = render_mixed(
+            rec.folder.name, report, plan.stock, plan.rows[1:], plan.items, shopping[1:]
+        )
+    else:
+        plan, report = _plan(rec, cfg, rec.kind == "cabinet")
+        page = render(rec.folder.name, report, plan.stock, plan.rows[1:], plan.items)
+    files.update(
+        {
+            "labels.html": labels(
+                rec.folder.name, report, plan.stock, plan.rows[1:], plan.items
+            ).encode("utf8"),
+            "shop.csv": _table(plan.shop),
+            "stock.csv": _table(plan.rows),
+            "offcuts.csv": _table(plan.remnants),
+            "settings.json": (
+                json.dumps(cfg, indent=2, sort_keys=True) + "\n"
+            ).encode(),
+            "cutting.html": page.encode("utf8"),
+        }
+    )
+    return files, report
+
+
+def build(folder, *, kerf_mm=None, trim_mm=None):
+    rec = records.read(folder)
+    flags = {
+        k: v
+        for k, v in {"kerf_mm": kerf_mm, "trim_mm": trim_mm}.items()
+        if v is not None
+    }
+    files, report = layouts(rec, options(folder, flags, kind=rec.kind))
+    report.update(overrides=flags, sha256={k: records.sha(v) for k, v in files.items()})
+    out = folder / "out"
+    dest = out / datetime.now(UTC).strftime("cutting-%Y%m%d-%H%M%S-%fZ")
+    with TemporaryDirectory(dir=out) as tmp:
+        stage = Path(tmp) / "plan"
+        stage.mkdir()
+        for name, blob in files.items():
+            (stage / name).write_bytes(blob)
+        (stage / "checks.json").write_text(
+            json.dumps(report, indent=2) + "\n", encoding="utf8"
+        )
+        _verify(stage, files, report)
+        require(not dest.exists() and not dest.is_symlink(), "Cutting output exists")
+        stage.rename(dest)
+    return dest, report
+
+
+def _verify(dest, files, report):
+    expected = WOOD_FILES if report["kind"] == "wood" else FILES
+    require(set(files) == set(expected), "Incomplete cutting outputs")
+    for name in expected:
+        require(
+            records.regular(dest / name).read_bytes() == files[name],
+            f"Cutting output changed: {name}",
+        )
+    require(
+        json.loads(records.regular(dest / "checks.json").read_bytes()) == report,
+        "Cutting report changed",
+    )
+
+
+def validate(folder):
+    rec = records.read(folder)
+    builds = sorted(
+        p
+        for p in (folder / "out").iterdir()
+        if re.fullmatch(r"cutting-\d{8}-\d{6}-\d{6}Z", p.name)
+    )
+    require(builds, "Run cad cut first")
+    dest = records.regular(builds[-1], True)
+    previous = json.loads(records.regular(dest / "checks.json").read_bytes())
+    flags = previous.get("overrides") if isinstance(previous, dict) else None
+    require(
+        isinstance(flags, dict) and flags.keys() <= {"kerf_mm", "trim_mm"},
+        "Invalid cutting overrides",
+    )
+    require(
+        previous.get("record_sha256") == rec.digest
+        and previous.get("revision") == rec.directory.name,
+        "Different build. Run cad cut again.",
+    )
+    files, report = layouts(rec, options(folder, flags, kind=rec.kind))
+    report.update(overrides=flags, sha256={k: records.sha(v) for k, v in files.items()})
+    _verify(dest, files, report)
+    return dest, report
+
+
+def register(sub):
+    p = sub.add_parser(
+        "cut",
+        help="plan lumber and sheet stock for a checked building, cabinet or wood project",
+    )
+    p.add_argument("name")
+    p.add_argument("--kerf-mm", type=float, help="override blade width for this plan")
+    p.add_argument("--trim-mm", type=float, help="override edge trim per end or side")
+    p.add_argument(
+        "--check", action="store_true", help="verify the latest plan and its source"
+    )
+    p.add_argument("--json", action="store_true")
+
+
+def run(args):
+    folder = records.project(args.name)
+    if args.check:
+        require(
+            args.kerf_mm is None and args.trim_mm is None,
+            "--check uses the recorded overrides",
+        )
+        dest, report = validate(folder)
+    else:
+        dest, report = build(folder, kerf_mm=args.kerf_mm, trim_mm=args.trim_mm)
+    if args.json:
+        print(json.dumps({"directory": str(dest), **report}, indent=2))
+    elif report["format"] == "mixed":
+        print(
+            f"{report['pieces']} pieces from {report['boards']['stock_count']} boards and {report['sheets']['stock_count']} sheets, plus {report['hardware_count']} hardware items."
+        )
+        print(
+            f"Estimated total {report['currency']} {report['estimated_cost']:.2f}.",
+            report["assumptions"],
+        )
+        print(dest / "cutting.html")
+    else:
+        print(
+            f"{report['pieces']} pieces from {report['stock_count']} {report['format']}s at {report['utilization_percent']:.1f}% utilization."
+        )
+        print(
+            f"Estimated stock cost {report['currency']} {report['estimated_cost']:.2f}.",
+            report["assumptions"],
+        )
+        print(dest / "cutting.html")
+    return 0

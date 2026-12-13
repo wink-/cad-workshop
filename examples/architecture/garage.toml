@@ -1,0 +1,231 @@
+# Synthetic concept. Dimensions in mm, including 24 × 36 ft outside walls.
+name = "garage"
+kind = "architecture"
+title = "Garage and workshop"
+revision = "A"
+units = "mm"
+paper = "a3"
+scale = 64
+
+# Outlines run counterclockwise, starting at the southwest corner.
+[[levels]]
+id = "ground"
+z_mm = 0
+height_mm = 2848
+slab_mm = 150
+wall_mm = 180
+outline = [[0,0], [7315.2,0], [7315.2,10972.8], [0,10972.8]]
+
+[[levels]]
+id = "loft"
+z_mm = 3048
+height_mm = 2438.4
+slab_mm = 200
+wall_mm = 180
+outline = [[0,0], [7315.2,0], [7315.2,10972.8], [0,10972.8]]
+
+[foundation]
+type = "strip"
+width_mm = 450
+depth_mm = 450
+
+# A utility area across the rear, with an opening to the workshop.
+[[partitions]]
+id = "utility"
+level = "ground"
+start = [180, 9700]
+end = [7135.2, 9700]
+thickness_mm = 110
+
+# Openings use rough dimensions. Offsets follow the directed wall.
+[[openings]]
+id = "D01"
+wall = "ground-w1"
+kind = "overhead-door"
+offset_mm = 650
+width_mm = 4876.8
+height_mm = 2438.4
+
+[[openings]]
+id = "D02"
+wall = "ground-w2"
+kind = "door"
+offset_mm = 8400
+width_mm = 1000
+height_mm = 2150
+swing = "left"
+
+[[openings]]
+id = "D03"
+wall = "utility"
+kind = "door"
+offset_mm = 2820
+width_mm = 910
+height_mm = 2100
+swing = "left"
+
+[[openings]]
+id = "W01"
+wall = "ground-w4"
+kind = "window"
+offset_mm = 2400
+width_mm = 1500
+sill_mm = 1100
+height_mm = 1200
+
+[[openings]]
+id = "W02"
+wall = "ground-w4"
+kind = "window"
+offset_mm = 7150
+width_mm = 1500
+sill_mm = 1100
+height_mm = 1200
+
+[[openings]]
+id = "W03"
+wall = "loft-w1"
+kind = "window"
+offset_mm = 2457.6
+width_mm = 2400
+sill_mm = 950
+height_mm = 1200
+
+[[openings]]
+id = "W04"
+wall = "loft-w3"
+kind = "window"
+offset_mm = 2457.6
+width_mm = 2400
+sill_mm = 950
+height_mm = 1200
+
+[[openings]]
+id = "W05"
+wall = "loft-w4"
+kind = "window"
+offset_mm = 4750
+width_mm = 1500
+sill_mm = 950
+height_mm = 1200
+
+[[roofs]]
+id = "main"
+level = "loft"
+style = "gambrel"
+pitch = 10
+upper_pitch = 4
+ridge_axis = "y"
+overhang_mm = 300
+thickness_mm = 100
+
+[[stairs]]
+id = "main-stair"
+level = "ground"
+to = "loft"
+start = [5700,1700]
+direction = "north"
+width = 1120
+treads = 17
+going = 270
+
+[[porches]]
+id = "east-porch"
+level = "ground"
+edge = 2
+offset = 7200
+span = 3400
+depth = 2200
+gate = 1200
+slab = 150
+
+[finishes]
+floor = "sealed surface"
+ceiling = "gypsum"
+interior = "gypsum"
+exterior = "siding"
+insulation = "mineral-wool"
+insulation_mm = 100
+waste_percent = 10
+
+[[fixtures]]
+id = "P1"
+level = "ground"
+kind = "panel"
+at_mm = [320,1300,1500]
+
+[[fixtures]]
+id = "E1"
+level = "ground"
+kind = "outlet"
+at_mm = [320,3400,450]
+
+[[fixtures]]
+id = "S1"
+level = "ground"
+kind = "switch"
+at_mm = [560,1300,1200]
+
+[[fixtures]]
+id = "L1"
+level = "ground"
+kind = "light"
+at_mm = [3660,5100,2720]
+
+[[fixtures]]
+id = "H1"
+level = "ground"
+kind = "manifold"
+at_mm = [650,10300,750]
+
+[[fixtures]]
+id = "B1"
+level = "ground"
+kind = "sink"
+at_mm = [1950,10300,750]
+
+[[fixtures]]
+id = "C1"
+level = "ground"
+kind = "cleanout"
+at_mm = [1950,10600,200]
+
+[[routes]]
+id = "branch"
+system = "power"
+from = "P1"
+to = "E1"
+via_mm = [[320,1300,450]]
+
+[[routes]]
+id = "feed"
+system = "lighting"
+from = "P1"
+to = "S1"
+via_mm = [[560,1300,1500]]
+
+[[routes]]
+id = "switch-leg"
+system = "lighting"
+from = "S1"
+to = "L1"
+via_mm = [[560,5100,1200], [560,5100,2720]]
+
+[[routes]]
+id = "water"
+system = "cold"
+from = "H1"
+to = "B1"
+
+[[routes]]
+id = "waste"
+system = "drain"
+from = "B1"
+to = "C1"
+via_mm = [[1950,10300,200]]
+
+# Local example coordinates and assumed setbacks, no surveyed location.
+[site]
+boundary = [[-5000,-6000],[15000,-6000],[15000,16500],[-5000,16500]]
+setbacks = [3000,1500,2000,1500]
+terrain = [[-5000,-6000,-450],[15000,-6000,-640],[15000,16500,-340],[-5000,16500,-170],[4000,5000,-300]]

@@ -1,0 +1,8 @@
+# Planning assumptions for PLA. Replace with the actual material and slicer values.
+# Build volume, margin, nozzle, layer and walls come from the validated CAD build.
+orientation = "auto"  # or z-up, z-down, x-up, x-down, y-up, y-down
+overhang_deg = 45     # threshold measured from a vertical wall
+infill_percent = 20
+support_percent = 15
+filament_diameter_mm = 1.75
+density_g_cm3 = 1.24

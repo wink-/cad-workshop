@@ -1,0 +1,12 @@
+# Exterior dimensions in inches. All CAD outputs are in mm.
+width = 120
+depth = 144
+wall = 6
+height = 96          # above the floor
+floor = 4
+opening = 72         # centered on the front
+opening_height = 80
+window = 36          # centered in the right wall
+sill = 36
+window_height = 36
+scale = 50           # only applied to the miniature

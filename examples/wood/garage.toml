@@ -1,0 +1,35 @@
+# Front left floor corner at XYZ zero. Overall envelope in millimetres.
+name = "garage"
+kind = "wood"
+family = "garage"
+units = "mm"
+currency = "USD"
+width_mm = 1100
+depth_mm = 600
+height_mm = 2100
+material = "birch-ply"
+thickness_mm = 18
+
+[case]
+fronts = "doors"
+plinth_mm = 0
+toe_mm = 60
+back_material = "hardboard"
+back_mm = 6
+shelves = 4  # per open-front or hinged case
+shelf_bottoms_mm = []  # optional heights relative to the case bottom
+doors = 2    # leaves per hinged case
+single_hinge = "left"  # for a single leaf
+drawers = 2  # per drawer stack
+drawer_ratios = []  # bottom to top, e.g. [2, 1] for two unequal fronts
+drawer_material = "maple-ply"
+drawer_mm = 12
+
+[hardware]
+# Generic example geometry. Verify against the actual fittings.
+reveal_mm = 2
+pull_centers_mm = 96
+hinge_inset_mm = 90
+slide_length_mm = 500
+slide_clearance_mm = 12.7
+pin_pitch_mm = 32

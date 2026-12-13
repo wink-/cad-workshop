@@ -1,0 +1,10 @@
+# Example personal record. Replace the dimensions and provenance with measurements.
+schema = 1
+[[items]]
+id = "bench-spacer-12"
+name = "12 mm bench spacer"
+category = "washer"
+source = "Example only, replace with the actual gauge and date"
+notes = "Measure both faces and the finished bore before choosing a stack."
+tags = ["spacer", "bench"]
+dimensions = { bore_mm = 6.5, outside_mm = 12.0, height_mm = 3.0 }

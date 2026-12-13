@@ -1,0 +1,31 @@
+# Origin at the front left floor corner. All dimensions are in mm.
+name = "bookcase"
+kind = "cabinet"
+units = "mm"
+width_mm = 800
+depth_mm = 320
+height_mm = 1200
+thickness_mm = 18
+material = "birch-ply"
+directional_grain = true  # vertical on sides, across the span on horizontal panels
+density_kg_m3 = 680
+
+# Applied across the entire rear face. Set back_mm to 0 for an open back.
+back_mm = 6
+back_material = "hardboard"
+back_grain = "none"  # none, height, width
+back_density_kg_m3 = 900
+
+shelves = 3
+# Optional list of shelf underside heights from the floor, one per shelf.
+# Leave empty to distribute clear heights evenly.
+shelf_bottoms_mm = []
+side_gap_mm = 1
+shelf_setback_mm = 5  # at both front and rear
+
+[drilling]
+edge_offset_mm = 37  # front and rear rows, from the corresponding side-panel edge
+pin_diameter_mm = 5
+pin_depth_mm = 10
+pin_drop_mm = 3      # shelf underside down to center of pin hole
+screw_clearance_mm = 4.5

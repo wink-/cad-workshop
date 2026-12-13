@@ -1,0 +1,61 @@
+name = "courtyard"
+kind = "architecture"
+title = "Courtyard studio"
+units = "mm"
+paper = "a3"
+scale = 64
+
+[[levels]]
+id = "studio"
+z_mm = 0
+height_mm = 2700
+wall_mm = 160
+slab_mm = 180
+outline = [[0,0],[9200,0],[9200,4800],[4600,4800],[4600,9000],[0,9000]]
+
+[foundation]
+type = "slab"
+
+[[openings]]
+id = "D1"
+wall = "studio-w3"
+kind = "door"
+offset_mm = 1860
+width_mm = 1000
+height_mm = 2160
+hinge = "end"
+swing = "left"
+
+[[openings]]
+id = "W1"
+wall = "studio-w1"
+kind = "window"
+offset_mm = 1100
+width_mm = 2300
+height_mm = 1320
+sill_mm = 860
+
+[[openings]]
+id = "W2"
+wall = "studio-w5"
+kind = "window"
+offset_mm = 900
+width_mm = 2100
+height_mm = 1320
+sill_mm = 860
+
+[[roofs]]
+id = "cross"
+level = "studio"
+style = "intersecting"
+pitch = 6
+thickness_mm = 125
+
+[[decks]]
+id = "terrace"
+level = "studio"
+edge = 3
+offset = 380
+span = 3800
+depth = 2200
+gate = 1200

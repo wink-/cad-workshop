@@ -1,0 +1,498 @@
+# Nominal dimensions in mm. See docs/catalog-systems.md for datums and exclusions.
+schema = 1
+
+[[items]]
+id = "extrusion-8020-20-2020"
+name = "80/20 20-2020 T-slot extrusion, 20 x 20 mm"
+category = "extrusion"
+supplier = "80/20"
+part_number = "20-2020"
+tags = ["aluminum", "t-slot", "metric"]
+source = "https://8020.net/20-2020.html"
+notes = "Four open slots, one on each face. Check slot mouth, nut fit and cut length."
+dimensions = { width_mm = 20, depth_mm = 20 }
+
+[[items]]
+id = "extrusion-8020-20-2040"
+name = "80/20 20-2040 T-slot extrusion, 20 x 40 mm"
+category = "extrusion"
+supplier = "80/20"
+part_number = "20-2040"
+tags = ["aluminum", "t-slot", "metric"]
+source = "https://8020.net/20-2040.html"
+notes = "Six open slots, two on each long face and one on each short face. Check slot mouth, nut fit and cut length."
+dimensions = { width_mm = 20, depth_mm = 40 }
+
+[[items]]
+id = "extrusion-8020-30-3030"
+name = "80/20 30-3030 T-slot extrusion, 30 x 30 mm"
+category = "extrusion"
+supplier = "80/20"
+part_number = "30-3030"
+tags = ["aluminum", "t-slot", "metric"]
+source = "https://8020.net/30-3030.html"
+notes = "Four open slots, one on each face. Check slot mouth, nut fit and cut length."
+dimensions = { width_mm = 30, depth_mm = 30 }
+
+[[items]]
+id = "extrusion-8020-30-3060"
+name = "80/20 30-3060 T-slot extrusion, 30 x 60 mm"
+category = "extrusion"
+supplier = "80/20"
+part_number = "30-3060"
+tags = ["aluminum", "t-slot", "metric"]
+source = "https://8020.net/30-3060.html"
+notes = "Six open slots, two on each long face and one on each short face. Check slot mouth, nut fit and cut length."
+dimensions = { width_mm = 30, depth_mm = 60 }
+
+[[items]]
+id = "extrusion-8020-40-4040"
+name = "80/20 40-4040 T-slot extrusion, 40 x 40 mm"
+category = "extrusion"
+supplier = "80/20"
+part_number = "40-4040"
+tags = ["aluminum", "t-slot", "metric"]
+source = "https://8020.net/40-4040.html"
+notes = "Four open slots, one on each face. Check slot mouth, nut fit and cut length."
+dimensions = { width_mm = 40, depth_mm = 40 }
+
+[[items]]
+id = "extrusion-8020-40-4080"
+name = "80/20 40-4080 T-slot extrusion, 40 x 80 mm"
+category = "extrusion"
+supplier = "80/20"
+part_number = "40-4080"
+tags = ["aluminum", "t-slot", "metric"]
+source = "https://8020.net/40-4080.html"
+notes = "Six open slots, two on each long face and one on each short face. Check slot mouth, nut fit and cut length."
+dimensions = { width_mm = 40, depth_mm = 80 }
+
+[[items]]
+id = "extrusion-8020-1010"
+name = "80/20 1010 T-slot extrusion, 25.4 x 25.4 mm"
+category = "extrusion"
+supplier = "80/20"
+part_number = "1010"
+tags = ["aluminum", "t-slot", "inch"]
+source = "https://8020.net/1010.html"
+notes = "Four open slots, one on each face. Fractional series converted at 25.4 mm/in. Check nut fit and cut length."
+dimensions = { width_mm = 25.4, depth_mm = 25.4 }
+
+[[items]]
+id = "extrusion-8020-1020"
+name = "80/20 1020 T-slot extrusion, 25.4 x 50.8 mm"
+category = "extrusion"
+supplier = "80/20"
+part_number = "1020"
+tags = ["aluminum", "t-slot", "inch"]
+source = "https://8020.net/1020.html"
+notes = "Six open slots, two on each long face and one on each short face. Fractional series converted at 25.4 mm/in. Check nut fit and cut length."
+dimensions = { width_mm = 25.4, depth_mm = 50.8 }
+
+[[items]]
+id = "copper-l-1-4-in"
+name = "Type L copper water tube, nominal 1/4 in"
+category = "plumbing"
+tags = ["copper", "tube", "type-l", "astm-b88", "inch"]
+source = "Copper Development Association, A4015 Copper Tube Handbook, 13.2.2 Type L, https://copper.org/resource-library/a4015-copper-tube-handbook/"
+notes = "Nominal OD 0.375 in, wall 0.030 in. Check ovality, fitting socket and cut length. No pressure rating assumed."
+dimensions = { outside_mm = 9.525, inside_mm = 8.001, wall_mm = 0.762 }
+
+[[items]]
+id = "copper-l-3-8-in"
+name = "Type L copper water tube, nominal 3/8 in"
+category = "plumbing"
+tags = ["copper", "tube", "type-l", "astm-b88", "inch"]
+source = "Copper Development Association, A4015 Copper Tube Handbook, 13.2.2 Type L, https://copper.org/resource-library/a4015-copper-tube-handbook/"
+notes = "Nominal OD 0.500 in, wall 0.035 in. Check ovality, fitting socket and cut length. No pressure rating assumed."
+dimensions = { outside_mm = 12.7, inside_mm = 10.922, wall_mm = 0.889 }
+
+[[items]]
+id = "copper-l-1-2-in"
+name = "Type L copper water tube, nominal 1/2 in"
+category = "plumbing"
+tags = ["copper", "tube", "type-l", "astm-b88", "inch"]
+source = "Copper Development Association, A4015 Copper Tube Handbook, 13.2.2 Type L, https://copper.org/resource-library/a4015-copper-tube-handbook/"
+notes = "Nominal OD 0.625 in, wall 0.040 in. Check ovality, fitting socket and cut length. No pressure rating assumed."
+dimensions = { outside_mm = 15.875, inside_mm = 13.843, wall_mm = 1.016 }
+
+[[items]]
+id = "copper-l-3-4-in"
+name = "Type L copper water tube, nominal 3/4 in"
+category = "plumbing"
+tags = ["copper", "tube", "type-l", "astm-b88", "inch"]
+source = "Copper Development Association, A4015 Copper Tube Handbook, 13.2.2 Type L, https://copper.org/resource-library/a4015-copper-tube-handbook/"
+notes = "Nominal OD 0.875 in, wall 0.045 in. Check ovality, fitting socket and cut length. No pressure rating assumed."
+dimensions = { outside_mm = 22.225, inside_mm = 19.939, wall_mm = 1.143 }
+
+[[items]]
+id = "copper-l-1-in"
+name = "Type L copper water tube, nominal 1 in"
+category = "plumbing"
+tags = ["copper", "tube", "type-l", "astm-b88", "inch"]
+source = "Copper Development Association, A4015 Copper Tube Handbook, 13.2.2 Type L, https://copper.org/resource-library/a4015-copper-tube-handbook/"
+notes = "Nominal OD 1.125 in, wall 0.050 in. Check ovality, fitting socket and cut length. No pressure rating assumed."
+dimensions = { outside_mm = 28.575, inside_mm = 26.035, wall_mm = 1.27 }
+
+[[items]]
+id = "copper-l-1-1-4-in"
+name = "Type L copper water tube, nominal 1-1/4 in"
+category = "plumbing"
+tags = ["copper", "tube", "type-l", "astm-b88", "inch"]
+source = "Copper Development Association, A4015 Copper Tube Handbook, 13.2.2 Type L, https://copper.org/resource-library/a4015-copper-tube-handbook/"
+notes = "Nominal OD 1.375 in, wall 0.055 in. Check ovality, fitting socket and cut length. No pressure rating assumed."
+dimensions = { outside_mm = 34.925, inside_mm = 32.131, wall_mm = 1.397 }
+
+[[items]]
+id = "copper-l-1-1-2-in"
+name = "Type L copper water tube, nominal 1-1/2 in"
+category = "plumbing"
+tags = ["copper", "tube", "type-l", "astm-b88", "inch"]
+source = "Copper Development Association, A4015 Copper Tube Handbook, 13.2.2 Type L, https://copper.org/resource-library/a4015-copper-tube-handbook/"
+notes = "Nominal OD 1.625 in, wall 0.060 in. Check ovality, fitting socket and cut length. No pressure rating assumed."
+dimensions = { outside_mm = 41.275, inside_mm = 38.227, wall_mm = 1.524 }
+
+[[items]]
+id = "copper-l-2-in"
+name = "Type L copper water tube, nominal 2 in"
+category = "plumbing"
+tags = ["copper", "tube", "type-l", "astm-b88", "inch"]
+source = "Copper Development Association, A4015 Copper Tube Handbook, 13.2.2 Type L, https://copper.org/resource-library/a4015-copper-tube-handbook/"
+notes = "Nominal OD 2.125 in, wall 0.070 in. Check ovality, fitting socket and cut length. No pressure rating assumed."
+dimensions = { outside_mm = 53.975, inside_mm = 50.419, wall_mm = 1.778 }
+
+[[items]]
+id = "dc-jack-2-1"
+name = "Panel mount 2.1 mm DC barrel jack"
+category = "electrical"
+supplier = "Adafruit"
+part_number = "610"
+tags = ["jack", "barrel", "panel"]
+source = "https://www.adafruit.com/product/610"
+notes = "The 2.1 mm dimension identifies the plug interface. Measure the bushing, nut, cutout and plug clearance separately."
+dimensions = { plug_interface_mm = 2.1, max_panel_thickness_mm = 8 }
+
+[[items]]
+id = "toggle-spdt-mini"
+name = "Mini panel mount SPDT toggle switch"
+category = "electrical"
+supplier = "Adafruit"
+part_number = "3221"
+tags = ["switch", "spdt", "panel"]
+source = "https://www.adafruit.com/product/3221"
+notes = "Product dimensions include the toggle. Check the washer seat, switch sweep, rear terminal projection and wire bend space."
+dimensions = { cutout_diameter_mm = 6, length_mm = 32.9, width_mm = 13.1, height_mm = 12 }
+
+[[items]]
+id = "switch-latching-green-16"
+name = "Green ring latching panel switch, 16 mm"
+category = "electrical"
+supplier = "Adafruit"
+part_number = "482"
+tags = ["switch", "panel", "illuminated"]
+source = "https://www.adafruit.com/product/482"
+notes = "Panel range follows the technical table. Check the gasket, retaining nut and connector clearance on the actual panel."
+dimensions = { cutout_diameter_mm = 16, min_panel_thickness_mm = 1, max_panel_thickness_mm = 13, stroke_mm = 2 }
+
+[[items]]
+id = "pushbutton-momentary-16"
+name = "Burgundy momentary panel pushbutton, 16 mm"
+category = "electrical"
+supplier = "Adafruit"
+part_number = "1503"
+tags = ["switch", "panel", "momentary"]
+source = "https://www.adafruit.com/product/1503"
+notes = "Maximum body and shaft dimensions. Verify flats, clip engagement and the panel opening on a sample."
+dimensions = { width_mm = 18.06, depth_mm = 18, height_mm = 29.4, shaft_width_mm = 14.89, shaft_depth_mm = 15.56, shaft_length_mm = 18.7 }
+
+[[items]]
+id = "slide-switch-spdt"
+name = "Breadboard SPDT slide switch"
+category = "electrical"
+supplier = "Adafruit"
+part_number = "805"
+tags = ["switch", "spdt", "breadboard"]
+source = "https://www.adafruit.com/product/805"
+notes = "Pin spacing converted from 0.1 in. Check terminal cross section, body overhang and actuator reach before laying out a board."
+dimensions = { pin_pitch_mm = 2.54 }
+
+[[items]]
+id = "din-rail-th35-7-5"
+name = "TH 35 x 7.5 top-hat DIN rail"
+category = "electrical"
+tags = ["din-rail", "mounting"]
+source = "IEC 60715, TH 35 top-hat rail family, nominal section designation"
+notes = "Reference profile only. Measure the lip, wall, slotted hole spacing, clip travel and cut length for the selected rail."
+dimensions = { width_mm = 35, height_mm = 7.5 }
+
+[[items]]
+id = "din-rail-th35-15"
+name = "TH 35 x 15 top-hat DIN rail"
+category = "electrical"
+tags = ["din-rail", "mounting"]
+source = "IEC 60715, TH 35 top-hat rail family, nominal section designation"
+notes = "Reference profile only. Measure the lip, wall, slotted hole spacing, clip travel and cut length for the selected rail."
+dimensions = { width_mm = 35, height_mm = 15 }
+
+[[items]]
+id = "stepper-nema8-30"
+name = "SOYO NEMA 8 stepper motor, 30 mm body"
+category = "motor"
+supplier = "Pololu"
+part_number = "1204"
+tags = ["stepper", "nema8", "soyo"]
+source = "https://www.pololu.com/product/1204/specs"
+notes = "Body length excludes D shaft. Verify shaft projection and flat, pilot diameter, mounting pitch, thread depth and lead exit."
+dimensions = { width_mm = 20, height_mm = 20, body_length_mm = 30, shaft_diameter_mm = 4, lead_length_mm = 300 }
+properties = { mass_g = 60, phase_current_a = 0.6 }
+
+[[items]]
+id = "stepper-nema11-32"
+name = "SOYO NEMA 11 stepper motor, 32 mm body"
+category = "motor"
+supplier = "Pololu"
+part_number = "1205"
+tags = ["stepper", "nema11", "soyo"]
+source = "https://www.pololu.com/product/1205/specs"
+notes = "Body length excludes D shaft. Verify shaft projection and flat, pilot diameter, mounting pitch, thread depth and lead exit."
+dimensions = { width_mm = 28, height_mm = 28, body_length_mm = 32, shaft_diameter_mm = 5, lead_length_mm = 300 }
+properties = { mass_g = 110, phase_current_a = 0.67 }
+
+[[items]]
+id = "stepper-nema11-45"
+name = "SOYO NEMA 11 stepper motor, 45 mm body"
+category = "motor"
+supplier = "Pololu"
+part_number = "1206"
+tags = ["stepper", "nema11", "soyo"]
+source = "https://www.pololu.com/product/1206/specs"
+notes = "Body length excludes D shaft. Verify shaft projection and flat, pilot diameter, mounting pitch, thread depth and lead exit."
+dimensions = { width_mm = 28, height_mm = 28, body_length_mm = 45, shaft_diameter_mm = 5, lead_length_mm = 300 }
+properties = { mass_g = 140, phase_current_a = 0.67 }
+
+[[items]]
+id = "stepper-nema17-38"
+name = "SOYO NEMA 17 stepper motor, 38 mm body"
+category = "motor"
+supplier = "Pololu"
+part_number = "2267"
+tags = ["stepper", "nema17", "soyo"]
+source = "https://www.pololu.com/product/2267/specs"
+notes = "Body length excludes D shaft. Verify shaft projection and flat, pilot diameter, mounting pitch, thread depth and lead exit."
+dimensions = { width_mm = 42.3, height_mm = 42.3, body_length_mm = 38, shaft_diameter_mm = 5, lead_length_mm = 300 }
+properties = { mass_g = 285, phase_current_a = 1.68 }
+
+[[items]]
+id = "stepper-nema17-48"
+name = "SOYO NEMA 17 stepper motor, 48 mm body"
+category = "motor"
+supplier = "Pololu"
+part_number = "1200"
+tags = ["stepper", "nema17", "soyo"]
+source = "https://www.pololu.com/product/1200/specs"
+notes = "Body length excludes D shaft. Verify shaft projection and flat, pilot diameter, mounting pitch, thread depth and lead exit."
+dimensions = { width_mm = 42.3, height_mm = 42.3, body_length_mm = 48, shaft_diameter_mm = 5, lead_length_mm = 300 }
+properties = { mass_g = 350, phase_current_a = 1.2 }
+
+[[items]]
+id = "feetech-fs0403"
+name = "FEETECH FS0403 positional servo"
+category = "servo"
+supplier = "Pololu"
+part_number = "3421"
+tags = ["feetech", "positional"]
+source = "https://www.pololu.com/product/3421/specs"
+notes = "Supplier size triplet. Measure mounting ear pitch, output offset, spline and lead exit. Reserve the horn sweep."
+dimensions = { length_mm = 20, width_mm = 8.3, height_mm = 19.3, lead_length_mm = 152.4 }
+properties = { mass_g = 5 }
+
+[[items]]
+id = "feetech-fs90"
+name = "FEETECH FS90 positional servo"
+category = "servo"
+supplier = "Pololu"
+part_number = "2818"
+tags = ["feetech", "positional"]
+source = "https://www.pololu.com/product/2818/specs"
+notes = "Supplier size triplet. Measure mounting ear pitch, output offset, spline and lead exit. Reserve the horn sweep."
+dimensions = { length_mm = 23.2, width_mm = 12.5, height_mm = 22, lead_length_mm = 203.2 }
+properties = { mass_g = 9 }
+
+[[items]]
+id = "feetech-fs90r"
+name = "FEETECH FS90R continuous servo"
+category = "servo"
+supplier = "Pololu"
+part_number = "2820"
+tags = ["feetech", "continuous"]
+source = "https://www.pololu.com/product/2820/specs"
+notes = "Supplier size triplet. Measure mounting ear pitch, output offset, spline and lead exit. Reserve a full rotating envelope."
+dimensions = { length_mm = 22.5, width_mm = 12.1, height_mm = 23.4, lead_length_mm = 254 }
+properties = { mass_g = 9 }
+
+[[items]]
+id = "feetech-ft90r"
+name = "FEETECH FT90R continuous servo"
+category = "servo"
+supplier = "Pololu"
+part_number = "2817"
+tags = ["feetech", "continuous"]
+source = "https://www.pololu.com/product/2817/specs"
+notes = "Supplier size triplet. Measure mounting ear pitch, output offset, spline and lead exit. Reserve a full rotating envelope."
+dimensions = { length_mm = 22.9, width_mm = 12.1, height_mm = 26.5, lead_length_mm = 254 }
+properties = { mass_g = 9 }
+
+[[items]]
+id = "feetech-fs5103b"
+name = "FEETECH FS5103B positional servo"
+category = "servo"
+supplier = "Pololu"
+part_number = "3424"
+tags = ["feetech", "positional"]
+source = "https://www.pololu.com/product/3424/specs"
+notes = "Supplier size triplet. Measure mounting ear pitch, output offset, spline and lead exit. Reserve the horn sweep."
+dimensions = { length_mm = 40.8, width_mm = 20.1, height_mm = 38, lead_length_mm = 304.8 }
+properties = { mass_g = 43 }
+
+[[items]]
+id = "adafruit-feather-rp2040"
+name = "Adafruit Feather RP2040"
+category = "electronics"
+supplier = "Adafruit"
+part_number = "4884"
+tags = ["microcontroller", "feather", "rp2040"]
+source = "https://www.adafruit.com/product/4884"
+notes = "Check the USB-C plug envelope, battery connector, reset access and mounting holes."
+dimensions = { length_mm = 51, width_mm = 23, height_mm = 7.5 }
+
+[[items]]
+id = "adafruit-feather-m0-express"
+name = "Adafruit Feather M0 Express"
+category = "electronics"
+supplier = "Adafruit"
+part_number = "3403"
+tags = ["microcontroller", "feather", "samd21"]
+source = "https://www.adafruit.com/product/3403"
+notes = "Check the USB port, battery connector, mounting holes and any header stack."
+dimensions = { length_mm = 51, width_mm = 22.8, height_mm = 7.3 }
+
+[[items]]
+id = "adafruit-itsybitsy-m4-express"
+name = "Adafruit ItsyBitsy M4 Express"
+category = "electronics"
+supplier = "Adafruit"
+part_number = "3800"
+tags = ["microcontroller", "itsybitsy", "samd51"]
+source = "https://www.adafruit.com/product/3800"
+notes = "Measure the pin row spacing, solder projections and cable clearance before designing a carrier."
+dimensions = { length_mm = 35.9, width_mm = 17.8, height_mm = 4.2 }
+
+[[items]]
+id = "adafruit-trinket-m0"
+name = "Adafruit Trinket M0"
+category = "electronics"
+supplier = "Adafruit"
+part_number = "3500"
+tags = ["microcontroller", "trinket", "samd21"]
+source = "https://www.adafruit.com/product/3500"
+notes = "Height includes Micro USB. Confirm the mounting holes, header height and access around the cable."
+dimensions = { length_mm = 27, width_mm = 15.3, height_mm = 3.5 }
+
+[[items]]
+id = "box-square-4-shallow"
+name = "Metal square box, 4 x 1-1/2 in"
+category = "electrical"
+tags = ["box", "junction", "square", "inch"]
+source = "NFPA 70, Table 314.16(A), nominal metal box trade dimensions converted at 25.4 mm/in."
+notes = "Trade envelope only. Verify front opening, cover or yoke screws, mounting ears, connector protrusions, knockout positions and usable depth on the selected box."
+dimensions = { width_mm = 101.6, height_mm = 101.6, depth_mm = 38.1 }
+
+[[items]]
+id = "box-square-4-deep"
+name = "Metal square box, 4 x 2-1/8 in"
+category = "electrical"
+tags = ["box", "junction", "square", "inch"]
+source = "NFPA 70, Table 314.16(A), nominal metal box trade dimensions converted at 25.4 mm/in."
+notes = "Trade envelope only. Verify front opening, cover or yoke screws, mounting ears, connector protrusions, knockout positions and usable depth on the selected box."
+dimensions = { width_mm = 101.6, height_mm = 101.6, depth_mm = 53.975 }
+
+[[items]]
+id = "box-square-4-11-16"
+name = "Metal square box, 4-11/16 x 2-1/8 in"
+category = "electrical"
+tags = ["box", "junction", "square", "inch"]
+source = "NFPA 70, Table 314.16(A), nominal metal box trade dimensions converted at 25.4 mm/in."
+notes = "Trade envelope only. Verify front opening, cover or yoke screws, mounting ears, connector protrusions, knockout positions and usable depth on the selected box."
+dimensions = { width_mm = 119.0625, height_mm = 119.0625, depth_mm = 53.975 }
+
+[[items]]
+id = "box-octagon-4"
+name = "Metal octagonal box, 4 x 1-1/2 in"
+category = "electrical"
+tags = ["box", "junction", "octagonal", "inch"]
+source = "NFPA 70, Table 314.16(A), nominal metal box trade dimensions converted at 25.4 mm/in."
+notes = "Trade envelope only. Verify front opening, cover or yoke screws, mounting ears, connector protrusions, knockout positions and usable depth on the selected box."
+dimensions = { width_mm = 101.6, height_mm = 101.6, depth_mm = 38.1 }
+
+[[items]]
+id = "box-device-3-2"
+name = "Metal device box, 3 x 2 x 2-1/2 in"
+category = "electrical"
+tags = ["box", "device", "inch"]
+source = "NFPA 70, Table 314.16(A), nominal metal box trade dimensions converted at 25.4 mm/in."
+notes = "Trade envelope only. Verify front opening, cover or yoke screws, mounting ears, connector protrusions, knockout positions and usable depth on the selected box."
+dimensions = { width_mm = 50.8, height_mm = 76.2, depth_mm = 63.5 }
+
+[[items]]
+id = "elbow-lr-90-nps-1"
+name = "NPS 1 butt-weld long radius 90 degree elbow"
+category = "plumbing"
+tags = ["elbow", "fitting", "butt-weld", "long-radius", "nps1"]
+source = "ASME B16.9, long radius elbows, SI nominal dimensions for NPS 1."
+notes = "Center distance runs from the intersection of extended pipe axes to either end face. Verify wall schedule, bevel, bend clearance and actual end preparation."
+dimensions = { end_outside_mm = 33.4, center_to_end_mm = 38 }
+
+[[items]]
+id = "elbow-lr-45-nps-1"
+name = "NPS 1 butt-weld long radius 45 degree elbow"
+category = "plumbing"
+tags = ["elbow", "fitting", "butt-weld", "long-radius", "nps1"]
+source = "ASME B16.9, long radius elbows, SI nominal dimensions for NPS 1."
+notes = "Center distance runs from the intersection of extended pipe axes to either end face. Verify wall schedule, bevel, bend clearance and actual end preparation."
+dimensions = { end_outside_mm = 33.4, center_to_end_mm = 22 }
+
+[[items]]
+id = "tee-equal-nps-1"
+name = "NPS 1 butt-weld equal tee"
+category = "plumbing"
+tags = ["tee", "fitting", "butt-weld", "equal", "nps1"]
+source = "ASME B16.9, straight tees, SI nominal dimensions for NPS 1."
+notes = "All three ends share the outside diameter. Run length is twice the center distance. Check the schedule, branch clearance, bevels and actual fitting body."
+dimensions = { end_outside_mm = 33.4, run_center_to_end_mm = 38, branch_center_to_end_mm = 38, run_face_to_face_mm = 76 }
+
+[[items]]
+id = "elbow-lr-90-nps-2"
+name = "NPS 2 butt-weld long radius 90 degree elbow"
+category = "plumbing"
+tags = ["elbow", "fitting", "butt-weld", "long-radius", "nps2"]
+source = "ASME B16.9, long radius elbows, SI nominal dimensions for NPS 2."
+notes = "Center distance runs from the intersection of extended pipe axes to either end face. Verify wall schedule, bevel, bend clearance and actual end preparation."
+dimensions = { end_outside_mm = 60.3, center_to_end_mm = 76 }
+
+[[items]]
+id = "elbow-lr-45-nps-2"
+name = "NPS 2 butt-weld long radius 45 degree elbow"
+category = "plumbing"
+tags = ["elbow", "fitting", "butt-weld", "long-radius", "nps2"]
+source = "ASME B16.9, long radius elbows, SI nominal dimensions for NPS 2."
+notes = "Center distance runs from the intersection of extended pipe axes to either end face. Verify wall schedule, bevel, bend clearance and actual end preparation."
+dimensions = { end_outside_mm = 60.3, center_to_end_mm = 35 }
+
+[[items]]
+id = "tee-equal-nps-2"
+name = "NPS 2 butt-weld equal tee"
+category = "plumbing"
+tags = ["tee", "fitting", "butt-weld", "equal", "nps2"]
+source = "ASME B16.9, straight tees, SI nominal dimensions for NPS 2."
+notes = "All three ends share the outside diameter. Run length is twice the center distance. Check the schedule, branch clearance, bevels and actual fitting body."
+dimensions = { end_outside_mm = 60.3, run_center_to_end_mm = 64, branch_center_to_end_mm = 64, run_face_to_face_mm = 128 }

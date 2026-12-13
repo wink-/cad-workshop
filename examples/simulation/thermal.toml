@@ -1,0 +1,10 @@
+# Example winter snapshot for all opaque exterior walls. Replace with design conditions.
+inside_air_c = 20
+outside_air_c = -10
+inside_film_w_m2k = 8.0
+outside_film_w_m2k = 25.0
+
+# Effective conductivities in W/(m K). The finish schedule supplies the insulation
+# thickness. Any balance of the CAD wall depth is a homogeneous inner substrate.
+substrate_w_mk = 0.13
+insulation_w_mk = 0.04

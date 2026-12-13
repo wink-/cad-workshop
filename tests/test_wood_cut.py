@@ -1,0 +1,219 @@
+"""Mixed woodworking schedules, stock selection, and purchasing checks."""
+
+import argparse
+import csv
+import io
+import json
+import unittest
+from contextlib import redirect_stdout
+from decimal import Decimal
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
+
+from workshop import cutting
+from workshop.cutting.packing import Piece, boards, sheets, verify
+from workshop.review.records import Record
+
+BOARDS = """id,material,face_mm,depth_mm,long_mm,short_mm,start_deg,end_deg,role
+leg-1,spf,38.1,88.9,800,800,0,0,leg
+leg-2,spf,38.1,88.9,800,800,0,0,leg
+rail,maple,38.1,88.9,1000,1000,0,0,rail
+"""
+PANELS = """id,material,thickness_mm,width_mm,height_mm,grain,x_mm,y_mm,z_mm,span_x_mm,span_y_mm,span_z_mm
+top,birch-ply,18,1200,700,width,0,0,800,1200,700,18
+side,birch-ply,18,450,800,height,0,0,0,18,450,800
+"""
+HARDWARE = """id,kind,piece,x_mm,y_mm,z_mm,unit_cost
+s1,top-screw,top,10,10,800,0.125
+s2,top-screw,top,100,10,800,0.125
+s3,top-screw,top,20,10,800,0.2
+"""
+
+
+def data(files, name):
+    return list(csv.DictReader(io.StringIO(files[name].decode())))
+
+
+def sample(path, boards=BOARDS, panels=PANELS, hardware=HARDWARE):
+    design = b'kind="wood"\ncurrency="USD"\n'
+    (path / "design.toml").write_bytes(design)
+    return Record(
+        path,
+        path / "wood-20261212-150000-000000Z",
+        {"kind": "wood", "currency": "USD"},
+        {},
+        {
+            "cut-list.csv": boards.encode(),
+            "panels.csv": panels.encode(),
+            "hardware.csv": hardware.encode(),
+            "design.toml": design,
+        },
+        "fixture",
+    )
+
+
+def header(table):
+    return table.splitlines(keepends=True)[0]
+
+
+class WoodCut(unittest.TestCase):
+    def setUp(self):
+        tmp = TemporaryDirectory(prefix="wood cut ")
+        self.addCleanup(tmp.cleanup)
+        self.folder = Path(tmp.name)
+        (self.folder / "out").mkdir()
+        (self.folder / "src").mkdir()
+        self.rec = sample(self.folder)
+        self.cfg = cutting.options(self.folder, {})
+
+    def test_shopping_and_wood_balance(self):
+        files, r = cutting.layouts(self.rec, self.cfg)
+        self.assertEqual(set(files), set(cutting.WOOD_FILES))
+        self.assertEqual(
+            (r["format"], r["pieces"], r["stock_count"], r["hardware_count"]),
+            ("mixed", 5, 3, 3),
+        )
+        self.assertNotIn("utilization_percent", r)
+        self.assertEqual(self.cfg["sheet_size_mm"], [2438.4, 1219.2])
+        self.assertEqual(r["costs"]["sheet"], 84)
+        self.assertEqual(r["costs"]["hardware"], 0.45)
+        shopping = data(files, "shopping.csv")
+        self.assertEqual(len([x for x in shopping if x["category"] == "hardware"]), 2)
+        self.assertEqual(
+            sum(Decimal(x["cost"]) for x in shopping), Decimal(str(r["estimated_cost"]))
+        )
+        self.assertAlmostEqual(sum(r["costs"].values()), r["estimated_cost"])
+        for kind, unit in (("boards", "m"), ("sheets", "m2")):
+            part = r[kind]
+            self.assertEqual(part["unit"], unit)
+            self.assertAlmostEqual(
+                part["gross"],
+                part["used"] + part["kerf_loss"] + part["trim_loss"] + part["offcuts"],
+            )
+        shop = {row["id"]: row for row in data(files, "shop.csv")}
+        self.assertEqual(set(shop), {"leg-1", "leg-2", "rail", "side", "top"})
+        self.assertEqual(shop["side"]["rotated_90"], "yes")
+        self.assertEqual(shop["leg-1"]["stock"], shop["leg-2"]["stock"])
+        self.assertNotEqual(shop["leg-1"]["stock"], shop["rail"]["stock"])
+        self.assertEqual(files["cutting.html"].count(b"<svg "), r["stock_count"])
+        self.assertEqual(files["labels.html"].count(b"<article>"), r["pieces"])
+        self.assertEqual((files, r), cutting.layouts(self.rec, self.cfg))
+
+    def test_partial_schedules(self):
+        for empty, rec in (
+            ("boards", sample(self.folder, boards=header(BOARDS))),
+            (
+                "sheets",
+                sample(self.folder, panels=header(PANELS), hardware=header(HARDWARE)),
+            ),
+        ):
+            files, r = cutting.layouts(rec, self.cfg)
+            self.assertEqual(r[empty]["stock_count"], 0)
+            self.assertIsNone(r[empty]["utilization_percent"])
+            self.assertEqual(len(data(files, "shop.csv")), r["pieces"])
+            self.assertEqual(files["cutting.html"].count(b"<svg "), r["stock_count"])
+        rec = sample(self.folder, header(BOARDS), header(PANELS), header(HARDWARE))
+        with self.assertRaisesRegex(ValueError, "at least one board or panel"):
+            cutting.layouts(rec, self.cfg)
+
+    def test_reject_conflicting_pieces_and_prices(self):
+        for rec, message in (
+            (
+                sample(self.folder, boards=BOARDS.replace("leg-1", "top")),
+                "Duplicate piece",
+            ),
+            (
+                sample(
+                    self.folder, boards=BOARDS.replace("800,800,0,0", "800,800,0,45")
+                ),
+                "square-ended",
+            ),
+            (sample(self.folder, hardware=HARDWARE.replace("0.125", "nan")), "price"),
+            (
+                sample(self.folder, hardware=HARDWARE.replace(",top,", ",missing,")),
+                "unknown piece",
+            ),
+            (
+                sample(self.folder, hardware=HARDWARE.replace("s2,", "s1,")),
+                "hardware ID",
+            ),
+        ):
+            with self.assertRaisesRegex(ValueError, message):
+                cutting.layouts(rec, self.cfg)
+        with self.assertRaisesRegex(ValueError, "currencies"):
+            cutting.layouts(self.rec, {**self.cfg, "currency": "CAD"})
+
+    def test_price_overrides_and_changed_shopping_file(self):
+        (self.folder / "src" / "cutting.toml").write_text(
+            'sheet_each = 40\n[prices]\n"spf 38.1 x 88.9 mm"=3\n"maple 38.1 x 88.9 mm"=5\n'
+        )
+        with patch.object(cutting.records, "read", return_value=self.rec):
+            dest, r = cutting.build(self.folder, kerf_mm=4)
+            self.assertEqual(cutting.validate(self.folder), (dest, r))
+            self.assertEqual(
+                r["costs"], {"sheet": 40, "board": 19.51, "hardware": 0.45}
+            )
+            self.assertEqual(
+                json.loads((dest / "settings.json").read_bytes())["kerf_mm"], 4
+            )
+            (dest / "shopping.csv").write_text("changed")
+            with self.assertRaisesRegex(ValueError, "shopping.csv"):
+                cutting.validate(self.folder)
+
+    def test_long_blanks_and_cli_verification(self):
+        parser = argparse.ArgumentParser()
+        cutting.register(parser.add_subparsers())
+        record = sample(
+            self.folder, boards=BOARDS.replace("1000,1000", "3657.6,3657.6")
+        )
+        with (
+            patch.object(cutting.records, "project", return_value=self.folder),
+            patch.object(cutting.records, "read", return_value=record),
+        ):
+
+            def invoke(*extra):
+                buffer = io.StringIO()
+                with redirect_stdout(buffer):
+                    self.assertEqual(
+                        cutting.run(
+                            parser.parse_args(["cut", "demo", "--json", *extra])
+                        ),
+                        0,
+                    )
+                return json.loads(buffer.getvalue())
+
+            report = invoke("--trim-mm", "7")
+            self.assertEqual(report, invoke("--check"))
+            purchases = Path(report["directory"]) / "shopping.csv"
+            with purchases.open(encoding="utf8", newline="") as stream:
+                purchase = next(
+                    row
+                    for row in csv.DictReader(stream)
+                    if row["group"].startswith("maple")
+                )
+            self.assertEqual(float(purchase["x_mm"]), 4267.2)
+            self.assertEqual(purchase["rate_source"], "board_per_m3")
+            (self.folder / "src" / "cutting.toml").write_text(
+                "board_lengths_mm = [3657.6]"
+            )
+            with self.assertRaisesRegex(ValueError, "including trims"):
+                invoke()
+            self.assertEqual(
+                list((self.folder / "out").glob("cutting-*")), [purchases.parent]
+            )
+
+    def test_search_finds_shorter_purchase_and_respects_trim(self):
+        parts = [Piece(str(i), "pine", n) for i, n in enumerate((5, 5, 5, 11, 23))]
+        baseline = boards(parts, [24, 30], 1, 1)
+        optimized = boards(parts, [24, 30], 1, 1, search=True)
+        verify(optimized, parts, 1, False)
+        self.assertEqual(sum(s.w for s in baseline), 84)
+        self.assertEqual(sum(s.w for s in optimized), 78)
+        panels = [
+            Piece(str(i), "oak", w, h, "none")
+            for i, (w, h) in enumerate(((4, 4), (4, 8), (10, 6)))
+        ]
+        packed = sheets(panels, (20, 12), 1, 1, True, search=True)
+        verify(packed, panels, 1, True)
+        self.assertEqual(len(packed), 1)

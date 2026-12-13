@@ -1,0 +1,55 @@
+# Apps remain native and separate from the locked Python environment.
+[profiles]
+bim = ["freecad"]
+workstation = ["git", "freecad", "codex"]
+print = ["prusaslicer"]
+draft = ["librecad"]
+render = ["blender"]
+
+[apps.git]
+commands = ["git"]
+windows = ["Git/cmd/git.exe"]
+winget = "Git.Git"
+brew = ["git"]
+apt = "git"
+
+[apps.freecad]
+commands = ["freecad", "FreeCAD"]
+windows = ["FreeCAD*/bin/FreeCAD.exe"]
+mac = ["FreeCAD*.app/Contents/MacOS/FreeCAD"]
+[apps.freecad.packages]
+Linux-x86_64 = ["FreeCAD_26.3-Linux-x86_64.AppImage", "e2028091b1e4168ce75f62f49e9a6694932f7865911a712efed1368ee96c39b2"]
+Windows-AMD64 = ["FreeCAD_26.3-Windows-x86_64.7z", "097f7bb05e43770583599ed9f079ae3a70649be23a776fa7c426cb33c3413a5a"]
+Darwin-x86_64 = ["FreeCAD_26.3-macOS10-x86_64.dmg", "77a6b4b424a71227ed71fc09c05acb9f7becdd08df55fee8d2792cadb667d00b"]
+Darwin-arm64 = ["FreeCAD_26.3-macOS11-arm64.dmg", "3b296b443528135074378be6fea5ed7c69d507e9bb6f3605eeeae6163b550ce8"]
+Darwin-arm64-15 = ["FreeCAD_26.3-macOS15-arm64.dmg", "ae6e50eac61e826b7beb48502f612f7ab7b28c0306a79f4e6c9625f047dfbb42"]
+
+[apps.codex]
+commands = ["codex"]
+winget = "OpenAI.Codex"
+brew = ["--cask", "codex"]
+npm = "@openai/codex"
+
+[apps.prusaslicer]
+commands = ["prusa-slicer", "PrusaSlicer"]
+windows = ["Prusa3D/PrusaSlicer*/prusa-slicer.exe", "PrusaSlicer*/prusa-slicer.exe"]
+mac = ["PrusaSlicer*.app/Contents/MacOS/PrusaSlicer"]
+winget = "Prusa3D.PrusaSlicer"
+brew = ["--cask", "prusaslicer"]
+apt = "prusa-slicer"
+
+[apps.librecad]
+commands = ["librecad", "LibreCAD"]
+windows = ["LibreCAD*/LibreCAD.exe"]
+mac = ["LibreCAD*.app/Contents/MacOS/LibreCAD"]
+winget = "LibreCAD.LibreCAD"
+brew = ["--cask", "librecad"]
+apt = "librecad"
+
+[apps.blender]
+commands = ["blender"]
+windows = ["Blender Foundation/Blender*/blender.exe"]
+mac = ["Blender*.app/Contents/MacOS/Blender"]
+winget = "BlenderFoundation.Blender"
+brew = ["--cask", "blender"]
+apt = "blender"

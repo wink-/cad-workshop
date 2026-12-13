@@ -1,0 +1,7 @@
+# A straight, open, circular passage from the nominal part's bores.csv.
+bore_id = 1
+# Frictional pressure drop along this fully developed segment, excluding entry and exit.
+pressure_drop_pa = 0.05
+# Dry air at the prescribed outlet state. Absolute pressure is distinct from the drop.
+outlet_absolute_pressure_pa = 101325
+air_temperature_c = 20

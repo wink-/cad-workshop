@@ -1,0 +1,205 @@
+# CAD Workshop
+
+A portable development environment for agent-assisted parts, building concepts and 2D plans. The mechanical library builds editable part projects, validates exported solids and meshes, and prepares prints. The architectural tools build full-size DXF floor plans, scaled vector PDFs and schedules from the same wall and opening data. Building projects use that floor plan for 3D walls, framing, roof geometry, elevations, sections and quantity estimates. The same commands work without an AI service.
+
+[Install](#install-manually-on-a-new-computer) · [Personal workspace](docs/workspaces.md) · [Agent guide](AGENTS.md) · [Contribute](CONTRIBUTING.md) · [MIT License](LICENSE)
+
+## Start here
+
+Run `./cad workspace show` after installation. For a new personal folder, use `./cad workspace init` once. Run `./cad example catalog` to explore sample engineering data or `./cad example workshop` to browse checked sample designs. Windows users can substitute `.\cad.cmd` for `./cad`.
+
+This public source tree starts at **v0.14.5**. Use a fresh clone. Keep your projects, measured hardware, inventory and printer profiles in a [separate personal workspace](docs/workspaces.md). Existing installations with unrelated Git history need a separate checkout. Avoid publishing branches, archives or tags from an earlier repository.
+
+## Phase 14 · Parts, materials and inventory
+
+Run `./cad example catalog` or `.\cad.cmd example catalog` and open the printed HTML file. Search 148 references by supplier, dimensions or material properties. Compare up to four items, explore measured offcuts and see how sample prices translate into whole packs. The example leaves your own inventory untouched.
+
+For a checked project, try `./cad catalog plan NAME --json`. For a solid part, compare `./cad catalog mass NAME pla` and `./cad catalog mass NAME aluminum-6061-t6`. Personal items, stock, suppliers and quotes stay in a local SQLite ledger. Use `./cad catalog backup` for private transfers.
+
+[Catalog guide](docs/catalog.md) · [Stock planning](docs/catalog-planning.md) · [Project takeoffs](docs/catalog-project.md) · [Materials](docs/catalog-materials.md) · [MCP](docs/catalog-mcp.md) · [Agent instructions](.agents/skills/workshop-catalog/SKILL.md)
+
+## Phase 12 · Advanced manufacturing
+
+Run `./cad example manufacturing` or `.\cad.cmd example manufacturing`. Open the printed `index.html` to compare six print orientations, review a two-material 3MF, inspect a CNC setup, check nested laser cuts, fold a sheet-metal channel and review a full-size router guide and dimensioned part drawing.
+
+Use `./cad print-profiles --json` to inspect printer settings and coupon history. For a validated project, initialize one process with `./cad manufacture NAME --process drawing --init`. Edit its settings, then use `--pack` instead of `--init` to create a checked ZIP. All processes stop at local review and handoff.
+
+[Manufacturing workflows](docs/manufacturing.md) · [Profile library](docs/manufacturing.md#printer-calibration-library) · [Check a package](docs/manufacturing.md#packages-and-handoff) · [Agent instructions](.agents/skills/workshop-manufacturing/SKILL.md)
+
+## Phase 11 · Engineering simulation
+
+Run `./cad example simulation` or `.\cad.cmd example simulation` to compare stock thicknesses, inspect beam response, move a hinged door, calculate bore flow, and estimate wall heat transfer and design-day energy. Open the printed `index.html` for the six local studies.
+
+With the FreeCAD 26.3 BIM tools installed, try `./cad example simulation --study structural --native` for an interactive 3D stress and deflection map or `./cad example simulation --study optimization --native` to recheck a lighter mounting plate. The studies use example materials and loads. Review limits and warnings before using results.
+
+[Run a study](docs/simulation.md) · [Plate optimization](docs/simulation-optimization.md) · [Native solvers](docs/simulation.md#native-software) · [Agent instructions](.agents/skills/workshop-simulation/SKILL.md)
+
+## Phase 10 · Architecture and BIM
+
+**[FreeCAD 26.3 setup](docs/freecad.md)** · Install the desktop release with `./cad apps bim --install`. Run `./cad bim-check` for a NativeIFC round trip of both examples or `./cad bim-check NAME` for a built architecture project. Launch the selected desktop with `./cad freecad`. On Windows use `.\cad.cmd` in place of `./cad`.
+
+Run `./cad example architecture` or `.\cad.cmd example architecture` to inspect a two-storey garage with a loft and an L-shaped courtyard studio. Start a project with `./cad new architecture my-garage`. Each checked issue includes coordinated plans, elevations, sections, roof, service and site drawings as applicable, plus STEP, IFC4, DXF, GeoJSON and quantity schedules.
+
+[Start a building](docs/architecture.md) · [Drawing sets](docs/architecture-drawings.md) · [IFC and Bonsai](docs/architecture-ifc.md) · [QGIS](docs/architecture-site.md) · [Existing floor plans](docs/architecture-from-plan.md)
+
+**Privacy** · Architecture IFC files include a copy of the editable source, comments and site coordinates. Review before sharing.
+
+## Phase 9 · Woodworking and cabinetry
+
+Run `./cad example wood` or `.\cad.cmd example wood` to build a local portfolio with all 12 designs. Try `./cad new wood garage-bench --family workbench` for the editable 12 ft garage workbench. Its package includes an exploded model, illustrated instructions, a shopping list, 4 × 8 sheet layouts, lumber cuts and full-size drilling patterns.
+
+[Start a wood project](docs/wood.md) · [Furniture](docs/furniture.md) · [Joinery](docs/joinery.md) · [Cut planning and costs](docs/wood-cutting.md) · [Templates](docs/templates.md)
+
+## Phase 8 · Reverse engineering
+
+Run `./cad example capture` or `.\cad.cmd example capture` to rebuild five synthetic references. Open the printed local index to inspect the overlays, measurement ledger, models and drawing callouts. [Capture guide](docs/capture.md) · [Photos and sketches](docs/photo.md) · [Scanned plans](docs/scan-plan.md) · [STL and point clouds](docs/spatial.md)
+
+## Try the whole workshop
+
+With version 0.14.5 installed, run `./cad example workshop` on Linux or macOS or `.\cad.cmd example workshop` on Windows. Open the printed `index.html` locally. The example builds and validates five designs in a temporary folder and saves a portable index with drawings, interactive models and exports. It leaves your own projects alone.
+
+| Task | Where to start |
+| --- | --- |
+| Make a printable enclosure and estimate filament, time and cost | [Custom solids](docs/custom.md) |
+| Build a bookcase with adjustable dimensions and panel drilling | [Cabinets](docs/cabinet.md) |
+| Plan stock purchases, cuts, labels and offcuts for panels or lumber | [Cut planning](docs/cutting.md) |
+| Check furniture placement, equipment access and door swings | [Room layouts](docs/layout.md) |
+| Exchange plans, spaces, walls, openings and framing | [IFC4](docs/bim.md) |
+| Print a scale model with a removable roof | [Miniatures](docs/miniature.md) |
+| Compare options, browse projects and verify a design ZIP | [Experiments and handoff](docs/studio.md) |
+
+## Review designs with an agent
+
+The workshop includes [local agent skills](.agents/skills), revision comparisons, room access checks, [assembly inspection](examples/assembly/assembly.toml), live FreeCAD and Blender views, and a read-only project MCP server. See [design review and agent setup](docs/review.md). Existing installations can run `./cad update` or `.\cad.cmd update` from a clean Git checkout.
+
+After a build, run `./cad review NAME`. After a second build, run `./cad compare NAME` and open the printed HTML path to highlight changes. Use `./cad components` for nominal bearing, washer and screw envelopes. Use `./cad mcp NAME --config` only for projects you choose to connect. No agent account is required for local commands.
+
+## Deploy and maintain your computers
+
+Use the [fleet guide](docs/fleet.md) for one-command deployment, local machine defaults, installation checks, private project sync and recovery. To install from the deployment kit, extract its contents and run one command from its folder.
+
+| Computer | New or existing checkout |
+|---|---|
+| Linux or macOS | `bash deploy.sh "$HOME/cad-workshop"` |
+| Windows PowerShell | `powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\deploy.ps1 -Destination "$HOME\cad-workshop"` |
+
+In the installed checkout, run `./cad fleet check` or `.\cad.cmd fleet check`. Use `cad update --check` to preview a release and `cad update` to apply it. Use `cad rollback` to return to the saved version. Configure station-specific defaults with `cad machine configure`. Project transfers always require their own commands.
+
+## Install manually on a new computer
+
+Clone the public release into a new directory. You can also download **Code → Download ZIP**, extract the archive and open a terminal inside it.
+
+```text
+git clone --branch v0.14.5 https://github.com/wink-/cad-workshop.git
+cd cad-workshop
+```
+
+**Linux x64 or macOS on Intel or Apple Silicon**
+
+```bash
+bash setup/install.sh
+./cad example
+```
+
+**Windows x64 in PowerShell**
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\setup\install.ps1
+.\cad.cmd example
+```
+
+Run as a regular user. Setup obtains a checksum-verified uv binary if needed, selects Python 3.12.14, installs the locked packages in `.cad/venv` and runs `doctor`. The first installation needs network access and several hundred MB of downloads. No Python setup or virtual environment activation is required. For a downloaded Windows ZIP, see [script trust and troubleshooting](docs/deployment.md).
+
+A successful setup prints **Workshop ready.** The reference model should report **1,828.8 mm** in STEP and DXF and **36.576 mm** in the 1:50 3MF. Open `revision/review.svg` under the directory printed by `example`. [Inspect the example and check it in FreeCAD](examples/shed/README.md).
+
+## Add the desktop tools you need
+
+The base installation does not change desktop software. The following commands preview the package-manager commands, install missing apps when explicitly requested, then check discovery. On Windows replace `./cad` with `.\cad.cmd`.
+
+```bash
+./cad apps workstation
+./cad apps workstation --install
+./cad doctor --profile workstation
+```
+
+| Profile | Desktop tools |
+|---|---|
+| `bim` | FreeCAD 26.3 and NativeIFC |
+| `workstation` | Git, FreeCAD 26.3 and Codex CLI |
+| `print` | PrusaSlicer |
+| `draft` | LibreCAD |
+| `render` | Blender |
+
+Combine profiles with `./cad apps workstation print draft --install`. Restart the terminal after native installs. FreeCAD uses the verified 26.3 release. Other desktop packages use system package managers. Their versions are separate from the locked Python engine. [Platform requirements, updates and rollback](docs/deployment.md) cover details.
+
+## Build a shed or small building
+
+```bash
+./cad example building
+./cad new building workshop
+./cad build workshop
+./cad validate workshop
+```
+
+On Windows use `.\cad.cmd`. Edit `projects/workshop/design.toml` and rebuild. The default is a 16 × 12 ft gable shed. For a metric project append `--units mm` to the new command. To copy an existing floor plan, run `./cad new building studio-3d --from-plan studio`.
+
+Open `model.html` for an offline 3D viewer with selectable members. Review `drawings.pdf` for scaled plans, elevations, sections and framing layouts. The two STEP assemblies, DXFs, cut list and material takeoff are in the same output directory. The [building guide](docs/buildings.md) covers example dimensions, layer conventions and the independent FreeCAD audit. These are single-story rectangular concepts requiring structural and site review.
+
+## Draft a floor plan
+
+```bash
+./cad example plan
+./cad new plan studio
+./cad build studio
+./cad validate studio
+```
+
+On Windows use `.\cad.cmd`. Edit `projects/studio/design.toml` and rebuild. The starter uses inches and a Letter sheet at 1:48. For millimeters and A4 at 1:50 use `./cad new plan studio-mm --units mm`. Open `plan.pdf` for scaled printing, `plan.dxf` for CAD review or `review.svg` in a browser. Check the scale bar at actual size.
+
+**[Architectural drafting guide](docs/drafting.md)** covers walls, room areas, door swings, windows, dimensions, plot scales and file validation. Existing users should rerun setup after pulling v0.3.0 to install the new geometry and PDF packages.
+
+## Make a part
+
+Use `./cad` on macOS or Linux, and `.\cad.cmd` on Windows.
+
+```bash
+./cad parts
+./cad hardware M4
+./cad new part fixture --type plate --hardware M4
+./cad build fixture
+./cad validate fixture
+./cad print fixture
+```
+
+Edit `projects/fixture/design.toml` and rebuild to create another revision. Open `review.svg` in the printed output directory. The default profile is an uncalibrated example. `cad print` shows the handoff checklist. Add `--open` to open the verified 3MF in a local slicer. No job is sent to a printer.
+
+**[Mechanical parts and print guide](docs/mechanical.md)** · [Hardware table](library/hardware.csv) · [Example FDM profile](profiles/print/generic-pla.toml)
+
+## More project templates
+
+```bash
+./cad new part spacer
+./cad new building garden-shed
+./cad new plan kitchen
+./cad new custom sensor-box
+./cad new cabinet shelves
+```
+
+Part projects default to a round M4 spacer. Plans start with an editable three-room drawing. Buildings start with an editable shed. The earlier [reference shed](examples/shed) remains available with `cad example` as a separate exchange test.
+
+**New designs stay local.** The workshop Git repository ignores `projects/` contents by default. Use a separate private repository per design with `cad sync` or make an offline snapshot with `cad backup NAME`. [Project storage instructions](projects/README.md)
+
+## Work with an agent
+
+Open this checkout in Codex or start `codex` from the repository root. Sign in or configure a local provider separately. [AGENTS.md](AGENTS.md) describes the design workflow, file ownership, drawing conventions and verification steps.
+
+Try this prompt
+
+> Create an M4 mounting plate 80 × 50 × 5 mm with a 60 × 30 mm hole pattern. Build it, check all exports and show the review sheet. Tell me which printer assumptions still need verification.
+
+Use `./cad --help` for supported commands. `./cad doctor --json` produces a machine-readable check report. Run the [test suite](docs/deployment.md#verify-and-update) before changing the core.
+
+
+## License and limitations
+
+CAD Workshop code and documentation are available under the [MIT License](LICENSE). Dependencies, optional desktop applications and referenced supplier materials retain their own licenses. Generic dimensions and costs are planning references. Verify physical parts, site conditions, structural decisions and manufacturing settings before use. Read [security and privacy](SECURITY.md) before sharing files.

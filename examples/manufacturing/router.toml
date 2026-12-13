@@ -1,0 +1,10 @@
+# A guide for an inset pocket matching the nominal part's outer silhouette.
+bit_mm = 6
+bushing_od_mm = 12
+bushing_id_mm = 9
+projection_mm = 5
+clearance_mm = 0.2  # per side
+thickness_mm = 9    # template stock
+border_mm = 20
+registration_mm = 4 # four holes in the template border only
+paper = "a4"        # a4, letter, a3, tabloid

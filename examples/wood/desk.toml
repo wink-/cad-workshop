@@ -1,0 +1,42 @@
+# Front left floor corner at XYZ zero. Overall envelope in millimetres.
+name = "desk"
+kind = "wood"
+family = "desk"
+units = "mm"
+currency = "USD"
+width_mm = 1650
+depth_mm = 720
+height_mm = 760
+material = "birch-ply"
+thickness_mm = 18
+
+[frame]
+# Bay contents run left to right. Split tops meet on cross rails.
+bays = ["drawers", "open"]
+top_sections = 1
+material = "spf"
+thickness_mm = 38.1  # measured narrow dimension
+width_mm = 88.9
+inset_mm = 25.4
+lower_rail_z_mm = 70
+
+[case]
+back_material = "hardboard"
+back_mm = 6
+shelves = 1  # per open-front or hinged case
+shelf_bottoms_mm = []  # optional heights relative to the case bottom
+doors = 2    # leaves per hinged case
+single_hinge = "left"  # for a single leaf
+drawers = 2  # per drawer stack
+drawer_ratios = []  # bottom to top, e.g. [2, 1] for two unequal fronts
+drawer_material = "maple-ply"
+drawer_mm = 12
+
+[hardware]
+# Generic example geometry. Verify against the actual fittings.
+reveal_mm = 2
+pull_centers_mm = 96
+hinge_inset_mm = 90
+slide_length_mm = 500
+slide_clearance_mm = 12.7
+pin_pitch_mm = 32

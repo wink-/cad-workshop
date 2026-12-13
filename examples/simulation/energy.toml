@@ -1,0 +1,20 @@
+# Synthetic design days, not measured local weather. No sun, wind or latent loads.
+winter_c = -10
+summer_c = 34
+soil_c = 12
+heat_setpoint_c = 20
+cool_setpoint_c = 24
+
+# Whole-assembly conductance in W/(m² K), including surface films.
+wall_u = 0.32
+ceiling_u = 0.20
+floor_u = 0.35
+window_u = 1.80
+door_u = 1.60
+overhead_door_u = 2.00
+
+# Constant outside air changes per hour. Internal electric load runs 08:00-18:00.
+air_changes_per_hour = 0.50
+equipment_w_m2 = 5
+heating_cop = 2.5
+cooling_cop = 3.2

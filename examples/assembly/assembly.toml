@@ -1,0 +1,22 @@
+# Starter M4 plate. One fastener on the lower-left bore.
+[[items]]
+id = "plate"
+source = "model"
+at_mm = [0, 0, 0]
+
+[[items]]
+id = "washer"
+source = "washer-m4"
+at_mm = [-30, -15, 5]
+
+[[items]]
+id = "bolt"
+source = "screw:M4"
+at_mm = [-30, -15, 5.8]
+length_mm = 12
+driver_mm = 7
+driver_reach_mm = 40
+# Example blind hole below the plate. The mating block is not modeled.
+stack_mm = 5.8
+min_engagement_mm = 5
+depth_mm = 8

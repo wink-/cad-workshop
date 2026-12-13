@@ -1,0 +1,245 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Parts &amp; materials · CAD Workshop</title>
+<style>
+:root{--ink:#122f33;--brass:#f7c35e;--teal:#036d61;--muted:#52676b;--line:#d9e1df;--paper:#f5f6f3;--mono:ui-monospace,'DejaVu Sans Mono',monospace}
+*{box-sizing:border-box}body{background:var(--paper);margin:0;color:var(--ink);font:15px/1.45 system-ui,sans-serif}
+button,select,input{font:inherit;color:inherit;border:1px solid #becdca;background:#fff;border-radius:7px;padding:9px 13px;min-width:0}
+button,select{cursor:pointer}button{font-weight:600}button:hover,select:hover{background:#eef4f1}button:disabled{cursor:auto;opacity:.52}
+:focus-visible{outline:3px solid #d89014;outline-offset:1px}svg{display:block}h1,h2,h3,p{margin:0}h1{font-size:clamp(25px,2.35vw,35px);letter-spacing:-.04em}h2{font-size:23px;line-height:1.24;letter-spacing:-.025em}h3{font-size:16px}
+small{font-size:13px;color:var(--muted)}.over{font:700 11px/1.4 var(--mono);letter-spacing:.12em;text-transform:uppercase;color:var(--muted)}.wrap{max-width:1540px;margin:auto;padding:0 clamp(14px,3.3vw,60px)}
+header{background:#112f34;color:white}header .wrap,nav,.brand,.flex,.heading,.tools,.row,.prop,.tabs{display:flex;align-items:center;gap:12px}.brand{font-size:19px;font-weight:720;letter-spacing:-.04em;white-space:nowrap}
+header .wrap{gap:clamp(20px,5vw,95px)}nav{gap:22px}nav button{font-size:14px;color:#bed3d3;white-space:nowrap;background:none;border:0;border-bottom:3px solid transparent;border-radius:0;padding:23px 0 19px}
+nav button:hover,nav button[aria-current]{color:white;background:none;border-color:var(--brass)}
+#offline{margin-left:auto;color:#cde7df;font-size:13px;white-space:nowrap}#offline:before{content:'';display:inline-block;width:7px;height:7px;border-radius:50%;background:#83d7ab;margin-right:8px}
+.heading{justify-content:space-between;padding:24px 0 21px}.heading p{color:var(--muted);font-size:14px;margin-top:3px}
+.tabs{gap:0;border:1px solid #c6d2cf;border-radius:8px;background:#fff;padding:3px}.tabs button{padding:5px 13px;font-size:13px;border:0;border-radius:5px}
+.tabs button[aria-pressed=true],.primary{background:var(--teal);border-color:var(--teal);color:white}.primary:hover{background:#07594f}
+.tools{font-size:14px}.panel{background:white;border:1px solid var(--line);border-radius:12px;min-width:0;overflow:hidden;box-shadow:0 2px 4px #183f3905}
+#main{display:grid;grid-template-columns:minmax(0,1.09fr) minmax(0,1fr);gap:22px;align-items:start}
+#filter{padding:18px 18px 14px;display:grid;grid-template-columns:1fr auto;gap:11px}
+#find{background:#f7f9f8;position:relative;display:flex;align-items:center;border:1px solid #becdca;border-radius:7px;grid-column:1/-1;padding:0 13px;gap:10px}
+#find input{background:none;width:100%;border:0;padding:10px 0;font-size:15px}#find:focus-within{outline:2px solid var(--teal)}#find input:focus{outline:none}
+#filter select,#filter button{font-size:14px}.active{background:#e3f4ef;color:#05675b;border-color:#8cbdb4}
+#filters{padding:0 18px 14px}#filters input{width:100%;font:13px var(--mono)}
+.section{padding:11px 20px;display:flex;align-items:center;justify-content:space-between;background:#f6f8f7;border-block:1px solid var(--line)}
+#list{max-height:clamp(413px,calc(100vh - 391px),840px);overflow:auto;scrollbar-color:#b1c7c1 white}
+.row{color:inherit;border:0;border-bottom:1px solid #e6ecea;border-left:4px solid transparent;width:100%;padding:13px 16px;text-align:left;border-radius:0;gap:14px;font-weight:400;font-size:14px;min-height:73px}
+.row:focus-visible{outline-offset:-3px}.row[aria-current]{background:#e7f3ed;border-left-color:var(--teal)}.row:hover{background:#eff5f2}
+.row b{display:block;font-weight:650;line-height:1.3}.id{font:12px/1.35 var(--mono);overflow-wrap:anywhere;color:#506469;display:block;margin-top:4px}
+.desc{min-width:0;overflow-wrap:anywhere;flex:1}.icon{border-radius:9px;background:#f2f5f4;flex-shrink:0;width:44px;height:44px;display:grid;place-items:center}
+.icon svg{width:36px;height:36px}.row[aria-current] .icon{background:white}.right{max-width:35%;text-align:right;overflow-wrap:anywhere}
+.count{color:var(--teal);padding:3px 7px 4px;background:#e2f4eb;font-size:12px;font-weight:650;border-radius:5px}
+.pad{padding:20px 23px;overflow-wrap:anywhere}.title{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}.title .over{color:var(--teal);margin-bottom:6px}.title .id{font-size:13px}
+.title button,.mini{font-size:13px;white-space:nowrap;padding:6px 10px}.art{background-color:#163d43;background-image:linear-gradient(#b9ded00c 1px,transparent 1px),linear-gradient(90deg,#b9ded00c 1px,transparent 1px);background-size:18px 18px;color:#fff}
+.art svg{width:100%;height:auto;max-height:235px}.art text{font-family:var(--mono);fill:#d6efeb;font-size:13px}.art .dim{fill:#ffd079;font-size:16px;font-weight:bold}.art .label{font-size:11px;letter-spacing:1.1px;fill:#b2d3cd}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);border-bottom:1px solid var(--line);margin-bottom:16px;padding-bottom:17px;gap:12px}
+.grid div{padding-left:14px;border-left:1px solid var(--line)}.grid div:first-child{padding-left:0;border:none}
+.grid b{display:block;font-size:20px;line-height:1.35;font-weight:680;font-variant-numeric:tabular-nums}.grid small{display:block;margin-bottom:5px;font-size:12px}
+.prop{align-items:baseline;justify-content:space-between;gap:18px;padding:6px 0;border-bottom:1px solid #e7ecea;font-size:14px}.prop b{text-align:right;font-weight:630;min-width:0}.prop span{color:var(--muted);flex-shrink:0;max-width:58%}
+.note{color:#405d5c;font-size:14px;border-left:3px solid #dfa94b;padding-left:12px;margin:16px 0 14px}
+.source{font-size:12px;color:var(--muted);overflow-wrap:anywhere}.subhead{font-size:13px;margin:16px 0 5px;font-weight:720;color:#036d61}
+footer{display:flex;justify-content:space-between;padding:16px 0 20px;gap:8px;font-size:12px;color:var(--muted);flex-wrap:wrap}
+dialog{border:0;box-shadow:0 25px 70px #061e2590;border-radius:12px;color:var(--ink);max-width:min(950px,96vw);max-height:88vh;padding:22px;overflow:auto}
+dialog::backdrop{background:#0629309e}table{border-collapse:collapse;width:100%;margin:14px 0;overflow-wrap:anywhere}th,td{padding:10px 11px;text-align:left;vertical-align:top;border-bottom:1px solid var(--line);min-width:106px;font-size:14px;max-width:210px}th{background:#eef4f1}.empty{padding:32px 24px}.empty p{margin-top:10px;color:var(--muted)}
+#back{display:none}body.compact .row{min-height:62px}
+@media(max-width:1000px){.wrap{padding:0 18px}header .wrap{gap:22px}nav{gap:15px}#offline{display:none}#main{gap:13px;grid-template-columns:1fr 1.06fr}.pad{padding:17px}.row{padding:11px 12px;gap:10px}.right{max-width:30%}.grid b{font-size:17px}.title button{white-space:normal}.heading{padding:18px 0}.brand{font-size:17px}#filter{padding:12px}.right small{font-size:12px}}
+@media(max-width:780px){header .wrap,.heading{align-items:flex-start;flex-direction:column;gap:10px}.wrap{padding:0 12px}.brand{margin-top:14px}nav{gap:19px;max-width:100%;overflow:auto}nav button{padding:5px 0 11px;font-size:13px}#main{display:block}#detail{display:none}#list{max-height:60vh}.heading .tools{width:100%;justify-content:space-between}.heading{padding:15px 0}.heading p{font-size:13px}
+body.detail #back{display:block}body.detail #detail{display:block}body.detail #browse,body.detail .heading h1,body.detail .heading p{display:none}body.detail .heading{gap:0}h2{font-size:20px}.pad{padding:15px}#filter{gap:6px}.grid{gap:7px}.grid div{padding-left:8px}.prop{font-size:13px}.grid b{font-size:16px}.mini{padding:6px}.tabs button{padding:6px 9px}.icon{width:36px;height:36px}.icon svg{width:30px;height:30px}.right{max-width:29%}.row{font-size:13px}.row .id{font-size:11px}.art .label{font-size:13px}}
+[hidden]{display:none!important}
+</style></head>
+<body><header><div class="wrap">
+<div class="brand"><svg width="33" height="35" viewBox="0 0 34 36" aria-hidden="true" fill="none" stroke="#f9c665" stroke-width="2" stroke-linejoin="round"><path d="M17 2 32 10v16l-15 8L2 26V10Z M2 10l15 8 15-8M17 18v16M9.5 6 24.5 14v8L17 26l-7.5-4v-8l15-8"/></svg>CAD Workshop</div>
+<nav aria-label="Records"><button data-mode="items">Catalog</button><button data-mode="lots">Inventory</button><button data-mode="prices">Price history</button><button data-mode="plan">Sample plan</button></nav>
+<span id="offline">Offline snapshot</span></div></header>
+<main class="wrap">
+<div class="heading"><div><h1 id="headline">Parts &amp; materials</h1><p id="sub"></p></div>
+<div class="tools"><button id="back" class="mini">‹ List</button><div class="tabs" aria-label="Display units"><button id="mm">mm</button><button id="inch">in</button></div>
+<button id="compare" class="primary">Compare (0)</button></div></div>
+<div id="main">
+<section class="panel" id="browse">
+<div id="filter"><label id="find">
+<svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="#3a6160" stroke-width="1.8" aria-hidden="true"><circle cx="8" cy="8" r="6"/><path d="m13 13 6 6"/></svg>
+<input id="query" type="search" aria-label="Search records" placeholder="Search name, ID or part number…"></label>
+<select id="category" aria-label="Category"></select>
+<button id="toggle" aria-expanded="false">Filter by size</button></div>
+<div hidden id="filters"><input aria-label="Dimension or property filter" id="rule" placeholder="bore_mm=8, outside_mm&lt;25"><small id="hint">Separate numeric filters with commas. Dimensions use mm.</small></div>
+<div class="section over"><span id="found" role="status"></span><span id="column"></span></div>
+<div id="list"></div></section>
+<article id="detail" class="panel" aria-label="Selected item"></article>
+</div>
+<footer><span id="notice"></span><span>Reference dimensions · Confirm the specific part before fabrication</span></footer>
+</main>
+<dialog id="comparison"><div class="title"><h2>Compare references</h2><button id="close">Close ×</button></div><div id="columns"></div><small>Missing measurements are marked with a dash. Check each source and grade.</small></dialog>
+<script type="application/json" id="data">__CATALOG_JSON__</script>
+<script>
+'use strict';
+const el=id=>document.getElementById(id), data=JSON.parse(el('data').textContent);
+const items=new Map(data.items.map(i=>[i.id,i])), pinned=new Set();
+const family={bearing:'Bearings',cabinet:'Cabinet hardware',electrical:'Electrical',electronics:'Electronics modules',extrusion:'Aluminum extrusions',fastener:'Fasteners',lumber:'Lumber',material:'Materials',motor:'Motors',plumbing:'Plumbing',servo:'Servos',sheet:'Sheet goods',washer:'Washers'};
+const labels={density_kg_m3:'Density (kg/m³)',young_modulus_gpa:'Elastic modulus (GPa)',specific_heat_j_kg_k:'Heat capacity (J/kg·K)',conductivity_w_m_k:'Conductivity (W/m·K)',expansion_um_m_k:'Expansion (µm/m·K)',bending_modulus_gpa:'Bending modulus (GPa)',nut_af_mm:'Nut across flats',head_od_mm:'Head diameter',washer_od_mm:'Washer diameter',outside_mm:'Outside diameter'};
+let mode='items',unit='mm',selected='bearing-608',filtered=[];
+const e=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const human=k=>labels[k]||k.replace(/_mm$/,'').replaceAll('_',' ').replace(/^./,s=>s.toUpperCase());
+const units=n=>Number((unit==='mm'?n:n/25.4).toFixed(unit==='mm'?5:4));
+const num=(k,v)=> k.endsWith('_mm')?units(v)+' '+unit:v.toLocaleString('en-US',{maximumSignificantDigits:9});
+const features=i=>Object.entries({...i.dimensions,...i.properties});
+const qty=id=>data.lots.filter(l=>l.id===id).reduce((n,l)=>n+l.quantity,0);
+const spec=(k,v)=>'<div class="prop"><span>'+e(k)+'</span><b>'+e(v)+'</b></div>';
+const lineTitle=(row,i)=>mode==='prices'?row.date+' · '+row.supplier+' · '+row.part_number:mode==='lots'?row.location+' · '+row.lot:mode==='plan'?row.reason:i.id;
+const drawing={
+bearing:'<circle r="14"/><circle r="10"/><circle r="5"/>',
+washer:'<ellipse rx="15" ry="10"/><ellipse rx="7" ry="4"/><path d="M-15 0v4a15 10 0 0 0 30 0V0"/>',
+fastener:'<path d="M-9-13H9v9H-9ZM-4-4v16l2 2h4l2-2V-4m-8 5 8-2M-4 5l8-2M-4 9l8-2M-4 13l8-2"/>',
+cabinet:'<rect x="-14" y="-10" width="28" height="20" rx="3"/><path d="M-3-10V10M3-10V10M-9 0h1M8 0h1"/>',
+electronics:'<rect x="-10" y="-13" width="20" height="26" rx="2"/><path d="M-4-4h8v8h-8zM-15-6h5m-5 6h5m-5 6h5M10-6h5m-5 6h5m-5 6h5"/>',
+motor:'<rect x="-13" y="-13" width="26" height="26" rx="4"/><circle r="8"/><circle r="3"/>',
+plumbing:'<path d="M-13 12V1a14 14 0 0 1 14-14h11v10H1a4 4 0 0 0-4 4v11ZM-15 12H-1M12-15V-1"/>',
+sheet:'<path d="M0-13l16 8-16 8-16-8ZM-16 0l16 8L16 0M-16 5l16 8 16-8"/>',
+extrusion:'<path d="M-14-14H-4V-9H4V-14H14V-4H9V4H14V14H4V9H-4V14H-14V4H-9V-4H-14Z"/><circle r="4"/>',
+lumber:'<path d="M-15 4 6-10l9 4v6L-6 14l-9-4ZM-15 4l9 4 21-14M-6 8v6"/>',
+material:'<path d="M0-15 14-7V8L0 16-14 8V-7ZM-14-7 0 1 14-7M0 1V16"/>'
+};
+function icon(i){
+ const color=({material:'#8b621a',lumber:'#90612a',sheet:'#8b621a',cabinet:'#90612a',bearing:'#006d63',washer:'#006d63',fastener:'#006d63'})[i.category]||'#426495';
+ return '<svg viewBox="-19 -19 38 38" aria-hidden="true" fill="none" stroke="'+color+'" stroke-linejoin="round" stroke-linecap="round" stroke-width="1.65">'+(drawing[i.category]||drawing[i.category==='servo'?'motor':'electronics'])+'</svg>';
+}
+function art(i){
+ const d=i.dimensions, circle=(r,fill)=>'<circle cx="151" cy="116" r="'+r+'" fill="'+fill+'" stroke="#dbefeb" stroke-width="1.35"/>';
+ let svg='', caption='ENVELOPE';
+ if(['bearing','washer'].includes(i.category)){
+   const ratio=d.bore_mm/d.outside_mm, r=Math.max(8,Math.min(72,81*ratio)), width=Math.max(10,Math.min(125,d.height_mm/d.outside_mm*162)),left=374-width/2,right=374+width/2;
+   svg=circle(81,'url(#metal)')+circle(r,'#183e43');
+   if(i.category==='bearing')svg+=circle(81-(81-r)*.24,'#39636a')+circle(r+(81-r)*.26,'url(#metal)')+circle(r,'#163d43');
+   svg+='<path d="M44 116H258M151 21V211M'+(left-18)+' 116H'+(right+18)+'" stroke="#acd4d1" stroke-dasharray="12 5 2 5" fill="none"/>'+
+   '<path d="M'+left+' 35h'+width+'v162h-'+width+'Z" fill="none" stroke="#a6cac5" stroke-dasharray="5 4"/>'+
+   '<path d="M'+left+' 35h'+width+'v'+(81-r)+'h-'+width+'ZM'+left+' 197h'+width+'v-'+(81-r)+'h-'+width+'Z" fill="url(#hatch)" stroke="#e0f0eb" stroke-width="1.4"/>'+
+   '<path d="M69 35H37V197H69M32 40l10-10m-10 172 10-10M'+left+' 31V20H'+right+'V31M'+(left-4)+' 24l8-8m'+(width-8)+' 8 8-8M'+(151+r*.71)+' '+(116-r*.71)+' 225 54H263" fill="none" stroke="#fac763"/>'+
+   '<text x="0" y="0" class="dim" transform="translate(27 116) rotate(-90)" text-anchor="middle">Ø '+units(d.outside_mm)+'</text>'+
+   '<text x="221" y="48" class="dim">Ø '+units(d.bore_mm)+'</text><text x="374" y="110" class="dim" text-anchor="middle">'+units(d.height_mm)+'</text>'+
+   '<text x="151" y="226" class="label" text-anchor="middle">END VIEW</text><text x="374" y="226" class="label" text-anchor="middle">SECTION</text>';
+ }else{
+   caption='SYMBOL';
+   svg='<g transform="translate(128 115) scale(4.85)" fill="none" stroke="#d7efea" stroke-width=".55" stroke-linejoin="round">'+(drawing[i.category]||drawing[i.category==='servo'?'motor':'electronics'])+'</g>';
+   const [k,v]=features(i)[0];
+   svg+='<path d="M243 47V188" stroke="#447178"/><text x="267" y="78" class="label">'+e(human(k).toUpperCase())+'</text><text x="267" y="116" class="dim" style="font-size:25px">'+e(num(k,v))+'</text><text x="267" y="149">'+e(i.category==='material'?'Bulk property':family[i.category])+'</text>';
+ }
+ return '<div class="art"><svg role="img" aria-label="'+caption+' for '+e(i.name)+'" viewBox="0 0 500 244"><defs><linearGradient id="metal" x2=".65" y2="1"><stop stop-color="#b5d2ce"/><stop offset="1" stop-color="#47737b"/></linearGradient><pattern id="hatch" width="7" height="7" patternUnits="userSpaceOnUse"><path d="M0 7 7 0" stroke="#8bb8b4"/></pattern></defs>'+svg+'<text class="label" x="13" y="16" text-anchor="start">'+caption+' / '+unit.toUpperCase()+' / NTS</text></svg></div>';
+}
+function details(){
+ const entry=filtered.find(r=>r.key===selected), box=el('detail');
+ if(!entry){box.innerHTML='<div class="empty"><h2>No matching records</h2><p>Try a different category or clear the filters.</p></div>';return}
+ const {i}=entry,lots=data.lots.filter(l=>l.id===i.id), prices=data.prices.filter(p=>p.id===i.id);
+ let html='<div class="pad title"><div><div class="over">'+e(family[i.category])+(data.personal.includes(i.id)?' · Personal':'')+'</div><h2>'+e(i.name)+'</h2><span class="id">'+e(i.id)+'</span></div><button id="pin" '+(pinned.has(i.id)?'class="active"':'')+'>'+(pinned.has(i.id)?'✓ Added':'+ Compare')+'</button></div>';
+ if(mode==='items') html+=art(i);
+ html+='<div class="pad">';
+ const values=features(i);
+ html+='<div class="grid">'+values.slice(0,3).map(([k,v])=>'<div><small>'+e(human(k))+'</small><b>'+e(num(k,v))+'</b></div>').join('')+'</div>';
+ if(mode==='plan'){
+  const r=entry.row,b=data.example.purchases.find(b=>b.id===r.id);
+  html+='<h3>'+e(r.reason)+'</h3>'+spec('Requested',r.quantity)+spec('From stock',r.available)+spec('Shortage',r.shortage);
+  if(r.length_mm)html+=spec('Blank',units(r.length_mm)+(r.width_mm?' × '+units(r.width_mm):'')+' '+unit);
+  for(const a of r.allocations) html+=spec(a.lot,'× '+a.quantity);
+  if(b)html+=spec('Buy',b.packs+' × pack of '+b.pack+' · '+b.part_number)+spec('Line price',b.currency+' '+b.total);
+  html+='<div class="note">'+e(data.example.warnings[1])+'</div>';
+ }
+ html+=values.slice(3).map(([k,v])=>spec(human(k),num(k,v))).join('');
+ if(i.category==='sheet')html+=spec('Grain',i.grain?'Along length':'Unrestricted in plan');
+ if(i.supplier)html+=spec('Supplier',i.supplier)+spec('Part number',i.part_number);
+ if(lots.length){
+  html+='<div class="subhead">On hand · '+qty(i.id)+' units</div>';
+  lots.forEach(l=>{html+=spec(l.location+' · '+l.lot,l.quantity+' × '+(l.offcut?'Offcut '+units(l.length_mm)+(l.width_mm?' × '+units(l.width_mm):'')+' '+unit:'Full unit'))});
+ }else if(i.category!=='material') html+=spec('On hand','No recorded stock');
+ if(prices.length){
+  html+='<div class="subhead">Price history'+(data.example?' · example prices':'')+'</div>';
+  for(const p of prices)html+=spec(p.date+' · '+p.supplier,p.currency+' '+p.price+' / '+p.pack+' · '+p.part_number);
+ }
+ html+='<p class="note">'+e(i.notes)+'</p><div class="source"><b>Source</b> &nbsp; '+e(i.source)+'</div></div>';
+ box.innerHTML=html;
+ el('pin').onclick=()=>{if(pinned.has(i.id))pinned.delete(i.id);else if(pinned.size<4)pinned.add(i.id);else{compare();return}renderPins();details()};
+}
+function renderPins(){
+ el('compare').textContent='Compare ('+pinned.size+')';
+ el('compare').disabled=!pinned.size;
+}
+function compare(){
+ const list=Array.from(pinned,k=>items.get(k)), keys=new Set(list.flatMap(i=>features(i).map(([k])=>k)));
+ let html='<table><thead><tr><th>'+pinned.size+' of 4</th>'+list.map(i=>'<th>'+e(i.name)+'<br><button data-drop="'+e(i.id)+'" class="mini">Remove</button></th>').join('')+'</tr></thead><tbody>';
+ function row(k,fn){html+='<tr><th>'+e(k)+'</th>'+list.map(i=>'<td>'+e(fn(i)??'—')+'</td>').join('')+'</tr>'}
+ row('ID',i=>i.id);row('Supplier',i=>i.supplier);row('Part number',i=>i.part_number);
+ for(const k of keys)row(human(k),i=>{const v=i.dimensions[k]??i.properties[k];return v==null?'—':num(k,v)});
+ row('Units on hand',i=>i.category==='material'?'—':qty(i.id));row('Verify',i=>i.notes);
+ el('columns').innerHTML=html+'</tbody></table>';
+ document.querySelectorAll('[data-drop]').forEach(b=>b.onclick=()=>{
+    pinned.delete(b.dataset.drop);renderPins();details();
+    if(pinned.size)compare();else el('comparison').close();
+ });
+ if(!el('comparison').open)el('comparison').showModal();
+}
+const titles={items:'Parts & materials',lots:'Inventory & offcuts',prices:'Price history',plan:'Sample stock plan'};
+const tag={items:'On hand',lots:'Quantity',prices:'Pack price',plan:'Shortage'};
+const operators={'=':(v,w)=>v===w,'<':(v,w)=>v<w,'>':(v,w)=>v>w,'<=':(v,w)=>v<=w,'>=':(v,w)=>v>=w};
+function refresh(reset=true){
+ const words=el('query').value.toLowerCase().trim().split(/\s+/), cat=el('category').value;
+ const terms=el('rule').value.split(',').filter(x=>x.trim()).map(x=>x.trim().match(/^([a-z][a-z0-9_]*)\s*(>=|<=|=|<|>)\s*(\d+(?:\.\d+)?|\.\d+)$/));
+ el('hint').textContent=terms.some(x=>!x)?'Check filter syntax. Try bore_mm=8 or density_kg_m3<1500.':'Separate numeric filters with commas. Dimensions use mm.';
+ const rows=mode==='plan'?data.example.lines:data[mode];
+ filtered=rows.map((row,j)=>({i:items.get(row.id),row,key:mode==='items'?row.id:mode+'-'+j})).filter(({i,row})=>{
+   const haystack=[i.id,i.name,i.category,family[i.category],i.supplier,i.part_number,...i.tags,i.notes,i.source,...(mode==='items'?[]:Object.values(row))].join(' ').toLowerCase();
+   return (!cat||i.category===cat)&&words.every(w=>haystack.includes(w))&&terms.every(m=>m&&operators[m[2]](i.dimensions[m[1]]??i.properties[m[1]],Number(m[3])));
+ });
+ if(!filtered.some(r=>r.key===selected))selected=filtered[0]?.key;
+ el('found').textContent=filtered.length+' '+(filtered.length===1?'record':'records');
+ el('column').textContent=tag[mode];
+ const list=el('list');
+ list.innerHTML=filtered.map(({i,row,key})=>{
+    const n=qty(i.id);
+    const amount=mode==='prices'?row.currency+' '+row.price:mode==='plan'?row.shortage:mode==='items'?(n||'—'):row.quantity;
+    const extra=mode==='items'?family[i.category]:mode==='lots'?(row.offcut?'Offcut':'Full unit'):mode==='prices'?row.pack+' per pack':'of '+row.quantity;
+    return '<button class="row" data-key="'+e(key)+'" '+(key===selected?'aria-current="true"':'')+'><span class="icon">'+icon(i)+'</span><span class="desc"><b>'+e(i.name)+'</b><span class="id">'+e(lineTitle(row,i))+'</span></span><span class="right"><span class="'+(amount==='—'?'':'count')+'">'+e(amount)+'</span><br><small>'+e(extra)+'</small></span></button>'
+ }).join('')||'<div class="empty"><h3>No matching records</h3><p>Clear search or try a different filter.</p></div>';
+ if(reset)list.scrollTop=0;
+ list.querySelectorAll('button').forEach(b=>b.onclick=()=>{
+    selected=b.dataset.key;
+    list.querySelector('[aria-current]')?.removeAttribute('aria-current');
+    b.setAttribute('aria-current','true');
+    details();document.body.classList.add('detail');
+    if(innerWidth<=780){window.scrollTo(0,0);el('back').focus()}
+ });
+ el('mm').setAttribute('aria-pressed',unit==='mm');el('inch').setAttribute('aria-pressed',unit==='in');
+ renderPins();details();
+}
+function activate(key){
+ mode=key;
+ document.body.classList.remove('detail');
+ document.querySelectorAll('[data-mode]').forEach(b=>{if(key===b.dataset.mode)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current')});
+ el('headline').textContent=titles[key];
+ const sample=data.example;
+ const sub={items:data.items.length+' references · '+new Set(data.items.map(i=>i.category)).size+' categories · '+data.items.filter(i=>i.supplier).length+' supplier codes',
+ lots:data.lots.length+' active lots · '+data.lots.filter(l=>l.offcut).length+' offcuts',
+ prices:data.prices.length+' recorded quotes · Prices per pack, newest first',
+ plan:sample?'USD '+sample.subtotal+' in purchases · Two packs of bearings and one board':''};
+ el('sub').textContent=sub[key]+(sample?' · Sample stock and prices':'');
+ el('query').value=el('rule').value=el('category').value='';
+ el('filters').hidden=true;el('toggle').setAttribute('aria-expanded','false');
+ if(key==='items')selected='bearing-608';
+ refresh();
+}
+el('category').innerHTML='<option value="">All categories</option>'+Object.entries(family).sort((a,b)=>a[1].localeCompare(b[1])).map(([k,v])=>'<option value="'+k+'">'+v+'</option>').join('');
+el('query').oninput=el('category').onchange=el('rule').oninput=()=>refresh();
+el('toggle').onclick=()=>{
+ const f=el('filters');f.hidden=!f.hidden;el('toggle').setAttribute('aria-expanded',!f.hidden);
+ if(f.hidden){el('rule').value='';refresh()}else el('rule').focus();
+};
+el('compare').onclick=compare;
+el('close').onclick=()=>el('comparison').close();
+el('back').onclick=()=>{document.body.classList.remove('detail');el('list').querySelector('[aria-current]')?.focus()};
+for(const [id,value] of [['mm','mm'],['inch','in']])el(id).onclick=()=>{unit=value;refresh(false)};
+document.querySelectorAll('[data-mode]').forEach(b=>b.onclick=()=>activate(b.dataset.mode));
+document.querySelector('[data-mode="plan"]').hidden=!data.example;
+el('notice').textContent=(data.example?'Example records only':'Private local snapshot')+' · '+data.generated.slice(0,10)+' UTC';
+activate('items');
+</script></body></html>

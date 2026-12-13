@@ -1,0 +1,8 @@
+# One side-hinged door in a checked architecture project.
+door_id = "D02"
+# Equivalent density of the entire rectangular leaf, including any hollow core.
+density_kg_m3 = 330
+# Positive opening torque, linear viscous resistance and observation endpoint.
+drive_torque_nm = 12
+drag_nm_s_per_rad = 8
+target_deg = 75

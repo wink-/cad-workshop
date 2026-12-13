@@ -1,0 +1,117 @@
+"""Lumber frames carrying replaceable sheet tops and optional case modules."""
+
+import itertools
+
+from ...parts.catalog import require
+from ..types import Piece
+from .cases import cabinet
+
+
+def frame(b, data):
+    cfg = data["frame"]
+    w, d, h = (data[key + "_mm"] for key in ("width", "depth", "height"))
+    narrow = cfg["thickness_mm"]
+    wide = cfg["width_mm"]
+    bays = cfg["bays"]
+    n = len(bays)
+    sections = cfg["top_sections"]
+    inset = cfg["inset_mm"]
+    sill = cfg["lower_rail_z_mm"]
+    require(
+        n % sections == 0, "Use an equal number of frame bays under each top section"
+    )
+    require(
+        wide > narrow and d >= 2 * (narrow + inset) + 100,
+        "Check rail section and frame depth",
+    )
+    # Equally spaced interior posts center on the seams of the removable tops.
+    posts = [inset] + [w * i / n - wide / 2 for i in range(1, n)] + [w - inset - wide]
+    clear = [right - left - wide for left, right in itertools.pairwise(posts)]
+    require(min(clear) >= 150, "Frame bays too narrow for legs and cross rails")
+    length = w - 2 * inset
+    rail_z = h - b.t - wide
+    require(rail_z >= 150, "Frame is too short for the upper rails")
+    rows = (("front", inset), ("rear", d - inset - narrow))
+
+    def board(name, role, origin, size, axes):
+        return b.add(
+            Piece(name, origin, size, cfg["material"], "board", axes, "width", role)
+        )
+
+    rails = []
+    for end, y in rows:
+        rails.append(
+            board(
+                f"rail-{end}",
+                "rail",
+                (inset, y, rail_z),
+                (length, narrow, wide),
+                (0, 1, 2),
+            )
+        )
+        for i, x in enumerate(posts, 1):
+            board(
+                f"post-{i:02}-{end}",
+                "leg",
+                (x, y, 0),
+                (wide, narrow, rail_z),
+                (2, 1, 0),
+            )
+
+    def cross(name, center):
+        board(
+            "cross-" + name,
+            "brace",
+            (center - narrow / 2, inset + narrow, rail_z),
+            (narrow, d - 2 * (inset + narrow), wide),
+            (1, 0, 2),
+        )
+
+    for i, x in enumerate(posts, 1):
+        cross(f"post-{i:02}", x + wide / 2)
+    for i, (style, span) in enumerate(zip(bays, clear), 1):
+        name = f"bay-{i:02}"
+        x = posts[i - 1] + wide
+        cross(name, x + span / 2)
+        if style == "open":
+            continue
+        front = 0 if style == "shelves" else b.t + b.fittings["reveal_mm"]
+        require(
+            narrow >= max(front, b.case["back_mm"]) + 8,
+            "Keep at least 8 mm of case bearing on each lower rail",
+        )
+        for end, y in rows:
+            board(
+                f"{name}-support-{end}",
+                "support",
+                (x, y, sill),
+                (span, narrow, wide),
+                (0, 1, 2),
+            )
+        z = sill + wide
+        cabinet(
+            b, name, style, (x + 2, inset, z), (span - 4, d - 2 * inset, rail_z - z - 4)
+        )
+
+    # Top sheets can be removed independently. The pilot bores stop in each rail.
+    width = w / sections
+    require(
+        width >= 2 * (inset + wide) + 25, "Top section too narrow for fastener spacing"
+    )
+    for i in range(sections):
+        name = f"top-{i + 1:02}"
+        top = b.sheet(name, "top", (i * width, 0, h - b.t), (width, d, b.t))
+        for rail, (end, y) in zip(rails, rows):
+            for hand, u in (("left", inset + wide), ("right", width - inset - wide)):
+                label = f"{end}-{hand}"
+                uv = (u, y + narrow / 2)
+                b.drill(top, label + "-clear", "z+", uv, 5, b.t, "through")
+                b.drill(
+                    rail,
+                    name + "-" + hand,
+                    "z+",
+                    (i * width + u - inset, narrow / 2),
+                    3,
+                    25,
+                )
+                b.fitting(top, label + "-screw", "top-screw", "z+", uv)

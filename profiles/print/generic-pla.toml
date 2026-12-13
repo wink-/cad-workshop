@@ -1,0 +1,11 @@
+# Example only. Copy to profiles/local/<name>.toml for actual machine settings.
+printer = "Example Cartesian FDM"
+material = "PLA"
+build_mm = [220, 220, 250]  # usable rectangular X, Y and Z
+margin_mm = 5               # each side of the bed in XY
+nozzle_mm = 0.4
+line_width_mm = 0.45
+layer_mm = 0.2
+wall_lines = 3
+min_layers = 4
+hole_correction_mm = 0.0    # diameter adjustment on printed fastener holes only

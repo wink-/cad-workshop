@@ -1,0 +1,128 @@
+"""Locate native tools. Only the explicit apps --install command changes software."""
+
+import os
+import platform
+import shutil
+import subprocess
+import tomllib
+from pathlib import Path
+
+from . import freecad
+
+ROOT = Path(__file__).resolve().parents[1]
+MANIFEST = tomllib.loads((ROOT / "setup/apps.toml").read_text(encoding="utf8"))
+APPS = MANIFEST["apps"]
+PROFILES = MANIFEST["profiles"]
+
+
+def locate(name):
+    override = os.environ.get("CAD_" + name.upper())
+    if override:
+        path = Path(override).expanduser()
+        return str(path) if path.is_file() and os.access(path, os.X_OK) else None
+    if name == "freecad" and (managed := freecad.desktop(freecad.HOME)):
+        return managed
+    app = APPS[name]
+    for command in app["commands"]:
+        if found := shutil.which(command):
+            return found
+    system = platform.system()
+    if system == "Windows":
+        bases = [
+            Path(os.environ[key])
+            for key in ("ProgramFiles", "ProgramFiles(x86)", "LocalAppData")
+            if key in os.environ
+        ]
+        if "LocalAppData" in os.environ:
+            bases.append(Path(os.environ["LocalAppData"]) / "Programs")
+        patterns = app.get("windows", [])
+    elif system == "Darwin":
+        bases = [Path("/Applications"), Path.home() / "Applications"]
+        patterns = app.get("mac", [])
+    else:
+        bases = [Path.home() / ".local/bin"]
+        patterns = app["commands"]
+    for base in bases:
+        for pattern in patterns:
+            for file in sorted(base.glob(pattern), reverse=True):
+                if file.is_file() and os.access(file, os.X_OK):
+                    return str(file)
+    return None
+
+
+def selected(profiles):
+    return list(
+        dict.fromkeys(name for profile in profiles for name in PROFILES[profile])
+    )
+
+
+def command_for(app, system):
+    if system == "Windows":
+        return [
+            "winget",
+            "install",
+            "--exact",
+            "--id",
+            app["winget"],
+            "--source",
+            "winget",
+            "--no-upgrade",
+        ]
+    if system == "Darwin":
+        return ["brew", "install", *app["brew"]]
+    if system == "Linux":
+        if "npm" in app:
+            return [
+                "npm",
+                "install",
+                "--global",
+                "--prefix",
+                str(Path.home() / ".local"),
+                app["npm"],
+            ]
+        return ["sudo", "apt-get", "install", app["apt"]]
+    raise ValueError(f"No package manager configured for {system}")
+
+
+def provision(profiles, install):
+    pending = []
+    for name in selected(profiles):
+        found = locate(name)
+        if name == "freecad":
+            try:
+                actual = freecad.require(found)
+            except ValueError as exc:
+                if os.environ.get("CAD_FREECAD"):
+                    raise ValueError(
+                        f"{exc}. Correct or clear the FreeCAD override first."
+                    ) from exc
+                asset = freecad.package(APPS[name]["packages"])
+                print(
+                    f"Install {asset[0]} into {freecad.HOME} after SHA-256 verification."
+                )
+                if install:
+                    freecad.install(*asset)
+            else:
+                print(f"Found FreeCAD {actual}: {found}")
+        elif found:
+            print(f"Found {name}: {found}")
+        elif os.environ.get("CAD_" + name.upper()):
+            raise ValueError(f"Correct or clear CAD_{name.upper()} first.")
+        else:
+            command = command_for(APPS[name], platform.system())
+            print(subprocess.list2cmdline(command), flush=True)
+            pending.append(command)
+    if not install:
+        print("Preview only. Add --install to run the listed commands.")
+        return
+    for command in pending:
+        manager = command[1] if command[0] == "sudo" else command[0]
+        if not shutil.which(manager) or not shutil.which(command[0]):
+            raise ValueError(
+                f"Missing {manager} or {command[0]}. See docs/deployment.md."
+            )
+        subprocess.run(command, check=True)
+    if pending:
+        print(
+            "Restart the terminal and run doctor with the chosen profiles to confirm detection."
+        )

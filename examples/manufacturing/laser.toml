@@ -1,0 +1,10 @@
+# Sample layout only. Verify compatible sheet material and CAD thickness.
+# Replace kerf with a measured full cut width. Margins and spacing are clear
+# distances from the outside of each swept cut, in millimeters.
+quantity = 12
+kerf_mm = 0.20
+sheet_mm = [300, 200]
+edge_margin_mm = 5.0
+spacing_mm = 2.5
+min_web_mm = 1.0
+rotate = true

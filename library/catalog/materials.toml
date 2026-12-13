@@ -1,0 +1,210 @@
+# Typical properties for comparison. See docs/catalog-materials.md for test
+# conditions, conversions and why these values are unsuitable as design limits.
+schema = 1
+
+[[items]]
+id = "aluminum-6061-t6"
+name = "6061-T6 aluminum extrusion"
+category = "material"
+tags = ["metal", "alloy", "extrusion", "aluminium"]
+source = "Aalco, 6061-T6 Extrusions, physical properties. https://www.aalco.co.uk/datasheets/Aluminium-Alloy-6061-T6-Extrusions_145.ashx"
+notes = "Extrusion data. Verify the temper, section and heat treatment of the stock, especially near welds."
+properties = { density_kg_m3 = 2700, young_modulus_gpa = 70, conductivity_w_m_k = 166, expansion_um_m_k = 23.4 }
+
+[[items]]
+id = "steel-1018"
+name = "AISI 1018 low carbon steel"
+category = "material"
+tags = ["metal", "mild-steel", "machining"]
+source = "AZoM, AISI 1018 Mild/Low Carbon Steel. https://www.azom.com/article.aspx?ArticleID=6115"
+notes = "The source lists elastic and shear moduli as typical for steel. Rolling and cold work affect strength."
+properties = { density_kg_m3 = 7870, young_modulus_gpa = 205, shear_modulus_gpa = 80 }
+
+[[items]]
+id = "stainless-304"
+name = "304 stainless steel, annealed"
+category = "material"
+tags = ["metal", "steel", "stainless"]
+source = "AZoM, Stainless Steel - Grade 304 (UNS S30400), table 3. https://www.azom.com/article.aspx?ArticleID=965"
+notes = "Typical 304/L/H data. Conductivity at 100 °C. Specific heat and expansion cover 0–100 °C. Verify product condition."
+properties = { density_kg_m3 = 8000, young_modulus_gpa = 193, conductivity_w_m_k = 16.2, specific_heat_j_kg_k = 500, expansion_um_m_k = 17.2 }
+
+[[items]]
+id = "aluminum"
+name = "Aluminum, elemental"
+category = "material"
+tags = ["metal", "aluminium", "element"]
+source = "Royal Society of Chemistry, Aluminium. https://periodic-table.rsc.org/element/13/aluminium"
+notes = "Element reference. Use an alloy-specific data sheet for commercial plate and extrusions."
+properties = { density_kg_m3 = 2700, young_modulus_gpa = 70.3, shear_modulus_gpa = 26.1, specific_heat_j_kg_k = 897 }
+
+[[items]]
+id = "copper"
+name = "Copper, elemental"
+category = "material"
+tags = ["metal", "element"]
+source = "Royal Society of Chemistry, Copper. https://periodic-table.rsc.org/element/29/copper"
+notes = "Element reference. Check alloy, purity, cold work and temperature for the actual stock."
+properties = { density_kg_m3 = 8960, young_modulus_gpa = 129.8, shear_modulus_gpa = 48.3, specific_heat_j_kg_k = 385 }
+
+[[items]]
+id = "titanium"
+name = "Titanium, elemental"
+category = "material"
+tags = ["metal", "element"]
+source = "Royal Society of Chemistry, Titanium. https://periodic-table.rsc.org/element/22/titanium"
+notes = "Element reference. Grade 5 and other titanium alloys have different properties."
+properties = { density_kg_m3 = 4506, young_modulus_gpa = 115.7, shear_modulus_gpa = 43.8, specific_heat_j_kg_k = 524 }
+
+[[items]]
+id = "pla"
+name = "PLA filament, Prusament"
+category = "material"
+tags = ["plastic", "filament", "fdm"]
+source = "Prusa Polymers, Prusament PLA safety data sheet v3.1, section 9. https://prusament.com/materials/pla/"
+notes = "Bulk filament density. The melting range is a material property. Check the actual grade, additives, print settings and porosity."
+properties = { density_kg_m3 = 1240, melting_min_c = 150, melting_max_c = 180 }
+
+[[items]]
+id = "petg"
+name = "PETG filament, Prusament"
+category = "material"
+tags = ["plastic", "filament", "fdm"]
+source = "Prusa Polymers, Prusament PETG technical datasheet v1.1, 2022. https://prusament.com/materials/prusament-petg/"
+notes = "Bulk density. Printed tensile modulus ±0.1 GPa in both test directions. Heat deflection at 1.80 MPa. Slicing changes stiffness."
+properties = { density_kg_m3 = 1270, tensile_modulus_horizontal_gpa = 1.5, tensile_modulus_xz_gpa = 1.6, heat_deflection_c = 68 }
+
+[[items]]
+id = "asa"
+name = "ASA filament, Prusament"
+category = "material"
+tags = ["plastic", "filament", "fdm"]
+source = "Prusa Polymers, Prusament ASA technical datasheet v1.1, 2024. https://prusament.com/materials/prusament-asa/"
+notes = "Bulk density. Printed tensile modulus ±0.1 GPa in both test directions. Heat deflection at 1.80 MPa. Verify layer bonding."
+properties = { density_kg_m3 = 1070, tensile_modulus_horizontal_gpa = 1.6, tensile_modulus_xz_gpa = 1.7, heat_deflection_c = 86 }
+
+[[items]]
+id = "pc-blend"
+name = "Polycarbonate blend filament, Prusament"
+category = "material"
+tags = ["plastic", "filament", "fdm"]
+source = "Prusa Polymers, Prusament PC Blend technical datasheet v1.1, 2022. https://prusament.com/materials/prusament-pc-blend/"
+notes = "Blend-specific bulk density. Printed tensile modulus ±0.1 GPa in both test directions. Heat deflection at 1.80 MPa."
+properties = { density_kg_m3 = 1220, tensile_modulus_horizontal_gpa = 1.9, tensile_modulus_xz_gpa = 2.0, heat_deflection_c = 93 }
+
+[[items]]
+id = "abs"
+name = "ABS stock"
+category = "material"
+tags = ["plastic", "sheet"]
+source = "Curbell Plastics, ABS physical and mechanical properties. https://www.curbellplastics.com/materials/plastics/abs/"
+notes = "Typical solid ABS. Density from specific gravity. Verify grade and modifiers before applying to stock or filament."
+properties = { density_kg_m3 = 1040, young_modulus_gpa = 2.03, bending_modulus_gpa = 2.10 }
+
+[[items]]
+id = "acrylic"
+name = "Acrylic, continuously processed"
+category = "material"
+tags = ["plastic", "sheet", "pmma"]
+source = "Curbell Plastics, Acrylic physical and mechanical properties. https://www.curbellplastics.com/materials/plastics/acrylic/"
+notes = "Typical continuously processed sheet. Density from specific gravity. Cast grades and residual stresses may differ."
+properties = { density_kg_m3 = 1190, young_modulus_gpa = 2.76, bending_modulus_gpa = 3.31 }
+
+[[items]]
+id = "hdpe"
+name = "High density polyethylene"
+category = "material"
+tags = ["plastic", "sheet", "polyethylene"]
+source = "Curbell Plastics, HDPE physical and mechanical properties. https://www.curbellplastics.com/materials/plastics/hdpe/"
+notes = "Density from specific gravity. Short-term flexural modulus. Allow for temperature effects and creep."
+properties = { density_kg_m3 = 960, bending_modulus_gpa = 1.38 }
+
+[[items]]
+id = "acetal"
+name = "Acetal homopolymer"
+category = "material"
+tags = ["plastic", "pom", "machining"]
+source = "Curbell Plastics, Acetal homopolymer column. https://www.curbellplastics.com/materials/plastics/acetal/"
+notes = "Density from specific gravity. Check resin grade, fillers and moisture conditioning. Copolymers differ."
+properties = { density_kg_m3 = 1420, young_modulus_gpa = 3.10, bending_modulus_gpa = 2.90 }
+
+[[items]]
+id = "douglas-fir"
+name = "Douglas-fir"
+category = "material"
+tags = ["wood", "softwood", "lumber"]
+source = "The Wood Database, Douglas-Fir. https://www.wood-database.com/douglas-fir/"
+notes = "Average at 12% moisture. Growth region, grain slope, grade and knots change the properties of boards."
+properties = { density_kg_m3 = 510, bending_modulus_gpa = 12.17 }
+
+[[items]]
+id = "western-red-cedar"
+name = "Western red cedar"
+category = "material"
+tags = ["wood", "softwood", "lumber"]
+source = "The Wood Database, Western Red Cedar. https://www.wood-database.com/western-red-cedar/"
+notes = "Average at 12% moisture. Confirm moisture and grade for cladding or wet service."
+properties = { density_kg_m3 = 370, bending_modulus_gpa = 7.66 }
+
+[[items]]
+id = "eastern-white-pine"
+name = "Eastern white pine"
+category = "material"
+tags = ["wood", "softwood", "lumber"]
+source = "The Wood Database, Eastern White Pine. https://www.wood-database.com/eastern-white-pine/"
+notes = "Average at 12% moisture. Distinguish this species from other pine and mixed framing stock."
+properties = { density_kg_m3 = 400, bending_modulus_gpa = 8.55 }
+
+[[items]]
+id = "white-oak"
+name = "American white oak"
+category = "material"
+tags = ["wood", "hardwood", "furniture"]
+source = "The Wood Database, White Oak. https://www.wood-database.com/white-oak/"
+notes = "Average at 12% moisture. Growth rate and grain direction affect individual boards."
+properties = { density_kg_m3 = 755, bending_modulus_gpa = 12.15 }
+
+[[items]]
+id = "hard-maple"
+name = "Hard maple"
+category = "material"
+tags = ["wood", "hardwood", "furniture"]
+source = "The Wood Database, Hard Maple. https://www.wood-database.com/hard-maple/"
+notes = "Average at 12% moisture. Confirm the species, grain direction and moisture content of the board."
+properties = { density_kg_m3 = 705, bending_modulus_gpa = 12.62 }
+
+[[items]]
+id = "black-walnut"
+name = "Black walnut"
+category = "material"
+tags = ["wood", "hardwood", "furniture"]
+source = "The Wood Database, Black Walnut. https://www.wood-database.com/black-walnut/"
+notes = "Average at 12% moisture. Grain, moisture and natural variation matter when matching stock."
+properties = { density_kg_m3 = 610, bending_modulus_gpa = 11.59 }
+
+[[items]]
+id = "silicon"
+name = "Silicon, elemental"
+category = "material"
+tags = ["semiconductor", "element"]
+source = "Royal Society of Chemistry, Silicon. https://periodic-table.rsc.org/element/14/silicon"
+notes = "Element reference. Bulk modulus measures compression under uniform pressure. Crystal direction matters in bending."
+properties = { density_kg_m3 = 2329.6, bulk_modulus_gpa = 100, specific_heat_j_kg_k = 712 }
+
+[[items]]
+id = "glass-common"
+name = "Common glass"
+category = "material"
+tags = ["glass", "sheet"]
+source = "Engineering ToolBox, Solids - Densities, Glass, common. https://www.engineeringtoolbox.com/density-solids-d_1265.html"
+notes = "Planning midpoint of the published 2400–2800 kg/m³ range. Verify glass composition and any laminate layers."
+properties = { density_kg_m3 = 2600, density_low_kg_m3 = 2400, density_high_kg_m3 = 2800 }
+
+[[items]]
+id = "concrete-dense"
+name = "Dense concrete"
+category = "material"
+tags = ["masonry", "concrete"]
+source = "Engineering ToolBox, Solids - Densities, Concrete, dense. https://www.engineeringtoolbox.com/density-solids-d_1265.html"
+notes = "Planning midpoint of the published 2000–2400 kg/m³ range. Confirm mix, aggregate and moisture. Excludes reinforcement."
+properties = { density_kg_m3 = 2200, density_low_kg_m3 = 2000, density_high_kg_m3 = 2400 }

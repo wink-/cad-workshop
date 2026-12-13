@@ -1,0 +1,384 @@
+"""Run from a checkout via ./cad or cad.cmd."""
+
+import argparse
+import json
+import subprocess
+import sys
+
+from setup import release
+
+from . import (
+    apps,
+    backup,
+    bim,
+    capture,
+    catalog,
+    core,
+    custom,
+    cutting,
+    desk,
+    fleet,
+    handoff,
+    layout,
+    machine,
+    manufacturing,
+    miniature,
+    native_bim,
+    simulation,
+    sync,
+    variants,
+    workspace,
+)
+from .architecture import exchange as architectural_exchange
+from .parts import cli
+from .review import cli as review
+from .review import server
+from .wood import FAMILIES, templates
+
+
+def plot_scale(value):
+    return int(value.removeprefix("1:"))
+
+
+def main():
+    parser = argparse.ArgumentParser(prog="cad", description="CAD Workshop")
+    sub = parser.add_subparsers(dest="command", required=True)
+    workspace.register(sub)
+    review.register(sub)
+    review.register_models(sub)
+    server.register(sub)
+    release.register(sub)
+    machine.register(sub)
+    native_bim.register(sub)
+    simulation.register(sub)
+    backup.register(sub)
+    sync.register(sub)
+    fleet.register(sub)
+    addons = {
+        "catalog": catalog,
+        "manufacture": manufacturing,
+        "verify-manufacturing": manufacturing,
+        "print-profiles": manufacturing,
+        "import-ifc": architectural_exchange,
+        "templates": templates,
+        "capture": capture,
+        "dimensions": capture,
+        "capture-check": capture,
+        "custom": custom,
+        "cut": cutting,
+        "layout": layout,
+        "ifc": bim,
+        "miniature": miniature,
+        "dashboard": desk,
+        "variants": variants,
+        "release": handoff,
+        "verify-release": handoff,
+    }
+    for module in dict.fromkeys(addons.values()):
+        module.register(sub)
+    doctor = sub.add_parser(
+        "doctor", help="verify the runtime and rebuild a temporary CAD sample"
+    )
+    doctor.add_argument("--profile", action="append", default=[], choices=apps.PROFILES)
+    doctor.add_argument(
+        "--json", action="store_true", help="print a machine-readable report"
+    )
+    native = sub.add_parser(
+        "apps", help="preview optional native applications and install on request"
+    )
+    native.add_argument("profiles", nargs="+", choices=apps.PROFILES)
+    native.add_argument(
+        "--install", action="store_true", help="run missing application installs"
+    )
+    example = sub.add_parser("example", help="generate sample designs under out/")
+    example.add_argument(
+        "kind",
+        nargs="?",
+        default="shed",
+        choices=(
+            "shed",
+            "building",
+            "plan",
+            "workshop",
+            "capture",
+            "wood",
+            "architecture",
+            "simulation",
+            "manufacturing",
+            "catalog",
+        ),
+    )
+    simulation.options(example, example=True)
+    example.add_argument(
+        "--process",
+        choices=[*manufacturing.PROCESSES, "all"],
+        help="manufacturing example (default all)",
+    )
+    for action in ("build", "validate"):
+        task = sub.add_parser(action, help=f"{action} a local design")
+        task.add_argument("name")
+        task.add_argument("--json", action="store_true")
+        if action == "build":
+            task.add_argument("--profile", help="part FDM profile name")
+            task.add_argument(
+                "--paper",
+                type=str.lower,
+                help="drawing sheet size (letter, tabloid, a4, a3, a2, arch-d)",
+            )
+            task.add_argument(
+                "--scale",
+                type=plot_scale,
+                help="drawing scale denominator or ratio, e.g. 48 or 1:48",
+            )
+    new = sub.add_parser("new", help="start a local project brief and parameter file")
+    new.add_argument("kind", choices=core.TEMPLATES)
+    new.add_argument("name")
+    new.add_argument("--family", choices=FAMILIES, help="woodworking design family")
+    new.add_argument(
+        "--units", choices=("in", "mm"), help="plan or building units (default in)"
+    )
+    new.add_argument(
+        "--from-plan", help="copy a local plan into a new building project"
+    )
+    cli.register(sub, new)
+    args = parser.parse_args()
+    if args.command in ("assembly", "inspect", "live", "components"):
+        return review.models(args)
+    if args.command == "mcp":
+        return server.run(args)
+    if args.command in ("revisions", "review", "compare"):
+        return review.run(args)
+    if args.command in ("update", "rollback", "recover"):
+        return release.run(args)
+    if args.command == "workspace":
+        return workspace.run(args)
+    if args.command == "backup":
+        print(backup.backup(core.data_root(), args.name, args.references))
+        return 0
+    if args.command == "restore":
+        print(backup.restore(core.data_root(), args.archive))
+        return 0
+    if args.command == "sync":
+        return sync.run(args)
+    if args.command == "machine":
+        return machine.run(args)
+    config = machine.load()
+    machine.apply(config)
+    if args.command == "example":
+        if args.kind == "manufacturing":
+            if args.study or args.native:
+                parser.error("--study and --native are only for example simulation")
+            return manufacturing.run(args)
+        if args.process:
+            parser.error("--process is only for example manufacturing")
+        if args.kind == "catalog":
+            if args.study or args.native:
+                parser.error("--study and --native are only for example simulation")
+            return catalog.run(args)
+    if args.command == "simulate" or (
+        args.command == "example" and args.kind == "simulation"
+    ):
+        return simulation.run(args)
+    if args.command == "example" and (args.study or args.native or args.json):
+        parser.error(
+            "--study and --native require example simulation. --json requires example simulation, manufacturing or catalog."
+        )
+    if args.command in ("freecad", "bim-check"):
+        return native_bim.run(args)
+    if args.command in addons:
+        return addons[args.command].run(args)
+    if args.command == "fleet":
+        return fleet.run(args, config)
+    if args.command == "doctor":
+        report = core.doctor([*config["required"], *args.profile], config["printer"])
+        if args.json:
+            print(json.dumps(report, indent=2))
+        else:
+            for row in report["checks"]:
+                print(f"[{row['status']:8}] {row['check']}: {row['detail']}")
+            print(
+                "Workshop ready."
+                if report["ok"]
+                else "Required checks failed. See docs/deployment.md."
+            )
+        return 0 if report["ok"] else 1
+    if args.command == "apps":
+        apps.provision(args.profiles, args.install)
+    elif args.command == "example":
+        if args.kind == "architecture":
+            from .architecture import showcase
+
+            print(showcase())
+        elif args.kind == "wood":
+            from .wood.example import showcase
+
+            print(showcase())
+        elif args.kind == "capture":
+            print(capture.example())
+        elif args.kind == "workshop":
+            from .desk import showcase
+
+            print(showcase())
+        elif args.kind == "shed":
+            print(core.example())
+        elif args.kind == "building":
+            from .buildings.workflow import example
+
+            print(example())
+        else:
+            from .plans.workflow import example
+
+            print(example())
+    elif args.command == "new":
+        if (
+            args.kind in ("plan", "building")
+            and not args.from_plan
+            and args.units is None
+        ):
+            args.units = config["units"]
+        print(
+            core.new_project(
+                args.kind,
+                args.name,
+                part=args.part,
+                fastener=args.hardware,
+                units=args.units,
+                from_plan=args.from_plan,
+                family=args.family,
+            )
+        )
+    elif args.command in ("build", "validate", "print", "measure", "calibrate"):
+        folder = core.project(args.name)
+        kind = core.read_toml(folder / "design.toml").get("kind")
+        if kind == "architecture":
+            engine = core.workflow(kind)
+            if args.command == "build":
+                if args.profile:
+                    parser.error("--profile applies only to parts")
+                dest, report = engine.build(folder, args.paper, args.scale)
+            elif args.command == "validate":
+                dest, report = engine.validate(folder)
+            else:
+                parser.error("Use build or validate for architectural projects")
+            if args.json:
+                print(json.dumps({"directory": str(dest), **report}, indent=2))
+            else:
+                print(
+                    f"{report['storeys']} storeys, {report['net_m2']:.2f} m² net, {report['elements']} verified STEP and IFC elements, {report['checks']['drawing_pages']} sheets."
+                )
+                print(report["status"])
+                print(
+                    "IFC contains the complete design.toml, including comments and site coordinates. Review before sharing."
+                )
+                for warning in report["warnings"]:
+                    print("Review", warning)
+                print(dest)
+        elif kind in ("plan", "building"):
+            if kind == "building":
+                from .buildings import workflow
+            else:
+                from .plans import workflow
+
+            if args.command == "build":
+                if args.profile:
+                    parser.error("--profile applies only to parts")
+                dest, report = workflow.build(folder, args.paper, args.scale)
+            elif args.command == "validate":
+                dest, report = workflow.validate(folder)
+            else:
+                parser.error("Use build and validate for plans and buildings.")
+            from .review.access import from_source, routes
+
+            access = routes(
+                from_source(
+                    core.read_toml(dest / "design.toml"),
+                    report["paper"],
+                    report["scale"],
+                )
+            )
+            if args.json:
+                print(
+                    json.dumps(
+                        {"directory": str(dest), **report, "access": access}, indent=2
+                    )
+                )
+            else:
+                print(
+                    f"Verified full-size DXF and {report['paper']} PDF at 1:{report['scale']}. "
+                    f"{report['rooms']} room{'' if report['rooms'] == 1 else 's'}, {report['net_label']} net."
+                )
+                if kind == "building":
+                    print(
+                        f"{report['checks']['sheets']} sheets, {report['checks']['framing_solids']} timber members. Open drawings.pdf and model.html."
+                    )
+                    print(report["status"])
+                if access["unreachable"]:
+                    print(
+                        "Warning · no confirmed door route from outside to",
+                        ", ".join(access["unreachable"]),
+                    )
+                if access["unresolved_doors"]:
+                    print(
+                        "Warning · check door boundaries",
+                        ", ".join(access["unresolved_doors"]),
+                    )
+                if report["omitted_opening_chains"]:
+                    print(
+                        "Tight opening chains omitted. See openings.csv for",
+                        *report["omitted_opening_chains"],
+                    )
+                print(dest)
+        elif kind in ("custom", "cabinet", "profile", "wood"):
+            engine = core.workflow(kind)
+            if args.command == "print" and kind in ("custom", "profile"):
+                engine.handoff(folder, args.open)
+                return 0
+            if args.command == "build":
+                if any(
+                    value is not None
+                    for value in (args.profile, args.scale, args.paper)
+                ):
+                    parser.error(
+                        "Set project options in design.toml for this project kind"
+                    )
+                dest, report = engine.build(folder)
+            elif args.command == "validate":
+                dest, report = engine.validate(folder)
+            else:
+                parser.error("This command requires a compatible part project")
+            if args.json:
+                print(json.dumps({"directory": str(dest), **report}, indent=2))
+            else:
+                if kind == "wood":
+                    print(
+                        f"Verified {report['pieces']} wood parts · {report['operations']} operations · {report['hardware_count']} hardware items. Review assembly.pdf."
+                    )
+                elif kind in ("custom", "profile"):
+                    print(
+                        f"Verified STEP, 3MF and STL · {report['envelope_mm']} mm. Review print.md before slicing."
+                    )
+                else:
+                    print(
+                        f"Verified {report['panels']} panels · {report['size_mm']} mm. Review panels.csv and drilling.csv."
+                    )
+                print(dest)
+        elif kind == "part":
+            if args.command == "build" and args.profile is None:
+                args.profile = config["printer"]
+            if args.command == "build" and (
+                args.paper is not None or args.scale is not None
+            ):
+                parser.error("--paper and --scale apply only to plans and buildings")
+            return cli.run(args) or 0
+        else:
+            parser.error("Unsupported project kind")
+    else:
+        return cli.run(args) or 0
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except (OSError, ValueError, ImportError, subprocess.CalledProcessError) as exc:
+        sys.exit(f"cad: {exc}")

@@ -1,0 +1,15 @@
+# Example allowances and prices only. Replace with measured stock and local quotes.
+kerf_mm = 3.2
+trim_mm = 5
+board_lengths_mm = [2438.4, 3048, 3657.6, 4267.2, 4876.8, 5486.4, 6096]
+sheet_size_mm = [2440, 1220]
+rotate = true
+currency = "USD"
+board_per_m3 = 600
+sheet_each = 65
+
+# Optional exact group overrides. Boards use price per metre, sheets per sheet.
+[prices]
+"Timber 38.1 x 88.9 mm" = 2.10
+"birch-ply 18 mm" = 84
+"hardboard 6 mm" = 25

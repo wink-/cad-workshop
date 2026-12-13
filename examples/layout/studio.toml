@@ -1,0 +1,11 @@
+# Fits the sample 24 × 18 ft Garden studio in either plan unit system.
+# Centers use the plan origin. The thick edge faces south at 0 degrees.
+units = "in"
+approach = 24
+items = [
+  { id = "B1", kind = "workbench", at = [75, 190], size = [72, 30], clearance = [36, 4, 2, 4] },
+  { id = "P1", kind = "printer-stand", at = [25, 108], angle = 90 },
+  { id = "T1", kind = "desk", at = [266, 151], angle = 270 },
+  { id = "S1", kind = "shelf", at = [233, 82] },
+  { id = "C1", kind = "custom", at = [120, 24], size = [44, 22], angle = 180, clearance = [32, 0, 0, 0] },
+]

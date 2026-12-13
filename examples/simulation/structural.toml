@@ -1,0 +1,14 @@
+# Illustrative isotropic material, independent of any slicer profile.
+material = "6061-T6 aluminum"
+young_mpa = 69000
+poisson_ratio = 0.33
+yield_mpa = 240
+
+# Clamp X-min. Apply this total force uniformly over the flat X-max end.
+load_n = 10
+direction = "-z"  # "-z" for bending, "+x" for axial tension
+displacement_limit_mm = 0.5  # mean displacement along force at loaded face
+
+# Native solver runs two independent quadratic tetrahedral meshes.
+mesh_mm = 4
+refinement = 0.7  # second mesh size = mesh_mm * refinement

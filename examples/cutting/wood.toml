@@ -1,0 +1,20 @@
+# Woodworking examples in millimetres and USD. Check stock and prices locally.
+# The blade consumes 3.2 mm. Allow a further 5 mm on each raw edge or end.
+kerf_mm = 3.2
+trim_mm = 5
+board_lengths_mm = [2438.4, 3048, 3657.6, 4267.2]
+sheet_size_mm = [2438.4, 1219.2]
+rotate = true
+currency = "USD"
+
+# Fallback rates for other sections and panels.
+board_per_m3 = 600
+sheet_each = 65
+
+# Exact group names. Board prices per metre. Panel prices per full sheet.
+# Hardware comes from the checked project hardware schedule.
+[prices]
+"spf 38.1 x 88.9 mm" = 2.10
+"birch-ply 18 mm" = 84
+"hardboard 6 mm" = 25
+"maple-ply 12 mm" = 70

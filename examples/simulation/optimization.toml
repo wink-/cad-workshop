@@ -1,0 +1,16 @@
+# Stock gauges for a nominal four-hole plate. Replace with available sizes.
+gauges_mm = [1.5, 2, 2.5, 3, 3.5, 4, 5, 6]
+material = "6061-T6 aluminum"
+density_kg_m3 = 2700
+young_mpa = 69000
+poisson_ratio = 0.33
+yield_mpa = 240
+
+# X-min clamped. Total downward load across the opposite edge.
+load_n = 10
+displacement_limit_mm = 0.30
+yield_factor = 2.0  # require stress * factor <= yield stress
+
+# Two mesh resolutions for --native verification of the baseline and candidate.
+mesh_mm = 4
+refinement = 0.7

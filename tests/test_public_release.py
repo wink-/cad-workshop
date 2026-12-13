@@ -1,0 +1,143 @@
+"""Guard public source boundaries and exercise a separate station."""
+
+import argparse
+import json
+import subprocess
+import sys
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest import TestCase
+from unittest.mock import patch
+
+from setup import privacy
+from workshop import backup, catalog, core, workspace
+from workshop.parts import catalog as printers
+from workshop.review import records
+
+
+class PublicSourceTests(TestCase):
+    def test_path_policy(self):
+        for name in (
+            "projects/fixture/design.toml",
+            ".cad/settings.json",
+            "profiles/local/desk.toml",
+            "tests/.env.local",
+            "examples/kit/part.step",
+            "docs/out/path.md",
+            "library/sources/gear.pdf",
+            "local.py",
+            "examples/private/report.py",
+        ):
+            self.assertFalse(privacy.path_ok(name), name)
+        for name in (
+            "README.md",
+            "projects/README.md",
+            "workshop/core.py",
+            "examples/shed/shed.toml",
+        ):
+            self.assertTrue(privacy.path_ok(name), name)
+        with self.assertRaises(ValueError):
+            list(privacy.entries(b"120000 blob bad\tdocs/link.md\0", False))
+
+    def test_identities_and_sensitive_text(self):
+        private = b"tester" + b"@" + b"example.org"
+        relay = b"123+tester@users.noreply.github.com"
+        privacy.verify_identity(b"Test <" + relay + b"> 1111111111 +0000")
+        with self.assertRaises(ValueError):
+            privacy.verify_identity(b"Test <" + private + b"> 1111111111 +0000")
+        for raw in (
+            private,
+            b"/" + b"home" + b"/person",
+            b"data\x00secret",
+            b"gh" + b"p_" + b"x" * 35,
+            b"-----BEGIN " + b"PRIVATE KEY-----",
+        ):
+            with self.assertRaises(ValueError):
+                privacy.verify_text(raw)
+
+    def test_deleted_secret_still_fails_in_history(self):
+        with TemporaryDirectory() as d:
+            root = Path(d)
+
+            def git(*args):
+                subprocess.run(
+                    [
+                        "git",
+                        "-c",
+                        "user.name=Test",
+                        "-c",
+                        "user.email=123+test@users.noreply.github.com",
+                        "-c",
+                        "commit.gpgSign=false",
+                        *args,
+                    ],
+                    cwd=root,
+                    check=True,
+                    capture_output=True,
+                )
+
+            git("init", "-q")
+            p = root / "README.md"
+            p.write_text("unsafe" + "@" + "example.org", encoding="utf8")
+            git("add", "README.md")
+            git("commit", "-qm", "Draft")
+            p.write_text("Generic example", encoding="utf8")
+            git("commit", "-qam", "Replace text")
+            result = subprocess.run(
+                [sys.executable, "-I", privacy.__file__],
+                cwd=root,
+                capture_output=True,
+                check=False,
+            )
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn(b"Personal email", result.stderr)
+            self.assertNotIn(b"unsafe", result.stderr)
+
+
+class StationIntegration(TestCase):
+    def test_personal_files_do_not_enter_source_checkout(self):
+        with TemporaryDirectory(prefix="workshop paths ") as tmp:
+            base = Path(tmp).resolve()
+            app = base / "checkout"
+            app.mkdir()
+            data = workspace.init(app)
+            profiles = app / "profiles"
+            (profiles / "print").mkdir(parents=True)
+            default = printers.PROFILES / "print" / "generic-pla.toml"
+            (profiles / "print" / default.name).write_bytes(default.read_bytes())
+            (app / "templates").mkdir()
+            (app / "templates" / "part.md").write_bytes(
+                (core.ROOT / "templates/part.md").read_bytes()
+            )
+            parser = argparse.ArgumentParser()
+            catalog.register(parser.add_subparsers(dest="command"))
+            with patch.object(printers, "PROFILES", profiles):
+                sample = printers.profile("generic-pla")
+                target = printers.save_local("sample", sample, "# Example only")
+                self.assertEqual(target, data / "profiles/local/sample.toml")
+                self.assertEqual(printers.profile("sample"), sample)
+            with patch.object(core, "ROOT", app):
+                part = core.new_project("part", "spacer")
+                self.assertEqual(part, data / "projects/spacer")
+                self.assertEqual(core.project("spacer"), part)
+                self.assertEqual(records.project("spacer"), part)
+                archive = backup.backup(core.data_root(), "spacer")
+                self.assertTrue(archive.is_relative_to(data))
+            catalog.execute(
+                parser.parse_args(
+                    ["catalog", "receive", "M4", "fasteners", "--location", "shelf"]
+                ),
+                workspace.home(app),
+            )
+            self.assertTrue((data / ".cad/catalog.sqlite3").exists())
+            for path in [
+                "projects",
+                ".cad/catalog.sqlite3",
+                "profiles/local",
+                ".cad/backups",
+            ]:
+                self.assertFalse((app / path).exists())
+            selector = json.loads(
+                (app / ".cad/workspace.json").read_text(encoding="utf8")
+            )
+            self.assertEqual(Path(selector["path"]), data)

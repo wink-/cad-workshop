@@ -1,0 +1,752 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
+<title>Static analysis · CAD Workshop</title>
+<style>
+:root{--ink:#152d42;--sub:#546a7a;--faint:#718394;--rule:#dbe4e8;--paper:#fff;--accent:#006966;--wash:#e8f1f0;--load:#c75423;--support:#14786e}
+*{box-sizing:border-box}
+body{margin:0;color:var(--ink);background:#f2f6f8;font:14px/1.4 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+[hidden]{display:none!important}
+h1,h2,p,dl,dd{margin:0}
+h1{font-size:21px;letter-spacing:-.5px;font-weight:650;line-height:1.3}
+h2{font-size:14px;font-weight:660}
+small,.eyebrow{font-size:10.5px;font-weight:700;text-transform:uppercase;letter-spacing:1.4px;color:var(--sub)}
+button,select,input{font:inherit;color:inherit;accent-color:var(--accent)}
+button,select{background:white;border:1px solid #cbd8de;cursor:pointer;min-height:33px;padding:6px 11px;border-radius:6px;font-size:13px;font-weight:590}
+button:hover,select:hover{border-color:var(--accent);color:var(--accent)}
+button:active{transform:translateY(1px)}
+:focus-visible{outline:3px solid #2383b3;outline-offset:2px}
+button:disabled,input:disabled{opacity:.5;cursor:default}
+label{cursor:pointer;display:flex;align-items:center;font-size:13px;gap:7px;white-space:nowrap}
+input[type=checkbox]{margin:0;width:15px;height:15px}
+input[type=range]{width:100%;margin:2px 0;cursor:pointer}
+output{font-weight:630}
+#app{height:100dvh;display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr) auto;background:var(--paper)}
+header,.row,footer,nav,.stack,.tabs,.team,.legend-head{display:flex;align-items:center;gap:10px}
+header,footer,.row,.legend-head{justify-content:space-between}
+header{border-bottom:1px solid var(--rule);padding:16px 26px;gap:24px}
+.brand{display:flex;align-items:center;gap:13px;min-width:0}
+.brand svg{width:44px;flex:none}
+#project{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.brand>div{min-width:0}
+.brand small{color:var(--accent);display:block;margin-bottom:2px}
+.stack{gap:24px;flex-shrink:0}
+.stack>div{padding-left:21px;border-left:1px solid var(--rule)}
+.stack b{font-size:14px;display:block;font-weight:620}
+.stack small{font-size:10px;letter-spacing:.9px}
+#engine{max-width:270px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#deck{display:grid;grid-template-columns:minmax(0,1fr) clamp(308px,25vw,366px);min-height:0}
+#viewport{min-height:0;min-width:0;display:grid;grid-template-rows:auto minmax(0,1fr) auto}
+nav{padding:15px 24px;justify-content:space-between;border-bottom:1px solid var(--rule);gap:8px;flex-wrap:wrap}
+.tabs{padding:3px;gap:2px;background:#eaf0f3;border-radius:8px}
+.tabs button{flex:1 1 auto;background:none;border:0;white-space:nowrap}
+.tabs [aria-pressed=true]{background:var(--ink);color:white;box-shadow:0 1px 3px #112f421a}
+#reset{display:flex;align-items:center;gap:6px}
+#stage{position:relative;min-height:0;background-color:#f2f6f8;background-image:radial-gradient(#c6d2d8 0.65px,transparent .9px);background-size:19px 19px;overflow:hidden;isolation:isolate}
+canvas{position:absolute;inset:0;width:100%;height:100%}
+#overlay{touch-action:none;cursor:grab;outline-offset:-3px}
+#overlay:active{cursor:grabbing}
+#shapeBadge,#fallback,#hint,#empty{position:absolute;pointer-events:none;background:#f2f6f8ed;color:var(--sub);font-size:12px;padding:4px 7px;border-radius:4px}
+#shapeBadge{left:16px;top:13px;font-weight:630}
+#fallback{top:13px;right:16px}
+#hint{right:15px;bottom:12px}
+#empty{top:50%;left:50%;transform:translate(-50%,-50%);background:white;box-shadow:0 3px 15px #112f421a;padding:12px 20px;font-weight:600}
+#zoom{position:absolute;right:20px;bottom:51px;display:grid;gap:3px}
+#zoom button{font-size:20px;width:34px;height:34px;line-height:1;padding:4px}
+#legend{padding:15px clamp(22px,4vw,82px) 18px;border-top:1px solid var(--rule)}
+.legend-head{font-size:13px;gap:8px;flex-wrap:wrap}
+.legend-head span{font-size:12px;color:var(--sub)}
+#gradient{margin:10px 0 6px;height:12px;border-radius:3px}
+#ticks{position:relative;height:17px;color:#3d5160;font-size:12px}
+#ticks span{position:absolute;transform:translateX(-50%);white-space:nowrap}
+#ticks span:first-child{transform:none}
+#ticks span:last-child:not(:only-child){transform:translateX(-100%)}
+aside{border-left:1px solid var(--rule);overflow:auto;scrollbar-width:thin;scrollbar-color:#c1d1d8 white}
+aside section{padding:16px 21px;border-bottom:1px solid var(--rule)}
+aside>section:last-child{border-bottom:none}
+aside .row+div{margin-top:10px}
+#readout{background:#f5f9f9;min-height:156px}
+#readout .eyebrow{color:var(--accent)}
+#peak{font-size:12px;min-height:26px;padding:3px 9px;color:var(--accent)}
+#ranking{display:flex;align-items:center;gap:6px;margin:0}
+#ranking button{font-size:18px;line-height:1;min-height:27px;padding:1px 8px}
+#rating{font-size:11px;color:var(--sub)}
+#lookup{display:flex;align-items:center;gap:7px;margin-top:12px}
+#lookup label{font-size:12px;font-weight:560;flex:1}
+#find{border:1px solid #cbd8de;border-radius:5px;min-width:65px;width:35%;font-size:12px;padding:5px 6px}
+#locate{color:var(--accent);font-size:12px;min-height:28px;padding:4px 8px}
+#value{font-size:29px;font-weight:650;letter-spacing:-1px;line-height:1.16}
+#unit{font-size:15px;font-weight:550;color:var(--sub)}
+#entity{margin-top:4px;font-weight:610;font-size:13px}
+#xyz,#vector,#detail,.note,#cutInfo{font-size:12px;color:var(--sub)}
+#xyz,#vector,#detail{margin-top:3px}
+#scaleWrap,#sliceRow{margin-top:11px}
+#factor{padding:4px 6px;border:1px solid #cbd8de;border-radius:5px;width:78px;background:white;text-align:right}
+.link{background:transparent;min-height:25px;color:var(--accent);font-size:12px;border:0;padding:3px 5px}
+.link:hover{text-decoration:underline}
+#scaleRow{font-size:13px;margin-top:4px}
+#scaleRow .team{gap:3px}
+.options{display:grid;grid-template-columns:1fr 1fr;row-gap:12px;column-gap:9px}
+.options label{font-size:12px}
+#cut{max-width:155px}
+#cutInfo{display:block;margin-top:4px;font-weight:500}
+dl{margin-top:10px;display:grid;grid-template-columns:auto 1fr;gap:6px 10px;font-size:12.5px}
+dt{display:flex;align-items:center;gap:6px;color:var(--sub)}
+dd{text-align:right;font-weight:570}
+.note{margin-top:11px;line-height:1.5}
+footer{font-size:12px;color:var(--sub);padding:11px 25px;border-top:1px solid var(--rule);background:#f9fbfb}
+footer strong{color:#97501d}
+#alert{padding:18px;margin:20px;border-left:4px solid var(--load);background:white}
+@media(max-width:940px){header{padding:13px 18px}.stack{gap:12px}.stack>div{padding-left:12px}.stack .engine{display:none}nav{padding:12px 16px}#hint{font-size:11px}#legend{padding:14px 18px}.legend-head span{max-width:100%}#ticks{font-size:11px}}
+@media(max-width:760px),(max-height:550px){
+ #app{height:auto;min-height:100dvh}#deck{display:block}#viewport{grid-template-rows:auto minmax(300px,51dvh) auto}aside{border-left:none;border-top:1px solid var(--rule);display:grid;grid-template-columns:1fr 1fr;overflow:visible}aside section{border-right:1px solid var(--rule)}
+ footer{flex-wrap:wrap;gap:5px;padding:13px 17px}#hint{max-width:65%;text-align:right}#zoom{right:15px;bottom:65px}
+}
+@media(max-width:590px){
+ header{display:block;padding:13px 16px}.brand svg{width:33px}.brand small{font-size:9px}.stack{margin-top:10px;gap:13px}.stack>div{padding:0;border:none}.stack small{letter-spacing:0;font-size:11px;text-transform:none;font-weight:470}.stack b{display:inline;font-size:12px}
+ h1{font-size:18px}nav{gap:9px;padding:11px 14px;align-items:stretch}.tabs,.team{flex-grow:1}.team{justify-content:space-between}#preset,#reset{flex-grow:1;justify-content:center}#legend{padding:12px 14px}#ticks{font-size:10px}#ticks span{flex:auto}#stage{background-size:15px 15px}aside{display:block}#shapeBadge{left:7px;font-size:11px}#fallback{font-size:10px;right:4px}.options label{font-size:13px}
+}
+</style>
+</head>
+<body>
+<div id="alert" role="alert" hidden><b>The interactive view could not start.</b><p>@SUMMARY@</p><p>Open the numerical results for individual values.</p></div>
+<noscript><p>@SUMMARY@</p><p>Enable JavaScript locally for the interactive view.</p></noscript>
+<main id="app" hidden>
+<header>
+  <div class="brand">
+    <svg aria-hidden="true" viewBox="0 0 48 48" fill="none" stroke-linejoin="round"><path d="M24 3 44 14V35L24 46 4 35V14Z" fill="#143749"/><path d="M4 14 24 25 44 14M24 25V46M24 3V25L4 35M24 25 44 35" stroke="#62c9c1" stroke-width="1.7"/><path d="M4 14 24 3 44 14 24 25Z" fill="#16827d" stroke="#b1ede2" stroke-width="1.6"/><path d="M4 14H44M24 3V25" stroke="#b1ede2" stroke-width="1.4"/></svg>
+    <div><small>CAD Workshop &nbsp;/&nbsp; Static structural</small><h1 id="project"></h1></div>
+  </div>
+  <div class="stack"><div class="engine"><small>Solver</small> <b id="engine"></b></div><div><small>Element</small> <b id="kind"></b></div><div><small>Nodes</small> <b id="nodes"></b></div><div><small>Elements</small> <b id="elements"></b></div></div>
+</header>
+<div id="deck">
+<div id="viewport">
+<nav aria-label="Result field and camera">
+  <div class="tabs" role="group" aria-label="Field">
+    <button id="displacement" aria-pressed="true">Displacement</button>
+    <button id="stress" aria-pressed="false">von Mises</button>
+  </div>
+  <div class="team">
+    <select id="preset" aria-label="Camera orientation"><option value="iso">Isometric</option><option value="front">Front · XZ</option><option value="side">Side · YZ</option><option value="top">Top · XY</option><option value="free" hidden>Orbit</option></select>
+    <button id="reset"><svg width="15" height="15" viewBox="0 0 20 20" stroke="currentColor" stroke-width="1.9" fill="none" aria-hidden="true"><path d="M3 2V8H9M3 8A7 7 0 1 1 4 14"/></svg>Reset view</button>
+  </div>
+</nav>
+<div id="stage">
+  <canvas id="solid" aria-hidden="true"></canvas>
+  <canvas id="overlay" tabindex="0" aria-label="Orbit the result with arrow keys or drag. Shift-drag to pan. Use plus or minus to zoom. Click a surface to inspect a result."></canvas>
+  <span id="shapeBadge"></span><span id="fallback" hidden>Software rendering</span>
+  <span id="hint">Drag to orbit · Shift-drag to pan · Click to probe</span>
+  <span id="empty" hidden>No elements in the retained region</span>
+  <div id="zoom"><button id="closer" aria-label="Zoom in">+</button><button id="farther" aria-label="Zoom out">−</button></div>
+</div>
+<section id="legend" aria-label="Color scale">
+  <div class="legend-head"><b id="fieldLabel"></b><span id="association"></span></div>
+  <div id="gradient"></div><div id="ticks"></div>
+</section>
+</div>
+<aside aria-label="Model inspection">
+<section id="readout" aria-live="polite">
+  <div class="row"><span class="eyebrow" id="mode"></span><div id="ranking">
+    <button id="previous" aria-label="Previous highest result">‹</button>
+    <span id="rating"></span>
+    <button id="next" aria-label="Next highest result">›</button>
+  </div><button id="peak" hidden>Show peak</button></div>
+  <div><span id="value"></span> <span id="unit"></span></div>
+  <p id="entity"></p><p id="xyz"></p><p id="vector"></p><p id="detail"></p>
+  <div id="lookup"><label id="findLabel" for="find">Node ID</label>
+    <input id="find" type="number" required min="1" step="1" inputmode="numeric"><button id="locate">Locate</button>
+  </div>
+</section>
+<section>
+  <div class="row"><h2>Geometry</h2><div class="tabs" role="group" aria-label="Model shape"><button id="original" aria-pressed="false">Original</button><button id="deformed" aria-pressed="true">Deformed</button></div></div>
+  <div id="scaleWrap">
+    <div class="row"><label>Magnification <input id="factor" type="number" min="0" step="any" aria-label="Deformation magnification"> ×</label>
+      <button class="link" id="auto">Auto</button></div>
+    <input type="range" id="scale" min="0" max="1000" value="500" aria-label="Deformation scale">
+    <div class="row" id="scaleRow"><label><input type="checkbox" id="ghost">Original mesh</label><button class="link" id="true">True deflection · 1×</button></div>
+  </div>
+</section>
+<section>
+  <div class="row"><h2>Display</h2></div>
+  <div class="options">
+    <label><input type="checkbox" id="mesh" checked>Element edges</label>
+    <label><input type="checkbox" id="marker" checked>Result marker</label>
+    <label><input type="checkbox" id="supports" checked>Supports</label>
+    <label><input type="checkbox" id="arrows" checked>Load arrows</label>
+  </div>
+  <div id="sliceRow"><div class="row"><label for="cut">Cutaway</label><select id="cut"><option value="-1">Off</option><option value="0">Keep low X</option><option value="1">Keep low Y</option><option value="2">Keep low Z</option><option value="3">Keep high X</option><option value="4">Keep high Y</option><option value="5">Keep high Z</option></select></div>
+  <div id="cutWrap" hidden><input type="range" min="0" max="100" value="50" id="slice" aria-label="Cut location"><output id="cutInfo"></output></div></div>
+</section>
+<section>
+  <h2>Boundary conditions</h2>
+  <dl>
+    <dt><svg width="15" height="14" viewBox="0 0 15 14" aria-hidden="true"><path d="M7 1 13 11H1Z" fill="#14786e"/></svg>Fixed nodes</dt><dd id="nFixed"></dd>
+    <dt><svg width="15" height="15" viewBox="0 0 15 15" aria-hidden="true"><path d="M7 0V10M3 7 7 13 11 7" stroke="#c75423" stroke-width="2.3" fill="none"/></svg>Loaded nodes</dt><dd id="nLoaded"></dd>
+    <dt>Total force · N</dt><dd id="force"></dd>
+  </dl>
+  <p class="note">Vectors follow X, Y, Z. Symbols sample the node sets and project through the model. Arrow lengths are schematic. A dot points toward you and a cross points away.</p>
+</section>
+</aside>
+</div>
+<footer><span id="meaning"></span><strong>Check restraints, material and mesh convergence before relying on peaks.</strong></footer>
+</main>
+<script type="application/json" id="study">@DATA@</script>
+<script>
+"use strict";
+const el=id=>document.getElementById(id);
+const text=(id,value)=>{el(id).textContent=value};
+const listen=(id,event,fn)=>el(id).addEventListener(event,fn);
+function failure(){el("app").hidden=true;el("alert").hidden=false}
+window.addEventListener("error",failure);
+const data=JSON.parse(el("study").textContent);
+el("study").remove();
+function array(name,Type=Float64Array){
+  const binary=atob(data[name]),bytes=new Uint8Array(binary.length);
+  for(let i=0;i<bytes.length;i++) bytes[i]=binary.charCodeAt(i);
+  delete data[name];
+  return new Type(bytes.buffer);
+}
+const points=array("points"),cells=array("cells",Int32Array),u=array("displacement"),stress=array("stress");
+const neighbor=array("neighbors",Int32Array),loaded=array("loaded",Int32Array),fixed=array("fixed",Int32Array);
+const N=points.length/3,E=stress.length,K=data.order;
+const ip=data.ip?array("ip",Int32Array):null;
+const mag=new Float64Array(N),lo=[Infinity,Infinity,Infinity],hi=[-Infinity,-Infinity,-Infinity];
+const count=n=>n.toLocaleString("en-US"),clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+const xyz=(array,i)=>[array[3*i],array[3*i+1],array[3*i+2]];
+function fmt(n,digits=5){
+  if(!n) return "0";
+  if(Math.abs(n)<.0001||Math.abs(n)>=1e6) return n.toExponential(digits-1).replace(/\.?0+e/,"e");
+  return String(Number(n.toPrecision(digits)));
+}
+const tuple=(v,d=5)=>v.map(t=>fmt(t,d)).join(",  ");
+for(let i=0;i<N;i++){
+  mag[i]=Math.hypot(...xyz(u,i));
+  for(let k=0;k<3;k++){const x=points[3*i+k];lo[k]=Math.min(lo[k],x);hi[k]=Math.max(hi[k],x)}
+}
+const center=lo.map((x,k)=>(x+hi[k])*.5),span=Math.max(...hi.map((x,k)=>x-lo[k]));
+function field(values){
+  let min=Infinity,max=-Infinity;
+  for(let i=0;i<values.length;i++){
+    if(values[i]>max)max=values[i];
+    min=Math.min(min,values[i]);
+  }
+  const top=Array.from(values.keys()).sort((a,b)=>values[b]-values[a]).slice(0,10);
+  return {min,max,top,values,ratio:i=>min===max ? .5 : (values[i]-min)/(max-min)};
+}
+const fields=[field(mag),field(stress)];
+const umax=fields[0].max,automatic=umax?clamp(+(.1*span/umax).toPrecision(2),1,1e12):1;
+let variable=0,shape=true,factor=automatic,probe=null,rank=0,lookup=null;
+const scale=()=>shape?factor:0;
+text("project",data.name);text("engine",data.engine);
+document.title=data.name+" · Structural analysis";
+text("kind","C3D"+K);text("nodes",count(N));text("elements",count(E));
+text("nFixed",count(fixed.length));text("nLoaded",count(loaded.length));text("force",tuple(data.load));
+const palette=[[40,59,139],[28,119,194],[12,177,197],[101,204,150],[225,219,77],[248,146,47],[194,48,57]];
+const rgb=c=>"rgb("+c.join(",")+")";
+function legend(){
+  const f=fields[variable];
+  text("findLabel",variable?"Element ID":"Node ID");
+  el("find").max=f.values.length;
+  el("find").placeholder="1 – "+f.values.length;
+  for(const [i,id] of ["displacement","stress"].entries()) el(id).setAttribute("aria-pressed",String(i===variable));
+  text("fieldLabel",variable?"von Mises stress · MPa":"Displacement magnitude · mm");
+  text("association",variable?"Element maximum over integration points":"Interpolated from nodal magnitudes");
+  text("meaning",variable?(ip?"Each element shows its peak stress. Markers locate the corresponding integration points.":"One color per element. Markers indicate element centers."):"The shape scale affects geometry only. Values show actual nodal displacement.");
+  const same=f.min===f.max;
+  el("gradient").style.background=same?rgb(palette[3]):"linear-gradient(to right,"+palette.map(rgb).join(",")+")";
+  const ticks=el("ticks");ticks.replaceChildren();
+  const n=same?0:W<430?2:4;
+  for(let i=0;i<=n;i++){
+    const item=document.createElement("span");
+    item.style.left=(i*100/(n||1))+"%";
+    item.textContent=fmt(f.min+(f.max-f.min)*i/(n||1),4);
+    ticks.appendChild(item);
+  }
+}
+
+// Surface triangles retain the owning tetrahedron. Quadratic faces use all
+// three midside nodes; parent-face coordinates keep subdivision edges hidden.
+const parent=[[1,0,0],[0,1,0],[0,0,1],[.5,.5,0],[0,.5,.5],[.5,0,.5]];
+const split=K===4?[0,1,2]:[0,3,5,3,1,4,5,4,2,3,4,5];
+const kept=new Uint8Array(E),present=new Uint8Array(N);
+let vertex,owner,rebuild=true;
+function centroid(e,array,axis){
+  let value=0;
+  for(let j=0;j<K;j++){
+    const weight=K===4 ? .25 : j<4 ? -.125 : .25;
+    value+=weight*array[cells[K*e+j]*3+axis];
+  }
+  return value;
+}
+// CalculiX uses four symmetric integration points in a ten-node tet.
+// Interpolate the marker with the same quadratic basis as the solver.
+const edges=[[0,1],[1,2],[2,0],[0,3],[1,3],[2,3]];
+const sampleWeights=[0,1,2,3].map(i=>{
+  const b=(5-Math.sqrt(5))/20,L=[0,1,2,3].map(k=>k===i?1-3*b:b);
+  return [...L.map(t=>t*(2*t-1)),...edges.map(([a,b])=>4*L[a]*L[b])];
+});
+function elementPoint(e,values){
+  if(!ip||K===4)return [0,1,2].map(k=>centroid(e,values,k));
+  const weights=sampleWeights[ip[e]],position=[0,0,0];
+  for(let j=0;j<K;j++)for(let k=0;k<3;k++){
+    position[k]+=weights[j]*values[cells[e*K+j]*3+k];
+  }
+  return position;
+}
+function surface(){
+  const mode=Number(el("cut").value),axis=mode%3;
+  const plane=lo[axis]+(hi[axis]-lo[axis])*Number(el("slice").value)/100;
+  let total=0;
+  present.fill(0);
+  for(let e=0;e<E;e++){
+    const on=mode<0||(mode<3?centroid(e,points,axis)<=plane:centroid(e,points,axis)>=plane);
+    kept[e]=Number(on);
+    if(on){
+      total++;
+      for(let j=0;j<K;j++)present[cells[e*K+j]]=1;
+    }
+  }
+  el("cutWrap").hidden=mode<0;el("empty").hidden=total!==0;
+  if(mode>=0) text("cutInfo","XYZ"[axis]+" "+(mode<3?"≤ ":"≥ ")+fmt(plane)+" mm · "+count(total)+" elements by center");
+  const exposed=[];
+  for(let f=0;f<neighbor.length;f++){
+    if(kept[f>>2] && !kept[neighbor[f]])exposed.push(f);
+  }
+  vertex=new Uint32Array(exposed.length*split.length);
+  owner=new Uint32Array(vertex.length/3);
+  let at=0;
+  for(const f of exposed){
+    const e=f>>2,face=data.layout[f%4];
+    for(const j of split){
+      if(at%3===0) owner[at/3]=e;
+      vertex[at++]=cells[e*K+face[j]];
+    }
+  }
+  rebuild=false;readout();
+}
+const selected=()=>lookup??(probe?(variable?probe.cell:probe.node):fields[variable].top[rank]);
+const markerPoint=()=>variable?project(elementPoint(selected(),points),elementPoint(selected(),u)):node(selected());
+const visible=()=>!!(variable?kept:present)[selected()];
+function readout(){
+  const i=selected(),value=fields[variable].values[i];
+  const where=variable?elementPoint(i,points):xyz(points,i);
+  const manual=probe!==null||lookup!==null;
+  text("mode",lookup!==null?"Solver result":probe?"Surface probe":rank?"Highest values":"Global peak");
+  el("peak").hidden=!manual;el("peak").disabled=!manual;el("ranking").hidden=manual;
+  text("rating",(rank+1)+" / "+fields[variable].top.length);
+  el("previous").disabled=rank===0;
+  el("next").disabled=rank===fields[variable].top.length-1;
+  text("value",fmt(value,7));text("unit",variable?"MPa":"mm");
+  text("entity",(variable?"Element ":"Node ")+count(i+1)+(visible()?"":" · outside cut"));
+  const coord=where.map(x=>Math.abs(x)<1e-11*span?0:x);
+  text("xyz",(variable?(ip?"Integration point "+(ip[i]+1):"Center"):"Position")+" · "+tuple(coord)+" mm");
+  text("vector",variable?(ip?"Original XYZ · element maximum":"Maximum at integration points"):"Δ XYZ · "+tuple(xyz(u,i),4)+" mm");
+  text("detail",!probe?"":variable?"Nearest face node "+count(probe.node+1)+" · "+fmt(mag[probe.node])+" mm":
+    "Surface element "+count(probe.cell+1)+" · "+fmt(stress[probe.cell])+" MPa");
+}
+
+const stage=el("stage"),overlay=el("overlay"),ctx=overlay.getContext("2d");
+let solid=el("solid"),W=1,H=1,dpr=1,zoom=1,panX=0,panY=0,fit=1;
+let yaw,pitch,right,up,eye;
+const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
+function basis(){
+  const a=Math.sin(yaw),b=Math.cos(yaw),c=Math.cos(pitch),d=Math.sin(pitch);
+  right=[b,a,0];up=[-a*d,b*d,c];eye=[a*c,-b*c,d];
+}
+function camera(name){
+  const iso=[Math.PI/4,Math.atan(1/Math.sqrt(2))];
+  [yaw,pitch]=({iso,top:[0,Math.PI/2],front:[0,0],side:[Math.PI/2,0]})[name]||iso;
+  el("preset").value=name;basis();refit();
+}
+function refit(){
+  let x=0,y=0;
+  for(let i=0;i<points.length;i+=3){
+    const dx=points[i]-center[0],dy=points[i+1]-center[1],dz=points[i+2]-center[2];
+    x=Math.max(x,Math.abs(right[0]*dx+right[1]*dy));
+    y=Math.max(y,Math.abs(up[0]*dx+up[1]*dy+up[2]*dz));
+  }
+  fit=Math.min((W-54)/(2*x+.17*span),(H-66)/(2*y+.23*span));
+  zoom=1;panX=panY=0;request();
+}
+function project(point,displacement,amount=scale()){
+  const delta=point.map((x,k)=>x-center[k]+amount*displacement[k]);
+  return [W*.5+panX+dot(delta,right)*fit*zoom,H*.5+panY-dot(delta,up)*fit*zoom,dot(delta,eye)];
+}
+function node(i){return project(xyz(points,i),xyz(u,i))}
+function screen(array,amount){
+  const z=fit*zoom;
+  for(let i=0;i<N*3;i+=3){
+    const a=points[i]-center[0]+amount*u[i];
+    const b=points[i+1]-center[1]+amount*u[i+1];
+    const c=points[i+2]-center[2]+amount*u[i+2];
+    array[i]=W*.5+panX+(a*right[0]+b*right[1])*z;
+    array[i+1]=H*.5+panY-(a*up[0]+b*up[1]+c*up[2])*z;
+    array[i+2]=a*eye[0]+b*eye[1]+c*eye[2];
+  }
+}
+const projected=new Float64Array(points.length);
+function pick(x,y){
+  screen(projected,scale());
+  let best=-Infinity,hit=null;
+  for(let t=0;t<vertex.length;t+=3){
+    const a=3*vertex[t],b=3*vertex[t+1],c=3*vertex[t+2];
+    const ax=projected[a],ay=projected[a+1],bx=projected[b],by=projected[b+1],cx=projected[c],cy=projected[c+1];
+    const det=(by-cy)*(ax-cx)+(cx-bx)*(ay-cy);
+    if(Math.abs(det)<1e-8)continue;
+    const wa=((by-cy)*(x-cx)+(cx-bx)*(y-cy))/det;
+    const wb=((cy-ay)*(x-cx)+(ax-cx)*(y-cy))/det;
+    const wc=1-wa-wb;
+    if(Math.min(wa,wb,wc)<-1e-6)continue;
+    const depth=wa*projected[a+2]+wb*projected[b+2]+wc*projected[c+2];
+    if(depth<=best)continue;
+    best=depth;
+    const cell=owner[t/3],offset=(t/split.length|0)*split.length;
+    let nearest=Infinity,index;
+    for(let j=0;j<split.length;j++){
+      const i=vertex[offset+j],r=(projected[i*3]-x)**2+(projected[i*3+1]-y)**2;
+      if(r<nearest){nearest=r;index=i}
+    }
+    hit={cell,node:index};
+  }
+  if(hit){
+    lookup=null;probe=hit;el("marker").checked=true;readout();request();
+  }
+}
+
+function webgl(){
+  const g=solid.getContext("webgl",{antialias:true,alpha:true,preserveDrawingBuffer:true});
+  if(!g||!g.getExtension("OES_standard_derivatives"))return null;
+  const program=g.createProgram();
+  function compile(type,source){
+    const shader=g.createShader(type);g.shaderSource(shader,source);g.compileShader(shader);
+    if(!g.getShaderParameter(shader,g.COMPILE_STATUS))throw Error(g.getShaderInfoLog(shader));
+    g.attachShader(program,shader);
+  }
+  compile(g.VERTEX_SHADER,`
+    attribute vec3 position, delta, bary;
+    attribute vec2 values;
+    uniform vec3 right, up, eye;
+    uniform vec2 screen, pan;
+    uniform float amount, variable;
+    varying highp float level;
+    varying highp vec3 edge;
+    void main(){
+      vec3 p=position+amount*delta;
+      gl_Position=vec4(vec2(dot(p,right),dot(p,up))*screen+pan,-dot(p,eye)/(2.+amount),1.);
+      level=mix(values.x,values.y,variable);
+      edge=bary;
+    }`);
+  compile(g.FRAGMENT_SHADER,`
+    #extension GL_OES_standard_derivatives : enable
+    precision highp float;
+    uniform vec3 ramp[7];
+    uniform float wire;
+    varying highp float level;
+    varying highp vec3 edge;
+    void main(){
+      float f=clamp(level,0.,1.)*6.;
+      vec3 col=ramp[0];
+      for(int i=1;i<7;i++)col=mix(col,ramp[i],clamp(f-float(i)+1.,0.,1.));
+      vec3 width=edge/max(fwidth(edge),vec3(.000001));
+      float d=min(width.x,min(width.y,width.z));
+      float ink=(1.-smoothstep(0.,max(.001,wire),d))*step(.001,wire);
+      gl_FragColor=vec4(mix(col,vec3(.025,.13,.21),.48*ink),1.);
+    }`);
+  g.linkProgram(program);
+  if(!g.getProgramParameter(program,g.LINK_STATUS))throw Error(g.getProgramInfoLog(program));
+  g.useProgram(program);g.enable(g.DEPTH_TEST);
+  const buffer=g.createBuffer();g.bindBuffer(g.ARRAY_BUFFER,buffer);
+  const uniform=name=>g.getUniformLocation(program,name);
+  g.uniform3fv(uniform("ramp[0]"),new Float32Array(palette.flat().map(v=>v/255)));
+  for(const [name,n,offset] of [["position",3,0],["delta",3,3],["values",2,6],["bary",3,8]]){
+    const attr=g.getAttribLocation(program,name);g.enableVertexAttribArray(attr);
+    g.vertexAttribPointer(attr,n,g.FLOAT,false,44,4*offset);
+  }
+  let previous;
+  return ()=>{
+    if(previous!==vertex){
+      const data=new Float32Array(vertex.length*11);
+      for(let i=0;i<vertex.length;i++){
+        const n=vertex[i],v=11*i;
+        for(let j=0;j<3;j++){
+          data[v+j]=(points[3*n+j]-center[j])/span;
+          data[v+3+j]=u[3*n+j]/(umax||1);
+          data[v+8+j]=parent[split[i%split.length]][j];
+        }
+        data[v+6]=fields[0].ratio(n);
+        data[v+7]=fields[1].ratio(owner[Math.floor(i/3)]);
+      }
+      g.bufferData(g.ARRAY_BUFFER,data,g.STATIC_DRAW);previous=vertex;
+    }
+    g.viewport(0,0,solid.width,solid.height);
+    g.clear(g.COLOR_BUFFER_BIT|g.DEPTH_BUFFER_BIT);
+    for(const [name,v] of [["right",right],["up",up],["eye",eye]])g.uniform3fv(uniform(name),v);
+    const z=span*fit*zoom;
+    g.uniform2f(uniform("screen"),2*z/W,2*z/H);
+    g.uniform2f(uniform("pan"),2*panX/W,-2*panY/H);
+    g.uniform1f(uniform("amount"),scale()*umax/span);
+    g.uniform1f(uniform("variable"),variable);
+    g.uniform1f(uniform("wire"),el("mesh").checked ? .86*dpr : 0.);
+    g.drawArrays(g.TRIANGLES,0,vertex.length);
+  };
+}
+
+// Canvas fallback uses a depth buffer and the same linear surface interpolation.
+// Rasterize at CSS resolution to bound memory when hardware acceleration is off.
+function software(){
+  el("fallback").hidden=false;
+  const fresh=solid.cloneNode(false);
+  solid.replaceWith(fresh);solid=fresh;
+  const context=solid.getContext("2d");
+  let pixels,depth;
+  return ()=>{
+    const w=solid.width=Math.round(W),h=solid.height=Math.round(H);
+    if(!pixels||pixels.width!==w||pixels.height!==h){
+      pixels=context.createImageData(w,h);depth=new Float64Array(w*h);
+    }
+    const buffer=pixels.data;
+    depth.fill(-Infinity);buffer.fill(0);
+    screen(projected,scale());
+    const mesh=el("mesh").checked;
+    for(let t=0;t<vertex.length;t+=3){
+      const a=3*vertex[t],b=3*vertex[t+1],c=3*vertex[t+2];
+      const x0=projected[a],y0=projected[a+1],x1=projected[b],y1=projected[b+1],x2=projected[c],y2=projected[c+1];
+      const det=(y1-y2)*(x0-x2)+(x2-x1)*(y0-y2);
+      if(Math.abs(det)<1e-8)continue;
+      const minX=Math.max(0,Math.floor(Math.min(x0,x1,x2))),maxX=Math.min(w,Math.ceil(Math.max(x0,x1,x2)));
+      const minY=Math.max(0,Math.floor(Math.min(y0,y1,y2))),maxY=Math.min(h,Math.ceil(Math.max(y0,y1,y2)));
+      const first=variable?fields[1].ratio(owner[t/3]):fields[0].ratio(vertex[t]);
+      const second=variable?first:fields[0].ratio(vertex[t+1]),third=variable?first:fields[0].ratio(vertex[t+2]);
+      const slot=t%split.length;
+      const A=parent[split[slot]],B=parent[split[slot+1]],C=parent[split[slot+2]];
+      const limit=A.map((v,i)=>(Math.abs((v-C[i])*(y1-y2)+(B[i]-C[i])*(y2-y0))+
+        Math.abs((v-C[i])*(x2-x1)+(B[i]-C[i])*(x0-x2)))/Math.abs(det)*.6);
+      for(let y=minY;y<maxY;y++)for(let x=minX;x<maxX;x++){
+        const i=y*w+x;
+        const r=((y1-y2)*(x+.5-x2)+(x2-x1)*(y+.5-y2))/det;
+        const s=((y2-y0)*(x+.5-x2)+(x0-x2)*(y+.5-y2))/det,q=1-r-s;
+        if(r<-.000001||s<-.000001||q<-.000001)continue;
+        const z=r*projected[a+2]+s*projected[b+2]+q*projected[c+2];
+        if(z<=depth[i])continue;
+        depth[i]=z;
+        const f=clamp(r*first+s*second+q*third,0,1)*6,k=Math.min(5,Math.floor(f)),j=f-k;
+        let ink=1;
+        if(mesh)for(let d=0;d<3;d++)if(r*A[d]+s*B[d]+q*C[d]<limit[d])ink=.76;
+        for(let d=0;d<3;d++)buffer[4*i+d]=ink*((1-j)*palette[k][d]+j*palette[k+1][d]);
+        buffer[4*i+3]=255;
+      }
+    }
+    context.putImageData(pixels,0,0);
+  };
+}
+function line(x,y,a,b,color,width){
+  ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(a,b);ctx.strokeStyle=color;ctx.lineWidth=width;ctx.stroke();
+}
+function ring(x,y,r,color,width,fill){
+  ctx.beginPath();ctx.arc(x,y,r,0,2*Math.PI);
+  if(fill){ctx.fillStyle=fill;ctx.fill()}
+  ctx.strokeStyle=color;ctx.lineWidth=width;ctx.stroke();
+}
+function original(){
+  screen(projected,0);ctx.beginPath();
+  const cycle=K===4?[0,1,2]:[0,1,4,5,8,6];
+  for(let t=0;t<vertex.length;t+=split.length){
+    const i=vertex[t]*3;ctx.moveTo(projected[i],projected[i+1]);
+    for(let j=1;j<cycle.length;j++){
+      const k=3*vertex[t+cycle[j]];ctx.lineTo(projected[k],projected[k+1]);
+    }
+    ctx.closePath();
+  }
+  ctx.strokeStyle="#26354864";ctx.lineWidth=.65;ctx.stroke();
+}
+function triad(){
+  const axes=["X","Y","Z"],colors=["#bc453c","#12785d","#2f67c0"];
+  ctx.font="bold 11px system-ui";ctx.textAlign="center";ctx.textBaseline="middle";
+  const x=50,y=H-47;
+  for(const i of [0,1,2].sort((a,b)=>eye[a]-eye[b])){
+    const dx=right[i],dy=-up[i];
+    line(x,y,x+dx*26,y+dy*26,colors[i],2);
+    ctx.fillStyle=colors[i];
+    ctx.fillText(axes[i],x+dx*35,y+dy*35);
+  }
+  ring(x,y,3,"white",1,"#244050");
+}
+// Keep glyphs separated and representative of the full boundary condition.
+function samples(indices,spacing,cap){
+  const result=[];
+  for(const i of indices){
+    if(!present[i])continue;
+    const [x,y]=node(i);
+    if(x<0||x>W||y<0||y>H)continue;
+    if(result.every(a=>(a[0]-x)**2+(a[1]-y)**2>spacing**2))result.push([x,y]);
+    if(result.length>=cap)break;
+  }
+  return result;
+}
+function symbols(){
+  if(el("supports").checked){
+    for(const [x,y] of samples(fixed,23,40)){
+      ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x+5,y+9);ctx.lineTo(x-5,y+9);ctx.closePath();
+      ctx.lineWidth=1.4;ctx.strokeStyle="white";ctx.stroke();ctx.fillStyle="#14786e";ctx.fill();
+      line(x-5,y+11,x+5,y+11,"#14786e",1.45);
+    }
+  }
+  const force=Math.hypot(...data.load);
+  if(!el("arrows").checked||!force)return;
+  const dx=dot(data.load,right)/force,dy=-dot(data.load,up)/force,length=Math.hypot(dx,dy);
+  const angle=Math.atan2(dy,dx),tint="#c75423";
+  for(const [x,y] of samples(loaded,36,16)){
+    if(length<.12){
+      ring(x,y,5,tint,2,"#fff");
+      if(dot(eye,data.load)>0)ring(x,y,1.5,tint,1,tint);
+      else for(const d of [-2,2])line(x-d,y-2,x+d,y+2,tint,1.65);
+    }else{
+      for(const [color,lw] of [["#fff",5],[tint,2.7]]){
+        line(x,y,x-dx*39,y-dy*39,color,lw);
+        for(const s of [-.5,.5]) line(x,y,x-Math.cos(angle+s)*8,y-Math.sin(angle+s)*8,color,lw);
+      }
+    }
+  }
+}
+function resultMarker(){
+  if(!el("marker").checked||!visible())return;
+  const id=selected();
+  const [x,y]=markerPoint();
+  if(x<0||x>W||y<0||y>H)return;
+  const ink="#132e42";
+  const label=(lookup!==null?"#"+(lookup+1):probe?"Probe":rank?"Rank "+(rank+1):"Peak")+"   "+fmt(fields[variable].values[id],5)+(variable?" MPa":" mm");
+  ctx.font="600 12px system-ui";ctx.textAlign="left";ctx.textBaseline="middle";
+  const width=ctx.measureText(label).width+22;
+  let sx=x>W*.5?1:-1;
+  if(sx>0?x+width+37>W:x-width-37<0)sx*=-1;
+  const sy=y>H*.48?1:-1;
+  const tx=clamp(x+sx*32-(sx<0?width:0),6,W-width-6);
+  const ty=clamp(y+sy*54,47,H-51);
+  const lastX=clamp(x,tx+12,tx+width-12);
+  line(x,y,lastX,ty,"white",3.3);line(x,y,lastX,ty,ink,1.2);
+  ring(x,y,6.5,"#fff",3,ink);ring(x,y,2,"#fff",1,"#fff");
+  ctx.fillStyle=ink;ctx.beginPath();ctx.roundRect(tx,ty-14,width,28,6);ctx.fill();
+  ctx.fillStyle="white";ctx.fillText(label,tx+11,ty+.25);
+}
+let drawSolid,waiting=false;
+function request(){
+  if(waiting)return;
+  waiting=true;requestAnimationFrame(render);
+}
+function render(){
+  waiting=false;if(rebuild)surface();
+  drawSolid();
+  ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,W,H);ctx.lineJoin=ctx.lineCap="round";
+  if(scale()&&el("ghost").checked)original();
+  symbols();resultMarker();triad();
+}
+function resize(){
+  W=stage.clientWidth;H=stage.clientHeight;
+  if(!W||!H)return;
+  dpr=Math.min(2,window.devicePixelRatio||1);
+  for(const canvas of [solid,overlay]){
+    canvas.width=Math.round(W*dpr);canvas.height=Math.round(H*dpr);
+  }
+  refit();legend();
+}
+function orient(dx,dy){
+  yaw-=dx*.008;pitch=clamp(pitch+dy*.008,-Math.PI/2,Math.PI/2);
+  el("preset").value="free";basis();request();
+}
+function magnify(amount,x=W/2,y=H/2){
+  const next=clamp(zoom*amount,.15,24),ratio=next/zoom;
+  panX=(x-W*.5)*(1-ratio)+panX*ratio;panY=(y-H*.5)*(1-ratio)+panY*ratio;
+  zoom=next;request();
+}
+let drag=null,pinch=null;
+const pointers=new Map();
+listen("overlay","pointerdown",e=>{
+  overlay.setPointerCapture(e.pointerId);pointers.set(e.pointerId,[e.clientX,e.clientY]);
+  if(pointers.size===1)drag={x:e.clientX,y:e.clientY,pan:e.shiftKey||e.button>0,moved:false};
+  else drag=null;
+});
+listen("overlay","pointermove",e=>{
+  const prev=pointers.get(e.pointerId);if(!prev)return;
+  pointers.set(e.pointerId,[e.clientX,e.clientY]);
+  if(pointers.size===2){
+    const [a,b]=pointers.values(),distance=Math.hypot(a[0]-b[0],a[1]-b[1]);
+    if(pinch>0)magnify(distance/pinch);
+    pinch=distance;return;
+  }
+  if(!drag)return;
+  const dx=e.clientX-prev[0],dy=e.clientY-prev[1];
+  if(!drag.moved&&Math.hypot(e.clientX-drag.x,e.clientY-drag.y)<3)return;
+  drag.moved=true;
+  if(drag.pan){panX+=dx;panY+=dy;request()}
+  else orient(dx,dy);
+});
+for(const type of ["pointerup","pointercancel","lostpointercapture"])listen("overlay",type,e=>{
+  if(!pointers.delete(e.pointerId))return;
+  if(type==="pointerup"&&drag&&!drag.moved&&!drag.pan)pick(e.offsetX,e.offsetY);
+  drag=null;pinch=null;
+});
+overlay.addEventListener("wheel",e=>{e.preventDefault();magnify(Math.exp(-.0012*e.deltaY),e.offsetX,e.offsetY)},{passive:false});
+listen("overlay","contextmenu",e=>e.preventDefault());
+listen("overlay","dblclick",refit);
+listen("overlay","keydown",e=>{
+  const steps={ArrowUp:[0,12],ArrowDown:[0,-12],ArrowRight:[12,0],ArrowLeft:[-12,0]};
+  if(steps[e.key])orient(...steps[e.key]);
+  else if(["+","=","-"].includes(e.key))magnify(e.key==="-" ? .8 : 1.25);
+  else if(e.key==="Home")camera("iso");
+  else return;
+  e.preventDefault();
+});
+function updateShape(){
+  el("original").setAttribute("aria-pressed",String(!shape));el("deformed").setAttribute("aria-pressed",String(shape));
+  for(const id of ["factor","scale","auto","true","ghost"])el(id).disabled=!shape;
+  el("factor").value=factor;el("scale").value=1000*Math.sqrt(factor/maximum);
+  text("shapeBadge",scale()?"Deformed  × "+fmt(factor):"Original geometry");
+  request();
+}
+const maximum=Math.max(10,automatic*4);
+el("factor").max=maximum;
+listen("original","click",()=>{shape=false;updateShape()});
+listen("deformed","click",()=>{shape=true;if(!factor)factor=automatic;updateShape()});
+listen("auto","click",()=>{factor=automatic;updateShape()});
+listen("true","click",()=>{factor=1;updateShape()});
+listen("factor","change",()=>{factor=clamp(Number(el("factor").value)||0,0,maximum);updateShape()});
+listen("scale","input",()=>{factor=Number((maximum*(el("scale").value/1000)**2).toPrecision(4));updateShape()});
+for(const id of ["mesh","marker","arrows","supports","ghost"])listen(id,"change",request);
+for(const id of ["cut","slice"])listen(id,"input",()=>{rebuild=true;request()});
+for(const [i,id] of ["displacement","stress"].entries())listen(id,"click",()=>{variable=i;lookup=null;rank=0;el("find").value="";legend();readout();request()});
+function ranked(i){
+  if(lookup!==null)refit();
+  probe=null;lookup=null;rank=i;el("marker").checked=true;
+  readout();request();
+}
+function locate(){
+  if(!el("find").reportValidity())return;
+  lookup=Number(el("find").value)-1;probe=null;
+  if(!visible()){el("cut").value="-1";rebuild=true}
+  zoom=Math.max(zoom,1.6);
+  const [x,y]=markerPoint();
+  panX+=W/2-x;panY+=H/2-y;
+  el("marker").checked=true;
+  readout();request();
+}
+listen("locate","click",locate);
+listen("find","keydown",e=>{if(e.key==="Enter")locate()});
+listen("previous","click",()=>ranked(rank-1));
+listen("next","click",()=>ranked(rank+1));
+listen("peak","click",()=>ranked(0));
+listen("preset","change",()=>camera(el("preset").value));
+listen("reset","click",()=>camera("iso"));
+listen("farther","click",()=>magnify(.8));
+listen("closer","click",()=>magnify(1.25));
+try{drawSolid=webgl()}catch{drawSolid=null}
+if(!drawSolid)drawSolid=software();
+else solid.addEventListener("webglcontextlost",e=>{e.preventDefault();drawSolid=software();request()});
+el("app").hidden=false;
+camera("iso");legend();updateShape();resize();
+new ResizeObserver(resize).observe(stage);
+</script>
+</body>
+</html>
