@@ -1,0 +1,259 @@
+"""Work with native Workshop projects. Only explicit saves change the master."""
+
+import os
+import re
+import shutil
+import tomllib
+from contextlib import contextmanager
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from .. import core
+from ..parts.catalog import require
+from ..review import delta, model, records
+from . import dimensions
+
+
+def history(folder):
+    source = folder / "design.toml"
+    records.regular(source)
+    kind = records.kind_of(folder)
+    out = folder / "out"
+    if out.exists() or out.is_symlink() or out.is_junction():
+        records.regular(out, True)
+    prefix = records.PREFIX[kind]
+    return sorted(
+        p.name
+        for p in out.glob(prefix + "-*Z")
+        if re.fullmatch(prefix + r"-\d{8}-\d{6}-\d{6}Z", p.name)
+    )
+
+
+def folder_at(root, name):
+    core.valid_name(name)
+    folder = records.regular(records.regular(root, True) / name, True)
+    records.regular(folder / "design.toml")
+    require(
+        folder.name == name
+        and core.read_toml(folder / "design.toml").get("name") == name,
+        "Project name does not match design.toml",
+    )
+    return folder
+
+
+def describe(folder):
+    versions = history(folder)
+    raw = (folder / "design.toml").read_bytes()
+    data = tomllib.loads(raw.decode("utf-8-sig"))
+    values = dimensions.editable(raw, data)
+    info = {
+        "name": folder.name,
+        "kind": data["kind"],
+        "units": data.get("units", "mm"),
+        "parameters": values,
+        "revisions": versions,
+        "sha": records.sha(raw),
+        "revision": versions[-1] if versions else "",
+        "status": "Unbuilt",
+        "updated": (folder / "design.toml").stat().st_mtime,
+        "files": [],
+    }
+    if versions:
+        directory = records.regular(folder / "out" / versions[-1], True)
+        info["updated"] = max(info["updated"], directory.stat().st_mtime)
+        try:
+            rec = records.read(folder)
+            review = records.describe(rec)
+            info.update(
+                status="Review" if review["findings"] else "Current",
+                files=list(rec.report["sha256"]),
+                metrics=review["metrics"],
+                findings=review["findings"],
+                assumptions=review["assumptions"],
+                digest=rec.digest,
+            )
+        except (ValueError, KeyError, OSError, TypeError) as exc:
+            info.update(status="Rebuild", error=str(exc))
+    return info
+
+
+def projects(root):
+    result = []
+    for entry in records.regular(root, True).iterdir():
+        if not entry.is_dir():
+            continue
+        try:
+            core.valid_name(entry.name)
+        except ValueError:
+            continue
+        try:
+            result.append(describe(folder_at(root, entry.name)))
+        except (ValueError, KeyError, OSError, TypeError, IndexError):
+            result.append(
+                {
+                    "name": entry.name,
+                    "kind": "unknown",
+                    "status": "Check files",
+                    "updated": 0,
+                    "files": [],
+                    "revisions": [],
+                }
+            )
+    return sorted(result, key=lambda item: item["updated"], reverse=True)
+
+
+def guard(folder, request):
+    versions = history(folder)
+    raw = records.regular(folder / "design.toml").read_bytes()
+    require(
+        request.get("sha") == records.sha(raw)
+        and request.get("revision") == (versions[-1] if versions else ""),
+        "Project changed since it was opened. Refresh and review the latest version.",
+    )
+    if request.get("digest"):
+        require(
+            records.read(folder).digest == request["digest"],
+            "Revision changed. Refresh first.",
+        )
+    return raw
+
+
+def build(folder, config, before=None):
+    kind = records.kind_of(folder)
+    opts = []
+    if kind == "part":
+        opts = [before.report["profile"] if before else config["printer"]]
+    elif before and kind in ("plan", "building", "architecture"):
+        data = core.read_toml(folder / "design.toml")
+        opts = [
+            before.report.get(k) if before.data.get(k) == data.get(k) else None
+            for k in ("paper", "scale")
+        ]
+    return core.workflow(kind).build(folder, *opts)[0]
+
+
+def mesh(rec, framing=False):
+    if rec.kind == "plan":
+        return []
+    bodies, _ = model.bodies(rec, framing=framing)
+    return [model.mesh(item) for item in bodies]
+
+
+@contextmanager
+def candidate(folder, request, config):
+    """Isolate edits and regenerate actual CAD exports in a same-volume scratch directory."""
+    original = guard(folder, request)
+    before = records.read(folder)
+    require(request.get("digest") == before.digest, "Open a checked revision first.")
+    if request["op"] == "restore":
+        before = records.read(folder, request["base"])
+        require(
+            before.digest == request.get("baseline"),
+            "Compare this revision again before restoring.",
+        )
+        raw = before.files["design.toml"]
+    else:
+        changes = request["changes"]
+        require(
+            isinstance(changes, dict) and 1 <= len(changes) <= 64,
+            "Choose dimensions to change.",
+        )
+        raw = original
+        fields = dimensions.editable(original, before.data)
+        for key, value in changes.items():
+            require(
+                key in fields and isinstance(value, str),
+                "Unknown dimension or invalid value.",
+            )
+            raw = dimensions.change(raw, key, value)
+        require(raw != original, "The design is unchanged.")
+    with TemporaryDirectory(dir=folder / "out") as tmp:
+        stage = Path(tmp) / folder.name
+        stage.mkdir()
+        (stage / "design.toml").write_bytes(raw)
+        build(stage, config, before)
+        rec = records.read(stage)
+        guard(folder, request)
+        yield rec
+
+
+def edit(folder, request, config):
+    with candidate(folder, request, config) as rec:
+        if request["op"] == "preview":
+            info = records.describe(rec)
+            return {
+                "metrics": info["metrics"],
+                "findings": info["findings"],
+                "mesh": mesh(rec),
+                "drawing": rec.files["review.svg"].decode("utf-8-sig"),
+                "preview": info["source_sha256"],
+            }
+        if request["op"] == "save":
+            require(
+                request.get("preview") == rec.identity()["source_sha256"],
+                "Preview these exact changes before saving.",
+            )
+        core.workflow(rec.kind).validate(rec.folder)
+        dest = folder / "out" / rec.directory.name
+        source = folder / "design.toml"
+        shutil.copymode(source, rec.folder / "design.toml")
+        # Coordinate saves across separate app processes on this computer.
+        lock = folder / "out" / ".workshop-save"
+        try:
+            lock.mkdir()
+        except FileExistsError as exc:
+            raise ValueError(
+                "Another save is in progress. Refresh before retrying."
+            ) from exc
+        try:
+            guard(folder, request)
+            require(
+                not dest.exists() and rec.directory.name > request["revision"],
+                "Revision clock conflict. Check the system clock.",
+            )
+            rec.directory.rename(dest)
+            try:
+                os.replace(rec.folder / "design.toml", source)
+            except OSError:
+                dest.rename(rec.directory)
+                raise
+        finally:
+            lock.rmdir()
+    return describe(folder)
+
+
+def compare(folder, request):
+    guard(folder, request)
+    base = records.read(folder, request["base"])
+    current = records.read(folder)
+    diff = delta.compare(base, current)
+    return {
+        "diff": diff,
+        "before": base.files["review.svg"].decode("utf-8-sig"),
+        "after": current.files["review.svg"].decode("utf-8-sig"),
+    }
+
+
+def export(folder, request):
+    guard(folder, request)
+    rec = records.read(folder)
+    name = request["file"]
+    require(name in rec.report["sha256"], "Choose a checked export.")
+    blob = records.regular(rec.directory / name).read_bytes()
+    require(records.sha(blob) == rec.report["sha256"][name], "Export changed.")
+    return blob
+
+
+def page(blob, index):
+    import cv2
+    import pypdfium2 as pdfium
+
+    with pdfium.PdfDocument(blob) as doc:
+        require(type(index) is int and 0 <= index < len(doc), "Invalid sheet number.")
+        sheet = doc[index]
+        bitmap = sheet.render(
+            scale=min(3, 2700 / max(sheet.get_size())), rev_byteorder=False
+        )
+        ok, png = cv2.imencode(".png", bitmap.to_numpy())
+        require(ok, "Could not render this sheet.")
+        return png.tobytes(), len(doc)

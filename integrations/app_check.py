@@ -1,0 +1,156 @@
+"""Optional headless UI acceptance test. Run outside the pinned CAD environment."""
+
+import argparse
+import sys
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def exercise(page, url):
+    from playwright.sync_api import expect
+
+    page.set_default_timeout(60000)
+    expect.set_options(timeout=60000)
+    errors = []
+    page.on("pageerror", lambda error: errors.append(error.name))
+    page.on("dialog", lambda dialog: dialog.accept())
+    page.goto(url)
+    click = page.click
+
+    def nav(key):
+        click(f'[data-tab="{key}"]')
+
+    def contains(selector, text):
+        expect(page.locator(selector)).to_contain_text(text)
+
+    expect(page.locator(".card")).to_have_count(6)
+    click('[data-name="mounting-plate"]')
+    page.wait_for_selector("#object canvas")
+    page.fill("#question", "set width to 88")
+    page.press("#question", "Enter")
+    contains("#preview", "Preview ready")
+    contains("#size", "88 × 50 × 5")
+    click("#save")
+    contains(".minor", "Revision 3")
+    nav("history")
+    page.wait_for_selector("#comparison .compare")
+    click("#restore")
+    contains("#comparison", "Current · Revision 4")
+    nav("materials")
+    click("#estimate")
+    contains("#budget", "M4")
+    nav("manufacturing")
+    click("#init")
+    click("#run")
+    contains("#result", "Verified files")
+    with page.expect_download() as package:
+        click("#zip")
+    assert package.value.path().read_bytes()[:2] == b"PK"
+    nav("engineering")
+    click("#validate")
+    contains("#validation", "Current")
+    click("#init")
+    click("#run")
+    contains("#result", "Verified files")
+    nav("skills")
+    click('input[value="review"]')
+    nav("fleet")
+    click("#scan")
+    with page.expect_download() as report:
+        click("#report0")
+    page.locator("#import").set_input_files(
+        {
+            "name": "station.json",
+            "mimeType": "application/json",
+            "buffer": report.value.path().read_bytes(),
+        }
+    )
+    contains("#stations", "match")
+    nav("drawings")
+    page.select_option("#switch", "garden-shed")
+    page.select_option("#document", "drawings.pdf")
+    contains("#page", "Sheet 1 of")
+    click("#next")
+    contains("#page", "Sheet 2 of")
+    nav("design")
+    click("#frame")
+    contains("#frame", "Show shell")
+    page.set_viewport_size({"width": 390, "height": 844})
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    click("#create")
+    page.fill("#projectName", "test-part")
+    click("dialog .primary")
+    contains("h1", "Test part")
+    assert not errors, errors
+
+
+def serve():
+    import threading
+
+    from workshop import machine
+    from workshop.app import Server, Session
+
+    machine.apply(machine.load())  # Mirror the normal CLI startup before checking tools.
+    session = Session(Path(sys.argv[1]), machine.defaults(), demo=True)
+    session.populate()
+    with Server(session) as server:
+        print("http://" + server.host + "/#" + session.secret, flush=True)
+        thread = threading.Thread(target=server.serve_forever)
+        thread.start()
+        try:
+            sys.stdin.readline()
+        finally:
+            server.shutdown()
+            thread.join()
+
+
+def main():
+    import subprocess
+
+    from playwright.sync_api import sync_playwright
+
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--chromium", help="path to a compatible Chromium executable")
+    args = parser.parse_args()
+    python = (
+        ROOT
+        / ".cad/venv"
+        / ("Scripts/python.exe" if sys.platform == "win32" else "bin/python")
+    )
+    # Run the server using the checkout's pinned Python. The context manager
+    # cleans up demo projects even after browser failures.
+    with (
+        TemporaryDirectory() as tmp,
+        subprocess.Popen(
+            [
+                str(python),
+                "-Es",
+                "-c",
+                "from integrations.app_check import serve; serve()",
+                tmp,
+            ],
+            cwd=ROOT,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            text=True,
+        ) as server,
+    ):
+        try:
+            url = server.stdout.readline().strip()
+            if not url.startswith("http://127.0.0.1:"):
+                raise RuntimeError("Demo failed to start")
+            with sync_playwright() as playwright:
+                browser = playwright.chromium.launch(executable_path=args.chromium)
+                try:
+                    exercise(browser.new_page(), url)
+                finally:
+                    browser.close()
+        finally:
+            server.stdin.close()
+    print("Application walkthrough passed.")
+
+
+if __name__ == "__main__":
+    main()

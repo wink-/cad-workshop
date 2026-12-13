@@ -8,6 +8,7 @@ import sys
 from setup import release
 
 from . import (
+    app,
     apps,
     backup,
     bim,
@@ -55,6 +56,7 @@ def main():
     sync.register(sub)
     fleet.register(sub)
     addons = {
+        "app": app,
         "catalog": catalog,
         "manufacture": manufacturing,
         "verify-manufacturing": manufacturing,

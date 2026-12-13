@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>CAD Workshop</title>
+    <link rel="stylesheet" href="/style.css" />
+    <link rel="icon" href="data:," />
+    <script type="module" src="/app.js"></script>
+  </head>
+  <body>
+    <aside id="rail">
+      <div class="brand">
+        <svg
+          width="36"
+          height="36"
+          viewBox="0 0 36 36"
+          fill="none"
+          aria-hidden="true"
+        >
+          <path d="m18 1 15 8.5-15 8.7L3 9.5Z" fill="#88f0d0" />
+          <path d="M3 12.6 16.5 20v15L3 27Z" fill="#2fc29c" />
+          <path d="M33 12.6 19.5 20v15L33 27Z" fill="#62dcba" />
+          <path d="m11 9.5 7-4 7 4-7 4Z" fill="#132d30" />
+        </svg>
+        <div>CAD Workshop</div>
+      </div>
+      <nav id="nav" aria-label="Main"></nav>
+      <div id="station"></div>
+    </aside>
+    <main>
+      <header id="bar"></header>
+      <div id="screen"><p role="status">Opening workshop…</p></div>
+    </main>
+    <div id="toast" role="status" hidden></div>
+    <dialog id="dialog"></dialog>
+  </body>
+</html>

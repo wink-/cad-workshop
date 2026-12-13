@@ -33,7 +33,7 @@ def fingerprint():
             for p in (apps.ROOT / directory).rglob("*")
             if p.is_file()
             and p.suffix.lower()
-            in {".py", ".toml", ".json", ".csv", ".html", ".css", ".sh", ".ps1", ".md"}
+            in {".py", ".toml", ".json", ".csv", ".html", ".css", ".js", ".sh", ".ps1", ".md"}
         )
     digest = hashlib.sha256()
     for path in sorted(paths, key=lambda p: p.as_posix()):

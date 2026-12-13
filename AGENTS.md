@@ -9,6 +9,10 @@ Run `cad workspace show` to identify the active [personal workspace](docs/worksp
 - Use `./cad new part|building|plan|custom|cabinet|profile|wood|architecture <name>` for a new local brief. Projects under `projects/` are ignored by this repository. Respect each project's separate history, privacy and release process. Never assume designs are backed up by the workshop remote.
 - Keep secrets, local paths, account data, hostnames and private surveys out of shared files. Keep credentials in the relevant tool's local store. Do not upload designs or send jobs to machines unless requested.
 
+## Local application
+
+Read [the application guide](docs/app.md) before using or changing the local UI. Use `cad app --demo` for disposable UI tests. Keep session URLs and project data private. Leave loopback binding, session authentication, workspace checks and explicit saves in place. Do not start model services, forward ports or send design context to an assistant without a request. Use only the registered engine workflows. Recheck revision identity before acting on a preview or comparison.
+
 ## Design workflow
 
 1. Identify measured dimensions, fixed constraints and intended deliverables. Record assumptions explicitly. Ask about missing information that materially changes fit, safe use or cost. Keep moving on independent work.

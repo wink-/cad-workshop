@@ -1,0 +1,303 @@
+"""Local CAD Workshop application. Only trusted static assets are served directly."""
+
+import json
+import secrets
+import threading
+from contextlib import nullcontext
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from .. import core, machine
+from ..parts.catalog import require
+
+STATIC = {
+    "/": ("index.html", "text/html"),
+    "/style.css": ("style.css", "text/css"),
+    "/app.js": ("app.js", "text/javascript"),
+    "/viewer.js": ("viewer.js", "text/javascript"),
+}
+LIMIT = 2_000_000
+
+
+def register(sub):
+    p = sub.add_parser("app", help="start the local CAD Workshop application")
+    p.add_argument(
+        "--demo", action="store_true", help="use disposable sample projects and stock"
+    )
+    p.add_argument(
+        "--port", type=int, default=0, help="loopback port, default automatic"
+    )
+    p.add_argument(
+        "--open", action="store_true", help="open the session in your browser"
+    )
+    p.add_argument(
+        "--model", help="use an installed Ollama model on the local computer for chat"
+    )
+
+
+class Session:
+    def __init__(self, home, config, *, demo=False, model=None):
+        self.home = home
+        self.projects = home / "projects"
+        self.config = config
+        self.demo = demo
+        self.model = model
+        self.lock = threading.Lock()
+        self.secret = secrets.token_urlsafe(32)
+
+    def populate(self):
+        from .. import variants
+        from . import projects
+
+        self.projects.mkdir()
+        for kind, name in [
+            ("part", "hub-flange"),
+            ("custom", "sensor-case"),
+            ("plan", "studio-plan"),
+            ("building", "garden-shed"),
+            ("cabinet", "oak-bookcase"),
+            ("part", "mounting-plate"),
+        ]:
+            folder = core.new_project(
+                kind,
+                name,
+                self.projects,
+                part=("plate" if name == "mounting-plate" else "flange")
+                if kind == "part"
+                else None,
+            )
+            projects.build(folder, self.config)
+            if name == "mounting-plate":
+                source = folder / "design.toml"
+                source.write_bytes(
+                    variants.change(source.read_bytes(), "dimensions.pitch_x_mm", "54")
+                )
+                projects.build(folder, self.config)
+
+    def dispatch(self, q):
+        from .. import fleet, wood
+        from ..parts import catalog, design
+        from ..review import records
+        from . import assistant, services
+        from . import projects as p
+
+        op = q["op"]
+        if not self.demo:
+            require(
+                core.data_root() == self.home,
+                "Workspace changed. Restart the application.",
+            )
+        if op == "dashboard":
+            return {
+                "projects": p.projects(self.projects),
+                "demo": self.demo,
+                "model": self.model,
+                "kinds": core.TEMPLATES,
+                "parts": list(design.PARTS),
+                "hardware": list(catalog.hardware()),
+                "families": wood.FAMILIES,
+                "units": self.config["units"],
+                "skills": assistant.skills(),
+                "version": core.read_toml(core.ROOT / "pyproject.toml")["project"][
+                    "version"
+                ],
+            }
+        if op == "new":
+            records.regular(self.projects, True)
+            folder = core.new_project(
+                q["kind"],
+                q["name"],
+                self.projects,
+                **{k: q.get(k) for k in ("part", "fastener", "units", "family")},
+            )
+            return p.describe(folder)
+        if op == "materials":
+            return services.materials(services.inventory(self.home, self.demo))
+        if op == "fleet":
+            return fleet.check(machine.load())
+        if op == "stations":
+            return services.compare_reports(q["reports"])
+        folder = p.folder_at(self.projects, q["name"])
+        if op == "project":
+            return p.describe(folder)
+        p.guard(folder, q)
+        if op == "build":
+            p.build(folder, self.config)
+            return p.describe(folder)
+        if op in ("preview", "save", "restore"):
+            return p.edit(folder, q, self.config)
+        if op == "compare":
+            return p.compare(folder, q)
+        rec = records.read(folder)
+        require(q.get("digest") == rec.digest, "Refresh this project first.")
+        if op == "mesh":
+            return {"mesh": p.mesh(rec, q.get("framing") is True)}
+        if op == "file":
+            return p.export(folder, q)
+        if op == "sheet":
+            import base64
+
+            require(q["file"].endswith(".pdf"), "Choose a PDF sheet.")
+            png, count = p.page(p.export(folder, q), q["page"])
+            return {"image": base64.b64encode(png).decode("ascii"), "count": count}
+        if op == "validate":
+            dest, report = core.workflow(rec.kind).validate(folder)[:2]
+            require(
+                dest == rec.directory and report == rec.report,
+                "Build changed during validation.",
+            )
+            return {"revision": dest.name, "checks": report.get("checks", {})}
+        if op == "cut":
+            return services.cut(folder)
+        if op == "estimate":
+            return services.estimate(
+                folder, services.inventory(self.home, self.demo), q["currency"]
+            )
+        if op == "options":
+            return {"keys": services.compatible(folder, q["area"])}
+        if op == "process":
+            return services.process(folder, q)
+        if op == "chat":
+            info = p.describe(folder)
+            change = assistant.proposal(info, q["message"])
+            if change:
+                return {
+                    "changes": change,
+                    "text": "I’ll preview this change. Review the result before saving.",
+                }
+            return {"text": assistant.chat(info, q, self.model)}
+        raise ValueError("Unknown action.")
+
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass  # Local URLs, project names and session details stay out of logs.
+
+    def setup(self):
+        super().setup()
+        self.connection.settimeout(15)
+
+    def send_data(self, code, data, mime="application/json"):
+        if not isinstance(data, bytes):
+            data = json.dumps(data, allow_nan=False, ensure_ascii=True).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", mime)
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("Cross-Origin-Resource-Policy", "same-origin")
+        self.send_header(
+            "Content-Security-Policy",
+            "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'; "
+            "script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' blob: data:",
+        )
+        self.end_headers()
+        self.wfile.write(data)
+
+    def trusted(self):
+        return self.headers.get_all("Host") == [self.server.host]
+
+    def do_GET(self):
+        if not self.trusted() or self.path not in STATIC:
+            return self.send_data(404, {})
+        name, mime = STATIC[self.path]
+        self.send_data(
+            200, Path(__file__).with_name(name).read_bytes(), mime + "; charset=utf-8"
+        )
+
+    def do_POST(self):
+        session = self.server.session
+        auth = self.headers.get("Authorization", "")
+        if (
+            not self.trusted()
+            or self.path != "/api"
+            or self.headers.get_all("Origin") != ["http://" + self.server.host]
+            or not auth.isascii()
+            or not secrets.compare_digest(auth, "Bearer " + session.secret)
+        ):
+            return self.send_data(
+                403, {"error": "Open the session link printed by cad app."}
+            )
+        size = self.headers.get("Content-Length", "")
+        if (
+            self.headers.get_content_type() != "application/json"
+            or "Transfer-Encoding" in self.headers
+            or len(self.headers.get_all("Content-Length", [])) != 1
+            or not size.isascii()
+            or not size.isdecimal()
+            or len(size) > 8
+            or not 0 < int(size) <= LIMIT
+        ):
+            return self.send_data(400, {"error": "Expected up to 2 MB of JSON."})
+        try:
+            query = json.loads(self.rfile.read(int(size)))
+            require(isinstance(query, dict), "Expected a request object.")
+            with session.lock:
+                result = session.dispatch(query)
+            self.send_data(
+                200,
+                result,
+                "application/octet-stream"
+                if isinstance(result, bytes)
+                else "application/json",
+            )
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+        except (ValueError, FileExistsError) as error:
+            self.send_data(
+                400,
+                {
+                    "error": str(error)
+                    if not isinstance(error, FileExistsError)
+                    else "Already exists. Choose another name or refresh."
+                },
+            )
+        except Exception as error:  # noqa: BLE001 - keep local paths and traces out of HTTP responses
+            self.send_data(
+                400,
+                {
+                    "error": f"{type(error).__name__}. Check your inputs and project files."
+                },
+            )
+
+
+class Server(ThreadingHTTPServer):
+    daemon_threads = False
+
+    def __init__(self, session, port=0):
+        super().__init__(("127.0.0.1", port), Handler)
+        self.session = session
+        self.host = f"127.0.0.1:{self.server_port}"
+
+
+def run(args):
+    require(0 <= args.port <= 65535, "Choose a port between 0 and 65535.")
+    with TemporaryDirectory() if args.demo else nullcontext(core.data_root()) as home:
+        session = Session(
+            Path(home),
+            machine.defaults() if args.demo else machine.load(),
+            demo=args.demo,
+            model=args.model,
+        )
+        if args.demo:
+            print("Building temporary examples…", flush=True)
+            session.populate()
+        with Server(session, args.port) as server:
+            url = f"http://{server.host}/#{session.secret}"
+            print(
+                "CAD Workshop · Private session link · Ctrl+C to stop",
+                url,
+                sep="\n",
+                flush=True,
+            )
+            if args.open:
+                import webbrowser
+
+                webbrowser.open(url)
+            try:
+                server.serve_forever()
+            except KeyboardInterrupt:
+                pass
+    return 0

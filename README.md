@@ -2,13 +2,19 @@
 
 A portable development environment for agent-assisted parts, building concepts and 2D plans. The mechanical library builds editable part projects, validates exported solids and meshes, and prepares prints. The architectural tools build full-size DXF floor plans, scaled vector PDFs and schedules from the same wall and opening data. Building projects use that floor plan for 3D walls, framing, roof geometry, elevations, sections and quantity estimates. The same commands work without an AI service.
 
-[Install](#install-manually-on-a-new-computer) · [Personal workspace](docs/workspaces.md) · [Agent guide](AGENTS.md) · [Contribute](CONTRIBUTING.md) · [MIT License](LICENSE)
+[Application](docs/app.md) · [Install](#install-manually-on-a-new-computer) · [Personal workspace](docs/workspaces.md) · [Agent guide](AGENTS.md) · [Contribute](CONTRIBUTING.md) · [MIT License](LICENSE)
 
 ## Start here
 
 Run `./cad workspace show` after installation. For a new personal folder, use `./cad workspace init` once. Run `./cad example catalog` to explore sample engineering data or `./cad example workshop` to browse checked sample designs. Windows users can substitute `.\cad.cmd` for `./cad`.
 
 This public source tree starts at **v0.14.5**. Use a fresh clone. Keep your projects, measured hardware, inventory and printer profiles in a [separate personal workspace](docs/workspaces.md). Existing installations with unrelated Git history need a separate checkout. Avoid publishing branches, archives or tags from an earlier repository.
+
+## Phase 15 · Local application
+
+Run `./cad app --demo --open` on Linux or macOS, or `.\cad.cmd app --demo --open` in Windows PowerShell. Explore six disposable designs. Open **Mounting plate**, ask `set width to 88`, inspect the regenerated model, then save and compare revisions. Omit `--demo` to work with your selected personal workspace. Stop the local server with Ctrl+C and keep the session link private.
+
+The [application guide](docs/app.md) covers the 3D viewer, drawing sheets, assistant, skills, inventory, fabrication, engineering checks and fleet comparisons. The built-in commands work offline. Open-ended chat is optional and uses a locally installed Ollama model.
 
 ## Phase 14 · Parts, materials and inventory
 
@@ -56,7 +62,7 @@ Run `./cad example capture` or `.\cad.cmd example capture` to rebuild five synth
 
 ## Try the whole workshop
 
-With version 0.14.5 installed, run `./cad example workshop` on Linux or macOS or `.\cad.cmd example workshop` on Windows. Open the printed `index.html` locally. The example builds and validates five designs in a temporary folder and saves a portable index with drawings, interactive models and exports. It leaves your own projects alone.
+With version 0.15.0 installed, run `./cad example workshop` on Linux or macOS or `.\cad.cmd example workshop` on Windows. Open the printed `index.html` locally. The example builds and validates five designs in a temporary folder and saves a portable index with drawings, interactive models and exports. It leaves your own projects alone.
 
 | Task | Where to start |
 | --- | --- |
@@ -90,7 +96,7 @@ In the installed checkout, run `./cad fleet check` or `.\cad.cmd fleet check`. U
 Clone the public release into a new directory. You can also download **Code → Download ZIP**, extract the archive and open a terminal inside it.
 
 ```text
-git clone --branch v0.14.5 https://github.com/wink-/cad-workshop.git
+git clone --branch v0.15.0 https://github.com/wink-/cad-workshop.git
 cd cad-workshop
 ```
 

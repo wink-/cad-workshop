@@ -25,6 +25,10 @@ gitleaks git --redact=100 --log-opts="--all --full-history" .
 
 The staged check examines files in the Git index and both Git identities. The history check requires a full clone, checks historical file versions, commit identities, annotated tags and ref names. Optional hooks run the staged check, check the proposed commit message and run the history check before push. Gitleaks is a separate tool. The public CI workflow downloads a pinned, checksum-verified build. Checks on GitHub run after data has been sent. Always review locally before sending anything.
 
+The application serves two reviewed browser modules from fixed paths. Both paths are explicitly listed in the source policy and tested in `tests/test_public_release.py`. Keep JavaScript source in the fleet fingerprint. Avoid third-party bundles, external asset requests and generated files. Exercise UI changes with `cad app --demo` using only the temporary examples.
+
 Leave generated outputs, scans, archives and personal machine settings off Git. For extensions to the file policy, explain their purpose and add privacy tests. Keep optional desktop apps optional. Report operating system, relevant tests, design assumptions and outstanding physical verification in your pull request.
 
 Contributions to this project are made under the [MIT License](LICENSE). Third-party applications, packages, referenced documentation, product names and trademarks remain subject to their own terms.
+
+For an optional headless browser check, install Playwright and its Chromium browser in a separate development environment. After normal CAD setup run `python integrations/app_check.py` with that development interpreter. Pass `--chromium PATH` for an existing compatible executable. The test starts a loopback server with temporary projects and synthetic stock, exercises saved revisions, jobs and reports, then stops the server.

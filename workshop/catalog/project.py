@@ -272,7 +272,12 @@ def _fasteners(rec, nominal, items, warnings):
 
 def demand(name: str, items: dict[str, dict]) -> dict:
     """Count checked purchase blanks or mating suggestions without changing a project."""
-    folder = records.project(name)
+    return demand_for(records.project(name), items)
+
+
+def demand_for(folder, items):
+    """Also support a checked folder inside an isolated application demo."""
+    name = folder.name
     kind = records.kind_of(folder)
     require(
         kind in ("wood", "cabinet", "building", "part"),

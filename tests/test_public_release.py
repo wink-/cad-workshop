@@ -25,6 +25,7 @@ class PublicSourceTests(TestCase):
             "examples/kit/part.step",
             "docs/out/path.md",
             "library/sources/gear.pdf",
+            "workshop/app/unreviewed.js",
             "local.py",
             "examples/private/report.py",
         ):
@@ -33,6 +34,8 @@ class PublicSourceTests(TestCase):
             "README.md",
             "projects/README.md",
             "workshop/core.py",
+            "workshop/app/app.js",
+            "workshop/app/viewer.js",
             "examples/shed/shed.toml",
         ):
             self.assertTrue(privacy.path_ok(name), name)

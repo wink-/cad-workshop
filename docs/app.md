@@ -1,0 +1,49 @@
+# CAD Workshop application
+
+The application runs the same Python engine as the command line. A current desktop browser is the only additional requirement. Installation uses the existing pinned environment. No web build step, cloud account or model is required.
+
+## Open a workshop
+
+Run one command in the [installed checkout](../README.md#install-manually-on-a-new-computer).
+
+| Mode | macOS or Linux | Windows PowerShell |
+|---|---|---|
+| Temporary examples | `./cad app --demo --open` | `.\cad.cmd app --demo --open` |
+| Selected personal workspace | `./cad app --open` | `.\cad.cmd app --open` |
+
+Leave the terminal running. Omit `--open` to copy the printed private session link into your browser. Use Ctrl+C in that terminal to stop the server. The demo creates six examples, two saved versions of the mounting plate and synthetic inventory. Those designs disappear when the process stops. Files downloaded through the browser remain on disk.
+
+Run `cad workspace show` to confirm the [personal workspace](workspaces.md) before starting a real session. The application reads and writes the same projects as the CLI. Refresh after outside changes and restart the server after switching workspaces. Keep backups of important source files. Use one writer per project.
+
+## Make a reversible edit
+
+1. In the demo, open **Mounting plate**. Drag to orbit, Shift-drag to pan and scroll to zoom. **Iso** centers the view. Use **Top** to see the hole pattern. **Edges** toggles outlines. In **Garden shed** you can switch between the shell and framing.
+2. Ask the assistant `what are the dimensions?`, then `set width to 88`. The part starts at 80 × 50 × 5 mm. You can also enter numbers directly in **Parameters**. After a short pause the CAD engine regenerates the design in temporary storage. Wait for the preview and review measurements and findings. **Reset** discards the proposed change.
+3. Choose **Save revision**. The app regenerates, validates and checks the source and latest build again before replacing the master. A failed edit keeps the previous design. **Validate** reopens the saved geometry. Open **Exports** for hash-checked files.
+4. In **History**, select a baseline and inspect both drawings, measurement deltas and the full comparison. **Restore as new** requires confirmation. It restores the selected design source into a new validated build, preserving the existing revisions. Secondary jobs, inventory and project settings are separate. Regenerate dependent plans, simulation results and manufacturing packages after a design change.
+
+The side panel edits simple decimal fields and named wall, door, window, level and opening dimensions in supported TOML layouts. For example, in the inch studio plan try `set doors.D1.width to 34`. Use the original input units. Some values such as scale are unitless. Use the editable project master for expressions, arrays of points, new geometry and other schema changes, then refresh and build. Complicated edits can take several seconds.
+
+## Work areas
+
+| Area | What you can do |
+|---|---|
+| Projects | Search by name, filter by type and see recent activity. Start a part, custom solid, profile, plan, building, architecture, cabinet or wood project. A stale or unbuilt design must be rebuilt before inspection. |
+| Design | Inspect nominal CAD meshes or a 2D plan, preview parameter edits and discuss the saved revision. Appearance colors are illustrative. |
+| Drawings | Switch from the review drawing to any generated PDF, move between sheets and zoom. Download the original PDF to print at actual size and check the scale bar. Screen pixels do not establish printed scale. |
+| History | Compare an earlier build against the latest. Review the exact volume comparison for supported mechanical designs and changed features or door routes where available. |
+| Materials | Search the catalog, inspect lots and quote history, generate cut plans and estimate project demand. Cabinet, building and wood jobs need a current cut plan. A priced subtotal excludes unpriced lines. Stock and quotes are read-only here. Use the [catalog commands](catalog.md) to record actual movements. |
+| Manufacturing | Select a compatible process. Create example settings once, review and edit the displayed project TOML path, then reselect the process to read it back. Prepare and verify a package. Downloads are rechecked against the job digest. No equipment commands are sent. |
+| Engineering | Revalidate CAD, inspect assumptions, review study settings and run a compatible screening calculation. **Verify latest** checks for changed evidence. Use the [simulation CLI](simulation.md) for optional native solves. A successful file check does not establish physical performance. |
+| Skills | Enable or disable built-in guidance for this browser session. Inspect the actual guide text. Selection changes assistant context only. It grants no extra permissions. |
+| Fleet | Run a local acceptance check, save its portable JSON, and import reports from other installations. Compare version, Python, dependency lock, engine fingerprint and measured results. Reports are snapshots. Recheck each computer after updates. |
+
+The [manufacturing](manufacturing.md), [engineering](simulation.md) and [catalog](catalog-project.md) guides describe the data required for a real project. Verify physical fit, material properties, stock, loading, machine setup and professional requirements independently.
+
+## Assistant and privacy
+
+The default assistant supports local commands for parameters, review findings, revision history and enabled skill guidance. Type `help` for examples. Questions refer to the saved revision. An explicit `set`, `change` or `preview` command only populates the preview. You decide whether to save.
+
+For open-ended conversation, supply `--model MODEL` with a locally installed Ollama model that you trust. The optional integration sends the question, recent chat, enabled guides and the saved revision's kind, measurements, parameters, assumptions and findings to the Ollama chat API at `127.0.0.1:11434`. This can include sensitive design information. Use a locally served model with cloud features disabled for private projects. Check the service's retention and network settings. The app does not install models, execute model responses or pass them to tools. A response may be incorrect.
+
+The app binds to IPv4 loopback only, on an automatically selected port unless you pass `--port`. Use it on a trusted computer with trusted projects. Keep the session URL private. Anyone with that link and access to the running local service can edit projects. Never forward the port or share the link. The URL fragment becomes a per-tab credential and is removed from the address bar. The browser keeps the active selection and enabled skills in session storage. Chat and imported fleet reports stay in page memory until reload. Closing the tab does not stop the server.
