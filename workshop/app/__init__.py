@@ -110,6 +110,22 @@ class Session:
 
         op = q["op"]
         self.guard_workspace()
+        if op == "vision-comparison":
+            from ..benchmark import qualification, results
+
+            require(
+                q.keys() == {"op", "text"} and isinstance(q["text"], str),
+                "Select a vision report JSON file. No other options are accepted.",
+            )
+            # Keep the original numeric tokens through browser import and let
+            # the offline verifier recompute the summary. No session entry.
+            try:
+                report = results.decode(q["text"].encode(), results.REPORT_LIMIT)
+                return qualification.replay(report)["summary"]
+            except (ValueError, TypeError, KeyError, RecursionError, OSError):
+                raise ValueError(
+                    "Vision report could not be verified. Select the original report.json."
+                ) from None
         if op == "benchmark":
             from ..benchmark.desk import Desk
 

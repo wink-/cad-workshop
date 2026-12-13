@@ -5,6 +5,8 @@ description: Prepare the common CAD challenge pack, evaluate supplied trial JSON
 
 # CAD agent benchmarks
 
+For [live qualification](../../../docs/provider-qualification.md), use `cad ai qualify pack` to issue three fixed PNG and prompt pairs. Keep controls separate. Use a fresh session for every reading. Specify the authorized client, preserve unsuccessful attempts and measure wall time consistently. Never substitute a web mode for an API model in a report. Bind disputed citations to the trial hash and recheck with `cad ai qualify verify FILE`. A blocked report can replay successfully.
+
 For a [drawing trial](../../../docs/drawing-benchmark.md), give only the generated `drawings.zip` to each clean participant. Use `cad ai drawings run FILE`, `verify REPORT` and `compare BASELINE CANDIDATE` with the same command prefix. Keep original responses alongside any correction and preserve unknown costs. A control or mock is never a participant.
 
 Use [the benchmark guide](../../../docs/benchmarks.md) for independent, reproducible trials. Separate the evaluator from the participant. Keep project data, prompts and pricing local.

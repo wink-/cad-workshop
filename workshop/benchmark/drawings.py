@@ -12,6 +12,7 @@ from ..parts.catalog import require
 from . import read, write
 
 VERSION = "drawing-review-1"
+VARIANTS = ("plate-a", "plate-b", "plate-c")
 TRACKS = {
     "codex": 1,
     "gemini": 1,
@@ -22,14 +23,24 @@ TRACKS = {
 
 # The drafting function and evaluator share the printed dimensions. Targets
 # come from the independent design brief, never from transcribing the image.
+_FIELDS = (
+    "plate_width",
+    "plate_depth",
+    "pitch_x",
+    "pitch_y",
+    "hole_diameter",
+    "center_bore",
+    "plate_thickness",
+)
 _PRINTED = {
-    "plate_width": 120.0,
-    "plate_depth": 72.0,
-    "pitch_x": 74.0,
-    "pitch_y": 44.0,
-    "hole_diameter": 8.0,
-    "center_bore": 26.5,
-    "plate_thickness": 5.5,
+    "plate-a": (120.0, 72.0, 74.0, 44.0, 8.0, 26.5, 5.5),
+    "plate-b": (124.02, 74.5, 78.25, 42.0, 8.98, 24.0, 6.25),
+    "plate-c": (118.0, 70.0, 72.5, 42.02, 7.5, 27.25, 6.98),
+}
+_TARGETS = {
+    "plate-a": (120.0, 72.0, 76.0, 44.0, 8.0, 28.0, 6.0),
+    "plate-b": (124.0, 75.0, 78.25, 42.0, 9.0, 24.0, 6.25),
+    "plate-c": (118.0, 70.0, 72.5, 42.0, 7.0, 27.25, 7.0),
 }
 _BRIEF = """Read the fixture plate drawing. Transcribe the printed dimension for each
 field in millimeters. Compare it with its design target. Use the callouts,
@@ -42,10 +53,11 @@ Use unknown when a value cannot be read. Do not assume how many conflicts exist.
 
 
 @cache
-def _png():
+def _png(variant):
     import cv2
     import numpy as np
 
+    dimensions = dict(zip(_FIELDS, _PRINTED[variant], strict=True))
     sheet = np.full((900, 1200, 3), 255, np.uint8)
     ink, blue, grey, white = (58, 40, 24), (155, 83, 12), (152, 141, 129), (255,) * 3
     aa = cv2.LINE_AA
@@ -86,15 +98,16 @@ def _png():
             label(x, y, number, clear=True)
 
     def text(field):
-        return f"{_PRINTED[field]:.2f}"
+        return f"{dimensions[field]:.2f}"
 
     def span(field):
-        return round(6 * _PRINTED[field])
+        return round(6 * dimensions[field])
 
     cv2.rectangle(sheet, (20, 20), (1180, 880), ink, 2)
     cv2.rectangle(sheet, (20, 20), (1180, 77), ink, -1)
     label(185, 48, "FIXTURE PLATE", white, 1.05)
-    label(928, 48, "CW-D01     /     REV A     /     1 OF 1", white, 0.62)
+    rev = variant[-1].upper()
+    label(928, 48, f"CW-D01     /     REV {rev}     /     1 OF 1", white, 0.62)
     line((20, 809), (1180, 809), ink)
     label(262, 844, "READ CALLOUTS     /     DO NOT SCALE", ink, 0.61)
     label(951, 844, "ALL DIMENSIONS IN MILLIMETERS", ink, 0.65)
@@ -126,12 +139,16 @@ def _png():
     vertical(y1, y2, 1050, x2, text("pitch_y"))
     vertical(z1, z2, 1050, right, text("plate_thickness"))
     # Leader arrows end on the edge of the referenced hole.
-    line((400, 280), (432, 248))
-    arrow(400, 280, 1, -1)
-    line((432, 248), (654, 248))
-    label(543, 234, "4X DIA " + text("hole_diameter") + " THRU", size=0.62)
-    line((685, cy), (727, cy))
-    arrow(685, cy, 1, 0)
+    offset = round(span("hole_diameter") / 8**0.5)
+    x, y = x1 + offset, y1 - offset
+    elbow = x + y - 248
+    line((x, y), (elbow, 248))
+    arrow(x, y, 1, -1)
+    line((elbow, 248), (elbow + 222, 248))
+    label(elbow + 111, 234, "4X DIA " + text("hole_diameter") + " THRU", size=0.62)
+    edge = cx + round(span("center_bore") / 2)
+    line((edge, cy), (727, cy))
+    arrow(edge, cy, 1, 0)
     line((727, cy), (766, 390))
     line((766, 390), (945, 390))
     label(856, 375, "DIA " + text("center_bore") + " THRU", size=0.62)
@@ -140,24 +157,17 @@ def _png():
     return data.tobytes()
 
 
-def case():
+def case(variant="plate-a"):
     """The complete synthetic participant input, without the scoring key."""
+    require(variant in VARIANTS, "Unknown drawing variant.")
     return {
         "brief": _BRIEF,
-        "targets": {
-            "plate_width": 120.0,
-            "plate_depth": 72.0,
-            "pitch_x": 76.0,
-            "pitch_y": 44.0,
-            "hole_diameter": 8.0,
-            "center_bore": 28.0,
-            "plate_thickness": 6.0,
-        },
-        "image_png": _png(),
+        "targets": dict(zip(_FIELDS, _TARGETS[variant], strict=True)),
+        "image_png": _png(variant),
     }
 
 
-def control():
+def control(variant="plate-a"):
     """Local reference only. No participant input or model output is used."""
     from ..intelligence import protocol
 
@@ -174,25 +184,27 @@ def control():
         "observations": [
             {
                 "field": key,
-                "observed_mm": _PRINTED[key],
-                "finding": protocol.finding(_PRINTED[key], target),
+                "observed_mm": value,
+                "finding": protocol.finding(value, target),
                 "evidence": locations[key],
             }
-            for key, target in case()["targets"].items()
+            for (key, target), value in zip(
+                case(variant)["targets"].items(), _PRINTED[variant], strict=True
+            )
         ]
     }
 
 
-def score(response):
+def score(response, variant="plate-a"):
     """Compare readings to the sheet separately from comparing labels to the brief."""
     from ..intelligence import protocol
 
-    item = case()
+    item = case(variant)
     rows = protocol.validate(item, response)["observations"]
     missed, false_alarms, unknown, errors, fields = [], [], [], {}, {}
-    for row in rows:
+    for row, printed in zip(rows, _PRINTED[variant], strict=True):
         key, value = row["field"], row["observed_mm"]
-        printed, target = _PRINTED[key], item["targets"][key]
+        target = item["targets"][key]
         expected = protocol.finding(printed, target)
         if expected == "conflict" and row["finding"] != "conflict":
             missed.append(key)

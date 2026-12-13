@@ -10,6 +10,12 @@ Run `./cad workspace show` after installation. For a new personal folder, use `.
 
 This public source tree starts at **v0.14.5**. Use a fresh clone. Keep your projects, measured hardware, inventory and printer profiles in a [separate personal workspace](docs/workspaces.md). Existing installations with unrelated Git history need a separate checkout. Avoid publishing branches, archives or tags from an earlier repository.
 
+## Phase 19.2 · Live vision provider qualification
+
+Use `./cad ai qualify pack --output "../vision pack"` to create three synthetic dimensioned drawings and fixed prompts. Compare Codex, Gemini and a local vision model in isolated sessions. Inspect the resulting report in **Benchmarks → Vision comparison**. The comparison checks measurements and disputed citations separately. No provider is promoted automatically.
+
+[Live trial guide](docs/provider-qualification.md) · [Offline drawing protocol](docs/drawing-benchmark.md) · [Tool review](docs/tool-review.md)
+
 ## Phase 19.1 · Independent design review
 
 Use `./cad ai providers` and `./cad ai plan --project NAME` to inspect local options. Run `./cad ai review --project NAME` for a local measurement comparison, then open **Engineering → Independent design review**. A second reader can check a private offline packet. Only the built-in synthetic drawing is eligible for the experimental Gemini adapter. Paid requests are disabled by default.

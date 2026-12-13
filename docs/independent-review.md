@@ -67,6 +67,8 @@ Before sending measurements the adapter compares the local manifest hash to the 
 
 ### Synthetic evaluations
 
+The [live qualification protocol](provider-qualification.md) compares Codex, Gemini and a local model on three matched drawings. Use separate sessions, record the actual client and keep any citation disputes with the measured scores.
+
 Start with the [drawing protocol](drawing-benchmark.md) for individual and paired readings. Use the [six engineering challenges](benchmarks.md) for independent evaluation of CAD submissions. The [Gemini guide](gemini.md) covers the optional pinned client, offline preview and spending controls. Both connected adapters run single drawing attempts. Paired trials use separate file submissions to keep the original answer and correction visible. No personal designs can be supplied to the Gemini adapter.
 
 ## Local history

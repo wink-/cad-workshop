@@ -9,6 +9,68 @@ from tempfile import TemporaryDirectory
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def check_vision_panel(page):
+    """Separate UI fixture for escaping and missing values. No participant runs."""
+    from playwright.sync_api import expect
+
+    panel = page.locator("#visionStatus")
+    expect(panel).to_be_empty()
+    upload = page.locator("#visionFile")
+    file = {"name": "report.json", "mimeType": "application/json"}
+    upload.set_input_files({**file, "buffer": b'{"a":1,"a":2}'})
+    expect(panel).to_contain_text("Vision report could not be verified")
+
+    def replay_fixture(route):
+        assert route.request.post_data_json == {
+            "op": "vision-comparison",
+            "text": '{"fixture":1.0}',
+        }
+        row = dict(
+            provider="local",
+            transport="ollama",
+            model="<i>fixture</i>",
+            completed=2,
+            total=3,
+            missing=1,
+            failed=0,
+            invalid=0,
+            correct=9,
+            fields=21,
+            missed=2,
+            false_positives=1,
+            unknown=0,
+            median_seconds=None,
+            peak_rss_mib=100,
+            rss_samples=1,
+            cost_usd=0.000001,
+            paired_fields=14,
+            comparable=False,
+            gains=["plate-a/width"],
+            regressions=["<i>fixture</i>"],
+            passed=False,
+        )
+        route.fulfill(
+            json=dict(status="incomplete", providers=[row], notes=["<img src=x>"])
+        )
+
+    page.route("**/api", replay_fixture, times=1)
+    upload.set_input_files({**file, "buffer": b'{"fixture":1.0}'})
+    for expected in (
+        "Offline replay · Incomplete",
+        "1 missing",
+        "memory sampled for 1 of 3 attempts",
+        "Unavailable",
+        "0.000001",
+        "<i>fixture</i>",
+        "<img src=x>",
+    ):
+        expect(panel).to_contain_text(expected)
+    panel.get_by_text("Paired fields against Codex").click()
+    expect(panel).to_contain_text("plate-a/width")
+    expect(panel.locator("img, i")).to_have_count(0)
+    expect(page.locator("#runSelect")).to_have_count(0)
+
+
 def exercise(page, url):
     from playwright.sync_api import expect
 
@@ -159,6 +221,7 @@ def exercise(page, url):
     )
     contains("#stations", "match")
     nav("benchmarks")
+    check_vision_panel(page)
     with page.expect_download() as pack:
         click("#pack")
     assert pack.value.path().read_bytes()[:2] == b"PK"

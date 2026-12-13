@@ -278,9 +278,9 @@ def _answer(fixture, data):
     return {"response": response, "input_tokens": inputs, "output_tokens": outputs}
 
 
-def invoke(case_dict, *, dry_run):
+def invoke(case_dict, *, dry_run, variant="plate-a"):
     """Call only after the caller's isolation, consent and budget checks."""
-    fixture = drawings.case()
+    fixture = drawings.case(variant)
     if type(dry_run) is not bool or case_dict != fixture:
         raise ValueError("Gemini accepts only the built-in synthetic drawing.")
     _, binary = _binary()

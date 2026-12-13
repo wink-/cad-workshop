@@ -41,11 +41,14 @@ def summary(project):
 
 
 def register(sub):
+    from ..benchmark import qualification
+
     group = sub.add_parser(
         "ai", help="inspect independent review evidence and run opt-in trials"
     )
     actions = group.add_subparsers(dest="action", required=True)
     drawings.register(actions)
+    qualification.register(actions)
     for name, help_text in (
         ("providers", "inspect installed review tools offline"),
         ("plan", "preview routing for one revision or the public drawing"),
@@ -69,6 +72,8 @@ def register(sub):
     ):
         p = actions.add_parser(name, help=help_text, allow_abbrev=False)
         p.add_argument("--json", action="store_true", help="print JSON (default)")
+        if name == "dry-run":
+            p.add_argument("--variant", choices=drawings.VARIANTS, default="plate-a")
         if name == "plan":
             source = p.add_mutually_exclusive_group(required=True)
             source.add_argument("--drawing", action="store_true")
@@ -114,6 +119,10 @@ def run(args):
     from . import workflow
 
     try:
+        if args.action == "qualify":
+            from ..benchmark import qualification
+
+            return qualification.run(args)
         data = workflow.run(args)
     except sqlite3.Error as exc:
         raise ValueError(

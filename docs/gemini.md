@@ -1,12 +1,14 @@
 # Experimental Gemini drawing trial
 
-This optional adapter sends **one public synthetic fixture plate** to Google's
+This optional adapter sends **one public synthetic fixture plate per request** to Google's
 Gemini API only after explicit authorization. It has no project mode. The
 adapter regenerates the fixture, rejects any different input and constructs
 the entire request from the built-in brief, targets and PNG. The answer key,
 workspace, measurements, project files and other reviewers' responses stay
 local. Treat the result as a participant's reading of a drawing. Verify the
 design independently.
+
+The original `cad ai trial` uses plate A. The separate [qualification workflow](provider-qualification.md) accepts only A, B or C and requires the matching case digest for each live request. Gemini web readings use a manual import with a separate transport label. They cannot establish Gemini API performance or pricing.
 
 ## Qualify the client separately
 

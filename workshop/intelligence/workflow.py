@@ -147,5 +147,7 @@ def run(args):
     if action == "dry-run":
         from . import gemini
 
-        return gemini.invoke(drawings.case(), dry_run=True)
+        return gemini.invoke(
+            drawings.case(args.variant), dry_run=True, variant=args.variant
+        )
     return _review(args)

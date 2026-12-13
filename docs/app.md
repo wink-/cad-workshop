@@ -44,10 +44,18 @@ With the machine skill enabled, type `machine recommend render` in the Workshop 
 | Manufacturing | Select a compatible process. Create example settings once, review and edit the displayed project TOML path, then reselect the process to read it back. Prepare and verify a package. Downloads are rechecked against the job digest. No equipment commands are sent. |
 | Engineering | Revalidate CAD, inspect assumptions, read an [independent design review](#inspect-an-independent-design-review) and run a compatible screening calculation. **Verify latest** checks for changed study evidence. Use the [simulation CLI](simulation.md) for optional native solves. A successful file check does not establish physical performance. |
 | Skills | Enable or disable built-in guidance for this browser session. Inspect the actual guide text. Selection changes assistant context only. It grants no extra permissions. |
-| Benchmarks | Download the [challenge pack](benchmarks.md), score agent submissions, review drawings, replay evidence and compare trial results. Save JSON reports before stopping the server. |
+| Benchmarks | Download the [challenge pack](benchmarks.md), score agent submissions, review drawings, replay evidence and compare trial results. Save JSON reports before stopping the server. Use [Vision comparison](#compare-vision-reports-offline) for separate drawing qualification results. |
 | Fleet | Use **Inspect hardware** for CPU, memory, GPU, driver and [verified renderer](hardware.md) details. Use **Check availability** to plan a job and **Refresh queue** to monitor [local jobs](jobs.md). Run a local acceptance check, save its portable JSON, and import reports from other installations. Compare version, Python, dependency lock, engine fingerprint and measured results. Recheck each computer after updates. |
 
 The [manufacturing](manufacturing.md), [engineering](simulation.md) and [catalog](catalog-project.md) guides describe the data required for a real project. Verify physical fit, material properties, stock, loading, machine setup and professional requirements independently.
+
+## Compare vision reports offline
+
+Open **Benchmarks → Vision comparison → Load vision report** and select a local qualification `report.json` up to 1 MiB. The application replays the evidence offline and displays only the recomputed summary. It makes no provider calls and keeps the report out of the six-challenge benchmark session. Keep the original file outside the checkout. Reload the file after leaving or refreshing this view.
+
+Compare scored attempts, correct fields, unknown readings, missed defects and false positives alongside median response time, peak process memory and cost. **Unavailable** means the evidence was insufficient to report a metric. Check failed attempts and partial memory coverage. Expand **Paired fields against Codex** when available to see which jointly scored fields improved or regressed. These comparisons are experimental. Replay cannot establish authorship or authorize spending, adoption or engineering changes.
+
+Use `cad ai qualify pack --output NEW_DIRECTORY` to prepare the public drawing cases. Use `cad ai qualify run FOLDER --output NEW_DIRECTORY` to score collected attempts. Choose separate new output directories outside the checkout. Keep participant answers and evaluator controls separate.
 
 ## Inspect an independent design review
 

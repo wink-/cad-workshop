@@ -1,5 +1,7 @@
 # Independent drawing benchmark
 
+For a matched three-provider comparison use [live vision qualification](provider-qualification.md). The original single-sheet benchmark below remains available for paired readings and correction trials.
+
 Use this offline trial to check whether a reviewer can read a dimensioned PNG, distinguish a printed value from a design target and catch conflicts. The synthetic fixture plate has top and edge views with seven labeled dimensions. Some match their targets. Others deliberately disagree. The [six CAD challenges](benchmarks.md) keep their own tasks, scoring and controls.
 
 ## Prepare an independent attempt

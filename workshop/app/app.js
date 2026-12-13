@@ -1401,7 +1401,95 @@ window.addEventListener("beforeunload", (e) => {
 });
 refresh().catch((e) => (screen.innerHTML = note(e.message)));
 
-// Benchmark reports live in the authenticated server session until explicitly saved.
+function visionComparison(summary) {
+  // Keep small measured costs distinct from zero and unknown readings.
+  const metric = (n) => (Number.isFinite(n) ? String(n) : "Unavailable");
+  const measured = (n, places) =>
+    Number.isFinite(n) && n >= 10 ** -places ? n.toFixed(places) : metric(n);
+  const missing = [];
+  const rows = summary.providers.map((p) => {
+    const gaps = [];
+    const model = p.model || "Unavailable";
+    if (p.missing > 0) gaps.push(`${p.missing} missing`);
+    if (p.failed > 0) gaps.push(`${p.failed} failed or timed out`);
+    if (p.invalid > 0) gaps.push(`${p.invalid} invalid`);
+    if (!Number.isFinite(p.median_seconds)) gaps.push("time unavailable");
+    if (!Number.isFinite(p.peak_rss_mib)) gaps.push("memory unavailable");
+    else if (p.rss_samples < p.total)
+      gaps.push(`memory sampled for ${p.rss_samples} of ${p.total} attempts`);
+    if (!Number.isFinite(p.cost_usd)) gaps.push("cost unavailable");
+    if (gaps.length)
+      missing.push(`${p.provider} · ${model} · ${gaps.join(", ")}`);
+    let checks = p.passed ? "Passed" : "Did not pass";
+    if (typeof p.passed !== "boolean") checks = "Unavailable";
+    else if (p.missing > 0) checks = "Incomplete";
+    return [
+      p.provider,
+      model,
+      `${metric(p.completed)} / ${metric(p.total)}`,
+      `${metric(p.correct)} / ${metric(p.fields)}`,
+      metric(p.unknown),
+      metric(p.missed),
+      metric(p.false_positives),
+      checks,
+      p.citation_flags?.length ? p.citation_flags.join(", ") : "None recorded",
+    ];
+  });
+  const columns = [
+    "Provider", "Model", "Scored attempts", "Correct fields", "Unknown readings",
+    "Missed defects", "False positives", "Numeric checks", "Disputed citations",
+  ];
+  const usage = summary.providers.map((p) => [
+    p.provider, p.transport || "Unavailable", measured(p.median_seconds, 3),
+    measured(p.peak_rss_mib, 1), metric(p.cost_usd),
+  ]);
+  const paired = summary.providers
+    .filter((p) => p.provider !== "codex" && p.paired_fields > 0)
+    .map((p) => [
+      p.provider,
+      `${metric(p.paired_fields)} / ${metric(p.fields)}`,
+      p.comparable ? "Complete" : "Partial",
+      p.gains.join(", ") || "None",
+      p.regressions.join(", ") || "None",
+    ]);
+  return `<h3>Offline replay · ${label(summary.status)}</h3>
+ ${rows.length ? table(columns, rows) : note("No provider results were recorded.")}
+  <h3>Timing and resources</h3>
+  ${table(["Provider", "Client", "Median (s)", "Peak RSS (MiB)", "Cost (USD)"], usage)}
+  ${missing.length ? "<details><summary>Missing evidence and failed attempts</summary>" + missing.map(note).join("") + "</details>" : ""}
+ ${paired.length ? `<details><summary>Paired fields against Codex</summary>
+ <p>Only fields scored for both providers contribute to gains and regressions.</p>
+ ${table(["Provider", "Paired fields", "Coverage", "Gains", "Regressions"], paired)}</details>` : ""}
+ ${summary.notes.map((s) => `<p>${esc(s)}</p>`).join("")}`;
+}
+
+function bindVisionComparison() {
+  const input = $("#visionFile");
+  const panel = $("#visionStatus");
+  input.onchange = task(async () => {
+    const file = input.files[0];
+    input.value = "";
+    if (!file) return;
+    input.disabled = true;
+    panel.textContent = "Replaying the vision report locally…";
+    try {
+      if (file.size > 1048576)
+        throw Error("Choose a vision report up to 1 MiB.");
+      const text = new TextDecoder("utf-8", { fatal: true }).decode(
+        await file.arrayBuffer(),
+      );
+      if (!panel.isConnected) return;
+      const summary = await api("vision-comparison", { text });
+      panel.innerHTML = visionComparison(summary);
+    } catch (error) {
+      panel.innerHTML = note(error.message);
+    } finally {
+      input.disabled = false;
+    }
+  });
+}
+
+// Six-challenge reports live in the authenticated server session.
 let selectedRun, baselineRun;
 async function benchmarks(ticket) {
   const request = (action, params = {}) =>
@@ -1426,6 +1514,16 @@ async function benchmarks(ticket) {
  <p>Give each participant the same pack. Load a completed submission to regenerate its designs or open a saved result.</p></div>
  <div class="actions">${btn("control", "Run reference", "check")}<label class="import">Load JSON<input id="entry" type="file" accept=".json" aria-label="Load a benchmark submission or report"></label></div></section>
  <div id="benchStatus" role="status"></div>
+ <section class="panel pad">
+ <div class="benchIntro"><div><div class="row"><h2>Vision comparison</h2><span class="tag">Experimental</span></div>
+ <p>Replay a local drawing qualification report.json up to 1 MiB. This offline check contacts no providers and saves no report.</p></div>
+ <label class="import">Load vision report<input id="visionFile" type="file" accept=".json" aria-label="Load vision report"></label></div>
+ <div id="visionStatus" role="status"></div>
+ <details><summary>Offline qualification commands</summary>
+ <p>Prepare the public drawings, then score collected attempts. Use separate new output folders outside the checkout.</p>
+ <pre>cad ai qualify pack --output NEW_DIRECTORY
+cad ai qualify run FOLDER --output NEW_DIRECTORY</pre></details>
+ </section>
  ${
    !runs.length
      ? `<div class="tiles">${entries(cases)
@@ -1459,6 +1557,7 @@ async function benchmarks(ticket) {
     }
   }
   click("#control", () => perform(() => request("reference")));
+  bindVisionComparison();
   click("#pack", async () =>
     download("workshop-challenges.zip", await request("pack")),
   );

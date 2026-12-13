@@ -5,6 +5,8 @@ description: Compare saved CAD dimensions with a second reader, inspect disagree
 
 # Independent design review
 
+For a [three-provider comparison](../../../docs/provider-qualification.md), keep live trials on the fixed synthetic sheets and under explicit operator authorization. Inspect dimension lines and leaders before accepting any citation. Flag mistaken reference points even when the numeric reading is right. A score never changes model defaults.
+
 Read the [review protocol](../../../docs/independent-review.md) and AGENTS.md. Use the [revision skill](../workshop-review/SKILL.md) for geometry and the [benchmark skill](../workshop-benchmarks/SKILL.md) for participant evaluations.
 
 1. Check `cad workspace show`, `cad revisions NAME` and `cad validate NAME --json`. Confirm the comparison uses the intended two latest builds. With only one build report the transcription limitation. Preserve the original CAD master and engineering tolerances.
