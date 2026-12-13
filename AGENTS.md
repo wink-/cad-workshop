@@ -13,6 +13,10 @@ Run `cad workspace show` to identify the active [personal workspace](docs/worksp
 
 Read [the application guide](docs/app.md) before using or changing the local UI. Use `cad app --demo` for disposable UI tests. Keep session URLs and project data private. Leave loopback binding, session authentication, workspace checks and explicit saves in place. Do not start model services, forward ports or send design context to an assistant without a request. Use only the registered engine workflows. Recheck revision identity before acting on a preview or comparison.
 
+## Agent benchmarking
+
+For an evaluation use the [benchmark skill](.agents/skills/workshop-benchmarks/SKILL.md) and [protocol](docs/benchmarks.md). Run the common challenges in isolation, keep the reference separate from participant results and compare the evidence to the previous baseline. Preserve trial records outside Git. When taking a benchmark, work from the supplied brief and avoid evaluator code, controls and other participants' submissions.
+
 ## Design workflow
 
 1. Identify measured dimensions, fixed constraints and intended deliverables. Record assumptions explicitly. Ask about missing information that materially changes fit, safe use or cost. Keep moving on independent work.

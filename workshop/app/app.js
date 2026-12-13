@@ -36,6 +36,7 @@ const names = {
   engineering: "Engineering",
   skills: "Skills",
   fleet: "Fleet",
+  benchmarks: "Benchmarks",
 };
 const paths = {
   home: "M3 4h7v7H3zM14 4h7v7h-7zM3 15h7v6H3zM14 15h7v6h-7z",
@@ -48,6 +49,7 @@ const paths = {
   skills:
     "M9 3v18M3 7h4m4 0h10M3 17h10m4 0h4M15 3v11m0 6v1M7 5h4v4H7zM13 15h4v4h-4z",
   fleet: "M2 4h20v13H2zM8 21h8m-4-4v4",
+  benchmarks: "M3 3v18h18M7 16v-5m6 5V5m6 11V8",
   plus: "M5 12h14M12 5v14",
   arrow: "M4 12h16m-6-6 6 6-6 6",
   search: "M17 10.5A6.5 6.5 0 1 1 4 10.5a6.5 6.5 0 1 1 13 0ZM15 15l6 6",
@@ -287,6 +289,7 @@ async function go(dest, name) {
     if (tab === "home") return home();
     if (tab === "skills") return skills();
     if (tab === "fleet") return fleet();
+    if (tab === "benchmarks") return await benchmarks(ticket);
     if (tab === "materials") return await materials(p, ticket);
     if (!p?.digest) {
       screen.innerHTML =
@@ -991,3 +994,208 @@ window.addEventListener("beforeunload", (e) => {
   }
 });
 refresh().catch((e) => (screen.innerHTML = note(e.message)));
+
+// Benchmark reports live in the authenticated server session until explicitly saved.
+let selectedRun, baselineRun;
+async function benchmarks(ticket) {
+  const request = (action, params = {}) =>
+    api("benchmark", { action, ...params });
+  const live = () => generation === ticket;
+  const get = (action, params = {}) =>
+    request(action, { id: selectedRun, ...params });
+  const data = await request("catalog");
+  if (!live()) return;
+  const { runs, tasks: cases } = data;
+  if (!runs.some((x) => x.id === selectedRun)) selectedRun = runs.at(-1)?.id;
+  if (!runs.some((x) => x.id === baselineRun)) baselineRun = runs[0]?.id;
+  const options = (id, name, chosen) =>
+    `<select id="${id}" aria-label="${name}">${runs.map((r) => `<option value="${esc(r.id)}" ${r.id === chosen ? "selected" : ""}>${esc([r.agent, r.model, r.trial, r.id.slice(0, 6)].join(" · "))}</option>`).join("")}</select>`;
+  screen.innerHTML =
+    title(
+      "Agent benchmarks",
+      `Six CAD challenges · ${esc(data.suite)} · Independent of your project files`,
+      btn("pack", "Challenge pack", "download"),
+    ) +
+    `<section class="panel pad benchIntro"><div><h2>Test a new agent or skill</h2>
+ <p>Give each participant the same pack. Load a completed submission to regenerate its designs or open a saved result.</p></div>
+ <div class="actions">${btn("control", "Run reference", "check")}<label class="import">Load JSON<input id="entry" type="file" accept=".json" aria-label="Load a benchmark submission or report"></label></div></section>
+ <div id="benchStatus" role="status"></div>
+ ${
+   !runs.length
+     ? `<div class="tiles">${entries(cases)
+         .map(
+           ([k, v], i) =>
+             `<section class="panel pad"><small>0${i + 1} / ${label(k)}</small><h2>${esc(v.title)}</h2><p>${esc(v.prompt)}</p></section>`,
+         )
+         .join("")}</div>`
+     : `<section class="panel pad benchHead"><div class="row">${options("runSelect", "Selected run", selectedRun)}<span class="grow"></span>${btn("saveBench", "Save JSON", "download")}${btn("htmlBench", "HTML report", "download")}${btn("replay", "Recheck", "refresh")}</div>
+ <div id="benchmarkResult"></div></section>
+ <section class="panel pad"><h2>Compare trials</h2><p>Choose a baseline. Rankings require six passes, visual scores, elapsed time and cost. Save reports before clearing this session.</p>
+ <div class="actions">${options("baseRun", "Baseline run", baselineRun)}${runs.length > 1 ? btn("compareBench", "Save comparison", "download") : ""}${btn("clearBench", "Clear session")}</div><div id="benchmarkDiff"></div></section>
+ <div id="reviewSheets"></div>`
+ }
+ `;
+  async function perform(operation) {
+    const status = $("#benchStatus");
+    status.textContent = "Checking entries against the workshop engine…";
+    $("#control").disabled = $("#entry").disabled = true;
+    try {
+      const r = await operation();
+      if (!live()) return;
+      selectedRun = r.sha256;
+      await benchmarks(ticket);
+    } catch (e) {
+      if (live()) {
+        status.innerHTML = note(e.message);
+        $("#entry").disabled = false;
+        $("#control").disabled = false;
+      }
+    }
+  }
+  click("#control", () => perform(() => request("reference")));
+  click("#pack", async () =>
+    download("workshop-challenges.zip", await request("pack")),
+  );
+  $("#entry").onchange = task(async (e) => {
+    const file = e.target.files[0];
+    e.target.value = "";
+    if (!file) return;
+    if (file.size > 1048576)
+      throw Error("Choose a submission or saved report up to 1 MiB.");
+    await perform(async () => request("load", { text: await file.text() }));
+  });
+  if (!runs.length) return;
+  const run = await get("show");
+  if (!live() || run.sha256 !== selectedRun) return;
+  const s = run.summary,
+    meta = run.entry;
+  const status = run.reference
+    ? "Reference control · excluded from rankings"
+    : s.qualified
+      ? "All checks passed · ranked trial"
+      : "Unranked · check results and missing scores";
+  const stat = (name, value) =>
+    `<div><small>${name}</small><b>${value}</b></div>`;
+  $("#benchmarkResult").innerHTML =
+    `<div class="benchScores">${stat("Technical", fmt(s.technical) + " / 70")}${stat("Passed", s.passed.length + " / 6")}${stat("Overall", (s.overall ?? "—") + " / 100")}</div>
+ <h3>${esc(meta.agent)} · ${esc(meta.model)} · ${esc(meta.skill)}</h3><p>${status}</p>
+ ${table(
+   ["Measure", "Accuracy", "Fabrication", "Visual", "Time", "Cost"],
+   [
+     ["Points", ...Object.keys(data.weights).map((k) => s.points[k] ?? "—")],
+     ["Maximum", ...Object.values(data.weights)],
+   ],
+ )}
+ <p>Reported seconds · ${fmt(meta.seconds ?? "—")} &nbsp; USD · ${fmt(meta.cost_usd ?? "—")} &nbsp; Engine evaluation · ${fmt(run.evaluation_seconds)} s</p>
+ <p id="verification" role="status"></p>`;
+  $("#runSelect").onchange = task((e) => {
+    selectedRun = e.target.value;
+    return go("benchmarks");
+  });
+  click("#saveBench", async () =>
+    download(`trial-${run.sha256.slice(0, 10)}.json`, await get("json")),
+  );
+  click("#htmlBench", async () =>
+    download("scorecard.html", await get("html")),
+  );
+  click("#replay", async () => {
+    const node = $("#verification");
+    node.textContent = "Rebuilding submitted designs…";
+    const v = await get("verify");
+    node.textContent =
+      (v.ok
+        ? "All measurement evidence reproduced."
+        : "Different evidence in " + v.changed_cases.join(", ")) +
+      (v.different_engine ? " Engine fingerprints differ." : "");
+  });
+  click("#clearBench", async () => {
+    if (
+      !confirm(
+        "Clear all benchmark reports in this session? Save a copy of each report you need first.",
+      )
+    )
+      return;
+    await request("clear");
+    await go("benchmarks");
+  });
+  $("#baseRun").onchange = task((e) => {
+    baselineRun = e.target.value;
+    return go("benchmarks");
+  });
+  click("#compareBench", async () =>
+    download(
+      "comparison.html",
+      await request("comparison-html", { baseline: baselineRun }),
+    ),
+  );
+  if (runs.length > 1) {
+    const diff = await request("compare", { baseline: baselineRun });
+    if (!live() || run.sha256 !== selectedRun) return;
+    $("#benchmarkDiff").innerHTML =
+      table(
+        ["Agent", "Model", "Trial", "Pass", "Technical", "Δ", "Total", "Rank"],
+        diff.rows.map((r, i) => [
+          r.agent,
+          r.model,
+          r.trial,
+          r.summary.passed.length + "/6",
+          r.summary.technical,
+          r.delta,
+          r.summary.overall ?? "—",
+          r.rank ?? "—",
+        ]),
+      ) +
+      diff.rows
+        .slice(1)
+        .map((r) =>
+          details(
+            r.agent +
+              " · " +
+              r.trial +
+              (r.different_engine ? " · Different engine" : ""),
+            r.changes,
+          ),
+        )
+        .join("");
+  }
+  const reviewable = !run.reference && !run.ratings;
+  $("#reviewSheets").innerHTML =
+    (reviewable
+      ? `<section class="panel pad"><div class="row"><h2>Visual review</h2><div class="grow"></div>${btn("blind", "Anonymous sheets", "download")}</div>
+ <p>Give one point per criterion. Share only the anonymous sheets with the reviewer.</p>
+ <ol>${data.rubric.map((v) => `<li>${esc(v)}</li>`).join("")}</ol></section>`
+      : "") +
+    `<div class="tiles">${entries(cases)
+      .map(([k, v], i) => {
+        const c = run.cases[k],
+          passed = s.scores[k].passed;
+        return `<section class="panel pad"><div class="row"><small>0${i + 1}</small><h2>${esc(v.title)}</h2><span class="grow"></span><span class="tag ${passed ? "good" : ""}">${passed ? "Passed" : "Review"}</span></div>
+  ${c.drawing ? `<img class="compare" alt="${esc(v.title)}" src="data:image/svg+xml;base64,${esc(c.drawing)}">` : note(c.error)}
+  <p>${esc(meta.captions[k])}</p>
+  ${reviewable ? `<label class="row">Visual / 5 <select data-rating="${k}">${c.drawing ? '<option value="">Score</option>' : ""}${(c.drawing ? [0, 1, 2, 3, 4, 5] : [0]).map((n) => `<option>${n}</option>`).join("")}</select></label>` : run.ratings ? `<p>Visual · ${fmt(run.ratings[k])} / 5</p>` : ""}
+  <details ${passed ? "" : "open"}><summary>${c.checks.length} checks · ${fmt(s.scores[k].accuracy)}% accuracy</summary>
+  ${table(
+    ["Check", "Observed", "Target", "Result"],
+    c.checks.map((x) => [
+      x.label,
+      x.actual,
+      x.expected,
+      x.passed ? "Pass" : "Fail",
+    ]),
+  )}</details></section>`;
+      })
+      .join("")}</div>` +
+    (reviewable
+      ? btn("rateBench", "Create scored copy", "check", "primary")
+      : "");
+  click("#blind", async () => download("review.html", await get("blind")));
+  click("#rateBench", async () => {
+    const fields = all("[data-rating]");
+    if (fields.some((el) => el.value === ""))
+      throw Error("Rate all six drawings.");
+    const ratings = Object.fromEntries(
+      fields.map((el) => [el.dataset.rating, +el.value]),
+    );
+    await perform(() => get("review", { ratings }));
+  });
+}

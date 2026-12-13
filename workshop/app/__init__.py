@@ -43,6 +43,7 @@ class Session:
         self.config = config
         self.demo = demo
         self.model = model
+        self.benchmarks = None
         self.lock = threading.Lock()
         self.secret = secrets.token_urlsafe(32)
 
@@ -88,6 +89,12 @@ class Session:
                 core.data_root() == self.home,
                 "Workspace changed. Restart the application.",
             )
+        if op == "benchmark":
+            from ..benchmark.desk import Desk
+
+            if self.benchmarks is None:
+                self.benchmarks = Desk()
+            return self.benchmarks.handle(q)
         if op == "dashboard":
             return {
                 "projects": p.projects(self.projects),

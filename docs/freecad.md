@@ -1,6 +1,6 @@
 # FreeCAD 26.3 and NativeIFC
 
-CAD Workshop v0.15.0 uses [FreeCAD 26.3](https://github.com/FreeCAD/FreeCAD/releases/tag/26.3) for BIM and desktop CAD. FreeCAD identifies this build as 26.3.0. The workshop core still builds STEP, IFC, DXF and PDF files on computers without desktop applications.
+CAD Workshop v0.16.0 uses [FreeCAD 26.3](https://github.com/FreeCAD/FreeCAD/releases/tag/26.3) for BIM and desktop CAD. FreeCAD identifies this build as 26.3.0. The workshop core still builds STEP, IFC, DXF and PDF files on computers without desktop applications.
 
 ## Set up a BIM computer
 

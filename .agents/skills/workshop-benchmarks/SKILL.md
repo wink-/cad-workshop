@@ -1,0 +1,13 @@
+---
+name: workshop-benchmarks
+description: Prepare the common CAD challenge pack, evaluate supplied trial JSON, inspect drawings and compare agent, skill or engine regressions.
+---
+
+# CAD agent benchmarks
+
+Use [the benchmark guide](../../../docs/benchmarks.md) for independent, reproducible trials. Separate the evaluator from the participant. Keep project data, prompts and pricing local.
+
+1. As evaluator, run `cad benchmark reference` and check all six cases. Give each participant the same synthetic `cad benchmark pack` ZIP, tool access and budget. Keep solutions, prior results and evaluator files out of their context. Never submit work to a provider without permission.
+2. As participant, follow the supplied BRIEF.md. Work only in disposable projects. Return the completed JSON, including failed cases. Record the exact model and skill revision and use null for unmeasured time or cost. Do not inspect the grader or answer keys during a trial.
+3. Evaluate with `cad benchmark run FILE`. Retain the original submission. Check the observed and expected measurements for each failed case. Record all attempts and review blind drawings independently. Never invent ratings, operating costs or model runs.
+4. Use `cad benchmark verify REPORT` to replay evidence and `cad benchmark compare BASELINE CANDIDATE --fail-on-regression` to identify lost checks. Distinguish an engine change from a model change. Report incomplete data, failed checks and external review still needed. Keep the baseline until improvement is verified on the same protocol.

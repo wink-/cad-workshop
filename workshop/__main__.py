@@ -11,6 +11,7 @@ from . import (
     app,
     apps,
     backup,
+    benchmark,
     bim,
     capture,
     catalog,
@@ -57,6 +58,7 @@ def main():
     fleet.register(sub)
     addons = {
         "app": app,
+        "benchmark": benchmark,
         "catalog": catalog,
         "manufacture": manufacturing,
         "verify-manufacturing": manufacturing,

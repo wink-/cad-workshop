@@ -945,3 +945,52 @@ dialog .primary {
     font-size: 11px;
   }
 }
+.benchIntro {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 14px;
+}
+.benchIntro > div:first-child {
+  flex: 1 1 320px;
+  max-width: 630px;
+}
+.benchIntro .actions {
+  margin: 0;
+}
+.benchScores {
+  display: flex;
+  gap: 16px;
+  flex-wrap: wrap;
+  background: #17423e;
+  color: #fff;
+  border-radius: 10px;
+  padding: 18px 24px;
+  margin-top: 18px;
+}
+.benchScores div {
+  flex: 1;
+  min-width: 114px;
+}
+.benchScores small {
+  color: #b3e4d9;
+}
+.benchScores b {
+  display: block;
+  font-size: 22px;
+}
+#benchStatus:not(:empty) {
+  margin: 18px 0;
+  color: #147461;
+}
+.benchHead select,
+#baseRun {
+  max-width: min(450px, 100%);
+}
+#reviewSheets label {
+  margin: 12px 0;
+}
+#benchmarkDiff summary {
+  overflow-wrap: anywhere;
+}

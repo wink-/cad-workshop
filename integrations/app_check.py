@@ -68,6 +68,24 @@ def exercise(page, url):
         }
     )
     contains("#stations", "match")
+    nav("benchmarks")
+    with page.expect_download() as pack:
+        click("#pack")
+    assert pack.value.path().read_bytes()[:2] == b"PK"
+    click("#control")
+    contains("#benchmarkResult", "70 / 70")
+    with page.expect_download() as trial:
+        click("#saveBench")
+    click("#clearBench")
+    expect(page.locator("#runSelect")).to_have_count(0)
+    page.locator("#entry").set_input_files(
+        {
+            "name": "result.json",
+            "mimeType": "application/json",
+            "buffer": trial.value.path().read_bytes(),
+        }
+    )
+    contains("#benchmarkResult", "6 / 6")
     nav("drawings")
     page.select_option("#switch", "garden-shed")
     page.select_option("#document", "drawings.pdf")
@@ -92,7 +110,9 @@ def serve():
     from workshop import machine
     from workshop.app import Server, Session
 
-    machine.apply(machine.load())  # Mirror the normal CLI startup before checking tools.
+    machine.apply(
+        machine.load()
+    )  # Mirror the normal CLI startup before checking tools.
     session = Session(Path(sys.argv[1]), machine.defaults(), demo=True)
     session.populate()
     with Server(session) as server:
