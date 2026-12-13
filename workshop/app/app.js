@@ -1147,6 +1147,44 @@ function capabilityPanel(data, estimates) {
  ${details("Repeat this check from the command line", command)}
  ${["missing", "stale"].includes(c.store) ? `<p>To update the local record, run <code>${launcher} machine refresh</code> in the checkout.</p>` : ""}`;
 }
+function queuePanel({ items, counts }, demo) {
+  if (demo)
+    return "<p>No demo jobs. Open <code>cad app</code> in the intended workspace to inspect its private queue.</p>";
+  if (!items.length)
+    return "<p>No jobs in this workspace. Use <code>cad jobs list</code> to check from the command line.</p>";
+  const positions = new Map(items.map((job, i) => [job.id, i]));
+  const previous = (id) => {
+    if (!id) return "";
+    const link = positions.has(id)
+      ? `<button type="button" data-attempt="${positions.get(id)}" aria-label="Show previous attempt ${esc(id)}">${esc(id)}</button>`
+      : `<code>${esc(id)}</code>`;
+    return `<small>Retry of ${link}</small>`;
+  };
+  const when = (time) => esc(time.slice(0, 19).replace("T", " "));
+  const rows = items.map((job) => {
+    const task = [label(job.task), esc(job.study), job.native && "Native"]
+      .filter(Boolean).join(" · ");
+    const estimates = [job.ram_mib, job.vram_mib, job.disk_mib]
+      .map((n) => esc(n ?? "—")).join(" / ");
+    return `<tr tabindex="-1">
+ <td><code>${esc(job.id)}</code>${previous(job.retry_of)}</td>
+ <td><strong>${esc(job.project)}</strong><small>${task}</small></td>
+ <td><span class="tag ${job.status === "succeeded" ? "good" : ""}">${label(job.status)}</span>
+ ${job.reason ? `<p>${esc(job.reason)}</p>` : ""}</td>
+ <td>${esc(job.renderer || "—")}${job.cpu ? "<small>CPU requested</small>" : ""}
+ ${job.recorded_renderer ? `<small>Verified ${esc(job.recorded_renderer)}</small>` : ""}</td>
+ <td>${estimates}</td>
+ <td>${when(job.updated)}<small>Created ${when(job.created)}</small></td>
+ <td>${Number.isFinite(job.elapsed_s) ? job.elapsed_s.toFixed(1) : "—"}</td>
+ </tr>`;
+  });
+  return `${facts(counts)}
+ <p>Showing ${items.length} recent jobs. A dash means no value was recorded.</p>
+ <div class="scroll"><table aria-label="Recent local jobs"><thead><tr>
+ <th>Job ID</th><th>Project and task</th><th>Status and reason</th><th>Approved renderer</th>
+ <th>RAM / VRAM / disk estimates (MiB)</th><th>Updated (UTC)</th><th>Elapsed (s)</th>
+ </tr></thead><tbody>${rows.join("")}</tbody></table></div>`;
+}
 function fleet() {
   screen.innerHTML =
     title(
@@ -1157,6 +1195,13 @@ function fleet() {
     `<section class="panel pad"><h2>Installation reports</h2><p>Use a fresh report on each computer. Imported reports stay in memory until the tab closes.</p>
  <div class="actions"><label class="import">Import reports<input type="file" id="import" accept=".json" multiple></label>${btn("clear", "Clear")}</div>
  <div id="stations"></div></section>
+ <section class="panel pad"><div class="row"><h2>Local job queue</h2><div class="grow"></div>
+ ${btn("refreshJobs", "Refresh queue", "refresh")}</div>
+ <p>${db.demo ? "Demo mode keeps the private queue hidden." : "Refresh to read up to 50 recent jobs in this workspace. Queue details stay out of installation reports."}</p>
+ <div id="queueStatus" role="status"></div>
+ <details><summary>Manage jobs from the command line</summary>
+ <p>Check the active workspace with <code>cad workspace show</code>. Review the queue with <code>cad jobs list</code> and check availability with <code>cad jobs plan</code>.</p>
+ <p>Use <code>cad jobs run</code> to process queued jobs. To retry an attempt, run <code>cad jobs retry ID</code> with its job ID. Add <code>--cpu</code> for a separate CPU render attempt.</p></details></section>
  <section class="panel pad"><div class="row"><h2>Hardware and rendering</h2><div class="grow"></div>
  ${btn("inspectHardware", "Inspect hardware", "fleet")}</div>
  <p>Read local hardware and saved Blender checks. These details stay out of installation reports.</p>
@@ -1169,6 +1214,23 @@ function fleet() {
  ).join("")}
  ${btn("checkCapacity", "Check availability", "check")}</div>
  <div id="capabilityStatus" role="status"></div></section>`;
+  click("#refreshJobs", async () => {
+    const panel = $("#queueStatus");
+    panel.textContent = "Reading the queue…";
+    try {
+      panel.innerHTML = queuePanel(await api("jobs"), db.demo);
+      const rows = panel.querySelectorAll("tbody tr");
+      panel.querySelectorAll("[data-attempt]").forEach((button) => {
+        button.onclick = () => {
+          const row = rows[Number(button.dataset.attempt)];
+          row.focus();
+          row.scrollIntoView({ block: "center" });
+        };
+      });
+    } catch (error) {
+      panel.innerHTML = note(error.message);
+    }
+  });
   const results = $("#capabilityStatus");
   const fields = all("#jobNeeds select, #jobNeeds input");
   fields.forEach((field) => (field.oninput = () => results.replaceChildren()));

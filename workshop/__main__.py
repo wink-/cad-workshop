@@ -22,6 +22,7 @@ from . import (
     fleet,
     handoff,
     intent,
+    jobs,
     lab,
     layout,
     machine,
@@ -64,6 +65,7 @@ def main():
         "app": app,
         "benchmark": benchmark,
         "intent": intent,
+        "jobs": jobs,
         "lab": lab,
         "hardware-info": hardware,
         "hardware-probe": hardware,
@@ -180,6 +182,8 @@ def main():
         return sync.run(args)
     if args.command == "machine":
         return machine.run(args)
+    if args.command == "jobs" and args.action == "cloud":
+        return jobs.run(args)
     config = machine.load()
     machine.apply(config)
     if args.command == "example":

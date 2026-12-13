@@ -79,6 +79,10 @@ def exercise(page, url):
     nav("skills")
     click('input[value="review"]')
     nav("fleet")
+    expect(page.locator("#queueStatus")).to_be_empty()
+    click("#refreshJobs")
+    contains("#queueStatus", "No demo jobs")
+    expect(page.locator("#queueStatus table")).to_have_count(0)
     click("#inspectHardware")
     contains("#hardwareStatus", "Stock Blender")
     contains("#hardwareStatus", "RAM available / total")
@@ -105,7 +109,14 @@ def exercise(page, url):
     with page.expect_download() as report:
         click("#report0")
     portable = report.value.path().read_bytes()
-    private = {"resources", "benchmarks", "recommend", "inventory", "capabilities"}
+    private = {
+        "resources",
+        "benchmarks",
+        "recommend",
+        "inventory",
+        "capabilities",
+        "jobs",
+    }
     assert private.isdisjoint(json.loads(portable))
     page.locator("#import").set_input_files(
         {

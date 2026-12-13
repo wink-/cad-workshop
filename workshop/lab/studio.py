@@ -13,12 +13,15 @@ from ..review import model, records
 from . import devices, fixtures, hardware, inventory, station, stock
 
 
-def render_checked(root, expected, blender_dir):
+def render_checked(root, expected, blender_dir, *, approved=None, force_cpu=False):
     """Use the saved station choice only for the executable that was tested."""
     sandbox = platform.system() == "Linux"
     require(
         not blender_dir or sandbox,
         "Use cad machine configure --app for native Blender.",
+    )
+    require(
+        approved is None or not blender_dir, "Queued renders use the station Blender."
     )
     exe = None if blender_dir else devices.executable()
     if not exe:
@@ -27,10 +30,32 @@ def render_checked(root, expected, blender_dir):
 
     info = inventory.discover()
     renderer = hardware.fingerprint(info, exe)
-    device = hardware.resolve(info, exe, hardware.settings(), renderer)["selected"]
+    saved = hardware.settings()
+    status = hardware.resolve(info, exe, saved, renderer)
+    device = status["selected"]
+    if approved is not None:
+        device = "CPU" if force_cpu else device
+        require(
+            approved in stock.BACKENDS
+            and device == approved
+            and status["current"]
+            and "CYCLES" in status["engines"]
+            and (device == "CPU" or status["devices"].get(device))
+            and hardware.passed(status["tests"].get("CPU"))
+            and hardware.passed(status["tests"].get(device)),
+            "The queued Blender device is no longer selected or verified.",
+        )
     ok = False
     try:
         result = _trial(root, expected, blender_dir, exe, device, sandbox)
+        if approved is not None:
+            require(
+                result["device"] == approved
+                and devices.executable() == exe
+                and hardware.fingerprint(inventory.discover(), exe) == renderer
+                and hardware.settings() == saved,
+                "Blender, device or rendering settings changed during the job.",
+            )
         ok = True
         return result
     finally:
@@ -67,7 +92,7 @@ def _trial(root, expected, blender_dir, exe, device, sandbox):
     return result
 
 
-def render(args):
+def render(args, *, approved=None, force_cpu=False):
     folder = records.project(args.name)
     rec = records.read(folder)
     spec = intent.current(folder)
@@ -86,7 +111,9 @@ def render(args):
         root = Path(tmp)
         (root / "live.json").write_text(json.dumps(scene))
         output = root / "result"
-        result = render_checked(root, expected, args.blender_dir)
+        result = render_checked(
+            root, expected, args.blender_dir, approved=approved, force_cpu=force_cpu
+        )
         result.update(
             source=rec.identity(),
             intent_sha256=intent.digest(spec),

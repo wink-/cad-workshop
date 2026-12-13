@@ -1,6 +1,6 @@
 ---
 name: workshop-machine
-description: Check local CAD Workshop hardware, verified tools, live capacity and measurement history before planning builds, renders, studies, fabrication packages or local inference.
+description: Check local CAD Workshop hardware and live capacity, schedule independent builds, renders and studies, review queued jobs and recover interrupted work.
 ---
 
 # Plan work on this computer
@@ -14,3 +14,11 @@ Read [the machine guide](../../../docs/capabilities.md) and AGENTS.md. Keep devi
 5. For `wait`, defer and sample again. For `check`, explain the missing evidence and run the relevant approved test. Preserve failures. A CPU retry must be explicit and recorded separately. Never weaken tolerances, simplify the engineering master, bypass validation, change printer settings, install models or send files based on this advice.
 
 Use independent outputs for parallel builds and a single writer per project. State the selected method, current constraints, supporting measurement and remaining uncertainties.
+
+## Dispatch and recovery
+
+Read [local jobs](../../../docs/jobs.md). Inspect `cad workspace show` and `cad jobs list`. Match a job to the brief and current inputs. Submit only authorized tasks. Use `cad jobs plan ID` before `cad jobs run ID`. Omit the ID only when every pending job is in scope. Supply known per-job RAM and disk estimates to group independent builds. Check the requested study and core or native method against completed examples.
+
+Inspect `cad jobs show ID`, reopen outputs and confirm receipt hashes and renderer. After a crash, check the original workspace and use `cad jobs recover`. Inspect any published files before an explicit retry. Review changed inputs afresh. Keep failed GPU evidence and record any authorized CPU retry separately. With MCP use `list_jobs` only when enabled. It cannot mutate the queue.
+
+The [cloud example](../../../docs/cloud-jobs.md) is a separate public reference. Never pass project data, credentials, machine state or a local job to a cloud runtime. A capacity shortage cannot authorize credit use.

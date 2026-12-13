@@ -96,11 +96,16 @@ def register(sub):
         help="also allow read-only station summaries and task recommendations",
     )
     p.add_argument(
+        "--allow-jobs",
+        action="store_true",
+        help="also allow read-only queue status for this project",
+    )
+    p.add_argument(
         "--config", action="store_true", help="print a client configuration and exit"
     )
 
 
-def config(name, preview=False, catalog=False, machine=False):
+def config(name, preview=False, catalog=False, machine=False, jobs=False):
     core.valid_name(name)
     return {
         "mcpServers": {
@@ -114,7 +119,8 @@ def config(name, preview=False, catalog=False, machine=False):
                 ]
                 + (["--allow-preview"] if preview else [])
                 + (["--allow-catalog"] if catalog else [])
-                + (["--allow-machine"] if machine else []),
+                + (["--allow-machine"] if machine else [])
+                + (["--allow-jobs"] if jobs else []),
             }
         }
     }
@@ -126,7 +132,7 @@ def text_result(data, failed=False):
     return {"content": [content], "isError": failed}
 
 
-def tools_for(preview, catalog=False, machine=False):
+def tools_for(preview, catalog=False, machine=False, jobs=False):
     schemas = {
         name: (description, {k: {"type": "string"} for k in keys}, keys)
         for name, (description, keys) in TOOLS.items()
@@ -134,6 +140,12 @@ def tools_for(preview, catalog=False, machine=False):
     }
     if catalog:
         schemas.update(CATALOG_TOOLS)
+    if jobs:
+        schemas["list_jobs"] = (
+            "Read the latest 50 local job outcomes for the selected project.",
+            {},
+            [],
+        )
     if machine:
         from ..capabilities import TASKS
 
@@ -263,16 +275,45 @@ def _catalog_call(name, args):
 
 
 class Server:
-    def __init__(self, name, preview=False, catalog=False, machine=False):
+    def __init__(self, name, preview=False, catalog=False, machine=False, jobs=False):
         core.valid_name(name)
         self.name = name
-        self.tools = tools_for(preview, catalog, machine)
+        self.tools = tools_for(preview, catalog, machine, jobs)
         self.ready = False
         self.initialized = False
 
     def call(self, name, args):
         if name not in self.tools:
             return text_result("Unknown tool", True)
+        if name == "list_jobs":
+            if args != {}:
+                return text_result("Job status accepts no arguments.", True)
+            from .. import jobs
+
+            try:
+                records.project(self.name)
+                result = jobs.listing(project=self.name)
+                keys = (
+                    "id",
+                    "task",
+                    "study",
+                    "native",
+                    "status",
+                    "reason",
+                    "updated",
+                    "retry_of",
+                    "elapsed_s",
+                )
+                return text_result(
+                    {
+                        "items": [
+                            {key: row[key] for key in keys} for row in result["items"]
+                        ],
+                        "counts": result["counts"],
+                    }
+                )
+            except Exception:
+                return text_result("Job status unavailable. Inspect locally.", True)
         if name in CATALOG_TOOLS or name in MACHINE_TOOLS:
             if not _lookup_args(self.tools[name]["inputSchema"], args):
                 kind = "catalog" if name in CATALOG_TOOLS else "machine"
@@ -381,7 +422,7 @@ class Server:
 
 
 def run(args):
-    flags = args.allow_preview, args.allow_catalog, args.allow_machine
+    flags = args.allow_preview, args.allow_catalog, args.allow_machine, args.allow_jobs
     if args.config:
         print(json.dumps(config(args.name, *flags), indent=2))
         return 0

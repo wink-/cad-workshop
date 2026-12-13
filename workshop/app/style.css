@@ -749,6 +749,42 @@ label.row {
 #capabilityStatus .tiles > div {
   min-width: 0;
 }
+#queueStatus dl {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 4px 16px;
+}
+#queueStatus table {
+  min-width: 940px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+#queueStatus td {
+  vertical-align: top;
+}
+#queueStatus td:first-child {
+  min-width: 136px;
+}
+#queueStatus td:nth-child(3) {
+  min-width: 190px;
+}
+#queueStatus tr:focus {
+  outline: 2px solid var(--green);
+  outline-offset: -2px;
+  background: #edf5f3;
+}
+#queueStatus small {
+  display: block;
+  margin-top: 4px;
+}
+[data-attempt] {
+  min-height: 28px;
+  padding: 0;
+  border: 0;
+  color: var(--green);
+  font: 12px ui-monospace, monospace;
+  text-decoration: underline;
+}
 .import {
   position: relative;
 }

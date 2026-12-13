@@ -112,6 +112,10 @@ Run `./cad mcp studio --config` or `.\cad.cmd mcp studio --config` on each machi
 
 The server uses newline-delimited JSON-RPC over stdio. It opens no ports. It cannot browse other projects, write files through tools, execute arbitrary code, sync, buy items or operate printers. It rejects linked inputs and stale record hashes. The revision tools read generated reports and geometry. The assembly and live commands are CLI-only. MCP excludes drawings unless the operator supplies `--allow-preview` when generating the configuration. Even numeric tool results can expose private measurements and labels to a model provider. Choose the agent and project deliberately. An agent's independent shell or file permissions remain separate from MCP.
 
+## Optional job status
+
+Generate a client entry with `cad mcp NAME --allow-jobs --config` to enable `list_jobs` alongside the normal project review tools. Pass an empty object. It returns counts and up to 50 recent [local job](jobs.md) summaries for the configured project. It excludes file locations, input hashes, renderer details, resource estimates and other projects. This option is independent of machine, catalog and preview access. Regenerate without the flag and reconnect to revoke it. MCP cannot create, dispatch, retry or cancel jobs.
+
 ## Optional machine access
 
 To share station summaries with a trusted client, run `./cad mcp studio --allow-machine --config` or `.\cad.cmd mcp studio --allow-machine --config`. Replace `studio` with a project already approved for review. **The connection still includes the four project review tools.** Preview and [catalog access](catalog-mcp.md) each require their own flag. Replace the local server entry and reconnect. To revoke machine access, regenerate without `--allow-machine` and reconnect.

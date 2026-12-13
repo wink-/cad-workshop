@@ -1,5 +1,7 @@
 # Machine capability store
 
+The [foreground queue](jobs.md) applies the same resource checks at dispatch. The planner remains advisory outside the queue. The queue uses its own private database and cannot submit work to cloud services.
+
 Each checkout keeps a private record of the computer running CAD Workshop. The CLI, [Fleet panel](app.md), built-in assistant and [opt-in MCP tools](review.md#optional-machine-access) use the same planning code. No account, model service, network request or additional package is required.
 
 ## First check

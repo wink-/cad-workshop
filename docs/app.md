@@ -45,7 +45,7 @@ With the machine skill enabled, type `machine recommend render` in the Workshop 
 | Engineering | Revalidate CAD, inspect assumptions, review study settings and run a compatible screening calculation. **Verify latest** checks for changed evidence. Use the [simulation CLI](simulation.md) for optional native solves. A successful file check does not establish physical performance. |
 | Skills | Enable or disable built-in guidance for this browser session. Inspect the actual guide text. Selection changes assistant context only. It grants no extra permissions. |
 | Benchmarks | Download the [challenge pack](benchmarks.md), score agent submissions, review drawings, replay evidence and compare trial results. Save JSON reports before stopping the server. |
-| Fleet | Use **Inspect hardware** for CPU, memory, GPU, driver and [verified renderer](hardware.md) details. Use **Check availability** to plan a job. Run a local acceptance check, save its portable JSON, and import reports from other installations. Compare version, Python, dependency lock, engine fingerprint and measured results. Recheck each computer after updates. |
+| Fleet | Use **Inspect hardware** for CPU, memory, GPU, driver and [verified renderer](hardware.md) details. Use **Check availability** to plan a job and **Refresh queue** to monitor [local jobs](jobs.md). Run a local acceptance check, save its portable JSON, and import reports from other installations. Compare version, Python, dependency lock, engine fingerprint and measured results. Recheck each computer after updates. |
 
 The [manufacturing](manufacturing.md), [engineering](simulation.md) and [catalog](catalog-project.md) guides describe the data required for a real project. Verify physical fit, material properties, stock, loading, machine setup and professional requirements independently.
 
@@ -60,6 +60,14 @@ Open **Fleet → Machine capabilities**. Choose a task and enter any known RAM, 
 **Render history** shows saved probes and comparisons. A negative change means the edit, save and render cycle took less time than the CPU control. Historical results cannot enable acceleration. Expand **Software inventory** for detected tools or **Repeat this check from the command line** to reproduce the request. Use `cad machine refresh` to update a stale local record and [verify rendering separately](hardware.md).
 
 Even in demo mode the hardware and availability checks read this computer. They launch no jobs, change no machine settings and add no device details to portable installation reports.
+
+## Monitor the local queue
+
+Open **Fleet → Local job queue** and choose **Refresh queue** to see counts by status and up to 50 recent jobs for the active workspace. Refresh again for a new snapshot. The demo leaves the personal queue unopened. Job details stay out of portable installation reports.
+
+Review the project, task, reason, approved renderer, estimated memory and disk needs, and elapsed time. The estimates are in MiB. A dash indicates an unrecorded value. The approved renderer describes the plan. **Verified** shows the renderer recorded in a completion receipt. A retry gets a separate job ID. Select **Retry of** links to locate earlier attempts in the table.
+
+The monitor is read-only. Use `cad jobs list` to review the queue from the terminal. Follow the [job guide](jobs.md) to start work, cancel a job or retry a failed attempt. Before retrying, check the failure reason and review available resources with `cad jobs plan`. Use `cad jobs retry ID --cpu` only for an intended CPU render retry.
 
 ## Assistant and privacy
 

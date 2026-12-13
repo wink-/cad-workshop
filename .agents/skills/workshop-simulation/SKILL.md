@@ -5,6 +5,8 @@ description: Run and audit engineering studies on checked CAD Workshop designs. 
 
 # Engineering studies
 
+For [queued studies](../../../docs/jobs.md), check the current source and study settings. Run the matching synthetic example before dispatch. Select `--native` explicitly for both example and job when required. Reopen the result using the same study and fidelity.
+
 Use the [machine skill](../workshop-machine/SKILL.md) and `cad machine recommend simulation` before a large solve. Check installed solvers and completed examples separately. Supply peak memory and scratch estimates when known. Defer a job that does not fit. Preserve mesh requirements, convergence tests, loads and acceptance limits.
 
 Read AGENTS.md, the project brief, the editable design, [simulation guide](../../../docs/simulation.md) and the selected method guide. Use `./cad` or `.\cad.cmd` at the repository root. Preserve the private project's state and previous studies.

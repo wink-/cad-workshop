@@ -18,6 +18,24 @@ STATIC = {
     "/viewer.js": ("viewer.js", "text/javascript"),
 }
 LIMIT = 2_000_000
+JOB_FIELDS = (
+    "id",
+    "project",
+    "task",
+    "status",
+    "reason",
+    "created",
+    "updated",
+    "renderer",
+    "retry_of",
+    "ram_mib",
+    "vram_mib",
+    "disk_mib",
+    "study",
+    "native",
+    "cpu",
+    "elapsed_s",
+)
 
 
 def register(sub):
@@ -76,6 +94,13 @@ class Session:
                 )
                 projects.build(folder, self.config)
 
+    def guard_workspace(self):
+        if not self.demo:
+            require(
+                core.data_root() == self.home,
+                "Workspace changed. Restart the application.",
+            )
+
     def dispatch(self, q):
         from .. import capabilities, fleet, wood
         from ..parts import catalog, design
@@ -84,11 +109,7 @@ class Session:
         from . import projects as p
 
         op = q["op"]
-        if not self.demo:
-            require(
-                core.data_root() == self.home,
-                "Workspace changed. Restart the application.",
-            )
+        self.guard_workspace()
         if op == "benchmark":
             from ..benchmark.desk import Desk
 
@@ -148,6 +169,30 @@ class Session:
                 raise ValueError(
                     "Could not check this computer. Inspect local machine settings."
                 ) from None
+        if op == "jobs":
+            require(len(q) == 1, "Queue inspection accepts no options.")
+            if self.demo:
+                return {"items": [], "counts": {}}
+            from .. import jobs
+
+            try:
+                queue = jobs.listing()
+            except (ValueError, OSError):
+                raise ValueError(
+                    "Cannot read the local queue. Check cad jobs list."
+                ) from None
+            self.guard_workspace()
+            # Keep receipts and any future worker details out of browser responses.
+            return {
+                "counts": queue["counts"],
+                "items": [
+                    {
+                        **{key: job.get(key) for key in JOB_FIELDS},
+                        "recorded_renderer": (job.get("receipt") or {}).get("renderer"),
+                    }
+                    for job in queue["items"][:50]
+                ],
+            }
         if op == "fleet":
             return fleet.check(machine.load())
         if op == "stations":

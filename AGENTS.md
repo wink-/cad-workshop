@@ -26,6 +26,8 @@ For an evaluation use the [benchmark skill](.agents/skills/workshop-benchmarks/S
 
 Use the [machine skill](.agents/skills/workshop-machine/SKILL.md) and [machine guide](docs/capabilities.md). Check `cad machine capabilities` and `cad machine recommend TASK --json` before expensive work. Include measured or estimated peak MiB per job if known. Use the six read-only machine tools only on a connection with explicit machine access. Recheck resource availability after a delay or failure. Keep unknowns visible, honor renderer preferences and preserve the editable master and engineering tolerances. Never transfer a capability database between machines or publish private station data.
 
+Use the [queue guide](docs/jobs.md) for scheduled builds, studies and renders. Review the active workspace, job ID, source and per-job estimates before dispatch. Run only the requested IDs. A bare `cad jobs run` includes other pending work. Verify receipts, retain unsuccessful attempts and never change native fidelity or renderer silently. Keep projects local. The [optional cloud kit](docs/cloud-jobs.md) contains only a public example. Generating a kit grants no permission to upload files, attach credentials, use credits or submit work.
+
 ## Engineering lab
 
 Inspect `cad hardware-info` and [station checks](docs/hardware.md) before a native render. Use `cad hardware-probe` on synthetic inputs. Add `--save` only for an intended station change. For stock CPU versus GPU comparisons use `cad lab devices` and replay with `cad lab devices-report`. Keep evidence outside the checkout. Never interpret a device list or CPU fallback as a successful accelerator trial.

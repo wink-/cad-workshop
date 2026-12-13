@@ -10,6 +10,12 @@ Run `./cad workspace show` after installation. For a new personal folder, use `.
 
 This public source tree starts at **v0.14.5**. Use a fresh clone. Keep your projects, measured hardware, inventory and printer profiles in a [separate personal workspace](docs/workspaces.md). Existing installations with unrelated Git history need a separate checkout. Avoid publishing branches, archives or tags from an earlier repository.
 
+## Phase 19 · Resource-aware job scheduling
+
+Queue existing projects with `./cad jobs add build NAME`. Inspect `./cad jobs plan`, then run one approved job with `./cad jobs run ID`. The foreground dispatcher schedules independent builds, checked simulation studies and verified stock Blender renders. Monitor work in **Fleet → Local job queue**. Windows users can substitute `.\cad.cmd` for `./cad`.
+
+[Queue and recovery guide](docs/jobs.md) · [Optional Colab and Google Cloud Batch example](docs/cloud-jobs.md) · [Read-only agent status](docs/review.md#optional-job-status)
+
 ## Phase 18.2 · Machine capability store and agent awareness
 
 Run `./cad machine refresh` once on an existing checkout. Use `./cad machine recommend render` before a job, or open **Fleet → Machine capabilities**. The workshop combines verified local tests, live resource availability and synthetic measurements. It keeps device identities and history in the ignored checkout data. On Windows use `.\cad.cmd` for `./cad`.

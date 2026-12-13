@@ -49,7 +49,9 @@ def limitations(facts, caps, history):
     return {"items": items}
 
 
-def recommend(task, facts, caps, live, history, ram_mib, vram_mib, disk_mib):
+def recommend(
+    task, facts, caps, live, history, ram_mib, vram_mib, disk_mib, *, study=None
+):
     reasons, steps = [], []
     renderer = None
     check = wait = False
@@ -170,8 +172,8 @@ def recommend(task, facts, caps, live, history, ram_mib, vram_mib, disk_mib):
                 "Use separate project outputs for concurrent jobs. Serialize writes per project."
             )
         if task == "simulation":
-            check = True
             tested = caps["tested_studies"]
+            check = check or not study or study not in tested
             reasons.append(
                 "Completed examples include " + ", ".join(tested) + "."
                 if tested
