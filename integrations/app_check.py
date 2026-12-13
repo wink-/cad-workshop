@@ -58,6 +58,38 @@ def exercise(page, url):
     click("#init")
     click("#run")
     contains("#result", "Verified files")
+    expect(page.locator("#independentReview")).to_be_empty()
+    click("#inspectReview")
+    contains("#independentReview", "Demo mode skips provider discovery")
+    contains("#independentReview", "No independent review has been recorded")
+
+    # Exercise untrusted text without creating a review or calling a model.
+    def synthetic_review(route):
+        assert route.request.post_data_json["op"] == "ai-review"
+        row = dict(
+            field="width",
+            observed_mm=82.012345,
+            finding="conflict",
+            evidence="<img src=x> check sheet 1",
+        )
+        route.fulfill(
+            json={
+                "providers": [dict(id="<i>fixture</i>", detected=True, mode="manual")],
+                "review": dict(
+                    state="current",
+                    attempts=2,
+                    disagreements=["width"],
+                    reports=[dict(provider="fixture", observations=[row])],
+                ),
+            }
+        )
+
+    page.route("**/api", synthetic_review, times=1)
+    click("#inspectReview")
+    contains("#independentReview", "Reviewers disagree on width")
+    contains("#independentReview", "82.012345")
+    contains("#independentReview", "<img src=x> check sheet 1")
+    expect(page.locator("#independentReview :is(img, i)")).to_have_count(0)
     nav("design")
     click("#addIntent")
     page.select_option(".intentRow select", "step.x_mm")

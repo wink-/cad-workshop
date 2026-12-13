@@ -1,5 +1,7 @@
 # Machine capability store
 
+Use [independent review](independent-review.md) to plan a private measurement check or public drawing trial. Inventory now includes the separate `gemini_api` executable. Run `cad machine refresh` after upgrading or changing tools. `cad ai providers` checks the candidate pin without executing it. Provider budgets and observations stay in their own private database.
+
 The [foreground queue](jobs.md) applies the same resource checks at dispatch. The planner remains advisory outside the queue. The queue uses its own private database and cannot submit work to cloud services.
 
 Each checkout keeps a private record of the computer running CAD Workshop. The CLI, [Fleet panel](app.md), built-in assistant and [opt-in MCP tools](review.md#optional-machine-access) use the same planning code. No account, model service, network request or additional package is required.

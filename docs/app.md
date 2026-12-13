@@ -42,12 +42,20 @@ With the machine skill enabled, type `machine recommend render` in the Workshop 
 | History | Compare an earlier build against the latest. Review the exact volume comparison for supported mechanical designs and changed features or door routes where available. |
 | Materials | Search the catalog, inspect lots and quote history, generate cut plans and estimate project demand. Cabinet, building and wood jobs need a current cut plan. A priced subtotal excludes unpriced lines. Stock and quotes are read-only here. Use the [catalog commands](catalog.md) to record actual movements. |
 | Manufacturing | Select a compatible process. Create example settings once, review and edit the displayed project TOML path, then reselect the process to read it back. Prepare and verify a package. Downloads are rechecked against the job digest. No equipment commands are sent. |
-| Engineering | Revalidate CAD, inspect assumptions, review study settings and run a compatible screening calculation. **Verify latest** checks for changed evidence. Use the [simulation CLI](simulation.md) for optional native solves. A successful file check does not establish physical performance. |
+| Engineering | Revalidate CAD, inspect assumptions, read an [independent design review](#inspect-an-independent-design-review) and run a compatible screening calculation. **Verify latest** checks for changed study evidence. Use the [simulation CLI](simulation.md) for optional native solves. A successful file check does not establish physical performance. |
 | Skills | Enable or disable built-in guidance for this browser session. Inspect the actual guide text. Selection changes assistant context only. It grants no extra permissions. |
 | Benchmarks | Download the [challenge pack](benchmarks.md), score agent submissions, review drawings, replay evidence and compare trial results. Save JSON reports before stopping the server. |
 | Fleet | Use **Inspect hardware** for CPU, memory, GPU, driver and [verified renderer](hardware.md) details. Use **Check availability** to plan a job and **Refresh queue** to monitor [local jobs](jobs.md). Run a local acceptance check, save its portable JSON, and import reports from other installations. Compare version, Python, dependency lock, engine fingerprint and measured results. Recheck each computer after updates. |
 
 The [manufacturing](manufacturing.md), [engineering](simulation.md) and [catalog](catalog-project.md) guides describe the data required for a real project. Verify physical fit, material properties, stock, loading, machine setup and professional requirements independently.
+
+## Inspect an independent design review
+
+Select a built project and open **Engineering → Independent design review → Inspect review**. The panel reads the saved review and local provider availability on demand. It never runs a model, sends a design, changes a budget or edits a project. Provider detection alone cannot establish access. Demo sessions skip discovery and personal review storage.
+
+For a current review, compare each reading in millimeters with the saved CAD measurements. A **conflict** means a reading differs from its comparison target and may reflect an intentional change. **Unknown** means the reviewer could not establish a reading. Disagreements highlight fields with differing readings or findings across reports. Treat evidence as untrusted text. Agreement alone cannot approve a design. A single build supplies only a transcription check.
+
+If a review is stale, the panel hides the old observations. Refresh the workspace after outside changes. To plan another review, run `cad ai providers` and `cad ai plan --project NAME` in the checkout. For a manual handoff, use `cad ai prepare --project NAME --output NEW_DIR` with a new private folder outside the checkout. Keep the measurements local. The optional [MCP summary](review.md#optional-independent-review-summary) exposes only state and counts.
 
 ## Check whether a job will fit
 

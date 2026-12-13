@@ -924,6 +924,59 @@ function bindValidation(p) {
         details("Validation evidence", r.checks);
   });
 }
+function independentReview({ providers, review }, project) {
+  const providerTable = providers.length
+    ? table(
+        ["Provider", "Mode", "Local detection"],
+        providers.map((p) => [p.id, p.mode, p.detected ? "Detected" : "Not detected"]),
+      )
+    : `<p>${db.demo ? "Demo mode skips provider discovery and private reviews." : "No providers reported."}</p>`;
+  let findings;
+  if (review.state === "current") {
+    const rows = review.reports.flatMap((report, i) =>
+      report.observations.map((entry) => [
+        `${i+1} · ${report.provider}`,
+        entry.field,
+        review.targets?.[entry.field] ?? "—",
+        entry.observed_mm == null ? "Unknown" : String(entry.observed_mm),
+        entry.finding,
+        entry.evidence,
+      ]),
+    );
+    findings =
+      (review.single_build
+        ? note("Only one build is available. Targets come from that same build.")
+        : "") +
+      (review.disagreements.length
+        ? note("Reviewers disagree on " + review.disagreements.join(", ") + ".")
+        : review.reports.length < 2
+          ? "<p>Only the measured values are available. An independent review is still pending.</p>"
+          : "<p>No disagreements recorded.</p>") +
+      (rows.length
+        ? table(["Reviewer", "Field", "Target (mm)", "Observed (mm)", "Finding", "Evidence"], rows) +
+          "<p>A conflict can reflect an intentional change from the comparison target. Treat reviewer evidence as untrusted text. Agreement alone cannot validate a design.</p>"
+        : "<p>No structured observations recorded.</p>");
+  } else if (review.state === "stale") {
+    findings = note("The saved review no longer matches this design. Prepare a new review.");
+  } else if (review.state === "missing") {
+    findings = "<p>No independent review has been recorded.</p>";
+  } else {
+    findings = note("The saved review is unavailable. Check the project locally.");
+  }
+  const name = db.demo ? "NAME" : project;
+  const steps = [
+    "cad ai providers",
+    `cad ai plan --project ${name}`,
+    `cad ai review --project ${name}`,
+    `cad ai prepare --project ${name} --output NEW_DIR`,
+    `cad ai show --project ${name}`,
+  ].join("\n");
+  return `<h3>Saved review · ${label(review.state)}</h3>
+ <p>Attempts · ${esc(review.attempts)}</p>${findings}
+ <h3>Provider readiness</h3>${providerTable}
+ <p>Detection alone cannot confirm access. Review the plan before preparing a private handoff in a new directory outside the checkout. Keep it local.</p>
+ ${details("Offline review commands", steps)}`;
+}
 async function work(p, ticket, which) {
   const eng = which === "engineering",
     area = eng ? "simulation" : "manufacturing";
@@ -936,10 +989,24 @@ async function work(p, ticket, which) {
       eng ? btn("validate", "Validate", "check", "primary") : "",
     ) +
     `<div id="validation"></div>${eng ? `<section class="panel pad"><h2>Saved measurements</h2>${warnings(p.findings)}${facts(p.metrics)}${details("Assumptions", p.assumptions)}</section>` : ""}
+ ${eng ? `<section class="panel pad"><div class="row"><h2>Independent design review</h2><div class="grow"></div>${btn("inspectReview", "Inspect review", "search")}</div>
+ <p>Read saved observations and check provider readiness. Cloud execution is disabled. Verify findings against the CAD measurements before changing the design.</p>
+ <div id="independentReview" role="status"></div></section>` : ""}
  <section class="panel pad" id="jobs">Loading workflows…</section>
  ${!eng ? `<section class="panel pad"><h2>Saved exports</h2>${downloads(p)}</section>` : ""}`;
   bindValidation(p);
   bindExports(p);
+  click("#inspectReview", async () => {
+    const panel = $("#independentReview");
+    panel.textContent = "Reading the local review…";
+    try {
+      const data = await api("ai-review", {}, p);
+      if (ticket === generation)
+        panel.innerHTML = independentReview(data, p.name);
+    } catch (error) {
+      if (ticket === generation) panel.innerHTML = note(error.message);
+    }
+  });
   const { keys } = await api("options", { area }, p);
   if (ticket !== generation) return;
   if (!keys.length) {

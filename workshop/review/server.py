@@ -101,11 +101,18 @@ def register(sub):
         help="also allow read-only queue status for this project",
     )
     p.add_argument(
+        "--allow-ai-review",
+        action="store_true",
+        help="also allow independent review status and counts for this project",
+    )
+    p.add_argument(
         "--config", action="store_true", help="print a client configuration and exit"
     )
 
 
-def config(name, preview=False, catalog=False, machine=False, jobs=False):
+def config(
+    name, preview=False, catalog=False, machine=False, jobs=False, ai_review=False
+):
     core.valid_name(name)
     return {
         "mcpServers": {
@@ -120,7 +127,8 @@ def config(name, preview=False, catalog=False, machine=False, jobs=False):
                 + (["--allow-preview"] if preview else [])
                 + (["--allow-catalog"] if catalog else [])
                 + (["--allow-machine"] if machine else [])
-                + (["--allow-jobs"] if jobs else []),
+                + (["--allow-jobs"] if jobs else [])
+                + (["--allow-ai-review"] if ai_review else []),
             }
         }
     }
@@ -132,7 +140,7 @@ def text_result(data, failed=False):
     return {"content": [content], "isError": failed}
 
 
-def tools_for(preview, catalog=False, machine=False, jobs=False):
+def tools_for(preview, catalog=False, machine=False, jobs=False, ai_review=False):
     schemas = {
         name: (description, {k: {"type": "string"} for k in keys}, keys)
         for name, (description, keys) in TOOLS.items()
@@ -143,6 +151,12 @@ def tools_for(preview, catalog=False, machine=False, jobs=False):
     if jobs:
         schemas["list_jobs"] = (
             "Read the latest 50 local job outcomes for the selected project.",
+            {},
+            [],
+        )
+    if ai_review:
+        schemas["ai_review_summary"] = (
+            "Read this project's independent review status and counts offline.",
             {},
             [],
         )
@@ -275,16 +289,51 @@ def _catalog_call(name, args):
 
 
 class Server:
-    def __init__(self, name, preview=False, catalog=False, machine=False, jobs=False):
+    def __init__(
+        self,
+        name,
+        preview=False,
+        catalog=False,
+        machine=False,
+        jobs=False,
+        ai_review=False,
+    ):
         core.valid_name(name)
         self.name = name
-        self.tools = tools_for(preview, catalog, machine, jobs)
+        self.tools = tools_for(preview, catalog, machine, jobs, ai_review)
+        self.ai_workspace = core.data_root() if ai_review else None
         self.ready = False
         self.initialized = False
+
+    def _ai_review(self):
+        """Do not pass model text or local diagnostics across the MCP boundary."""
+        try:
+            from .. import intelligence
+
+            if core.data_root() != self.ai_workspace:
+                return text_result({"state": "unavailable"}, True)
+            records.project(self.name)
+            data = intelligence.summary(self.name)
+            keys = ("attempts", "disagreements", "conflicts", "unknowns")
+            state = data["state"]
+            if (
+                core.data_root() == self.ai_workspace
+                and state in ("missing", "stale", "current", "unavailable")
+                and all(type(data[k]) is int and 0 <= data[k] < 2**31 for k in keys)
+                and (state == "current" or not any(data[k] for k in keys))
+            ):
+                return text_result({"state": state, **{k: data[k] for k in keys}})
+        except Exception:  # noqa: BLE001 - never echo a local path or provider error
+            pass
+        return text_result({"state": "unavailable"}, True)
 
     def call(self, name, args):
         if name not in self.tools:
             return text_result("Unknown tool", True)
+        if name == "ai_review_summary":
+            if args != {}:
+                return text_result({"state": "unavailable"}, True)
+            return self._ai_review()
         if name == "list_jobs":
             if args != {}:
                 return text_result("Job status accepts no arguments.", True)
@@ -422,7 +471,13 @@ class Server:
 
 
 def run(args):
-    flags = args.allow_preview, args.allow_catalog, args.allow_machine, args.allow_jobs
+    flags = (
+        args.allow_preview,
+        args.allow_catalog,
+        args.allow_machine,
+        args.allow_jobs,
+        args.allow_ai_review,
+    )
     if args.config:
         print(json.dumps(config(args.name, *flags), indent=2))
         return 0

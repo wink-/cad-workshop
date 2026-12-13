@@ -210,6 +210,15 @@ class Session:
             return p.compare(folder, q)
         rec = records.read(folder)
         require(q.get("digest") == rec.digest, "Refresh this project first.")
+        if op == "ai-review":
+            require(
+                q.keys() <= {"op", "name", "revision", "sha", "digest", "intent_sha"},
+                "Independent review accepts no provider or execution options.",
+            )
+            data = services.independent_review(folder.name, demo=self.demo)
+            self.guard_workspace()
+            p.guard(folder, q)
+            return data
         if op in ("intent-list", "intent-create", "intent-propose"):
             from .. import intent
 

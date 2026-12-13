@@ -10,6 +10,12 @@ Run `./cad workspace show` after installation. For a new personal folder, use `.
 
 This public source tree starts at **v0.14.5**. Use a fresh clone. Keep your projects, measured hardware, inventory and printer profiles in a [separate personal workspace](docs/workspaces.md). Existing installations with unrelated Git history need a separate checkout. Avoid publishing branches, archives or tags from an earlier repository.
 
+## Phase 19.1 · Independent design review
+
+Use `./cad ai providers` and `./cad ai plan --project NAME` to inspect local options. Run `./cad ai review --project NAME` for a local measurement comparison, then open **Engineering → Independent design review**. A second reader can check a private offline packet. Only the built-in synthetic drawing is eligible for the experimental Gemini adapter. Paid requests are disabled by default.
+
+[Independent review](docs/independent-review.md) · [Drawing benchmark](docs/drawing-benchmark.md) · [Gemini API CLI](docs/gemini.md) · [Review skill](.agents/skills/workshop-independent-review/SKILL.md)
+
 ## Phase 19 · Resource-aware job scheduling
 
 Queue existing projects with `./cad jobs add build NAME`. Inspect `./cad jobs plan`, then run one approved job with `./cad jobs run ID`. The foreground dispatcher schedules independent builds, checked simulation studies and verified stock Blender renders. Monitor work in **Fleet → Local job queue**. Windows users can substitute `.\cad.cmd` for `./cad`.

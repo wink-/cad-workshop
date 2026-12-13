@@ -5,6 +5,8 @@ description: Prepare the common CAD challenge pack, evaluate supplied trial JSON
 
 # CAD agent benchmarks
 
+For a [drawing trial](../../../docs/drawing-benchmark.md), give only the generated `drawings.zip` to each clean participant. Use `cad ai drawings run FILE`, `verify REPORT` and `compare BASELINE CANDIDATE` with the same command prefix. Keep original responses alongside any correction and preserve unknown costs. A control or mock is never a participant.
+
 Use [the benchmark guide](../../../docs/benchmarks.md) for independent, reproducible trials. Separate the evaluator from the participant. Keep project data, prompts and pricing local.
 
 1. As evaluator, run `cad benchmark reference` and check all six cases. Give each participant the same synthetic `cad benchmark pack` ZIP, tool access and budget. Keep solutions, prior results and evaluator files out of their context. Never submit work to a provider without permission.

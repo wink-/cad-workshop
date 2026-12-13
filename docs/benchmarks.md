@@ -1,5 +1,7 @@
 # CAD Workshop benchmarks
 
+For independent visual readings use the separate [dimensioned drawing benchmark](drawing-benchmark.md). It preserves first readings and corrections and scores missed conflicts and false positives separately. Its scores do not change the six engineering challenges.
+
 Use the same six synthetic problems to compare agents, model revisions, prompts or skills. The scorer runs locally in the installed Workshop engine. It accepts bounded JSON answers and reconstructs the models in temporary directories. It does not run submitted code, contact model providers, read personal project geometry or operate machines.
 
 ## Start in the app

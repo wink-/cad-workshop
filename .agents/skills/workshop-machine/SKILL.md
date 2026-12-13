@@ -5,6 +5,8 @@ description: Check local CAD Workshop hardware and live capacity, schedule indep
 
 # Plan work on this computer
 
+For [independent design review](../workshop-independent-review/SKILL.md) check `cad ai providers`, `cad ai usage` and `cad ai plan --project NAME`. Supply the local model tag and estimated memory for an inference plan. A detected command, positive budget or available memory cannot authorize a call.
+
 Read [the machine guide](../../../docs/capabilities.md) and AGENTS.md. Keep device identities, machine settings and benchmark evidence local. Trust no capability claim carried over from another checkout.
 
 1. Inspect `cad machine capabilities` and `cad machine limitations`. Use `cad machine inventory` for local discovery. If the store is stale, use `cad machine refresh` to check the core and refresh it. With read-only access report the stale state and use the current observations.

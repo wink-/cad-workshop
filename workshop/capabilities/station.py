@@ -56,6 +56,7 @@ def programs():
         energyplus=executable("energyplus", "CAD_ENERGYPLUS"),
         pychrono_python=executable("pychrono-python", "CAD_PYCHRONO"),
         ollama=executable("ollama"),
+        gemini_api=executable("gemini-api", "CAD_GEMINI_API"),
     )
     from ..simulation.airflow.foam import executable as foam
 

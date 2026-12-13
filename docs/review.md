@@ -112,6 +112,14 @@ Run `./cad mcp studio --config` or `.\cad.cmd mcp studio --config` on each machi
 
 The server uses newline-delimited JSON-RPC over stdio. It opens no ports. It cannot browse other projects, write files through tools, execute arbitrary code, sync, buy items or operate printers. It rejects linked inputs and stale record hashes. The revision tools read generated reports and geometry. The assembly and live commands are CLI-only. MCP excludes drawings unless the operator supplies `--allow-preview` when generating the configuration. Even numeric tool results can expose private measurements and labels to a model provider. Choose the agent and project deliberately. An agent's independent shell or file permissions remain separate from MCP.
 
+## Optional independent review summary
+
+Generate a client entry with `cad mcp NAME --allow-ai-review --config` and reconnect to add `ai_review_summary` alongside the ordinary project review tools. This option is independent of preview, machine, job and catalog access. Remove the flag, regenerate the entry and reconnect to revoke it.
+
+Call the tool with `{}`. The configured project and workspace determine the scope. The result contains only `state`, `attempts`, `disagreements`, `conflicts` and `unknowns`. Only a `current` review supplies counts. For `missing`, `stale` or `unavailable`, zero counts give no evidence of agreement. Inspect readings and evidence in the [local application](app.md#inspect-an-independent-design-review). Reopen the current CAD exports to validate measurements.
+
+The summary excludes project and reviewer identifiers, provider text, measurements, paths and budgets. The tool cannot start a review, contact a provider, approve changes or modify a budget.
+
 ## Optional job status
 
 Generate a client entry with `cad mcp NAME --allow-jobs --config` to enable `list_jobs` alongside the normal project review tools. Pass an empty object. It returns counts and up to 50 recent [local job](jobs.md) summaries for the configured project. It excludes file locations, input hashes, renderer details, resource estimates and other projects. This option is independent of machine, catalog and preview access. Regenerate without the flag and reconnect to revoke it. MCP cannot create, dispatch, retry or cancel jobs.

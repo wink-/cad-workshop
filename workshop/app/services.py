@@ -10,6 +10,50 @@ from ..parts.catalog import require
 from ..review import records
 
 
+def independent_review(project, *, demo):
+    """Project only the local display fields. Stale observations stay out of the UI."""
+    from .. import intelligence
+
+    try:
+        data = intelligence.dashboard(project, demo=demo)
+        review = data["review"]
+        state = review["state"]
+        if state not in ("missing", "stale", "current", "unavailable"):
+            raise ValueError("Unknown review state.")
+        result = {
+            "providers": [
+                {"id": p["id"], "mode": p["mode"], "detected": p["detected"] is True}
+                for p in data["providers"]
+            ],
+            "review": {
+                "state": state,
+                "attempts": review["attempts"],
+                "disagreements": [],
+                "reports": [],
+            },
+        }
+        if state == "current":
+            result["review"]["disagreements"] = review["disagreements"]
+            result["review"]["single_build"] = review.get("single_build") is True
+            result["review"]["targets"] = review.get("targets", {})
+            fields = ("field", "observed_mm", "finding", "evidence")
+            for report in review["reports"]:
+                result["review"]["reports"].append(
+                    {
+                        "provider": report["provider"],
+                        "observations": [
+                            {k: row[k] for k in fields}
+                            for row in report["observations"]
+                        ],
+                    }
+                )
+        return result
+    except (OSError, ValueError, TypeError, KeyError):
+        raise ValueError(
+            "Could not read the local review. Check the project."
+        ) from None
+
+
 def inventory(home, demo):
     refs = catalog.records.builtin()
     if demo:
