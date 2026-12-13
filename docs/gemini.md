@@ -88,8 +88,10 @@ limits and verify pricing before authorizing any live request.
 ## Authorize a single synthetic submission
 
 Only an authorized operator on an approved trial station should enable network
-access and supply a dedicated, restricted `GEMINI_API_KEY` through the live
-process environment. Keep the key out of commands, logs and files. Replace
+access and supply a dedicated, restricted key through [API keys](app.md#manage-api-keys)
+or the live process environment. A nonempty `GEMINI_API_KEY` overrides the
+saved key for trials. The app's access check only tests the saved key.
+Keep the key out of commands, logs and files. Replace
 `N` with the approved **absolute** ceiling in micro USD. Check that the plan's
 `case_sha256` matches the dry run's `request_sha256` before using it as
 `CASE_SHA256`. Choose a new, private output directory outside Git.

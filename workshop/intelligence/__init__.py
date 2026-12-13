@@ -42,6 +42,7 @@ def summary(project):
 
 def register(sub):
     from ..benchmark import qualification
+    from . import keys
 
     group = sub.add_parser(
         "ai", help="inspect independent review evidence and run opt-in trials"
@@ -49,6 +50,7 @@ def register(sub):
     actions = group.add_subparsers(dest="action", required=True)
     drawings.register(actions)
     qualification.register(actions)
+    keys.register(actions)
     for name, help_text in (
         ("providers", "inspect installed review tools offline"),
         ("plan", "preview routing for one revision or the public drawing"),

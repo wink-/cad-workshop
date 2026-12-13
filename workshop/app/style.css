@@ -321,6 +321,52 @@ header .sep {
     0 1px 2px #16293203;
   overflow: hidden;
 }
+#keyStore {
+  max-width: 980px;
+}
+.keyIntro,
+.keyRow {
+  padding: 20px clamp(16px, 3vw, 28px);
+}
+.keyIntro {
+  background: #f0f8f6;
+}
+.keyIntro svg {
+  color: var(--green);
+  margin-right: 6px;
+}
+.keyRow {
+  border-top: 1px solid var(--line);
+}
+.keyRow h2 {
+  font-size: 16px;
+}
+.keyRow p,
+.keyHint {
+  font-size: 13px;
+}
+.keyRow .grow {
+  min-width: 0;
+  flex-basis: 240px;
+}
+.keyHint,
+.keyResult:not(:empty) {
+  margin-top: 14px;
+}
+.keyResult:empty {
+  margin: 0;
+}
+.emptyKey {
+  color: var(--muted);
+  background: #eef2f3;
+}
+.keyResult.accepted {
+  color: var(--green);
+  font-weight: 600;
+}
+.removeKey {
+  color: #a93b2f;
+}
 .card {
   display: block;
   padding: 0;

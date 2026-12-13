@@ -277,6 +277,7 @@ class Ledger(Isolated):
         run("budget", "gemini", "--limit-micro-usd", self.price)
         with (
             patch.object(workflow, "os", SimpleNamespace(environ={})),
+            patch.object(workflow.keys.vault, "get", return_value=None),
             self.assertRaises(ValueError),
         ):
             run(*self.args, *self.send)
@@ -334,7 +335,9 @@ class Ledger(Isolated):
             workflow, "os", SimpleNamespace(environ={"GEMINI_API_KEY": "placeholder"})
         ):
             receipt = run(*self.args, *self.send)
-        self.cloud.assert_called_once_with(drawings.case(), dry_run=False)
+        self.cloud.assert_called_once_with(
+            drawings.case(), dry_run=False, api_key="placeholder"
+        )
         self.assertTrue(receipt["passed"])
         self.assertEqual(receipt["estimated_micro_usd"], 155)
         self.assertEqual(ledger.usage()["gemini"]["reserved_micro_usd"], self.price)

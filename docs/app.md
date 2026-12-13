@@ -46,8 +46,37 @@ With the machine skill enabled, type `machine recommend render` in the Workshop 
 | Skills | Enable or disable built-in guidance for this browser session. Inspect the actual guide text. Selection changes assistant context only. It grants no extra permissions. |
 | Benchmarks | Download the [challenge pack](benchmarks.md), score agent submissions, review drawings, replay evidence and compare trial results. Save JSON reports before stopping the server. Use [Vision comparison](#compare-vision-reports-offline) for separate drawing qualification results. |
 | Fleet | Use **Inspect hardware** for CPU, memory, GPU, driver and [verified renderer](hardware.md) details. Use **Check availability** to plan a job and **Refresh queue** to monitor [local jobs](jobs.md). Run a local acceptance check, save its portable JSON, and import reports from other installations. Compare version, Python, dependency lock, engine fingerprint and measured results. Recheck each computer after updates. |
+| API keys | In a personal session, [manage local credentials](#manage-api-keys) and check access to one provider at a time. |
 
 The [manufacturing](manufacturing.md), [engineering](simulation.md) and [catalog](catalog-project.md) guides describe the data required for a real project. Verify physical fit, material properties, stock, loading, machine setup and professional requirements independently.
+
+## Manage API keys
+
+Start `./cad app --open` or `.\cad.cmd app --open` on Windows. Open **System → API keys**, choose **Add key** beside the correct provider, paste the key into the masked field and choose **Save key**. The demo cannot access the credential store. Keep your session link private. Someone with access to the running session can replace, test or remove saved keys.
+
+**Saved** confirms local storage only. Choose **Test** to send the saved key in an HTTPS header to the displayed provider. Each test makes one read-only request. No projects, prompts or images are sent. The app discards the provider response after checking its shape and shows the result until you leave or refresh the page. A successful check does not establish available credit, generation permissions or access to any particular model. Permission restrictions and network errors can prevent verification even with a valid key.
+
+| Provider | CLI name | Access check |
+|---|---|---|
+| OpenAI | `openai` | [List models](https://developers.openai.com/api/reference/resources/models/methods/list/) |
+| Google Gemini | `gemini` | [List models](https://aistudio.google.com/api-reference/models/list-models) |
+| OpenRouter | `openrouter` | [Get current API key information](https://openrouter.ai/docs/api/api-reference/api-keys/get-current-api-key) |
+| Anthropic | `anthropic` | [List models](https://platform.claude.com/docs/en/api/models/list) |
+
+One key per provider is shared across CAD Workshop workspaces and checkouts under the same OS login. Windows uses Credential Manager, macOS uses Keychain and Linux needs an unlocked Secret Service session with `/usr/bin/secret-tool` (Debian or Ubuntu package `libsecret-tools`). If secure storage is unavailable the operation stops. CAD Workshop never writes these keys to project files, browser storage, benchmark reports or Git. Use a trusted computer and browser. Other programs running under your account may have access to your credential store.
+
+Use **Replace** to overwrite the saved value or **Remove** to delete the local copy. Revoke compromised credentials separately with the provider. The app never displays the stored value. Decline browser password-saving prompts if offered.
+
+The equivalent terminal commands use a hidden interactive prompt for `set`. Substitute any CLI name from the table. Never pass the key on the command line or in chat.
+
+```text
+cad ai keys list
+cad ai keys set gemini
+cad ai keys test gemini
+cad ai keys remove gemini
+```
+
+The test command returns a nonzero exit status when access could not be verified. Saving a key grants no permission to run models. Only [authorized synthetic Gemini trials](gemini.md) currently consume a stored key for generation. A nonempty `GEMINI_API_KEY` in the trial process takes precedence. **Test** always checks the saved value. Codex CLI sign-in, the local assistant, agent tools and cloud budgets are unchanged.
 
 ## Compare vision reports offline
 

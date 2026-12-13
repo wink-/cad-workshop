@@ -71,6 +71,82 @@ def check_vision_panel(page):
     expect(page.locator("#runSelect")).to_have_count(0)
 
 
+def check_key_panel(page):
+    """Use synthetic browser fixtures only. The server remains in demo mode."""
+    from playwright.sync_api import expect
+
+    page.click('[data-tab="keys"]')
+    expect(page.locator("#keyStore")).to_contain_text("disabled in the demo")
+    expect(page.locator("#newKey")).to_have_count(0)
+    secret = "disposable-synthetic-example"
+    calls = []
+
+    def fixture(route):
+        q = route.request.post_data_json
+        if q["op"] == "dashboard":
+            data = route.fetch().json()
+            route.fulfill(json={**data, "demo": False})
+            return
+        if q["op"] != "api-keys":
+            route.continue_()
+            return
+        action = q["action"]
+        calls.append(action)
+        if action == "list":
+            route.fulfill(
+                json={
+                    "store": "Test credential store",
+                    "providers": [
+                        dict(
+                            provider="openai",
+                            name="OpenAI",
+                            host="api.openai.com",
+                            saved=False,
+                        )
+                    ],
+                }
+            )
+        else:
+            assert q["provider"] == "openai"
+            if action == "set":
+                assert q["key"] == secret
+            else:
+                assert "key" not in q
+            route.fulfill(
+                json=dict(
+                    saved=action == "set",
+                    passed=True,
+                    message="Synthetic check complete",
+                )
+            )
+
+    page.route("**/api", fixture)
+    page.click("#reload")
+    page.click("#set-openai")
+    field = page.locator("#newKey")
+    expect(field).to_have_attribute("type", "password")
+    field.fill(secret)
+    page.keyboard.press("Escape")
+    expect(field).to_have_value("")
+    page.click("#set-openai")
+    field.fill(secret)
+    page.click("#saveKey")
+    expect(field).to_have_value("")
+    page.click("#test-openai")
+    expect(page.locator(".keyResult")).to_have_text("Synthetic check complete")
+    page.click("#set-openai")
+    expect(field).to_have_value("")
+    field.fill(secret)
+    page.click("#saveKey")
+    expect(page.locator(".keyResult")).to_contain_text("Saved locally")
+    page.click("#remove-openai")
+    expect(page.locator(".keyResult")).to_have_text("Local copy removed.")
+    assert calls == ["list", "set", "test", "set", "remove"]
+    assert secret not in page.content()
+    assert secret not in page.evaluate("JSON.stringify([localStorage,sessionStorage])")
+    page.unroute("**/api", fixture)
+
+
 def exercise(page, url):
     from playwright.sync_api import expect
 
@@ -254,6 +330,8 @@ def exercise(page, url):
     page.fill("#projectName", "test-part")
     click("dialog .primary")
     contains("h1", "Test part")
+    page.set_viewport_size({"width": 1260, "height": 900})
+    check_key_panel(page)
     assert not errors, errors
 
 

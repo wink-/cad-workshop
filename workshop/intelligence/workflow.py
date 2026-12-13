@@ -5,7 +5,7 @@ from time import monotonic
 
 from ..benchmark import drawings, write
 from ..parts.catalog import require
-from . import ledger, ollama, projects, protocol, routing
+from . import keys, ledger, ollama, projects, protocol, routing
 
 
 def _plan(args, drawing):
@@ -56,10 +56,8 @@ def _review(args):
             plan = _plan(args, drawing)
             require(not plan["blocked"], " ".join(plan["reasons"][provider]))
             if provider == "gemini":
-                require(
-                    drawing and os.environ.get("GEMINI_API_KEY"),
-                    "Set the local Gemini API key for an authorized synthetic trial.",
-                )
+                require(drawing, "Gemini requires an authorized synthetic trial.")
+                api_key = keys.gemini_key(os.environ)
                 model, cost = plan["gemini_model"], plan["reserve_micro_usd"]
             else:
                 model = args.model
@@ -71,7 +69,7 @@ def _review(args):
         if provider == "gemini":
             from . import gemini
 
-            result = gemini.invoke(case, dry_run=False)
+            result = gemini.invoke(case, dry_run=False, api_key=api_key)
             estimate = gemini.expected_cost_micro_usd(
                 result["input_tokens"], result["output_tokens"]
             )
@@ -124,6 +122,8 @@ def _review(args):
 
 def run(args):
     action = args.action
+    if action == "keys":
+        return keys.run(args)
     if action == "providers":
         return {
             "providers": routing.providers(),

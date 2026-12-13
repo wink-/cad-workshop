@@ -6,7 +6,7 @@ from time import perf_counter
 
 from ..benchmark import drawings, qualification, suite
 from ..parts.catalog import require
-from . import codex_trial, gemini, ledger, protocol
+from . import codex_trial, gemini, keys, ledger, protocol
 
 
 def trial(folder, variant, provider, confirmation):
@@ -16,14 +16,15 @@ def trial(folder, variant, provider, confirmation):
     cloud = provider == "gemini"
     if cloud:
         require(
-            gemini.info()["pinned"] and os.environ.get("GEMINI_API_KEY"),
-            "Verify the Gemini client and authorized key first.",
+            gemini.info()["pinned"],
+            "Verify the Gemini client first.",
         )
         require(
             ledger.usage()["gemini"]["remaining_micro_usd"]
             >= gemini.MAX_COST_MICRO_USD,
             "Insufficient Gemini allowance.",
         )
+        api_key = keys.gemini_key(os.environ)
     model = gemini.MODEL if cloud else codex_trial.MODEL
     entry = qualification.attempt(
         variant,
@@ -53,7 +54,9 @@ def trial(folder, variant, provider, confirmation):
         start = perf_counter()
         try:
             if cloud:
-                result = gemini.invoke(case, dry_run=False, variant=variant)
+                result = gemini.invoke(
+                    case, dry_run=False, variant=variant, api_key=api_key
+                )
                 seconds = perf_counter() - start
                 raw = suite.canonical(result["response"]).decode()
                 measurements = {

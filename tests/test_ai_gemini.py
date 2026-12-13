@@ -223,6 +223,14 @@ class GeminiTests(unittest.TestCase):
         self.assertNotIn("--dry-run", self.run_cli.call_args.args[0])
         self.assertFalse(Path(self.run_cli.call_args.kwargs["cwd"]).exists())
 
+    def test_saved_key_passed_only_to_live_child(self):
+        self.run_cli.side_effect = self.fake
+        del self.env["GEMINI_API_KEY"]
+        gemini.invoke(self.case, dry_run=False, api_key="placeholder-key")
+        self.assertNotIn("GEMINI_API_KEY", self.env)
+        self.assertNotIn("placeholder-key", str(self.run_cli.call_args.args))
+        self.assertNotIn(b"placeholder-key", self.run_cli.call_args.kwargs["input"])
+
     def test_estimated_list_price_is_rounded_up_once(self):
         estimate = gemini.expected_cost_micro_usd
         self.assertEqual(estimate(900, 861), 2423)

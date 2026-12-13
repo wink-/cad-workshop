@@ -37,6 +37,7 @@ const names = {
   skills: "Skills",
   fleet: "Fleet",
   benchmarks: "Benchmarks",
+  keys: "API keys",
 };
 const paths = {
   home: "M3 4h7v7H3zM14 4h7v7h-7zM3 15h7v6H3zM14 15h7v6h-7z",
@@ -50,6 +51,7 @@ const paths = {
     "M9 3v18M3 7h4m4 0h10M3 17h10m4 0h4M15 3v11m0 6v1M7 5h4v4H7zM13 15h4v4h-4z",
   fleet: "M2 4h20v13H2zM8 21h8m-4-4v4",
   benchmarks: "M3 3v18h18M7 16v-5m6 5V5m6 11V8",
+  keys: "M10 13a6 6 0 1 1 3 3l-3 3H7v3H2v-5l8-8M16 7h.01",
   plus: "M5 12h14M12 5v14",
   arrow: "M4 12h16m-6-6 6 6-6 6",
   search: "M17 10.5A6.5 6.5 0 1 1 4 10.5a6.5 6.5 0 1 1 13 0ZM15 15l6 6",
@@ -290,6 +292,7 @@ async function go(dest, name) {
     if (tab === "home") return home();
     if (tab === "skills") return skills();
     if (tab === "fleet") return fleet();
+    if (tab === "keys") return await apiKeys(ticket);
     if (tab === "benchmarks") return await benchmarks(ticket);
     if (tab === "materials") return await materials(p, ticket);
     if (!p?.digest) {
@@ -318,6 +321,106 @@ async function go(dest, name) {
   } catch (e) {
     if (generation === ticket) toast(e.message);
   }
+}
+async function apiKeys(ticket) {
+  screen.innerHTML =
+    title(
+      "API keys",
+      "Manage provider access for your user account on this computer.",
+    ) + '<div id="keyStore" role="status"></div>';
+  const store = $("#keyStore");
+  if (db.demo) {
+    store.innerHTML = note(
+      "API keys are disabled in the demo. Start cad app --open in your personal workspace to manage keys.",
+    );
+    return;
+  }
+  store.textContent = "Checking the system credential store…";
+  let data;
+  try {
+    data = await api("api-keys", { action: "list" });
+  } catch (e) {
+    store.innerHTML = note(e.message);
+    return;
+  }
+  if (ticket !== generation) return;
+  store.removeAttribute("role");
+  store.innerHTML = `<section class="panel keyList">
+    <div class="keyIntro"><h2>${icon("keys")} ${esc(data.store)}</h2>
+    <p>Saving stays local. Test sends the saved key to the provider shown below for a read-only access check. No prompts, drawings or model calls are involved.</p></div>
+    ${data.providers.map((p) => `<section class="keyRow" aria-label="${esc(p.name)}"></section>`).join("")}
+    </section>
+    <p class="keyHint">A successful test confirms access to the check endpoint. Model permissions, available credit and spending limits are separate. Removing a local key leaves it active at the provider.</p>
+    ${data.gemini_override ? note("Gemini trials use GEMINI_API_KEY from the environment. Test always checks the saved key.") : ""}`;
+
+  function draw(row, item, message = "") {
+    const { name, provider, saved } = item;
+    row.innerHTML = `<div class="row"><div class="grow">
+      <div class="row"><h2>${esc(name)}</h2><span class="tag ${saved ? "good" : "emptyKey"}">${saved ? "Saved" : "Not saved"}</span></div>
+      <p>${esc(item.host)}</p></div>
+      <div class="actions">
+      ${saved ? btn("test-" + provider, "Test", "check", "primary") : ""}
+      ${btn("set-" + provider, saved ? "Replace" : "Add key", saved ? "" : "plus")}
+      ${saved ? btn("remove-" + provider, "Remove", "", "removeKey") : ""}
+      </div></div><p class="keyResult" role="status">${esc(message)}</p>`;
+    const status = row.querySelector(".keyResult");
+    async function change(action, params = {}) {
+      const result = await api("api-keys", { action, provider, ...params });
+      if (ticket !== generation) return;
+      item.saved = result.saved;
+      draw(row, item, result.saved ? "Saved locally. Choose Test to check access." : "Local copy removed.");
+    }
+    click("#set-" + provider, () => {
+      dialog.innerHTML = `<div class="row"><h2>${saved ? "Replace" : "Add"} ${esc(name)} key</h2>
+        <div class="grow"></div>${tiny("cancel", "Cancel", "close")}</div>
+        <p>${saved ? "Saving replaces the existing local key." : "The key stays in " + esc(data.store) + "."} It won't be displayed again.</p>
+        <label>API key<input type="password" autocomplete="off" id="newKey" autocapitalize="none" spellcheck="false" required></label>
+        <p id="dialogError" role="alert"></p>
+        ${btn("saveKey", saved ? "Replace key" : "Save key", "", "primary")}`;
+      const input = $("#newKey");
+      dialog.addEventListener("close", () => { input.value = ""; }, { once: true });
+      click("#cancel", () => dialog.close());
+      click("#saveKey", async () => {
+        if (!input.reportValidity()) return;
+        const pending = change("set", { key: input.value });
+        input.value = "";
+        input.disabled = $("#cancel").disabled = true;
+        dialog.oncancel = (e) => e.preventDefault();
+        try {
+          await pending;
+          dialog.close();
+        } finally {
+          dialog.oncancel = null;
+          input.disabled = $("#cancel").disabled = false;
+        }
+      });
+      input.onkeydown = (e) => {
+        if (e.key === "Enter") $("#saveKey").click();
+      };
+      dialog.showModal();
+      input.focus();
+    });
+    click("#remove-" + provider, async () => {
+      if (confirm(`Remove the saved ${name} key from this computer? This leaves it active at the provider.`))
+        await change("remove");
+    });
+    click("#test-" + provider, async () => {
+      const buttons = row.querySelectorAll("button");
+      buttons.forEach((b) => (b.disabled = true));
+      status.className = "keyResult";
+      status.textContent = `Checking ${name}…`;
+      try {
+        const result = await api("api-keys", { action: "test", provider });
+        status.classList.add(result.passed ? "accepted" : "notice");
+        status.textContent = result.message;
+      } catch (e) {
+        status.textContent = e.message;
+      } finally {
+        buttons.forEach((b) => (b.disabled = false));
+      }
+    });
+  }
+  all(".keyRow").forEach((row, i) => draw(row, data.providers[i]));
 }
 function home() {
   screen.innerHTML =

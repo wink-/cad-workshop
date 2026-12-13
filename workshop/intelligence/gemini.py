@@ -141,7 +141,7 @@ def _body(fixture):
     }
 
 
-def _run(binary, body, dry_run):
+def _run(binary, body, dry_run, api_key=None):
     with tempfile.TemporaryDirectory(prefix="cw-gemini-") as folder:
         env = dict.fromkeys(
             (
@@ -159,7 +159,9 @@ def _run(binary, body, dry_run):
         if os.name == "nt":
             env["SystemRoot"] = os.environ["SystemRoot"]
         if not dry_run:
-            key = os.environ.get("GEMINI_API_KEY", "")
+            key = (
+                api_key if api_key is not None else os.environ.get("GEMINI_API_KEY", "")
+            )
             if (
                 not key
                 or not key.isascii()
@@ -278,7 +280,7 @@ def _answer(fixture, data):
     return {"response": response, "input_tokens": inputs, "output_tokens": outputs}
 
 
-def invoke(case_dict, *, dry_run, variant="plate-a"):
+def invoke(case_dict, *, dry_run, variant="plate-a", api_key=None):
     """Call only after the caller's isolation, consent and budget checks."""
     fixture = drawings.case(variant)
     if type(dry_run) is not bool or case_dict != fixture:
@@ -288,7 +290,7 @@ def invoke(case_dict, *, dry_run, variant="plate-a"):
         raise ValueError("Verified gemini-api v0.7.0 executable required.")
     body = _body(fixture)
     try:
-        data = _run(binary, body, dry_run)
+        data = _run(binary, body, dry_run, api_key)
         return _preview(fixture, body, data) if dry_run else _answer(fixture, data)
     except (
         AttributeError,

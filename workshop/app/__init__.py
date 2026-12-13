@@ -110,6 +110,19 @@ class Session:
 
         op = q["op"]
         self.guard_workspace()
+        if op == "api-keys":
+            from ..intelligence import keys
+
+            require(not self.demo, "Open a personal session to manage API keys.")
+            action = q.get("action")
+            require(action in ("list", "set", "test", "remove"), "Choose a key action.")
+            fields = {"op", "action"}
+            if action != "list":
+                fields.add("provider")
+            if action == "set":
+                fields.add("key")
+            require(q.keys() == fields, "Unexpected API key options.")
+            return keys.manage(action, provider=q.get("provider"), key=q.get("key"))
         if op == "vision-comparison":
             from ..benchmark import qualification, results
 

@@ -48,7 +48,7 @@ A report includes the measurement comparison alongside the latest response per p
 | Ollama | Numeric packet or synthetic PNG | Explicit local model and memory estimate, current machine store, confirmed local-only service |
 | Gemini API CLI | Built-in public PNG only | Pinned executable, allowance, explicit case digest and restricted key. Experimental |
 
-`ai providers` inspects local tools without running them. `ai plan --project NAME` or `ai plan --drawing` consults the [machine planner](capabilities.md) and the private ledger. With a supplied model and estimates it prefers eligible local inference. Otherwise it recommends measurements for revisions, or a budgeted synthetic Gemini trial when available and manual exchange when unavailable. Specify `--provider` to check a particular route. Credentials and service availability are checked only during an authorized attempt. A plan, an MCP connection or a failed job cannot dispatch a request. There is no automatic retry or provider substitution.
+`ai providers` inspects local tools without running them. `ai plan --project NAME` or `ai plan --drawing` consults the [machine planner](capabilities.md) and the private ledger. With a supplied model and estimates it prefers eligible local inference. Otherwise it recommends measurements for revisions, or a budgeted synthetic Gemini trial when available and manual exchange when unavailable. Specify `--provider` to check a particular route. Provider discovery and planning skip credentials. Use [API keys](app.md#manage-api-keys) for a separate, explicit access check. A plan, an MCP connection or a failed job cannot dispatch a request. There is no automatic retry or provider substitution.
 
 ### Local inference
 

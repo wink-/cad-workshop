@@ -248,7 +248,10 @@ class Isolated(TestCase):
             with self.assertRaises(FileExistsError):
                 live.trial(self.folder, "plate-b", "gemini", self.key)
             call.assert_called_once_with(
-                drawings.case("plate-b"), dry_run=False, variant="plate-b"
+                drawings.case("plate-b"),
+                dry_run=False,
+                variant="plate-b",
+                api_key="fixture",
             )
             self.assertEqual(
                 ledger.usage()["gemini"]["reserved_micro_usd"],
