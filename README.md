@@ -10,6 +10,14 @@ Run `./cad workspace show` after installation. For a new personal folder, use `.
 
 This public source tree starts at **v0.14.5**. Use a fresh clone. Keep your projects, measured hardware, inventory and printer profiles in a [separate personal workspace](docs/workspaces.md). Existing installations with unrelated Git history need a separate checkout. Avoid publishing branches, archives or tags from an earlier repository.
 
+## Phase 18 · Engineering lab
+
+Use `./cad lab studio NAME` to render a checked local design in stock Blender. On an isolated Linux x86-64 station, use `./cad lab fetch --output out/baku` and `./cad lab bench --kit out/baku --output out/cpu` to compare Blender with Baku 0.6.0. The four synthetic scenes cover a printed enclosure, a workbench, a shed frame and a garage. Review the saved images, geometry, time and memory in out/cpu/review/index.html. Pending adoption returns exit code 2.
+
+Use `./cad lab scan --online` for opt-in release monitoring. Discovery never changes installed tools. The lab keeps candidate testing separate from personal project renders.
+
+[Lab guide](docs/lab.md) · [Amp Orb prompt and GPU trial](docs/orb.md) · [Lab skill](.agents/skills/workshop-lab/SKILL.md)
+
 ## Phase 17 · Design requirements and tool trials
 
 Open **Mounting plate** in `./cad app --demo --open`. **Record requirements** sets the dimensions a revision must meet. **Find correction** rebuilds a proposal using only the parameters you choose. Inspect it before saving. Run `./cad benchmark feedback FILE` to check a trial against the public briefs.
@@ -76,7 +84,7 @@ Run `./cad example capture` or `.\cad.cmd example capture` to rebuild five synth
 
 ## Try the whole workshop
 
-With version 0.17.0 installed, run `./cad example workshop` on Linux or macOS or `.\cad.cmd example workshop` on Windows. Open the printed `index.html` locally. The example builds and validates five designs in a temporary folder and saves a portable index with drawings, interactive models and exports. It leaves your own projects alone.
+With version 0.18.0 installed, run `./cad example workshop` on Linux or macOS or `.\cad.cmd example workshop` on Windows. Open the printed `index.html` locally. The example builds and validates five designs in a temporary folder and saves a portable index with drawings, interactive models and exports. It leaves your own projects alone.
 
 | Task | Where to start |
 | --- | --- |
@@ -110,7 +118,7 @@ In the installed checkout, run `./cad fleet check` or `.\cad.cmd fleet check`. U
 Clone the public release into a new directory. You can also download **Code → Download ZIP**, extract the archive and open a terminal inside it.
 
 ```text
-git clone --branch v0.17.0 https://github.com/wink-/cad-workshop.git
+git clone --branch v0.18.0 https://github.com/wink-/cad-workshop.git
 cd cad-workshop
 ```
 

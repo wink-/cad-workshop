@@ -1,6 +1,6 @@
 # Deployment guide
 
-Use [fleet setup and recovery](fleet.md) for v0.17.0 release management, checks, profiles and project transfers. This page describes the underlying installers.
+Use [fleet setup and recovery](fleet.md) for v0.18.0 release management, checks, profiles and project transfers. This page describes the underlying installers.
 
 ## Public release
 

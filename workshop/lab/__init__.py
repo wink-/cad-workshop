@@ -1,0 +1,153 @@
+"""Optional rendering trials. No package manager, editor or project changes."""
+
+import json
+import subprocess
+from pathlib import Path
+
+from .. import intent
+from ..benchmark import write
+from ..parts.catalog import require
+from . import release, watch
+
+
+def register(sub):
+    lab = sub.add_parser(
+        "lab", help="discover releases and benchmark isolated renderers"
+    )
+    actions = lab.add_subparsers(dest="action", required=True)
+    for name, info in [
+        ("studio", "render a checked local project in stock Blender"),
+        ("scan", "discover public repositories and watch releases"),
+        ("fetch", "download and verify the pinned Baku archive without running it"),
+        ("bench", "benchmark stock Blender and Baku on synthetic scenes"),
+        ("report", "recheck the trial evidence and make a report"),
+        ("compare", "compare two campaigns for regressions"),
+    ]:
+        p = actions.add_parser(name, help=info)
+        if name == "studio":
+            p.add_argument("name")
+            p.add_argument("--blender-dir", type=Path)
+            choice = p.add_mutually_exclusive_group()
+            choice.add_argument("--framing", action="store_true")
+            choice.add_argument("--assembly", action="store_true")
+        if name == "scan":
+            source = p.add_mutually_exclusive_group(required=True)
+            source.add_argument("--online", action="store_true")
+            source.add_argument("--snapshot", type=Path)
+            p.add_argument("--watch", action="append", default=[], metavar="OWNER/REPO")
+            p.add_argument("--topic", default="blender-mcp")
+            p.add_argument("--previous", type=Path)
+        if name == "bench":
+            p.add_argument("--kit", type=Path, required=True)
+            p.add_argument(
+                "--frozen", type=Path, help="Workshop 18 reference scenes only"
+            )
+            p.add_argument("--device", choices=["CPU", "CUDA", "OPTIX"], default="CPU")
+            p.add_argument("--repeats", type=int, choices=range(2, 9), default=3)
+            p.add_argument("--blender-dir", type=Path)
+        if name == "report":
+            p.add_argument("folder", type=Path)
+            p.add_argument("--review", type=Path)
+        if name == "compare":
+            p.add_argument("before", type=Path)
+            p.add_argument("after", type=Path)
+        p.add_argument("--output", type=Path, required=name in ("bench", "fetch"))
+        p.add_argument("--json", action="store_true")
+
+
+def run(args):
+    try:
+        return dispatch(args)
+    except subprocess.TimeoutExpired as exc:
+        raise ValueError("Lab operation timed out.") from exc
+    except (KeyError, TypeError, AttributeError, IndexError, OverflowError) as exc:
+        raise ValueError(
+            "Malformed lab data. Check the inputs and trial files."
+        ) from exc
+
+
+def dispatch(args):
+    status = 0
+    if args.action == "studio":
+        from .studio import render
+
+        data = render(args)
+    elif args.action == "fetch":
+        release.fetch(args.output)
+        data = {"directory": str(args.output), "verified": release.DIGEST}
+    elif args.action == "scan":
+        current = (
+            watch.scan(args.watch, args.topic)
+            if args.online
+            else intent.read(args.snapshot)
+        )
+        prior = intent.read(args.previous) if args.previous else None
+        items = watch.diff(current, prior)
+        known = {d["repository"] for d in prior["discoveries"]} if prior else set()
+        new = [
+            d["repository"]
+            for d in current["discoveries"]
+            if d["repository"] not in known
+        ]
+        data = {
+            "watch": items,
+            "new_repositories": new,
+            "discoveries": current["discoveries"],
+            "errors": current["errors"],
+        }
+        status = (
+            1
+            if data["errors"]
+            else 2
+            if (any(v["review"] for v in items) or (prior and new))
+            else 0
+        )
+        dest = write(
+            {"scan.json": current, "changes.json": data}, "lab-scan", args.output
+        )
+        data["directory"] = str(dest)
+    else:
+        from . import campaign, report, score
+
+        if args.action == "compare":
+            data = report.changes(score.assess(args.before), score.assess(args.after))
+            dest = write({"comparison.json": data}, "lab-comparison", args.output)
+            status = int(bool(data["regressions"]))
+        else:
+            if args.action == "bench":
+                require(not args.output.exists(), "Choose a new output folder.")
+                campaign.run(
+                    args.kit,
+                    args.output,
+                    args.device,
+                    args.repeats,
+                    args.blender_dir,
+                    args.frozen,
+                )
+                root = args.output
+                dest = root / "review"
+                review = None
+            else:
+                root = args.folder
+                dest = args.output
+                review = intent.read(args.review) if args.review else None
+            result = score.assess(root, review)
+            dest = write(report.files(root, result), "lab-review", dest)
+            status = {"blocked": 1, "pending": 2, "ready_for_review": 0}[
+                result["status"]
+            ]
+            data = {
+                k: result[k]
+                for k in (
+                    "status",
+                    "recommendation",
+                    "passed_pairs",
+                    "requested_pairs",
+                    "summary",
+                    "blocked",
+                    "pending",
+                )
+            }
+        data["directory"] = str(dest)
+    print(json.dumps(data, indent=2, allow_nan=False))
+    return status

@@ -154,7 +154,7 @@ Use cad vet check with two or more independently collected files. Never edit a f
     return files
 
 
-def policy(card):
+def policy(card, *, tracks=TRACKS):
     track = card.get("track")
     allowed = {
         "schema",
@@ -179,7 +179,7 @@ def policy(card):
         set(card) == allowed
         and type(card["schema"]) is int
         and card["schema"] == 1
-        and track in TRACKS,
+        and track in tracks,
         "Invalid tool review card.",
     )
     require(

@@ -2,6 +2,8 @@
 
 Use `cad vet` to compare a specific build of a CAD application, converter, model, skill or MCP integration with the current workflow. Keep the working installation pinned while testing. On Windows use `.\cad.cmd` for `./cad`.
 
+For isolated renderer comparisons, use the [engineering lab](lab.md). It uses the same operator review criteria and adds paired images, CAD mesh checks, timing and memory. A renderer trial has its own `cad lab report` command and candidate card.
+
 ## Define a small trial
 
 Write down what would justify a change, such as keeping every dimension while reducing drawing cleanup. Identify the incumbent, target operating systems, source release and expected permissions. Keep an evaluator copy of the issued kit and all results outside source control. Use a new output directory each time.

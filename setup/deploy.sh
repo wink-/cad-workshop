@@ -8,7 +8,7 @@ if [ "$#" -gt 1 ] || [ -z "$target" ]; then
     exit 1
 fi
 if [ ! -e "$target" ]; then
-    git clone --branch v0.17.0 -- https://github.com/wink-/cad-workshop.git "$target"
+    git clone --branch v0.18.0 -- https://github.com/wink-/cad-workshop.git "$target"
     cd -P -- "$target"
     bash setup/install.sh
 else

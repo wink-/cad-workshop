@@ -22,6 +22,10 @@ For an evaluation use the [benchmark skill](.agents/skills/workshop-benchmarks/S
 - Use the [intent skill](.agents/skills/workshop-intent/SKILL.md) for measured requirements and corrections. Check for intent.json, preserve the approved brief, use only authorized parameters and recheck the saved design. Never relax a target to pass a check.
 - Use the [tool review skill](.agents/skills/workshop-tool-review/SKILL.md) for a proposed tool, model, skill, MCP integration or upgrade. Use only synthetic trials, retain failures and require independent review before changing defaults. A checksum or passing trial alone does not establish trust.
 
+## Engineering lab
+
+Use the [lab skill](.agents/skills/workshop-lab/SKILL.md) for release monitoring, isolated renderer comparisons and GPU trials. Keep unreviewed tools away from personal files. Run Baku only through the pinned synthetic lab. Use stock Blender for project renders. Preserve unsuccessful trials, verify actual device usage and keep technical measurements separate from adoption decisions.
+
 ## Design workflow
 
 1. Identify measured dimensions, fixed constraints and intended deliverables. Record assumptions explicitly. Ask about missing information that materially changes fit, safe use or cost. Keep moving on independent work.

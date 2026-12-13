@@ -1,0 +1,39 @@
+* { box-sizing: border-box }
+body { margin:0; background:#f6f5ef; color:#163839; font:16px/1.56 system-ui,sans-serif }
+main { max-width:1030px; margin:auto; padding:0 3% }
+header,footer,.meta { font:700 13px/1.4 monospace; letter-spacing:.04em }
+header { display:flex; justify-content:space-between; border-bottom:2px solid; padding:24px 0 14px }
+h1,h2 { line-height:1.1; letter-spacing:-.035em; margin-bottom:12px }
+h1 { font-size:clamp(42px,6vw,70px); margin-top:32px }
+h2 { font-size:clamp(23px,3vw,31px); margin-top:26px }
+p { color:#45605d; max-width:85ch }
+.summary,.grid { display:grid; grid-template-columns:repeat(3,1fr); gap:1px }
+.summary { background:#5b7371; border-radius:12px; overflow:hidden; margin:22px 0 }
+.summary div { background:#103e40; color:white; padding:20px }
+strong { display:block; font-size:clamp(19px,3.3vw,34px); color:#cef5ce }
+.scroll { overflow:auto; border:1px solid #d9e1db; border-radius:9px; background:white }
+table { width:100%; border-collapse:collapse; text-align:right; font-variant-numeric:tabular-nums }
+th,td { padding:9px 14px; border-bottom:1px solid #e7e8e4; white-space:nowrap }
+thead th { color:#4c6767; font-size:14px; background:#ecf0eb }
+tr:last-child>* { border:0 }
+th:first-child { text-align:left }
+.more { color:#9b450d }
+.less { color:#00624e }
+section { border-top:1px solid #acc2bb; padding:26px 0; margin-top:25px; break-inside:avoid }
+section h2 {margin:10px 0 18px}
+.grid { grid-template-columns:1fr 1fr; gap:12px }
+figure { margin:0; border-radius:9px; background:white; overflow:hidden }
+img { width:100%; display:block }
+figcaption,summary { padding:10px 14px; font-weight:600; font-size:14px }
+summary { cursor:pointer; background:#e0eae2; border-radius:8px }
+details { margin:6px 0 14px }
+details .grid { margin-top:10px }
+footer { padding:20px 0; margin-top:34px; border-top:2px solid }
+@media(max-width:640px) {
+header,.meta,footer { font-size:11px }
+.summary div { font-size:12px; padding:12px 8px }
+body { font-size:15px }
+th,td,thead th { padding:9px 4px; font-size:12px }
+th { white-space:normal }
+.grid { grid-template-columns:1fr }
+}

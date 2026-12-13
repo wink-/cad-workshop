@@ -148,15 +148,14 @@ def inspection(folder, assembled):
     return {**report, "viewer": str(dest / "model.html")}
 
 
-def publish_live(folder, assembled, framing):
-    rec = records.read(folder)
+def live_data(rec, assembled, framing, *, brep=True):
     items, report = bodies(rec, assembled, framing)
     data = {
         "schema": 1,
         "units": "mm",
         "revision": rec.directory.name,
         "report": report,
-        "objects": [mesh(i, brep=True) for i in items],
+        "objects": [mesh(i, brep=brep) for i in items],
     }
     if rec.kind == "architecture":
         components = {r["id"]: r for r in rec.table("elements.csv")}
@@ -164,6 +163,11 @@ def publish_live(folder, assembled, framing):
         for obj in data["objects"]:
             row = components[obj["id"]]
             obj.update(level=row["level"], material=row["material"])
+    return data
+
+
+def publish_live(folder, assembled, framing):
+    data = live_data(records.read(folder), assembled, framing)
     out = folder / "out"
     target = out / "live.json"
     if target.exists():
@@ -179,4 +183,4 @@ def publish_live(folder, assembled, framing):
         source = Path(tmp) / "snapshot.json"
         source.write_text(json.dumps(data, separators=(",", ":")), encoding="utf8")
         source.replace(target)
-    return {**report, "snapshot": str(target), "objects": len(items)}
+    return {**data["report"], "snapshot": str(target), "objects": len(data["objects"])}
