@@ -147,6 +147,7 @@ const HOME_WORKFLOW_IDS = [
   "rendering",
   "manufacturing",
   "enclosure_editing",
+  "electronics",
   "ai_agent",
 ];
 const HOME_CHIPS = [
@@ -218,6 +219,15 @@ function fallbackStationProfile() {
         summary: "Mesh inspection, STL assembly checks, and built-in parametric enclosures.",
         command: "./cad app",
         optional_install: null,
+      },
+      {
+        id: "electronics",
+        title: "Electronics & PCB",
+        status: "adapted",
+        mode: "Core KiCad PCB, IPC-2221 & MNA circuit",
+        summary: "Offline .kicad_pcb parser, custom enclosures, IPC-2221 trace sizing, and MNA circuit screening work without desktop tools.",
+        command: "./cad example electronics",
+        optional_install: "./cad apps electronics --install",
       },
       {
         id: "ai_agent",

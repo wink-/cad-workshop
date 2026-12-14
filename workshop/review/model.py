@@ -186,3 +186,92 @@ def publish_live(folder, assembled, framing):
         source.write_text(json.dumps(data, separators=(",", ":")), encoding="utf8")
         source.replace(target)
     return {**data["report"], "snapshot": str(target), "objects": len(data["objects"])}
+
+
+_PALETTE = {
+    "base": (64, 78, 94),
+    "lid": (90, 105, 125),
+    "panel": (237, 104, 39),
+    "coupon": (231, 116, 44),
+    "part": (104, 160, 176),
+    "profile": (169, 184, 192),
+    "custom": (98, 163, 173),
+    "cabinet": (214, 162, 108),
+    "wood": (200, 151, 98),
+    "wall": (198, 218, 210),
+    "gable": (182, 209, 202),
+    "roof": (70, 102, 120),
+    "floor": (144, 155, 158),
+    "window": (83, 178, 203),
+    "door": (191, 129, 85),
+    "screw": (227, 125, 46),
+    "washer": (120, 133, 148),
+    "bearing": (150, 166, 189),
+    "clash": (245, 61, 36),
+    "roof-zone": (48, 92, 102),
+    "floor-zone": (94, 122, 130),
+    "header": (209, 110, 54),
+    "king": (224, 128, 66),
+    "jack": (235, 150, 89),
+    "rafter": (69, 143, 140),
+    "lookout": (84, 158, 156),
+    "joist": (189, 138, 92),
+    "rim": (166, 112, 76),
+}
+
+
+def _role_color(role, kind):
+    base = str(role or "").split("-")[0]
+    return (
+        _PALETTE.get(str(role or ""))
+        or _PALETTE.get(base)
+        or _PALETTE.get(kind)
+        or (200, 176, 144)
+    )
+
+
+def _glb_bodies(rec, *, assembled=False, framing=False):
+    items, report = bodies(rec, assembled=assembled, framing=framing)
+    bad = {
+        name
+        for f in report.get("findings", [])
+        if f.get("code") == "CLASH"
+        for name in str(f.get("location", "")).split(" / ")
+    }
+    payload = []
+    for item in items:
+        entry = mesh(item)
+        role = "clash" if item.name in bad else entry["role"]
+        payload.append(
+            {
+                "name": entry["id"],
+                "points": entry["points"],
+                "faces": entry["faces"],
+                "color": _role_color(role, rec.kind),
+                "role": role,
+            }
+        )
+    return payload
+
+
+def glb_bytes(rec, *, assembled=False, framing=False):
+    from .. import exchange
+
+    return exchange.glb_bytes(_glb_bodies(rec, assembled=assembled, framing=framing))
+
+
+def export_glb(rec, path=None, *, assembled=False, framing=False):
+    from .. import exchange
+
+    target = Path(path) if path is not None else rec.directory / "model.glb"
+    records.regular(target.parent, True)
+    require(
+        not target.is_symlink() and not target.is_junction(),
+        "Linked output path is not supported",
+    )
+    payload = _glb_bodies(rec, assembled=assembled, framing=framing)
+    with TemporaryDirectory(dir=target.parent) as tmp:
+        staged = Path(tmp) / target.name
+        exchange.write_glb(payload, staged)
+        staged.replace(target)
+    return target

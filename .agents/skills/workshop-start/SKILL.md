@@ -5,19 +5,19 @@ description: First stop for any CAD Workshop goal. Inspect this computer's verif
 
 # Start here for any CAD Workshop goal
 
-CAD Workshop builds real, hash-checked engineering artifacts (STEP, 3MF, STL, DXF, IFC4, scaled vector PDFs, cut lists and review sheets) from editable local sources. Start every new task by checking what this station supports, matching the goal to a vetted template and domain skill, and keeping all private designs outside the public repository.
+CAD Workshop builds real, hash-checked engineering artifacts (STEP, 3MF, STL, GLB, DXF, IFC4, scaled vector PDFs, cut lists and review sheets) from editable local sources. Start every new task by checking what this station supports, matching the goal to a vetted template and domain skill, and keeping all private designs outside the public repository.
 
 ## 1. Check verified station capabilities first
 
 Before proposing workflows, renders, FEA studies or slicer steps, inspect this computer passively:
 
 - **CLI**: run `./cad status --json` (or `.\cad.cmd status --json` on Windows).
-- **MCP**: call `station_profile` (available in `./cad mcp --studio` or `--allow-skills`).
+- **MCP**: call `station_profile` (available in `./cad mcp --studio` or `--allow-skills`, and configured automatically by the [cross-agent plugin manifests](../../../docs/plugins.md) for Antigravity, OpenAI Codex, and Claude Code).
 
 Use the reported capability profile to adapt cleanly:
 
-- **Core CAD** (`build123d`, Open CASCADE, `ezdxf`, `ifcopenshell`, `lib3mf`, `shapely`, `reportlab`) runs offline on every installed station for parts, solids, plans, woodworking, buildings, analytical screening and packaging.
-- **Optional native apps** (`FreeCAD 26.3` for BIM round trips and native CalculiX/Gmsh FEA, `Blender` for Cycles/EEVEE rendering, `PrusaSlicer` for slicing, `Ollama` for local inference) expand capabilities when installed and verified. Never run `./cad apps ... --install` unless the user explicitly asks to install desktop software.
+- **Core CAD** (`build123d`, Open CASCADE, `ezdxf`, `ifcopenshell`, `lib3mf`, `shapely`, `reportlab`) runs offline on every installed station for parts, solids, plans, woodworking, buildings, KiCad `.kicad_pcb` enclosures, analytical screening, `.glb` exports (`./cad inspect NAME --glb`) and packaging.
+- **Optional native apps** (`FreeCAD 26.3` for BIM round trips and native CalculiX/Gmsh FEA, `Blender` for Cycles/EEVEE rendering, `PrusaSlicer` for slicing, `KiCad CLI` and `ngspice` for native PCB/SPICE cross-checks, `Ollama` for local inference) expand capabilities when installed and verified. Never run `./cad apps ... --install` unless the user explicitly asks to install desktop software.
 
 ## 2. Route the user's goal to a template and domain skill
 
@@ -27,6 +27,7 @@ Check active workspace projects first (`list_projects` over MCP or `./cad worksp
 | --- | --- | --- |
 | Spacers, standoffs, mounting plates, flanges, fit coupons | `part --type <part> --hardware <id>` | `workshop-parts` |
 | Custom 3D enclosures, brackets, multi-feature solids | `custom` | `workshop-fabrication` |
+| KiCad PCB inspection, enclosures, IPC-2221 traces & circuits | `custom` / `cad electronics` | `workshop-electronics` |
 | Traced or measured 2D outlines extruded to 3D + DXF | `profile` | `workshop-fabrication` / `workshop-capture` |
 | Adjustable shelving cabinets with panel drilling | `cabinet` | `workshop-fabrication` |
 | Workbenches, desks, furniture & two-piece wood joinery | `wood --family <family>` | `workshop-fabrication` |
@@ -38,9 +39,10 @@ Once a design is built, pair it with the cross-cutting engineering skills as nee
 
 - **Requirements & locked specs**: `workshop-intent` (`intent.json` targets and bounded parameter proposals)
 - **Hardware, materials & stock planning**: `workshop-catalog` (`./cad hardware`, `./cad catalog`, cut/stock estimates)
-- **Engineering screening & native FEA**: `workshop-simulation` (`./cad simulate`)
+- **Engineering screening & native FEA**: `workshop-simulation` (`./cad simulate`, including 3D `solid_thermal` and linear MNA `circuit`)
 - **Print, CNC, laser, sheet metal & router handoff**: `workshop-manufacturing` (`./cad manufacture`)
 - **Revision diffs & pre-handoff audit**: `workshop-review` (`./cad review`, `./cad compare --lock ...`)
+- **Third-party plugin & capability inspection**: `workshop-tool-review` (`./cad vet inspect-plugin <dir> [--json]`)
 
 ## 3. Iterate safely or launch the interactive Studio
 
@@ -56,8 +58,8 @@ Choose the workflow that fits how the user wants to work:
 2. **Interactive Web Studio & built-in AI agent**:
    - Run `./cad start` for the active workspace, or `./cad start --demo` for disposable sample designs.
    - The Studio provides the live 3D viewer, scaled PDF/SVG sheet viewer, parameter editor, revision comparison and built-in AI assistant supporting user-supplied API keys (**System → API keys** for OpenAI, Google Gemini, Anthropic, OpenRouter), **Local Ollama**, or **Offline** command mode.
-3. **Read-only external MCP discovery**:
-   - Generate client configuration with `./cad mcp --studio --config` for workspace discovery (`list_skills`, `get_skill`, `list_templates`, `list_projects`, `station_profile`, built-in catalog and machine capability tools) without exposing filesystem paths or API keys. Add a specific project name only when explicitly authorized to review that project's revisions.
+3. **Cross-agent plugins & MCP Apps 3D viewport**:
+   - Generate client configuration with `./cad mcp --studio --config` (or use the checked-in manifests described in [docs/plugins.md](../../../docs/plugins.md) for Antigravity, OpenAI Codex, and Claude Code) exposing discovery tools plus MCP Apps `get_3d_preview` / `view_cad_file` without leaking filesystem paths or API keys. Pass `--allow-actions` explicitly alongside a project name only when authorized to validate or build that single project; use `cad-reviewer` for read-only pre-handoff checks.
 
 ## 4. Safety, verification and privacy rules
 

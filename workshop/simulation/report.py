@@ -10,6 +10,8 @@ TITLES = {
     "airflow": "Air through a bore",
     "thermal": "Heat through walls",
     "energy": "Heating and cooling",
+    "solid_thermal": "3D solid heat transfer",
+    "circuit": "Circuit & PCB power",
 }
 
 
@@ -81,6 +83,8 @@ def overview(stage, rows):
         ),
         "thermal": ("Outward heat flow (W)", "Area-weighted U-value (W/m²K)"),
         "energy": ("Winter heating (kWh/day)", "Summer cooling (kWh/day)"),
+        "solid_thermal": ("Peak temperature (°C)", "Thermal resistance (K/W)"),
+        "circuit": ("Total heat load (W)", "Peak node voltage (V)"),
     }
     for i, row in enumerate(rows, 1):
         key = row["study"]

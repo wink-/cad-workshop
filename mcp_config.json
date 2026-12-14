@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "studio": {
+      "command": "python3",
+      "args": [
+        "${PLUGIN_ROOT}/setup/plugin_mcp.py"
+      ],
+      "env": {
+        "CAD_PLUGIN_DATA": "${PLUGIN_DATA}"
+      }
+    }
+  }
+}

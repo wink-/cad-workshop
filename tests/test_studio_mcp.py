@@ -349,7 +349,7 @@ class StudioToolsTests(TestCase):
             data = unpack(self.server.call("station_profile", {}))
         self.assertEqual(data["source"], "fallback")
         self.assertEqual(data["station"]["cpu_cores"], 4)
-        self.assertEqual(len(data["workflows"]), 7)
+        self.assertEqual(len(data["workflows"]), 8)
         wire = json.dumps(data)
         self.assertNotIn("alice", wire)
         privacy.verify_text(wire.encode("utf8"))

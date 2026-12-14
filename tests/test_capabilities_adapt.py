@@ -47,6 +47,8 @@ def _snapshot_fixture(
         "git": {"installed": True, "version": None},
         "ccx": {"installed": False, "version": None},
         "gmsh": {"installed": False, "version": None},
+        "kicad": {"installed": False, "version": None},
+        "ngspice": {"installed": False, "version": None},
     }
     if software:
         base_software.update(software)
@@ -139,6 +141,8 @@ class CapabilitiesAdaptTests(TestCase):
                 "git": {"installed": True, "version": None},
                 "ccx": {"installed": True, "version": None},
                 "gmsh": {"installed": True, "version": None},
+                "kicad": {"installed": True, "version": "8.0.0"},
+                "ngspice": {"installed": True, "version": "42"},
             },
             local_models={"manifests": 3, "largest_weights_mib": 4200},
             verified=["CPU", "CUDA"],
@@ -306,6 +310,10 @@ class CapabilitiesAdaptTests(TestCase):
         self.assertEqual(
             by_id["enclosure_editing"]["mode"], "Mesh inspection & STL assemblies"
         )
+        self.assertEqual(by_id["electronics"]["status"], "adapted")
+        self.assertEqual(
+            by_id["electronics"]["optional_install"], "./cad apps electronics --install"
+        )
         self.assertEqual(by_id["ai_agent"]["status"], "adapted")
         self.assertIn("Unified memory", by_id["ai_agent"]["summary"])
 
@@ -440,7 +448,7 @@ class CapabilitiesAdaptTests(TestCase):
             data["summary_text"], "Unknown station · Core CAD check needed"
         )
         self.assertNotIn("None", data["summary_text"])
-        self.assertEqual(len(data["workflows"]), 7)
+        self.assertEqual(len(data["workflows"]), len(adapt.WORKFLOW_ORDER))
 
     def test_zero_local_paths_or_secrets_in_profile_and_real_temp_store(self):
         with TemporaryDirectory() as tmp:
@@ -584,3 +592,40 @@ class CapabilitiesAdaptTests(TestCase):
         minimal = adapt.format_status({}, None, None, None)
         self.assertIn("CAD Workshop Status", minimal)
         self.assertIn("0 projects · 0 skills", minimal)
+
+    def test_electronics_partial_and_ready_detection(self):
+        partial_snap = _snapshot_fixture(
+            software={"kicad": {"installed": True, "version": "8.0.1"}},
+        )
+        ready_snap = _snapshot_fixture(
+            software={
+                "kicad": {"installed": True, "version": "8.0.1"},
+                "ngspice": {"installed": True, "version": "42"},
+            },
+        )
+        key_listing = {"store": "Linux Secret Service", "providers": []}
+        with (
+            patch.object(capabilities, "_snapshot", return_value=partial_snap),
+            patch.object(resources, "sample", return_value={"ram_available_mib": 8192}),
+            patch.object(scad_runtime, "status", return_value={"ready": False}),
+            patch.object(keys, "manage", return_value=key_listing),
+        ):
+            partial = adapt.profile()
+        by_id = {wf["id"]: wf for wf in partial["workflows"]}
+        self.assertEqual(by_id["electronics"]["status"], "adapted")
+        self.assertIn("KiCad CLI detected", by_id["electronics"]["summary"])
+        self.assertEqual(
+            by_id["electronics"]["optional_install"], "./cad apps electronics --install"
+        )
+
+        with (
+            patch.object(capabilities, "_snapshot", return_value=ready_snap),
+            patch.object(resources, "sample", return_value={"ram_available_mib": 8192}),
+            patch.object(scad_runtime, "status", return_value={"ready": False}),
+            patch.object(keys, "manage", return_value=key_listing),
+        ):
+            ready = adapt.profile()
+        by_id_ready = {wf["id"]: wf for wf in ready["workflows"]}
+        self.assertEqual(by_id_ready["electronics"]["status"], "ready")
+        self.assertIsNone(by_id_ready["electronics"]["optional_install"])
+        self.assertEqual(by_id_ready["electronics"]["command"], "./cad example electronics")

@@ -5,6 +5,7 @@ workstation = ["git", "freecad", "codex"]
 print = ["prusaslicer"]
 draft = ["librecad"]
 render = ["blender"]
+electronics = ["kicad", "ngspice"]
 
 [apps.git]
 commands = ["git"]
@@ -53,3 +54,19 @@ mac = ["Blender*.app/Contents/MacOS/Blender"]
 winget = "BlenderFoundation.Blender"
 brew = ["--cask", "blender"]
 apt = "blender"
+
+[apps.kicad]
+commands = ["kicad-cli", "kicad"]
+windows = ["KiCad/*/bin/kicad-cli.exe", "KiCad/*/bin/kicad.exe"]
+mac = ["KiCad/KiCad.app/Contents/MacOS/kicad-cli", "KiCad/KiCad.app/Contents/MacOS/kicad"]
+winget = "KiCad.KiCad"
+brew = ["--cask", "kicad"]
+apt = "kicad"
+
+[apps.ngspice]
+commands = ["ngspice"]
+windows = ["Spice64/bin/ngspice.exe", "ngspice/bin/ngspice.exe"]
+mac = ["ngspice"]
+winget = "ngspice.ngspice"
+brew = ["ngspice"]
+apt = "ngspice"

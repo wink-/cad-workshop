@@ -118,7 +118,7 @@ footer strong{color:#97501d}
 <header>
   <div class="brand">
     <svg aria-hidden="true" viewBox="0 0 48 48" fill="none" stroke-linejoin="round"><path d="M24 3 44 14V35L24 46 4 35V14Z" fill="#143749"/><path d="M4 14 24 25 44 14M24 25V46M24 3V25L4 35M24 25 44 35" stroke="#62c9c1" stroke-width="1.7"/><path d="M4 14 24 3 44 14 24 25Z" fill="#16827d" stroke="#b1ede2" stroke-width="1.6"/><path d="M4 14H44M24 3V25" stroke="#b1ede2" stroke-width="1.4"/></svg>
-    <div><small>CAD Workshop &nbsp;/&nbsp; Static structural</small><h1 id="project"></h1></div>
+    <div><small id="studyLabel">CAD Workshop &nbsp;/&nbsp; Static structural</small><h1 id="project"></h1></div>
   </div>
   <div class="stack"><div class="engine"><small>Solver</small> <b id="engine"></b></div><div><small>Element</small> <b id="kind"></b></div><div><small>Nodes</small> <b id="nodes"></b></div><div><small>Elements</small> <b id="elements"></b></div></div>
 </header>
@@ -160,7 +160,7 @@ footer strong{color:#97501d}
     <input id="find" type="number" required min="1" step="1" inputmode="numeric"><button id="locate">Locate</button>
   </div>
 </section>
-<section>
+<section id="geomSection">
   <div class="row"><h2>Geometry</h2><div class="tabs" role="group" aria-label="Model shape"><button id="original" aria-pressed="false">Original</button><button id="deformed" aria-pressed="true">Deformed</button></div></div>
   <div id="scaleWrap">
     <div class="row"><label>Magnification <input id="factor" type="number" min="0" step="any" aria-label="Deformation magnification"> ×</label>
@@ -174,8 +174,8 @@ footer strong{color:#97501d}
   <div class="options">
     <label><input type="checkbox" id="mesh" checked>Element edges</label>
     <label><input type="checkbox" id="marker" checked>Result marker</label>
-    <label><input type="checkbox" id="supports" checked>Supports</label>
-    <label><input type="checkbox" id="arrows" checked>Load arrows</label>
+    <label id="supportsWrap"><input type="checkbox" id="supports" checked><span id="supportsLabel">Supports</span></label>
+    <label id="arrowsWrap"><input type="checkbox" id="arrows" checked><span id="arrowsLabel">Load arrows</span></label>
   </div>
   <div id="sliceRow"><div class="row"><label for="cut">Cutaway</label><select id="cut"><option value="-1">Off</option><option value="0">Keep low X</option><option value="1">Keep low Y</option><option value="2">Keep low Z</option><option value="3">Keep high X</option><option value="4">Keep high Y</option><option value="5">Keep high Z</option></select></div>
   <div id="cutWrap" hidden><input type="range" min="0" max="100" value="50" id="slice" aria-label="Cut location"><output id="cutInfo"></output></div></div>
@@ -183,15 +183,15 @@ footer strong{color:#97501d}
 <section>
   <h2>Boundary conditions</h2>
   <dl>
-    <dt><svg width="15" height="14" viewBox="0 0 15 14" aria-hidden="true"><path d="M7 1 13 11H1Z" fill="#14786e"/></svg>Fixed nodes</dt><dd id="nFixed"></dd>
-    <dt><svg width="15" height="15" viewBox="0 0 15 15" aria-hidden="true"><path d="M7 0V10M3 7 7 13 11 7" stroke="#c75423" stroke-width="2.3" fill="none"/></svg>Loaded nodes</dt><dd id="nLoaded"></dd>
-    <dt>Total force · N</dt><dd id="force"></dd>
+    <dt id="fixedRow"><svg width="15" height="14" viewBox="0 0 15 14" aria-hidden="true"><path d="M7 1 13 11H1Z" fill="#14786e"/></svg><span id="fixedText">Fixed nodes</span></dt><dd id="nFixed"></dd>
+    <dt id="loadedRow"><svg width="15" height="15" viewBox="0 0 15 15" aria-hidden="true"><path d="M7 0V10M3 7 7 13 11 7" stroke="#c75423" stroke-width="2.3" fill="none"/></svg><span id="loadedText">Loaded nodes</span></dt><dd id="nLoaded"></dd>
+    <dt id="loadLabel">Total force · N</dt><dd id="force"></dd>
   </dl>
-  <p class="note">Vectors follow X, Y, Z. Symbols sample the node sets and project through the model. Arrow lengths are schematic. A dot points toward you and a cross points away.</p>
+  <p class="note" id="bcNote">Vectors follow X, Y, Z. Symbols sample the node sets and project through the model. Arrow lengths are schematic. A dot points toward you and a cross points away.</p>
 </section>
 </aside>
 </div>
-<footer><span id="meaning"></span><strong>Check restraints, material and mesh convergence before relying on peaks.</strong></footer>
+<footer><span id="meaning"></span><strong id="caveat">Check restraints, material and mesh convergence before relying on peaks.</strong></footer>
 </main>
 <script type="application/json" id="study">@DATA@</script>
 <script>
@@ -209,11 +209,14 @@ function array(name,Type=Float64Array){
   delete data[name];
   return new Type(bytes.buffer);
 }
+const isThermal=data.field==="temperature";
+const tUnit="\u00b0"+(data.unit||"C"),fUnit=isThermal?(data.flux_unit||"W/m\u00b2"):"MPa";
 const points=array("points"),cells=array("cells",Int32Array),u=array("displacement"),stress=array("stress");
 const neighbor=array("neighbors",Int32Array),loaded=array("loaded",Int32Array),fixed=array("fixed",Int32Array);
 const N=points.length/3,E=stress.length,K=data.order;
 const ip=data.ip?array("ip",Int32Array):null;
-const mag=new Float64Array(N),lo=[Infinity,Infinity,Infinity],hi=[-Infinity,-Infinity,-Infinity];
+const nodal=isThermal?array("temperature"):new Float64Array(N);
+const mag=nodal,lo=[Infinity,Infinity,Infinity],hi=[-Infinity,-Infinity,-Infinity];
 const count=n=>n.toLocaleString("en-US"),clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 const xyz=(array,i)=>[array[3*i],array[3*i+1],array[3*i+2]];
 function fmt(n,digits=5){
@@ -223,7 +226,7 @@ function fmt(n,digits=5){
 }
 const tuple=(v,d=5)=>v.map(t=>fmt(t,d)).join(",  ");
 for(let i=0;i<N;i++){
-  mag[i]=Math.hypot(...xyz(u,i));
+  if(!isThermal) nodal[i]=Math.hypot(...xyz(u,i));
   for(let k=0;k<3;k++){const x=points[3*i+k];lo[k]=Math.min(lo[k],x);hi[k]=Math.max(hi[k],x)}
 }
 const center=lo.map((x,k)=>(x+hi[k])*.5),span=Math.max(...hi.map((x,k)=>x-lo[k]));
@@ -236,14 +239,28 @@ function field(values){
   const top=Array.from(values.keys()).sort((a,b)=>values[b]-values[a]).slice(0,10);
   return {min,max,top,values,ratio:i=>min===max ? .5 : (values[i]-min)/(max-min)};
 }
-const fields=[field(mag),field(stress)];
-const umax=fields[0].max,automatic=umax?clamp(+(.1*span/umax).toPrecision(2),1,1e12):1;
-let variable=0,shape=true,factor=automatic,probe=null,rank=0,lookup=null;
+const fields=[field(nodal),field(stress)];
+const umax=isThermal?0:fields[0].max,automatic=umax?clamp(+(.1*span/umax).toPrecision(2),1,1e12):1;
+let variable=0,shape=!isThermal,factor=automatic,probe=null,rank=0,lookup=null;
 const scale=()=>shape?factor:0;
 text("project",data.name);text("engine",data.engine);
-document.title=data.name+" · Structural analysis";
-text("kind","C3D"+K);text("nodes",count(N));text("elements",count(E));
-text("nFixed",count(fixed.length));text("nLoaded",count(loaded.length));text("force",tuple(data.load));
+document.title=data.name+(isThermal?" \u00b7 Thermal analysis":" \u00b7 Structural analysis");
+text("kind",(isThermal?"DC3D":"C3D")+K);text("nodes",count(N));text("elements",count(E));
+text("nFixed",count(fixed.length));text("nLoaded",count(loaded.length));
+text("force",isThermal&&data.heat_load_w!=null?fmt(data.heat_load_w):tuple(data.load));
+if(isThermal){
+  text("studyLabel","CAD Workshop  /  Steady-state thermal");
+  text("displacement","Temperature");text("stress","Heat flux");
+  if(data.has_flux===false) el("stress").hidden=true;
+  el("geomSection").hidden=true;
+  if(!fixed.length){el("supportsWrap").hidden=true;el("fixedRow").hidden=true;el("nFixed").hidden=true}
+  else{text("supportsLabel","Fixed-T nodes");text("fixedText","Fixed-T nodes")}
+  text("arrowsLabel","Heat arrows");text("loadedText","Heated nodes");
+  text("loadLabel","Heat load \u00b7 W");
+  if(!loaded.length){el("arrowsWrap").hidden=true;el("loadedRow").hidden=true;el("nLoaded").hidden=true}
+  text("bcNote","Arrows indicate applied heat input into the X-min heated face. Exposed faces dissipate heat by convection.");
+  text("caveat","Check heat load, convection coefficient, conductivity and mesh convergence before relying on peak temperatures.");
+}
 const palette=[[40,59,139],[28,119,194],[12,177,197],[101,204,150],[225,219,77],[248,146,47],[194,48,57]];
 const rgb=c=>"rgb("+c.join(",")+")";
 function legend(){
@@ -252,9 +269,9 @@ function legend(){
   el("find").max=f.values.length;
   el("find").placeholder="1 – "+f.values.length;
   for(const [i,id] of ["displacement","stress"].entries()) el(id).setAttribute("aria-pressed",String(i===variable));
-  text("fieldLabel",variable?"von Mises stress · MPa":"Displacement magnitude · mm");
-  text("association",variable?"Element maximum over integration points":"Interpolated from nodal magnitudes");
-  text("meaning",variable?(ip?"Each element shows its peak stress. Markers locate the corresponding integration points.":"One color per element. Markers indicate element centers."):"The shape scale affects geometry only. Values show actual nodal displacement.");
+  text("fieldLabel",variable?(isThermal?"Conductive heat flux \u00b7 "+fUnit:"von Mises stress \u00b7 MPa"):(isThermal?"Temperature \u00b7 "+tUnit:"Displacement magnitude \u00b7 mm"));
+  text("association",variable?"Element maximum over integration points":(isThermal?"Interpolated from nodal temperatures":"Interpolated from nodal magnitudes"));
+  text("meaning",variable?(isThermal?(ip?"Each element shows its peak heat flux magnitude. Markers locate the corresponding integration points.":"One color per element. Markers indicate element centers."):(ip?"Each element shows its peak stress. Markers locate the corresponding integration points.":"One color per element. Markers indicate element centers.")):(isThermal?"Steady-state nodal temperatures on the nominal geometry.":"The shape scale affects geometry only. Values show actual nodal displacement."));
   const same=f.min===f.max;
   el("gradient").style.background=same?rgb(palette[3]):"linear-gradient(to right,"+palette.map(rgb).join(",")+")";
   const ticks=el("ticks");ticks.replaceChildren();
@@ -339,13 +356,13 @@ function readout(){
   text("rating",(rank+1)+" / "+fields[variable].top.length);
   el("previous").disabled=rank===0;
   el("next").disabled=rank===fields[variable].top.length-1;
-  text("value",fmt(value,7));text("unit",variable?"MPa":"mm");
+  text("value",fmt(value,7));text("unit",variable?fUnit:(isThermal?tUnit:"mm"));
   text("entity",(variable?"Element ":"Node ")+count(i+1)+(visible()?"":" · outside cut"));
   const coord=where.map(x=>Math.abs(x)<1e-11*span?0:x);
   text("xyz",(variable?(ip?"Integration point "+(ip[i]+1):"Center"):"Position")+" · "+tuple(coord)+" mm");
-  text("vector",variable?(ip?"Original XYZ · element maximum":"Maximum at integration points"):"Δ XYZ · "+tuple(xyz(u,i),4)+" mm");
-  text("detail",!probe?"":variable?"Nearest face node "+count(probe.node+1)+" · "+fmt(mag[probe.node])+" mm":
-    "Surface element "+count(probe.cell+1)+" · "+fmt(stress[probe.cell])+" MPa");
+  text("vector",variable?(ip?"Original XYZ · element maximum":"Maximum at integration points"):(isThermal?(data.ambient_c!=null?"\u0394 above ambient \u00b7 "+fmt(value-data.ambient_c,5)+" K":"Steady-state nodal temperature"):"\u0394 XYZ \u00b7 "+tuple(xyz(u,i),4)+" mm"));
+  text("detail",!probe?"":variable?"Nearest face node "+count(probe.node+1)+" · "+fmt(nodal[probe.node])+" "+(isThermal?tUnit:"mm"):
+    "Surface element "+count(probe.cell+1)+" · "+fmt(stress[probe.cell])+" "+fUnit);
 }
 
 const stage=el("stage"),overlay=el("overlay"),ctx=overlay.getContext("2d");
@@ -617,7 +634,7 @@ function resultMarker(){
   const [x,y]=markerPoint();
   if(x<0||x>W||y<0||y>H)return;
   const ink="#132e42";
-  const label=(lookup!==null?"#"+(lookup+1):probe?"Probe":rank?"Rank "+(rank+1):"Peak")+"   "+fmt(fields[variable].values[id],5)+(variable?" MPa":" mm");
+  const label=(lookup!==null?"#"+(lookup+1):probe?"Probe":rank?"Rank "+(rank+1):"Peak")+"   "+fmt(fields[variable].values[id],5)+" "+(variable?fUnit:(isThermal?tUnit:"mm"));
   ctx.font="600 12px system-ui";ctx.textAlign="left";ctx.textBaseline="middle";
   const width=ctx.measureText(label).width+22;
   let sx=x>W*.5?1:-1;
@@ -703,7 +720,7 @@ function updateShape(){
   el("original").setAttribute("aria-pressed",String(!shape));el("deformed").setAttribute("aria-pressed",String(shape));
   for(const id of ["factor","scale","auto","true","ghost"])el(id).disabled=!shape;
   el("factor").value=factor;el("scale").value=1000*Math.sqrt(factor/maximum);
-  text("shapeBadge",scale()?"Deformed  × "+fmt(factor):"Original geometry");
+  text("shapeBadge",isThermal?"Nominal geometry":(scale()?"Deformed  × "+fmt(factor):"Original geometry"));
   request();
 }
 const maximum=Math.max(10,automatic*4);

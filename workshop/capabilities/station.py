@@ -69,6 +69,8 @@ def programs():
         ollama=executable("ollama"),
         gemini_api=executable("gemini-api", "CAD_GEMINI_API"),
     )
+    if not paths.get("kicad"):
+        paths["kicad"] = executable("kicad-cli", "CAD_KICAD_CLI")
     from ..simulation.airflow.foam import executable as foam
 
     for name in ("blockMesh", "checkMesh", "icoFoam"):
@@ -177,7 +179,7 @@ def discover():
         "vulkan": info["vulkan"],
         **resources.features(),
         "software": software,
-        "formats": ["STEP", "STL", "3MF", "DXF", "IFC", "PDF", "SVG"],
+        "formats": ["STEP", "STL", "3MF", "DXF", "IFC", "PDF", "SVG", "GLB"],
         "studies": list(simulation.STUDIES),
         "processes": list(manufacturing.PROCESSES),
         "example_profiles": sorted(

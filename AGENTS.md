@@ -6,21 +6,22 @@ Run `cad workspace show` to identify the active [personal workspace](docs/worksp
 
 Read [the start skill](.agents/skills/workshop-start/SKILL.md) first, then inspect this computer's verified capabilities before selecting workflows or optional tools:
 
-- `./cad status --json` (or `.\cad.cmd status --json` on Windows) — passive station capability profile (core CAD, optional FreeCAD/Blender/PrusaSlicer, AI options).
+- `./cad status --json` (or `.\cad.cmd status --json` on Windows) — passive station capability profile (core CAD, optional FreeCAD/Blender/PrusaSlicer/KiCad/ngspice, AI options).
 - `./cad start` (or `./cad start --demo` for disposable trials) — open the local Web Studio with 3D/drawing viewers and built-in BYO-key / Ollama / offline AI assistant.
-- `./cad mcp --studio --config` — print the read-only stdio MCP server configuration (`list_skills`, `get_skill`, `list_templates`, `list_projects`, `station_profile`, built-in catalog and machine tools, without leaking paths or keys).
+- `./cad mcp --studio --config` — print the read-only stdio MCP server configuration (`list_skills`, `get_skill`, `list_templates`, `list_projects`, `station_profile`, built-in catalog, machine tools, and MCP Apps 3D viewer `get_3d_preview`/`view_cad_file`, without leaking paths or keys; see [the plugin guide](docs/plugins.md) for Antigravity, OpenAI Codex, and Claude Code packaging, hooks, and `cad-reviewer`).
 
 | User goal | Template (`./cad new ...`) | Skill |
 | --- | --- | --- |
 | Fastener spacers, standoffs, plates, flanges, coupons | `part` (`--type`, `--hardware`) | [workshop-parts](.agents/skills/workshop-parts/SKILL.md) |
 | Custom 3D enclosures and declarative solids | `custom` | [workshop-fabrication](.agents/skills/workshop-fabrication/SKILL.md) |
+| KiCad PCB inspection, enclosures, IPC-2221 traces & circuits | `custom` / `cad electronics` | [workshop-electronics](.agents/skills/workshop-electronics/SKILL.md) |
 | Traced 2D outlines extruded to 3D + DXF | `profile` | [workshop-fabrication](.agents/skills/workshop-fabrication/SKILL.md), [workshop-capture](.agents/skills/workshop-capture/SKILL.md) |
 | Adjustable sheet-goods cabinets and shelving | `cabinet` | [workshop-fabrication](.agents/skills/workshop-fabrication/SKILL.md) |
 | Furniture, shop benches and wood joinery | `wood` (`--family`) | [workshop-fabrication](.agents/skills/workshop-fabrication/SKILL.md) |
 | Orthogonal 2D floor plans and scaled PDFs | `plan` (`--units in\|mm`) | [workshop-plans](.agents/skills/workshop-plans/SKILL.md) |
 | Single-storey sheds and framed buildings | `building` (`--from-plan`) | [workshop-buildings](.agents/skills/workshop-buildings/SKILL.md) |
 | Multi-storey buildings, sites, utilities and IFC4 BIM | `architecture` | [workshop-buildings](.agents/skills/workshop-buildings/SKILL.md) |
-| Requirements, catalog, FEA, manufacturing, review | *(any checked revision)* | [intent](.agents/skills/workshop-intent/SKILL.md), [catalog](.agents/skills/workshop-catalog/SKILL.md), [simulation](.agents/skills/workshop-simulation/SKILL.md), [manufacturing](.agents/skills/workshop-manufacturing/SKILL.md), [review](.agents/skills/workshop-review/SKILL.md) |
+| Requirements, catalog, FEA/thermal/circuit, manufacturing, review | *(any checked revision)* | [intent](.agents/skills/workshop-intent/SKILL.md), [catalog](.agents/skills/workshop-catalog/SKILL.md), [simulation](.agents/skills/workshop-simulation/SKILL.md), [manufacturing](.agents/skills/workshop-manufacturing/SKILL.md), [review](.agents/skills/workshop-review/SKILL.md) |
 
 ## Start here
 
@@ -50,7 +51,7 @@ Use the [independent review skill](.agents/skills/workshop-independent-review/SK
 ## Requirements and new tools
 
 - Use the [intent skill](.agents/skills/workshop-intent/SKILL.md) for measured requirements and corrections. Check for intent.json, preserve the approved brief, use only authorized parameters and recheck the saved design. Never relax a target to pass a check.
-- Use the [tool review skill](.agents/skills/workshop-tool-review/SKILL.md) for a proposed tool, model, skill, MCP integration or upgrade. Use only synthetic trials, retain failures and require independent review before changing defaults. A checksum or passing trial alone does not establish trust.
+- Use the [tool review skill](.agents/skills/workshop-tool-review/SKILL.md) for a proposed tool, model, skill, MCP integration or upgrade. Run `cad vet inspect-plugin <dir> [--json]` to audit plugin manifests, hooks, MCP configs, and capability parity offline. Use only synthetic trials, retain failures and require independent review before changing defaults. A checksum or passing trial alone does not establish trust.
 
 ## Plan a machine-intensive job
 
@@ -134,7 +135,7 @@ Use the [manufacturing skill](.agents/skills/workshop-manufacturing/SKILL.md) an
 
 ## Engineering simulation
 
-Use the [simulation skill](.agents/skills/workshop-simulation/SKILL.md) and [study guide](docs/simulation.md). Tie every study to a validated CAD revision. Record the material, loads, environment, method, acceptance limits and uncertainties. Distinguish estimates, native solves and physical measurements. Check evidence with `cad simulate NAME --study STUDY --check`. Report all warnings and rejected alternatives. Keep trials separate from the master. Never infer engineering approval from successful checks.
+Use the [simulation skill](.agents/skills/workshop-simulation/SKILL.md) and [study guide](docs/simulation.md) (plus [the 3D solid thermal guide](docs/simulation-solid-thermal.md) and [electronics guide](docs/electronics.md)). Tie every study to a validated CAD revision. Record the material, loads, environment, method, acceptance limits and uncertainties. Distinguish estimates, native solves (`CalculiX` `DC3D10`, `ngspice`, OpenFOAM) and physical measurements; couple electrical dissipation (`circuit` `total_heat_load_w`) into `solid_thermal` explicitly. Check evidence with `cad simulate NAME --study STUDY --check`. Report all warnings and rejected alternatives. Keep trials separate from the master. Never infer engineering approval from successful checks.
 
 ## Fleet operations
 

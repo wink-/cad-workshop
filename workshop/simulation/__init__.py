@@ -33,6 +33,8 @@ STUDIES = {
     "airflow": "spacer",
     "thermal": "garage",
     "energy": "garage",
+    "solid_thermal": "plate",
+    "circuit": "plate",
 }
 
 

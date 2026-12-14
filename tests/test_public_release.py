@@ -34,13 +34,28 @@ class PublicSourceTests(TestCase):
             self.assertFalse(privacy.path_ok(name), name)
         for name in (
             ".agents/environment.json",
+            ".agents/plugins/marketplace.json",
             ".agents/setup",
+            ".antigravity-plugin/plugin.json",
+            ".claude-plugin/plugin.json",
+            ".claude-plugin/marketplace.json",
             "README.md",
+            "plugin.json",
+            "mcp.json",
+            "mcp_config.json",
+            ".mcp.json",
+            "hooks.json",
+            "hooks/hooks.json",
+            "hooks/pre_tool_use.py",
+            "agents/cad-reviewer.md",
+            "rules/AGENTS.md",
+            "assets/logo.svg",
             "projects/README.md",
             "workshop/core.py",
             "workshop/app/app.js",
             "workshop/app/viewer.js",
             "examples/shed/shed.toml",
+            "examples/electronics/controller.kicad_pcb",
         ):
             self.assertTrue(privacy.path_ok(name), name)
         with self.assertRaises(ValueError):

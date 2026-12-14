@@ -1,8 +1,8 @@
 # CAD Workshop
 
-Vetted, deterministic engineering tools and domain skills for mechanical parts, enclosures, woodworking, 2D floor plans, and conceptual architecture — with machine-aware capability adaptation and built-in verification. Every design builds from a single editable `design.toml` (or native profile) into hash-checked STEP, 3MF, STL, DXF, IFC4, and scaled vector PDFs. Works offline without an AI service, or pairs directly with external AI agents and the interactive Web Studio.
+Vetted, deterministic engineering tools and domain skills for mechanical parts, enclosures, KiCad PCB/circuit co-design, woodworking, 2D floor plans, and conceptual architecture — with machine-aware capability adaptation and built-in verification. Every design builds from a single editable `design.toml` (or native profile) into hash-checked STEP, 3MF, STL, GLB, DXF, IFC4, and scaled vector PDFs. Works offline without an AI service, or pairs directly with external AI agents and the interactive Web Studio.
 
-[Quick Start](#quick-start) · [Web Studio](docs/app.md) · [Install](#install-manually-on-a-new-computer) · [Personal workspace](docs/workspaces.md) · [Agent guide](AGENTS.md) · [Start skill](.agents/skills/workshop-start/SKILL.md) · [Contribute](CONTRIBUTING.md) · [MIT License](LICENSE)
+[Quick Start](#quick-start) · [Web Studio](docs/app.md) · [Cross-agent plugins](docs/plugins.md) · [Install](#install-manually-on-a-new-computer) · [Personal workspace](docs/workspaces.md) · [Agent guide](AGENTS.md) · [Start skill](.agents/skills/workshop-start/SKILL.md) · [Contribute](CONTRIBUTING.md) · [MIT License](LICENSE)
 
 ## Quick Start
 
@@ -19,11 +19,11 @@ bash setup/install.sh
 
 ## Interface 1 · Tell your AI agent
 
-Open this repository in any coding or CAD agent (Codex, Claude, Gemini, or an MCP-compatible host):
+Open this repository in Antigravity, OpenAI Codex, Claude Code, or any MCP-compatible host (see [the plugin guide](docs/plugins.md)):
 
 1. **Inspect station capabilities**: run `./cad status --json` so the agent adapts to what this computer actually has installed.
-2. **Follow the curated routing & rules**: point your agent at [`.agents/skills/workshop-start/SKILL.md`](.agents/skills/workshop-start/SKILL.md) and [`AGENTS.md`](AGENTS.md) to pick the right vetted template, domain skill, build, validation, and review checks.
-3. **Connect read-only studio MCP**: run `./cad mcp --studio --config` to generate a stdio MCP config exposing `list_skills`, `get_skill`, `list_templates`, `list_projects`, `station_profile`, the built-in CAD catalog, and machine capability tools — with zero filesystem paths or API keys on the wire. Add a project name (`./cad mcp NAME --config`) when reviewing specific project revisions.
+2. **Follow the curated routing & rules**: point your agent at [`.agents/skills/workshop-start/SKILL.md`](.agents/skills/workshop-start/SKILL.md) and [`AGENTS.md`](AGENTS.md) (or load the bundled Antigravity / Codex / Claude Code plugin manifests, `hooks/`, and read-only `cad-reviewer` subagent) to pick the right vetted template, domain skill, build, validation, and review checks.
+3. **Connect MCP + 3D viewport**: run `./cad mcp --studio --config` (or add a project name + `--allow-actions` when explicitly permitted) to expose `list_skills`, `get_skill`, `list_templates`, `list_projects`, `station_profile`, built-in catalog/machine tools, and the self-contained MCP Apps 3D viewport (`get_3d_preview`, `view_cad_file`) — with zero filesystem paths or API keys on the wire. Export binary `.glb` locally with `./cad inspect NAME --glb`.
 
 ## Interface 2 · Open the Web Studio & Built-in AI Agent
 
@@ -38,25 +38,27 @@ CAD Workshop runs Core Python CAD everywhere and adapts cleanly when optional de
 
 | Workflow | Core / Adapted (Every Station) | Optional Native Upgrade | Check / Install |
 | --- | --- | --- | --- |
-| **Core CAD** | `build123d`, Open CASCADE, `ezdxf`, `lib3mf`, `ifcopenshell`, `shapely`, `reportlab` | — | `./cad doctor` |
+| **Core CAD** | `build123d`, Open CASCADE, `ezdxf`, `lib3mf`, `ifcopenshell`, `shapely`, `reportlab`, `.glb` | — | `./cad doctor` |
 | **BIM & Architecture** | Core DXF, scaled PDFs, STEP, IFC4 export & schedules | FreeCAD 26.3 NativeIFC round trip | `./cad apps bim --install` |
-| **Engineering Simulation** | Analytical screening (deflection, flow, heat, beam, door kinematics) | FreeCAD + CalculiX / Gmsh native FEA | `./cad apps bim --install` |
+| **Engineering Simulation** | Analytical screening (deflection, flow, 2D wall heat, 3D `solid_thermal`, `circuit` MNA) | FreeCAD + CalculiX (`DC3D10` FEA) / Gmsh / ngspice | `./cad apps bim --install` |
 | **Rendering** | Interactive WebGL 3D & cutaway viewer | Stock Blender (Cycles CPU/GPU & EEVEE Vulkan) | `./cad apps render --install` |
 | **Manufacturing & Slicing** | Verified STEP, 3MF, STL, DXF, router templates & ZIP packages | PrusaSlicer handoff | `./cad apps print --install` |
 | **Enclosure Editing** | STL mesh inspection & multi-part 3MF validation | Isolated OpenSCAD runtime (`scad_runtime`) | [Compiler setup](docs/scad-runtime.md) |
-| **AI Agent & Assistant** | Offline commands & read-only MCP discovery | BYO API keys, Local Ollama, Codex CLI | `./cad status` / **System → API keys** |
+| **Electronics & PCB** | `.kicad_pcb` parser, enclosure generator, IPC-2221 trace sizing & MNA circuit solver | KiCad CLI & ngspice cross-check | `./cad apps electronics --install` |
+| **AI Agent & Assistant** | Offline commands, cross-agent manifests & MCP Apps 3D preview | BYO API keys, Local Ollama, Codex CLI, Claude Code | `./cad status` / **System → API keys** |
 
 ## Curated Engineering Domains
 
-| Domain | Template (`./cad new ...`) | Skill & Guide |
+| Domain | Template / Command (`./cad ...`) | Skill & Guide |
 | --- | --- | --- |
-| **Mechanical Hardware Parts** | `part` (`spacer`, `standoff`, `plate`, `flange`, `coupon`) | [workshop-parts](.agents/skills/workshop-parts/SKILL.md) · [Mechanical guide](docs/mechanical.md) |
-| **Custom Solids & Enclosures** | `custom`, `profile` | [workshop-fabrication](.agents/skills/workshop-fabrication/SKILL.md) · [Custom solids](docs/custom.md) |
-| **Woodworking & Cabinetry** | `cabinet`, `wood` (`workbench`, `desk`, `shelves`, joinery) | [workshop-fabrication](.agents/skills/workshop-fabrication/SKILL.md) · [Woodworking](docs/wood.md) |
-| **2D Floor Plans** | `plan` (`--units in\|mm`) | [workshop-plans](.agents/skills/workshop-plans/SKILL.md) · [Drafting guide](docs/drafting.md) |
-| **Sheds, Buildings & BIM** | `building`, `architecture` | [workshop-buildings](.agents/skills/workshop-buildings/SKILL.md) · [Architecture](docs/architecture.md) |
-| **Simulation & Manufacturing** | *(any built project)* | [workshop-simulation](.agents/skills/workshop-simulation/SKILL.md) · [workshop-manufacturing](.agents/skills/workshop-manufacturing/SKILL.md) |
-| **Catalog, Intent & Review** | *(any built project)* | [catalog](.agents/skills/workshop-catalog/SKILL.md) · [intent](.agents/skills/workshop-intent/SKILL.md) · [review](.agents/skills/workshop-review/SKILL.md) |
+| **Mechanical Hardware Parts** | `new part` (`spacer`, `standoff`, `plate`, `flange`, `coupon`) | [workshop-parts](.agents/skills/workshop-parts/SKILL.md) · [Mechanical guide](docs/mechanical.md) |
+| **Custom Solids & Enclosures** | `new custom`, `new profile` | [workshop-fabrication](.agents/skills/workshop-fabrication/SKILL.md) · [Custom solids](docs/custom.md) |
+| **Electronics, PCBs & Circuits** | `electronics inspect\|enclosure\|trace`, `example electronics`, `simulate --study circuit` | [workshop-electronics](.agents/skills/workshop-electronics/SKILL.md) · [Electronics guide](docs/electronics.md) |
+| **Woodworking & Cabinetry** | `new cabinet`, `new wood` (`workbench`, `desk`, `shelves`, joinery) | [workshop-fabrication](.agents/skills/workshop-fabrication/SKILL.md) · [Woodworking](docs/wood.md) |
+| **2D Floor Plans** | `new plan` (`--units in\|mm`) | [workshop-plans](.agents/skills/workshop-plans/SKILL.md) · [Drafting guide](docs/drafting.md) |
+| **Sheds, Buildings & BIM** | `new building`, `new architecture` | [workshop-buildings](.agents/skills/workshop-buildings/SKILL.md) · [Architecture](docs/architecture.md) |
+| **Simulation & Thermal FEA** | `simulate --study structural\|solid_thermal\|circuit\|...` | [workshop-simulation](.agents/skills/workshop-simulation/SKILL.md) · [3D thermal guide](docs/simulation-solid-thermal.md) |
+| **Manufacturing, Catalog, Intent & Review** | `manufacture`, `catalog`, `intent`, `review`, `vet inspect-plugin` | [manufacturing](.agents/skills/workshop-manufacturing/SKILL.md) · [catalog](.agents/skills/workshop-catalog/SKILL.md) · [intent](.agents/skills/workshop-intent/SKILL.md) · [review](.agents/skills/workshop-review/SKILL.md) |
 
 ## Start here
 
@@ -122,7 +124,7 @@ Use `./cad lab scan --online` for opt-in release monitoring. Discovery never cha
 
 Open **Mounting plate** in `./cad app --demo --open`. **Record requirements** sets the dimensions a revision must meet. **Find correction** rebuilds a proposal using only the parameters you choose. Inspect it before saving. Run `./cad benchmark feedback FILE` to check a trial against the public briefs.
 
-Use `./cad vet init --help` to test a new tool with a disposable plate, floor plan or agent benchmark. Compare independent attempts and review its origin, permissions and rollback plan before adoption.
+Use `./cad vet init --help` to test a new tool with a disposable plate, floor plan or agent benchmark, or `./cad vet inspect-plugin <dir> [--json]` for offline static inspection and capability parity checks on Antigravity / Codex / Claude Code plugins. Compare independent attempts and review origin, permissions and rollback plan before adoption.
 
 [Requirements and corrections](docs/intent.md) · [Tool review](docs/tool-review.md) · [Design skill](.agents/skills/workshop-intent/SKILL.md) · [Tool review skill](.agents/skills/workshop-tool-review/SKILL.md)
 
@@ -156,11 +158,11 @@ Use `./cad print-profiles --json` to inspect printer settings and coupon history
 
 ## Phase 11 · Engineering simulation
 
-Run `./cad example simulation` or `.\cad.cmd example simulation` to compare stock thicknesses, inspect beam response, move a hinged door, calculate bore flow, and estimate wall heat transfer and design-day energy. Open the printed `index.html` for the six local studies.
+Run `./cad example simulation` or `.\cad.cmd example simulation` to compare stock thicknesses, inspect beam response, move a hinged door, calculate bore flow, screen 2D wall heat, design-day energy, 3D solid conduction/convection (`solid_thermal`), and linear MNA circuits (`circuit` with `total_heat_load_w` thermal coupling). Open the printed `index.html` for all eight local studies, or run `./cad example electronics` for the KiCad PCB to custom enclosure + IPC-2221 trace workflow.
 
-With the FreeCAD 26.3 BIM tools installed, try `./cad example simulation --study structural --native` for an interactive 3D stress and deflection map or `./cad example simulation --study optimization --native` to recheck a lighter mounting plate. The studies use example materials and loads. Review limits and warnings before using results.
+With the FreeCAD 26.3 BIM tools (or `ngspice`) installed, try `./cad example simulation --study structural --native` or `--study solid_thermal --native` for interactive 3D stress/temperature maps, `./cad example simulation --study circuit --native` for SPICE cross-checks, or `./cad example simulation --study optimization --native` to recheck a lighter mounting plate. The studies use example materials and loads. Review limits and warnings before using results.
 
-[Run a study](docs/simulation.md) · [Plate optimization](docs/simulation-optimization.md) · [Native solvers](docs/simulation.md#native-software) · [Agent instructions](.agents/skills/workshop-simulation/SKILL.md)
+[Run a study](docs/simulation.md) · [3D solid thermal](docs/simulation-solid-thermal.md) · [Electronics & PCB](docs/electronics.md) · [Plate optimization](docs/simulation-optimization.md) · [Native solvers](docs/simulation.md#native-software) · [Agent instructions](.agents/skills/workshop-simulation/SKILL.md)
 
 ## Phase 10 · Architecture and BIM
 

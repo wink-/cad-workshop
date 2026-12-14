@@ -2,6 +2,7 @@
 
 import json
 from datetime import UTC, datetime
+from pathlib import Path
 
 from .delta import compare
 from .records import describe, history, project, read
@@ -142,6 +143,12 @@ def register_models(sub):
         p = sub.add_parser(command, help=desc)
         p.add_argument("name")
         p.add_argument("--json", action="store_true")
+        if command == "inspect":
+            p.add_argument(
+                "--glb",
+                action="store_true",
+                help="also export a glTF 2.0 binary model.glb beside the inspection output",
+            )
         if command == "live":
             mode = p.add_mutually_exclusive_group()
             mode.add_argument("--assembly", action="store_true")
@@ -168,10 +175,18 @@ def models(args):
         result = model.publish_live(folder, args.assembly, args.framing)
     else:
         result = model.inspection(folder, args.command == "assembly")
+        if args.command == "inspect" and getattr(args, "glb", False):
+            glb_path = model.export_glb(
+                read(folder),
+                Path(result["viewer"]).parent / "model.glb",
+            )
+            result["glb"] = str(glb_path)
     if args.json:
         print(json.dumps(result, indent=2))
     else:
         for f in result.get("findings", []):
             print(f["severity"], f["code"], f["location"], f["evidence"], f["action"])
         print(result.get("viewer") or result["snapshot"])
+        if result.get("glb"):
+            print(result["glb"])
     return int(not result.get("ok", True))

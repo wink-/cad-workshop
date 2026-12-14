@@ -1,0 +1,31 @@
+{
+  "name": "cad-workshop",
+  "displayName": "CAD Workshop",
+  "version": "0.18.0",
+  "description": "Deterministic CAD, engineering simulation, KiCad enclosure generation, BIM/architecture, and woodworking with built-in verification and read-only MCP review.",
+  "author": {
+    "name": "CAD Workshop",
+    "url": "https://github.com/wink-/cad-workshop"
+  },
+  "homepage": "https://github.com/wink-/cad-workshop",
+  "repository": "https://github.com/wink-/cad-workshop",
+  "license": "MIT",
+  "keywords": [
+    "cad",
+    "simulation",
+    "fea",
+    "kicad",
+    "3d-printing",
+    "architecture",
+    "bim",
+    "woodworking"
+  ],
+  "skills": [
+    "./.agents/skills"
+  ],
+  "agents": [
+    "./agents/cad-reviewer.md"
+  ],
+  "hooks": "./hooks/hooks.json",
+  "mcpServers": "./.mcp.json"
+}

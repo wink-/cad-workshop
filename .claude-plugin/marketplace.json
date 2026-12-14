@@ -1,0 +1,15 @@
+{
+  "name": "cad-workshop",
+  "owner": {
+    "name": "CAD Workshop"
+  },
+  "plugins": [
+    {
+      "name": "cad-workshop",
+      "source": "./",
+      "displayName": "CAD Workshop",
+      "description": "Deterministic CAD, engineering simulation, KiCad enclosure generation, BIM/architecture, and woodworking with built-in verification and read-only MCP review.",
+      "version": "0.18.0"
+    }
+  ]
+}

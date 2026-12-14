@@ -1,0 +1,14 @@
+# Illustrative isotropic thermal properties, independent of any slicer profile.
+material = "6061-T6 aluminum"
+conductivity_w_mk = 167.0
+
+# Apply steady heat input uniformly across the flat X-min end.
+# Remaining exterior surfaces convect uniformly to ambient_c.
+heat_load_w = 12.0
+ambient_c = 25.0
+convection_w_m2k = 18.0
+max_temp_c = 85.0
+
+# Native solver runs two independent quadratic thermal tetrahedral meshes (DC3D10).
+mesh_mm = 4.0
+refinement = 0.6  # second mesh size = mesh_mm * refinement

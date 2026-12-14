@@ -1,0 +1,55 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "cad-workshop",
+  "version": "0.18.0",
+  "description": "Deterministic CAD, engineering simulation, KiCad enclosure generation, BIM/architecture, and woodworking with built-in verification and read-only MCP review.",
+  "author": {
+    "name": "CAD Workshop",
+    "url": "https://github.com/wink-/cad-workshop"
+  },
+  "homepage": "https://github.com/wink-/cad-workshop",
+  "repository": "https://github.com/wink-/cad-workshop",
+  "license": "MIT",
+  "keywords": [
+    "cad",
+    "simulation",
+    "fea",
+    "kicad",
+    "3d-printing",
+    "architecture",
+    "bim",
+    "woodworking"
+  ],
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "CAD Workshop",
+        "shortDescription": "Deterministic CAD, FEA, BIM, woodworking, and PCB enclosure workshop",
+        "longDescription": "Build and validate deterministic STEP, 3MF, STL, DXF, IFC4, and scaled vector PDF artifacts from single-source TOML specifications, with station-aware simulation, KiCad enclosure workflows, woodworking cut plans, and read-only MCP review.",
+        "developerName": "CAD Workshop",
+        "category": "Developer Tools",
+        "capabilities": [
+          "Read"
+        ],
+        "logo": "./assets/logo.svg",
+        "brandColor": "#136353",
+        "defaultPrompt": [
+          "Inspect this station's CAD capabilities with ./cad status --json",
+          "Create and validate an M4 mounting plate using ./cad new part",
+          "Review the latest CAD revision and check fixed dimensions"
+        ]
+      },
+      "hooks": "./hooks/hooks.json",
+      "onboardingSkill": "./.agents/skills/workshop-start/SKILL.md"
+    },
+    "com.google.antigravity": {
+      "displayName": "CAD Workshop",
+      "logo": "assets/logo.svg",
+      "suggestedPrompts": [
+        "Inspect this station's CAD capabilities with ./cad status --json",
+        "Create and validate an M4 mounting plate using ./cad new part",
+        "Review the latest CAD revision and check fixed dimensions"
+      ]
+    }
+  }
+}

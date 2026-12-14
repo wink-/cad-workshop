@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128" fill="none">
+  <!-- Isometric CAD solid faces with ~10% transparent outer padding -->
+  <polygon points="64,14 107.3,39 64,64 20.7,39" fill="#8ce4c7"/>
+  <polygon points="20.7,39 64,64 64,114 20.7,89" fill="#136353"/>
+  <polygon points="64,64 107.3,39 107.3,89 64,114" fill="#102f35"/>
+
+  <!-- Outer contour and primary face seams for contrast on light and dark backgrounds -->
+  <polygon points="64,14 107.3,39 107.3,89 64,114 20.7,89 20.7,39" stroke="#136353" stroke-width="3" stroke-linejoin="round" fill="none"/>
+  <polyline points="20.7,39 64,64 107.3,39" stroke="#102f35" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+  <line x1="64" y1="64" x2="64" y2="114" stroke="#8ce4c7" stroke-width="2.2" stroke-linecap="round"/>
+
+  <!-- Top-face isometric datum bore ellipse (ry/rx = 1/sqrt(3)) -->
+  <ellipse cx="64" cy="39" rx="18" ry="10.4" stroke="#102f35" stroke-width="2.2" fill="#136353" fill-opacity="0.2"/>
+  <ellipse cx="64" cy="39" rx="7.5" ry="4.3" stroke="#136353" stroke-width="1.8" fill="none"/>
+
+  <!-- CAD wireframe chamfers and hidden datum lines -->
+  <polyline points="35.1,47.3 35.1,80.7 64,97.3 92.9,80.7 92.9,47.3" stroke="#8ce4c7" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" opacity="0.9"/>
+  <line x1="64" y1="14" x2="64" y2="28.6" stroke="#102f35" stroke-width="1.4" stroke-dasharray="2.5 2.5"/>
+
+  <!-- Precision vertex nodes -->
+  <circle cx="64" cy="14" r="3" fill="#8ce4c7" stroke="#102f35" stroke-width="1.5"/>
+  <circle cx="107.3" cy="39" r="3" fill="#8ce4c7" stroke="#102f35" stroke-width="1.5"/>
+  <circle cx="107.3" cy="89" r="3" fill="#8ce4c7" stroke="#102f35" stroke-width="1.5"/>
+  <circle cx="64" cy="114" r="3" fill="#8ce4c7" stroke="#102f35" stroke-width="1.5"/>
+  <circle cx="20.7" cy="89" r="3" fill="#8ce4c7" stroke="#102f35" stroke-width="1.5"/>
+  <circle cx="20.7" cy="39" r="3" fill="#8ce4c7" stroke="#102f35" stroke-width="1.5"/>
+  <circle cx="64" cy="64" r="3.2" fill="#8ce4c7" stroke="#102f35" stroke-width="1.6"/>
+</svg>

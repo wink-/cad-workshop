@@ -10,6 +10,7 @@ WORKFLOW_ORDER = (
     "rendering",
     "manufacturing",
     "enclosure_editing",
+    "electronics",
     "ai_agent",
 )
 
@@ -405,7 +406,7 @@ def profile(*, demo=False):
                 "title": "Simulation",
                 "status": "adapted",
                 "mode": "Core analytical screening",
-                "summary": "Core analytical screening studies run offline without external FEM or CFD solvers.",
+                "summary": "Core analytical screening studies (including 3D solid_thermal and circuit MNA) run offline without external FEM, CFD, or SPICE solvers.",
                 "command": "./cad example simulation",
                 "optional_install": "./cad apps bim --install",
             }
@@ -551,7 +552,47 @@ def profile(*, demo=False):
             }
         )
 
-    # 7. ai_agent
+    # 7. electronics
+    kicad_installed = installed("kicad")
+    ngspice_installed = installed("ngspice")
+    if kicad_installed and ngspice_installed:
+        workflows.append(
+            {
+                "id": "electronics",
+                "title": "Electronics & PCB",
+                "status": "ready",
+                "mode": "Core + KiCad CLI & ngspice",
+                "summary": (
+                    "KiCad CLI and ngspice detected alongside core .kicad_pcb parsing, "
+                    "enclosure generation, IPC-2221 trace sizing, and MNA circuit simulation."
+                ),
+                "command": "./cad example electronics",
+                "optional_install": None,
+            }
+        )
+    else:
+        elec_summary = (
+            "KiCad CLI detected (missing ngspice) — offline .kicad_pcb parsing, IPC-2221 sizing, and MNA screening still run offline."
+            if kicad_installed
+            else (
+                "ngspice detected (missing KiCad CLI) — offline .kicad_pcb parsing, IPC-2221 sizing, and MNA screening still run offline."
+                if ngspice_installed
+                else "Offline .kicad_pcb parser, custom enclosures, IPC-2221 trace sizing, and MNA circuit screening work without desktop tools."
+            )
+        )
+        workflows.append(
+            {
+                "id": "electronics",
+                "title": "Electronics & PCB",
+                "status": "adapted",
+                "mode": "Core KiCad PCB, IPC-2221 & MNA circuit",
+                "summary": elec_summary,
+                "command": "./cad example electronics",
+                "optional_install": "./cad apps electronics --install",
+            }
+        )
+
+    # 8. ai_agent
     saved_providers = ai_info["saved_providers"]
     ollama_ready = ollama_installed and manifests > 0
     ai_ready = bool(saved_providers) or ollama_ready

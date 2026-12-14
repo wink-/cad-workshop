@@ -20,6 +20,7 @@ from . import (
     custom,
     cutting,
     desk,
+    electronics,
     fleet,
     handoff,
     intent,
@@ -102,6 +103,7 @@ def main():
         "capture-check": capture,
         "custom": custom,
         "cut": cutting,
+        "electronics": electronics,
         "layout": layout,
         "ifc": bim,
         "miniature": miniature,
@@ -174,6 +176,7 @@ def main():
             "simulation",
             "manufacturing",
             "catalog",
+            "electronics",
         ),
     )
     simulation.options(example, example=True)
@@ -303,13 +306,17 @@ def main():
             if args.study or args.native:
                 parser.error("--study and --native are only for example simulation")
             return catalog.run(args)
+        if args.kind == "electronics":
+            if args.study or args.native:
+                parser.error("--study and --native are only for example simulation")
+            return electronics.run(args)
     if args.command == "simulate" or (
         args.command == "example" and args.kind == "simulation"
     ):
         return simulation.run(args)
     if args.command == "example" and (args.study or args.native or args.json):
         parser.error(
-            "--study and --native require example simulation. --json requires example simulation, manufacturing or catalog."
+            "--study and --native require example simulation. --json requires example simulation, manufacturing, catalog or electronics."
         )
     if args.command in ("freecad", "bim-check"):
         return native_bim.run(args)

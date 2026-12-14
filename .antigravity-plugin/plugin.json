@@ -1,0 +1,33 @@
+{
+  "$schema": "https://antigravity.google/schemas/v1/plugin.json",
+  "name": "cad-workshop",
+  "displayName": "CAD Workshop",
+  "version": "0.18.0",
+  "description": "Deterministic CAD, engineering simulation, KiCad enclosure generation, BIM/architecture, and woodworking with built-in verification and read-only MCP review.",
+  "logo": "assets/logo.svg",
+  "suggestedPrompts": [
+    "Inspect this station's CAD capabilities with ./cad status --json",
+    "Create and validate an M4 mounting plate using ./cad new part",
+    "Review the latest CAD revision and check fixed dimensions"
+  ],
+  "skills": [
+    ".agents/skills"
+  ],
+  "author": {
+    "name": "CAD Workshop",
+    "url": "https://github.com/wink-/cad-workshop"
+  },
+  "homepage": "https://github.com/wink-/cad-workshop",
+  "repository": "https://github.com/wink-/cad-workshop",
+  "license": "MIT",
+  "keywords": [
+    "cad",
+    "simulation",
+    "fea",
+    "kicad",
+    "3d-printing",
+    "architecture",
+    "bim",
+    "woodworking"
+  ]
+}
