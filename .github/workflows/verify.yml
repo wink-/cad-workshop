@@ -2,9 +2,6 @@ name: Verify CAD installations
 on: workflow_dispatch
 permissions:
   contents: read
-env:
-  UV_CACHE_DIR: ${{ runner.temp }}/uv-cache
-  UV_PYTHON_INSTALL_DIR: ${{ runner.temp }}/uv-python
 jobs:
   tests:
     strategy:
@@ -31,6 +28,9 @@ jobs:
       - name: Install and test on Linux or macOS
         if: runner.os != 'Windows'
         working-directory: CAD Workshop
+        env:
+          UV_CACHE_DIR: ${{ runner.temp }}/uv-cache
+          UV_PYTHON_INSTALL_DIR: ${{ runner.temp }}/uv-python
         run: |
           bash setup/install.sh
           bash setup/install.sh --offline
@@ -39,6 +39,9 @@ jobs:
         if: runner.os == 'Windows'
         working-directory: CAD Workshop
         shell: powershell
+        env:
+          UV_CACHE_DIR: ${{ runner.temp }}/uv-cache
+          UV_PYTHON_INSTALL_DIR: ${{ runner.temp }}/uv-python
         run: |
           .\setup\install.ps1
           if ($LASTEXITCODE -ne 0) { throw 'Windows setup failed' }
@@ -77,6 +80,9 @@ jobs:
       - name: Install and run examples on Linux or macOS
         if: runner.os != 'Windows'
         working-directory: CAD Workshop
+        env:
+          UV_CACHE_DIR: ${{ runner.temp }}/uv-cache
+          UV_PYTHON_INSTALL_DIR: ${{ runner.temp }}/uv-python
         run: |
           bash setup/install.sh
           ./cad apps bim --install
@@ -86,6 +92,9 @@ jobs:
         if: runner.os == 'Windows'
         working-directory: CAD Workshop
         shell: powershell
+        env:
+          UV_CACHE_DIR: ${{ runner.temp }}/uv-cache
+          UV_PYTHON_INSTALL_DIR: ${{ runner.temp }}/uv-python
         run: |
           .\setup\install.ps1
           if ($LASTEXITCODE -ne 0) { throw 'Windows setup failed' }
