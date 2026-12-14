@@ -59,7 +59,7 @@ For a prepared local set, open **Projects → the assembly card → Build assemb
 
 ### Prepare local inputs
 
-Use a separate `projects/NAME/src/` folder containing a data-only `assembly.json` and the listed millimeter binary STLs. Leave `design.toml` absent. Refresh the workspace after preparing inputs. The Custom template creates a different single-solid design. This workflow is available in the app only. Preserve the whole project folder for backup, including editable design sources and the source license. Editing a parametric master requires regenerating the input STLs in the original modeling tool and updating the manifest.
+Use a separate `projects/NAME/src/` folder containing a data-only `assembly.json` and the listed millimeter binary STLs. Leave `design.toml` absent. Refresh the workspace after preparing inputs. The Custom template creates a different single-solid design. This workflow is available in the app only. Preserve the whole project folder for backup, including editable design sources and the source license. For ordinary assemblies, regenerate STLs in the original modeling tool and update the manifest after a source change.
 
 The manifest contains the project `name`, display `title`, source commit `revision` (40 lowercase hex digits), two usable bed dimensions `bed_mm`, three assembled dimensions `size_mm` and a `parts` array. Use a combined minimum corner at the origin. Supply 1–32 parts with at most 150,000 triangles in total. Each part needs the following fields.
 
@@ -70,7 +70,11 @@ The manifest contains the project `name`, display `title`, source commit `revisi
 | `axes` | Three signed source axes in output XYZ order. Use `[1,2,3]` for identity. Rotations only. |
 | `offset`, `explode` | XYZ translations in mm after rotation. The second vector applies only to the exploded preview. |
 
-Each build creates a new timestamped directory under `out/`. The app can retriangulate a straight edge by splitting an adjacent face at an existing collinear vertex. It records the split count and both file hashes in `checks.json`. Source files stay unchanged. Project scripts never run.
+Each build creates a new timestamped directory under `out/`. The app can retriangulate a straight edge by splitting an adjacent face at an existing collinear vertex. It records the split count and both file hashes in `checks.json`. Source files stay unchanged. Mesh builds do not execute project scripts.
+
+### Edit enclosure
+
+Prepared two-bay OpenSCAD assemblies have an **Edit enclosure** panel beside the 3D view. Select **20 mm taller → Preview change** for a local example. To use AI, choose a planner in **Edit with**, describe a supported change, then select **Review AI request**. Inspect the proposed dimensions and 3D geometry before saving. [Enclosure editing](enclosure-editing.md) covers the compiler, consent, limits, warnings and restore workflow.
 
 ## Manage API keys
 
@@ -98,7 +102,7 @@ cad ai keys test gemini
 cad ai keys remove gemini
 ```
 
-The test command returns a nonzero exit status when access could not be verified. Saving a key grants no permission to run models. Only [authorized synthetic Gemini trials](gemini.md) currently consume a stored key for generation. A nonempty `GEMINI_API_KEY` in the trial process takes precedence. **Test** always checks the saved value. Codex CLI sign-in, the local assistant, agent tools and cloud budgets are unchanged.
+The test command returns a nonzero exit status when access could not be verified. Saving a key grants no permission to run models. Confirmed enclosure requests use the selected provider's saved key. [Authorized synthetic Gemini trials](gemini.md) prefer a nonempty `GEMINI_API_KEY` in the trial process. **Test** always checks the saved value. Codex CLI sign-in, the local assistant, agent tools and cloud budgets are unchanged.
 
 ## Compare vision reports offline
 

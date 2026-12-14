@@ -94,9 +94,9 @@ def projects(root):
             continue
         try:
             if is_assembly(entry):
-                from . import mesh_assembly
+                from . import assembly_edits
 
-                result.append(mesh_assembly.describe(entry))
+                result.append(assembly_edits.open_design(entry).info)
             else:
                 result.append(describe(folder_at(root, entry.name)))
         except (ValueError, KeyError, OSError, TypeError, IndexError):
@@ -125,7 +125,7 @@ def is_assembly(folder):
 
 def assembly_action(root, request):
     """Only assemble known local mesh assets. Never accept client paths or transforms."""
-    from . import mesh_assembly
+    from . import assembly_edits, mesh_assembly
 
     name = request.get("name")
     require(isinstance(name, str), "Select an assembly.")
@@ -134,10 +134,18 @@ def assembly_action(root, request):
     require(is_assembly(folder), "Select an assembly project.")
     op = request["op"]
     fields = {"op", "name", "sha", "digest", "revision"}
+    design = assembly_edits.open_design(folder)
+    info = design.info
+    folder = design.folder
+    if design.profile:
+        fields.add("edit_id")
+        require(
+            request.get("edit_id") == info["edit_id"],
+            "Version changed. Refresh the workspace first.",
+        )
     if op == "assembly-file":
         fields.add("file")
     require(request.keys() == fields, "Unexpected assembly options.")
-    info = mesh_assembly.describe(folder)
     require(
         all(request[k] == info[k] for k in ("sha", "digest", "revision")),
         "Assembly changed. Refresh the workspace first.",
@@ -153,6 +161,9 @@ def assembly_action(root, request):
         op == "assembly-file" and request["file"] in info["files"],
         "Select a listed assembly export.",
     )
+    if design.profile and request["file"] == design.profile["master"]:
+        mesh_assembly.validate(folder)
+        return design.source
     return mesh_assembly.export(folder, request["file"])
 
 

@@ -18,6 +18,8 @@ Use `./cad ai qualify pack --output "../vision pack"` to create three synthetic 
 
 Open **System → API keys** in a personal app session to [save and test keys](docs/app.md#manage-api-keys) for OpenAI, Google Gemini, OpenRouter and Anthropic. The CLI also supports `cad ai keys list`. Saving a key leaves model selection, permissions and budgets unchanged.
 
+For a prepared two-bay enclosure, go to **Projects → Design → Edit enclosure**. Try **20 mm taller** offline or select an AI provider and review the exact Workshop prompt. Compare the regenerated parts in 3D, revise the proposal and approve a new local version. See [enclosure editing and recovery](docs/enclosure-editing.md) for the optional isolated compiler and supported controls.
+
 ## Phase 19.1 · Independent design review
 
 Use `./cad ai providers` and `./cad ai plan --project NAME` to inspect local options. Run `./cad ai review --project NAME` for a local measurement comparison, then open **Engineering → Independent design review**. A second reader can check a private offline packet. Only the built-in synthetic drawing is eligible for the experimental Gemini adapter. Paid requests are disabled by default.

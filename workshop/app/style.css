@@ -493,6 +493,72 @@ canvas {
   margin: 12px 0;
   gap: 5px;
 }
+#assemblyEditor {
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 18px;
+  padding-bottom: 16px;
+}
+#assemblyEditor h2 svg, #proposal strong {
+  color: var(--green);
+}
+#editFields {
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+  border: 0;
+}
+#editFields label, #editFields summary {
+  display: block;
+  font-size: 13px;
+  font-weight: 600;
+  margin: 12px 0 5px;
+}
+#editFields summary {
+  display: list-item;
+}
+#editFields input, #planner, #planEdit, #instruction {
+  width: 100%;
+}
+#instruction {
+  border: 1px solid #b9cdcf;
+  border-radius: 8px;
+  resize: vertical;
+  color: var(--ink);
+  padding: 11px;
+  font: inherit;
+  display: block;
+}
+#editFields .row, #instruction, #planEdit, #localModel {
+  margin-top: 10px;
+}
+#editFields .examples {
+  gap: 5px;
+}
+#editFields .examples button {
+  padding: 4px 8px;
+  min-height: 26px;
+  font-size: 12px;
+  border-color: var(--line);
+  border-radius: 16px;
+}
+#editProgress {
+  color: var(--green);
+}
+#proposal .warning {
+  color: #87491d;
+  font-size: 12px;
+}
+.editPrompt {
+  max-height: 38vh;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+#proposal [aria-pressed=true] {
+  border-color: #87cabb;
+  color: #06604f;
+  background: #e7f6f1;
+}
 .component {
   justify-content: flex-start;
   text-align: left;

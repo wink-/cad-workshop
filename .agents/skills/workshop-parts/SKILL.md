@@ -5,6 +5,8 @@ description: Create or change a CAD Workshop printable part, specify a hardware 
 
 # Printable parts and mating components
 
+For a prepared mesh assembly, see [enclosure editing](../../../docs/enclosure-editing.md). Use **Design → Edit enclosure** and start offline. A provider request requires separate user confirmation for its exact text and numeric controls. Never submit project files or use a candidate tool for these edits. Compare saved and proposed dimensions and geometry, flag sampled overlap and state the physical checks still needed. Approve only a reviewed proposal with the user's authorization. Retain the original master and history.
+
 Before a batch build use the [machine skill](../workshop-machine/SKILL.md) and `cad machine recommend build`. Supply known peak RAM per job. Keep writes to a single project's files serial.
 
 Work from the workshop root with `./cad` or Windows `.\cad.cmd`. Read AGENTS.md, docs/mechanical.md and the local brief. Preserve uncommitted changes. Confirm which face locates the part, the measured bolt pattern, finished dimensions, printer and material. If real fit is unknown, keep the generic printer assumption visible.

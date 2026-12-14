@@ -49,19 +49,25 @@ def register(sub):
     p.add_argument(
         "--open", action="store_true", help="open the session in your browser"
     )
+    p.add_argument("--project", help="start in Design for a local project name")
     p.add_argument(
         "--model", help="use an installed Ollama model on the local computer for chat"
     )
 
 
 class Session:
-    def __init__(self, home, config, *, demo=False, model=None):
+    def __init__(self, home, config, *, demo=False, model=None, project=None):
+        if project is not None:
+            core.valid_name(project)
+        self.start_project = project
         self.home = home
         self.projects = home / "projects"
         self.config = config
         self.demo = demo
         self.model = model
         self.benchmarks = None
+        self.edit_preview = None
+        self.edit_consent = None
         self.lock = threading.Lock()
         self.secret = secrets.token_urlsafe(32)
 
@@ -110,6 +116,10 @@ class Session:
 
         op = q["op"]
         self.guard_workspace()
+        if op == "assembly-edit":
+            from . import assembly_edits
+
+            return assembly_edits.handle(self, q)
         if op in (
             "assembly-build",
             "assembly-validate",
@@ -155,6 +165,7 @@ class Session:
         if op == "dashboard":
             return {
                 "projects": p.projects(self.projects),
+                "start_project": self.start_project,
                 "demo": self.demo,
                 "model": self.model,
                 "kinds": core.TEMPLATES,
@@ -397,7 +408,7 @@ class Handler(BaseHTTPRequestHandler):
                 if isinstance(result, bytes)
                 else "application/json",
             )
-        except (BrokenPipeError, ConnectionResetError):
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
             pass
         except (ValueError, FileExistsError) as error:
             self.send_data(
@@ -434,6 +445,7 @@ def run(args):
             machine.defaults() if args.demo else machine.load(),
             demo=args.demo,
             model=args.model,
+            project=args.project,
         )
         if args.demo:
             print("Building temporary examples…", flush=True)

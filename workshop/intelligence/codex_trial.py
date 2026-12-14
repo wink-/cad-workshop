@@ -1,4 +1,4 @@
-"""One synthetic Codex CLI participant, using an existing operator login."""
+"""Single ephemeral Codex turns using the operator's existing ChatGPT login."""
 
 import json
 import os
@@ -62,13 +62,61 @@ def _events(raw):
 def invoke(variant, confirmation):
     case = drawings.case(variant)
     require(confirmation == protocol.digest(case), "Confirm the exact drawing digest.")
+    return _turn(protocol.request(case), case["image_png"])
+
+
+def plan(prompt):
+    """A separately authorized text-only request. No drawing or source files."""
+    return _turn(prompt, None)["raw"]
+
+
+def _text_home():
+    # The pinned CLI also looks for *global* instructions independent of
+    # per-project docs and config.toml. Leave login material entirely to it.
+    home = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex")
+    require(
+        home.is_absolute() and not str(home).startswith(("//", "\\\\")),
+        "Use a local Codex home.",
+    )
+    for name in ("AGENTS.md", "AGENTS.override.md"):
+        try:
+            (home / name).lstat()
+        except FileNotFoundError:
+            continue
+        raise ValueError("Global Codex instructions prevent a text-only turn.")
+    return str(home)
+
+
+def _turn(prompt, image):
     client = shutil.which("codex.exe" if os.name == "nt" else "codex")
     require(client and Path(client).is_absolute(), "Codex executable unavailable.")
-    with TemporaryDirectory(prefix="cw-drawing-") as tmp:
+    with TemporaryDirectory(prefix="cw-turn-") as tmp:
         cwd = Path(tmp)
+        # Keep the existing login but exclude API keys, provider overrides,
+        # inherited project variables and host plugin configuration.
+        env = {
+            key: os.environ[key]
+            for key in (
+                "HOME",
+                "USERPROFILE",
+                "CODEX_HOME",
+                "SystemRoot",
+                "LOCALAPPDATA",
+                "APPDATA",
+                "LANG",
+                "PATH",
+                "XDG_RUNTIME_DIR",
+                "DBUS_SESSION_BUS_ADDRESS",
+            )
+            if key in os.environ
+        }
+        env.update(TEMP=tmp, TMP=tmp, TMPDIR=tmp)
+        if image is None:
+            env["CODEX_HOME"] = _text_home()
         version = subprocess.run(
             [client, "--version"],
             cwd=cwd,
+            env=env,
             stdin=subprocess.DEVNULL,
             capture_output=True,
             timeout=10,
@@ -82,6 +130,7 @@ def invoke(variant, confirmation):
         login = subprocess.run(
             [client, "login", "status"],
             cwd=cwd,
+            env=env,
             stdin=subprocess.DEVNULL,
             capture_output=True,
             timeout=10,
@@ -92,7 +141,6 @@ def invoke(variant, confirmation):
             and b"Logged in using ChatGPT" in login.stdout + login.stderr,
             "The baseline requires an existing Codex ChatGPT login.",
         )
-        (cwd / "drawing.png").write_bytes(case["image_png"])
         args = [
             client,
             "exec",
@@ -121,19 +169,34 @@ def invoke(variant, confirmation):
             "shell_snapshot",
         ):
             args.extend(["--disable", name])
-        args.extend(["--image", "drawing.png", "-"])
+        if image is not None:
+            (cwd / "drawing.png").write_bytes(image)
+            args.extend(["--image", "drawing.png"])
+        else:
+            args.extend(
+                [
+                    "-c",
+                    "project_doc_max_bytes=0",
+                    "-c",
+                    "memories.use_memories=false",
+                    "-c",
+                    "memories.generate_memories=false",
+                ]
+            )
+        args.append("-")
         start = perf_counter()
         process = subprocess.run(
             args,
             cwd=cwd,
-            input=protocol.request(case).encode(),
+            env=env,
+            input=prompt.encode(),
             capture_output=True,
             check=False,
-            timeout=300,
+            timeout=300 if image is not None else 90,
         )
         seconds = perf_counter() - start
         require(
-            not process.returncode,
+            not process.returncode and len(process.stdout) <= 1_048_576,
             "Codex CLI failed. Check login and model availability.",
         )
         return _events(process.stdout) | {"seconds": seconds}

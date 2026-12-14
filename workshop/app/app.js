@@ -96,6 +96,7 @@ const scope = (p) => ({
   revision: p.revision,
   digest: p.digest,
   intent_sha: p.intent_sha,
+  edit_id: p.edit_id,
 });
 const size = (p) => {
   const m = p.metrics || {},
@@ -264,7 +265,15 @@ async function refresh(name = current?.name, dest = tab, force = false) {
     return;
   }
   dirty = false;
+  const opening = !db;
   db = await api("dashboard");
+  if (opening && db.start_project) {
+    const start = db.projects.find(p => p.name === db.start_project);
+    if (start && start.kind !== "unknown") {
+      name = start.name;
+      dest = "design";
+    } else toast("Check the requested project in this workspace.");
+  }
   active =
     active ||
     JSON.parse(sessionStorage.skills || "null") ||
@@ -587,9 +596,9 @@ async function assemblyDesign(p, ticket) {
         <p>Expected assembled size</p><p>Choose <strong>Build assembly</strong> to check the meshes, position the parts and save a multi-object 3MF.</p></div>`}
     <div class="pad"><h2 id="assemblyTitle">${ready ? "Assembled" : "Source parts"}</h2>
     <p id="assemblyCheck" role="status">${ready ? "Drag to rotate or choose a part to see its print orientation. Validate reopens the saved build." : "The build uses local STL files. It never executes project scripts."}</p>
-    ${splits ? `<p>${splits} zero-area faces corrected by splitting adjacent faces at existing vertices. Source files preserved.</p>` : ""}
+    <p id="splitReport" ${splits ? "" : "hidden"}>${splits} zero-area faces corrected by splitting adjacent faces at existing vertices. Source files preserved.</p>
     <p>Use the individual STL files for slicing. The assembled 3MF is for inspection.</p></div></section>
-    <section class="panel inspector"><h2>Parts</h2><p>Usable print area · ${fmt(p.bed_mm)} mm</p>
+    <section class="panel inspector">${ready && p.edit_id ? '<div id="assemblyEditor">Loading edit controls…</div>' : ""}<h2>Parts</h2><p>Usable print area · ${fmt(p.bed_mm)} mm</p>
     <div class="components">${parts.join("")}</div><p class="minor">Check physical fit before printing the full set.</p></section>
     </div>`;
   const status = $("#assemblyCheck");
@@ -620,18 +629,19 @@ async function assemblyDesign(p, ticket) {
     click("#cancel", () => dialog.close());
     dialog.showModal();
   });
-  const models = await geo(p);
+  const saved = await geo(p);
   if (ticket !== generation) return;
-  let viewer;
+  let viewer, shown = p, models = saved, viewMode = modes[0];
   function display(mode) {
-    const part = p.parts[mode];
+    viewMode = mode;
+    const part = shown.parts[mode];
     const caption = part ? part.label + " · Print orientation" : mode;
     $("#assemblyTitle").textContent = caption;
-    $("#size").textContent = part ? part.size_mm.join(" × ") + " mm" : "Assembled · " + p.metrics.size_mm.join(" × ") + " mm";
+    $("#size").textContent = (shown !== p ? "Preview · " : "") + (part ? part.size_mm.join(" × ") + " mm" : "Assembled · " + shown.metrics.size_mm.join(" × ") + " mm");
     viewer?.dispose();
     views = views.filter((v) => v !== viewer);
     $("#object").innerHTML = '<canvas aria-label="3D assembly view"></canvas>';
-    viewer = showMesh($("#object canvas"), placeParts(p, models, mode), "assembly", true);
+    viewer = showMesh($("#object canvas"), placeParts(shown, models, mode), "assembly", true);
     modes.forEach((m,i) => $("#mode"+i).setAttribute("aria-pressed", String(mode === m)));
     all("[data-part]").forEach((b,i) => b.setAttribute("aria-pressed", String(mode === i)));
   }
@@ -640,6 +650,163 @@ async function assemblyDesign(p, ticket) {
   modes.forEach((m,i) => click("#mode"+i, () => display(m)));
   all("[data-part]").forEach((b,i) => b.onclick = () => display(i));
   display(modes[0]);
+  if (p.edit_id) await assemblyEditor(p, ticket, (preview) => {
+    shown = preview?.info || p;
+    models = preview?.mesh || saved;
+    const count = shown.parts.reduce((n, part) => n + (part.straight_edge_splits || 0), 0);
+    $("#splitReport").hidden = !count;
+    $("#splitReport").textContent = `${count} zero-area faces corrected by splitting adjacent faces at existing vertices. Source files preserved.`;
+    status.textContent = preview ? "Viewing proposed geometry. Approve to create a new version and its exports." : "Showing saved geometry. Select a part to see its print orientation.";
+    all("[data-part] small").forEach((el,i) => el.textContent = fmt(shown.parts[i].size_mm) + " mm");
+    display(viewMode);
+  });
+}
+async function assemblyEditor(p, ticket, show) {
+  const panel = $("#assemblyEditor");
+  const request = (action, data = {}) => api("assembly-edit", { action, ...data }, p);
+  const { controls, runtime, providers } = await request("options");
+  if (ticket !== generation) return;
+  let preview = null;
+  const commands = ["20 mm taller", "Add 1 vent", "Round the corners", "Add lid grips"];
+  const version = p.edit_version;
+  panel.innerHTML = `<div class="row"><h2>${icon("assistant")} Edit enclosure</h2><div class="grow"></div><span class="tag">v${version}</span></div>
+    <fieldset id="editFields">
+    <div id="proposal"></div>
+    ${runtime.ready ? `<label for="planner">Edit with</label>
+    <select id="planner"><option value="offline">Offline commands · No AI</option>
+    ${providers.map(x => `<option value="${esc(x.id)}" ${x.ready ? "" : "disabled"}>${esc(x.name)} · ${x.remote ? "Cloud" : "Local AI"}</option>`).join("")}</select>
+    <input id="localModel" aria-label="Installed Ollama model and tag" hidden>
+    <p id="plannerNote"></p>
+    <textarea id="instruction" rows="3" maxlength="1000" aria-label="Describe an enclosure change" placeholder="Make the enclosure 20 mm taller" spellcheck="false"></textarea>
+    <div class="row examples">${commands.map(x => `<button type="button">${x}</button>`).join("")}</div>
+    ${btn("planEdit", "Preview change", "design", "primary")}` : note(runtime.detail)}
+    <p id="editProgress" role="status"></p>
+    <details><summary>Available changes and limits</summary>
+    <p>Use the commands below with values in range. Board connectors stay fixed.</p>
+    ${entries(controls).map(([field,[title,v,low,high]]) => `<p><b>${esc(title)}</b><br>Saved ${v} · Range ${low}–${high}${field.endsWith("_mm") ? " mm" : ""}<br><small>${esc(commandExample(field, v, low, high))}</small></p>`).join("")}</details>
+    ${version ? `<details id="restorePanel"><summary>Version history</summary>
+    <p>Preview an older version, then approve to save it as v${version+1}.</p>
+    <div class="row"><select id="version" aria-label="Previous version">${Array.from({length: version},(_,i)=>`<option value="${version-i-1}">v${version-i-1}${i===version-1 ? " · Original" : ""}</option>`).join("")}</select>
+    ${btn("restoreVersion","Preview","history")}</div></details>` : ""}
+    </fieldset>`;
+  const fields = $("#editFields"), progress = $("#editProgress"), provider = $("#planner");
+  const selected = () => providers.find(x => x.id === provider.value);
+  function commandExample(field, value, low, high) {
+    const example = value === high ? low : high;
+    if (field === "rear_switch") return "Move the power switch to the " + (value ? "front" : "rear");
+    const name = {height_mm: "height", lid_mm: "lid thickness", vent_width_mm: "vent width", vent_count: "vent count", corner_mm: "corner radius", gland_x_mm: "gland X", grip_mm: "grip depth"}[field];
+    return "Set " + name + " to " + example + (field.endsWith("_mm") ? " mm" : "");
+  }
+  function providerChanged() {
+    const item = selected();
+    $("#localModel").hidden = item?.id !== "ollama";
+    $("#localModel").value = item?.model || "";
+    $("#plannerNote").textContent = item ? (item.id === "ollama" ? "" : item.model + " · ") + item.detail : "Use a short command or choose an AI provider above.";
+    $("#planEdit").textContent = item ? "Review AI request" : preview ? "Revise preview" : "Preview change";
+  }
+  function progressText(text, failed = false) {
+    progress.classList.toggle("problem", failed);
+    progress.textContent = text;
+  }
+  async function run(text, fn) {
+    fields.disabled = true;
+    progressText(text);
+    try {
+      await fn();
+    } catch (e) {
+      progressText(e.message, true);
+    } finally {
+      fields.disabled = false;
+    }
+  }
+  function compare(after) {
+    show(after ? preview : null);
+    $("#savedView").setAttribute("aria-pressed", String(!after));
+    $("#newView").setAttribute("aria-pressed", String(after));
+    $("#approveEdit").disabled = !after;
+  }
+  function present(result) {
+    if (ticket !== generation) return;
+    preview = result;
+    dirty = !!preview;
+    $("#files").disabled = $("#validate").disabled = dirty;
+    if ($("#restorePanel")) $("#restorePanel").hidden = dirty;
+    if (provider) {
+      providerChanged();
+      $("#instruction").value = "";
+      $("#instruction").placeholder = dirty ? "Revise this preview, e.g. 5 mm shorter" : "Make the enclosure 20 mm taller";
+    }
+    progressText("");
+    const area = $("#proposal");
+    if (!dirty) {
+      area.innerHTML = "";
+      show(null);
+      return;
+    }
+    const checks = preview.checks;
+    const diff = entries(controls).filter(([k,[,v]]) => v !== preview.values[k]);
+    area.innerHTML = `<div class="row">${btn("savedView","Saved v"+version)}${btn("newView","Preview")}</div>
+      <p class="minor">Unsaved · ${esc(preview.planner)}</p>
+      ${diff.map(([k,[title,v]]) => `<p><strong>${esc(title)}</strong> · ${v} → ${preview.values[k]}${k.endsWith("_mm") ? " mm" : ""}</p>`).join("")}
+      <p>${esc(preview.changed.join(", "))}</p>
+      <p>Mesh, dimensions and bed fit checked. ${checks.web_mm} mm between slots. ${checks.sections} sampled sections.</p>
+      ${checks.warnings.map(w => `<p class="warning">${esc(w)}</p>`).join("")}
+      <div class="row">${btn("approveEdit","Approve v"+(version+1),"check","primary")}${btn("rejectEdit","Reject")}</div>
+      ${provider ? "<h3>Revise this preview</h3>" : ""}`;
+    $("#savedView").onclick = () => compare(false);
+    $("#newView").onclick = () => compare(true);
+    compare(true);
+    $("#approveEdit").onclick = () => run("Verifying the approved files…", async () => {
+      const saved = await request("approve", {token: preview.token});
+      if (ticket === generation) {
+        await refresh(p.name, "design", true);
+        toast("Saved v" + saved.version + ". Earlier versions are in Version history.");
+      }
+    });
+    $("#rejectEdit").onclick = () => run("Discarding…", async () => {
+      await request("reject", {token: preview.token});
+      present(null);
+    });
+    if (panel.getBoundingClientRect().top < 0) panel.scrollIntoView({block:"start"});
+  }
+  const building = "Rebuilding parts and checking fit locally. This can take a few minutes…";
+  if (version) $("#restoreVersion").onclick = () => run("Checking the saved version…", async () =>
+    present(await request("restore", {version: Number($("#version").value)})));
+  if (!provider) return;
+  provider.onchange = providerChanged;
+  providerChanged();
+  all("#assemblyEditor .examples button").forEach(b => b.onclick = () => {
+    $("#instruction").value = b.textContent;
+    $("#instruction").focus();
+  });
+  $("#planEdit").onclick = () => run(selected() ? "Preparing the request locally…" : building, async () => {
+    const item = selected();
+    const result = await request("prepare", {
+      provider: provider.value, model: $("#localModel").value,
+      message: $("#instruction").value.trim(), previous: preview?.token || null,
+    });
+    if (ticket !== generation) return;
+    if (!result.challenge) return present(result);
+    progressText("");
+    dialog.innerHTML = `<h2>Review one ${item.remote ? "cloud" : "local"} request</h2>
+      <p><strong>${esc(item.name)} · ${esc(result.model)}</strong></p>
+      <p>${esc(item.detail)}</p>
+      <p>Review the full Workshop prompt below. It includes your text and dimensions. Remove sensitive details before sending. Approval to save the result is separate.</p>
+      <pre class="editPrompt">${esc(result.prompt)}</pre>
+      <div class="row">${btn("cancelPlan","Cancel")}${btn("sendPlan",item.remote ? "Send once to "+esc(item.name) : "Run once locally","send","primary")}</div>`;
+    let sent = false;
+    dialog.addEventListener("close", () => {
+      if (!sent) request("cancel", {challenge: result.challenge}).catch(() => {});
+    }, {once: true});
+    $("#cancelPlan").onclick = () => dialog.close();
+    $("#sendPlan").onclick = () => {
+      sent = true;
+      dialog.close();
+      return run("Waiting for the planner, then rebuilding and checking the parts locally…", async () =>
+        present(await request("confirm", {challenge:result.challenge})));
+    };
+    dialog.showModal();
+  });
 }
 function requirementPanel(report) {
   if (!report) return btn("addIntent", "Record requirements", "plus");
