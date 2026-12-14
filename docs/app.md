@@ -16,6 +16,9 @@ Run one command in the [installed checkout](../README.md#install-manually-on-a-n
 |---|---|---|
 | Temporary examples | `./cad app --demo --open` | `.\cad.cmd app --demo --open` |
 | Selected personal workspace | `./cad app --open` | `.\cad.cmd app --open` |
+| Open a project in Design | `./cad app --open --project NAME` | `.\cad.cmd app --open --project NAME` |
+
+Use the project folder name for `NAME`. If you land on **Projects**, check the selected workspace and project name. If a model opens with **Parts** but no **Edit enclosure**, check the [profile and compiler requirements](enclosure-editing.md#prepare-and-transport-a-project). The stock Custom template and demo projects use their own design controls.
 
 Leave the terminal running. Omit `--open` to copy the printed private session link into your browser. Use Ctrl+C in that terminal to stop the server. The demo creates six examples, two saved versions of the mounting plate and synthetic inventory. Those designs disappear when the process stops. Files downloaded through the browser remain on disk.
 

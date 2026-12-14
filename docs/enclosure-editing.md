@@ -22,7 +22,7 @@ Select a provider under **Edit with**. Enter a request like “Give me one extra
 |---|---|
 | Offline commands | No model or inference account. Fixed grammar, local geometry only. |
 | OpenAI, Google Gemini, Anthropic, OpenRouter | [Save the selected key](app.md#manage-api-keys) on this computer. Each confirmed request can incur charges. OpenRouter routes through OpenAI. A key access check does not verify model access. |
-| Codex CLI | Installed pinned CLI with a ChatGPT login. A single ephemeral turn runs in a temporary directory with tools disabled. The CLI adds system context and may consume subscription limits. Global Codex instruction files block this mode. |
+| Codex CLI | Installed CLI 0.177.4 with a ChatGPT login. A single ephemeral turn runs in a temporary directory with tools disabled. The CLI adds system context, which can include the temporary directory path, and may consume subscription limits. Global Codex instruction files block this mode. |
 | Local Ollama | Installed CLI, running trusted local-only server, accessible local weights and an explicit model tag. Check the service's network and retention settings. Workshop downloads no model. |
 
 The app constructs a prompt from the typed request and the supported control names, descriptions, current values and limits. It attaches no files, project names, renderings or chat history. Typed text and dimensions can identify a design. Check the provider's privacy terms before sharing. The demo has no AI editing. Model choices are adapters, not provider qualification results. The app does not retry a failed plan, switch providers, or authorize a separate trial. Synthetic benchmark budgets do not cover interactive edits. See the [planner evaluation](opencode-planner.md).
@@ -55,3 +55,13 @@ Check the dependencies in [enclosure.py](../workshop/app/enclosure.py) against t
 Back up the **entire project directory**. v0 uses the original files. Approved versions are under `revisions/NNNNNN/NAME/` with their own `src/` and `out/`. The adjacent `record.json` pins the parent, source and build hashes, numeric values, planner and checks. A restore also identifies its source version. The app selects the latest contiguous version. Do not renumber these folders or replace the original inputs. If a version fails validation, preserve the files and inspect a known-good backup in a separate location.
 
 One session holds one current preview and one pending model confirmation. A new preview supersedes the old token. Confirmations expire after five minutes and are consumed before generation. Previews and prompts are absent from the version history. Closing a tab does not stop the local service. Stop the server to clear its remaining in-memory state.
+
+## Troubleshooting
+
+| What you see | What to do |
+|---|---|
+| **Build assembly** | Build the source meshes and check for **Current** before editing. If a build fails, inspect the manifest, file hashes and print orientation. |
+| **Parts** with no edit panel | Check for the prepared profile and matching source master in the selected project's `src/` folder. A fresh checkout contains no personal designs. |
+| **Isolated OpenSCAD unavailable** | Check the [compiler installation](scad-runtime.md#prepare-a-station) on this machine. Saved assemblies can still be viewed and exported. |
+| A provider request fails | Check the selected account, key or local model. Try a supported offline command to test geometry generation independently. A new model attempt requires fresh confirmation. |
+| The design changed during a preview | Refresh the workspace and review the latest saved version before repeating the edit. A stale approval cannot replace it. |

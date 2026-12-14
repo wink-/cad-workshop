@@ -10,6 +10,20 @@ Run `./cad workspace show` after installation. For a new personal folder, use `.
 
 This public source tree starts at **v0.14.5**. Use a fresh clone. Keep your projects, measured hardware, inventory and printer profiles in a [separate personal workspace](docs/workspaces.md). Existing installations with unrelated Git history need a separate checkout. Avoid publishing branches, archives or tags from an earlier repository.
 
+## Phase 20 · Edit an enclosure in the browser
+
+**Available on `main`.** The [manual installation instructions](#install-manually-on-a-new-computer) distinguish the development branch, which includes Phases 18.1 through 20, from the pinned v0.18.0 release.
+
+Open an existing project with `./cad app --open --project NAME` or `.\cad.cmd app --open --project NAME` on Windows. Replace `NAME` with the project folder name. For a prepared two-bay OpenSCAD enclosure, the **Design** page shows **Edit enclosure** next to the 3D view.
+
+1. Try **20 mm taller → Preview change** offline. For an AI proposal, choose a provider in **Edit with** and review the request before sending it.
+2. Compare **Saved** and **Preview**, then inspect the dimensions, affected parts and fit warnings. Revise the proposal or reject it.
+3. **Approve** saves a new local version with its editable master and checked exports. **Version history** lets you restore a previous design as another version.
+
+Ordinary STL assemblies support inspection and export. Parametric editing requires a private project profile and the isolated compiler on Ubuntu 24.04 x86-64 or Windows with a matching WSL 2 installation. Projects and credentials stay outside the public source tree.
+
+[Editing and recovery](docs/enclosure-editing.md) · [Compiler setup](docs/scad-runtime.md) · [Planner evaluation](docs/opencode-planner.md) · [Assembly preparation](docs/app.md#build-a-mesh-assembly)
+
 ## Phase 19.2 · Live vision provider qualification
 
 Use `./cad ai qualify pack --output "../vision pack"` to create three synthetic dimensioned drawings and fixed prompts. Compare Codex, Gemini and a local vision model in isolated sessions. Inspect the resulting report in **Benchmarks → Vision comparison**. The comparison checks measurements and disputed citations separately. No provider is promoted automatically.
@@ -17,8 +31,6 @@ Use `./cad ai qualify pack --output "../vision pack"` to create three synthetic 
 [Live trial guide](docs/provider-qualification.md) · [Offline drawing protocol](docs/drawing-benchmark.md) · [Tool review](docs/tool-review.md)
 
 Open **System → API keys** in a personal app session to [save and test keys](docs/app.md#manage-api-keys) for OpenAI, Google Gemini, OpenRouter and Anthropic. The CLI also supports `cad ai keys list`. Saving a key leaves model selection, permissions and budgets unchanged.
-
-For a prepared two-bay enclosure, go to **Projects → Design → Edit enclosure**. Try **20 mm taller** offline or select an AI provider and review the exact Workshop prompt. Compare the regenerated parts in 3D, revise the proposal and approve a new local version. See [enclosure editing and recovery](docs/enclosure-editing.md) for the optional isolated compiler and supported controls.
 
 ## Phase 19.1 · Independent design review
 
@@ -149,12 +161,21 @@ In the installed checkout, run `./cad fleet check` or `.\cad.cmd fleet check`. U
 
 ## Install manually on a new computer
 
-Clone the public release into a new directory. You can also download **Code → Download ZIP**, extract the archive and open a terminal inside it.
+Choose a checkout before running the installer. To keep an existing release intact while trying Phases 18.1 through 20, clone the development branch into a separate directory.
+
+```text
+git clone --branch main https://github.com/wink-/cad-workshop.git cad-workshop-main
+cd cad-workshop-main
+```
+
+For the pinned v0.18.0 release, use the following commands instead.
 
 ```text
 git clone --branch v0.18.0 https://github.com/wink-/cad-workshop.git
 cd cad-workshop
 ```
+
+You can also select the desired branch or tag on GitHub, download **Code → Download ZIP**, extract it and open a terminal inside the directory. Continue below with the installer for your platform.
 
 **Linux x64 or macOS on Intel or Apple Silicon**
 
