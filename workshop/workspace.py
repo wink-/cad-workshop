@@ -139,7 +139,16 @@ def _private(root):
     return _directory(root / "profiles") and _directory(local) and any(local.iterdir())
 
 
-def _selection(root):
+def permission_hint(exc: PermissionError) -> str:
+    detail = str(exc) or "Permission denied"
+    return (
+        f"Cannot access the selected personal workspace ({detail}). "
+        "Check folder ownership/ACLs (on Windows: Properties -> Security or icacls) "
+        "or switch workspaces with: cad workspace use PATH"
+    )
+
+
+def _discover(root):
     # Keep unrelated standalone roots untouched, including temporary test trees
     # under macOS system aliases. Check every component before following a pointer.
     root = Path(root).absolute()
@@ -165,6 +174,13 @@ def _selection(root):
     ):
         return "sibling", _validate(_checked_path(Path.cwd(), root), sibling)
     return "local", root
+
+
+def _selection(root):
+    try:
+        return _discover(root)
+    except PermissionError as exc:
+        raise PermissionError(permission_hint(exc)) from exc
 
 
 def home(root: Path) -> Path:

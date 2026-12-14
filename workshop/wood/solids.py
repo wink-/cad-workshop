@@ -3,12 +3,13 @@
 import json
 from collections import defaultdict
 from itertools import combinations
-from math import dist, isclose, pi, prod
+from math import cos, dist, isclose, pi, prod, radians, sin
 
 from ..parts.catalog import require
 from ..review.delta import volume
 
 AXES = "xyz"
+MIN_WEB_MM = 3.0
 
 
 def features(job):
@@ -41,6 +42,136 @@ def local(piece, op):
         )
         lo[j] += op.uv[i]
     return axis, other, sign, lo, direction
+
+
+def _op_box(piece, op):
+    """Piece-local [0, size] bounding box for a machining operation."""
+    axis = AXES.index(op.face[0])
+    other = [i for i in range(3) if i != axis]
+    lo = [0.0, 0.0, 0.0]
+    hi = [0.0, 0.0, 0.0]
+    if op.face[1] == "-":
+        lo[axis] = 0.0
+        hi[axis] = op.depth
+    else:
+        lo[axis] = piece.size[axis] - op.depth
+        hi[axis] = piece.size[axis]
+    for i, j in enumerate(other):
+        if len(op.size) == 1:
+            r = op.size[0] / 2
+            lo[j] = op.uv[i] - r
+            hi[j] = op.uv[i] + r
+        else:
+            lo[j] = op.uv[i]
+            hi[j] = op.uv[i] + op.size[i]
+    return tuple(lo), tuple(hi)
+
+
+def expected_bounds(piece, ops):
+    """Expected assembly (origin, size) after rectangular notches/grooves."""
+    rect_ops = [op for op in ops if len(op.size) == 2]
+    if not rect_ops:
+        return piece.origin, piece.size
+    from .instructions import _blocks
+
+    blocks = _blocks(piece, rect_ops)
+    require(blocks, f"Machining removed all material on {piece.id}")
+    lo = tuple(min(b[0][k] for b in blocks) for k in range(3))
+    hi = tuple(max(b[1][k] for b in blocks) for k in range(3))
+    return lo, tuple(hi[k] - lo[k] for k in range(3))
+
+
+def check_fastener_web(job, min_web_mm=MIN_WEB_MM):
+    """Flag bores or hardware entering notched/grooved regions with insufficient remaining web."""
+    groups = features(job)
+    by_id = {p.id: p for p in job.pieces}
+    violations = []
+    for p in job.pieces:
+        ops = groups[p.id]
+        rect_ops = [op for op in ops if len(op.size) == 2]
+        if not rect_ops:
+            continue
+        bore_ops = [op for op in ops if len(op.size) == 1]
+        for bore in bore_ops:
+            b_axis = AXES.index(bore.face[0])
+            b_lo, b_hi = _op_box(p, bore)
+            for rect in rect_ops:
+                r_axis = AXES.index(rect.face[0])
+                r_lo, r_hi = _op_box(p, rect)
+                perp = [k for k in range(3) if k != b_axis]
+                if not all(
+                    min(b_hi[k], r_hi[k]) - max(b_lo[k], r_lo[k]) > 1e-6
+                    for k in perp
+                ):
+                    continue
+                if b_axis == r_axis:
+                    if bore.face[1] != rect.face[1]:
+                        rem = p.size[b_axis] - (bore.depth + rect.depth)
+                    else:
+                        rem = (
+                            0.0
+                            if rect.depth >= p.size[b_axis] - 1e-6
+                            else p.size[b_axis] - max(bore.depth, rect.depth)
+                        )
+                else:
+                    if b_hi[b_axis] <= r_lo[b_axis] + 1e-6:
+                        rem = r_lo[b_axis] - b_hi[b_axis]
+                    elif r_hi[b_axis] <= b_lo[b_axis] + 1e-6:
+                        rem = b_lo[b_axis] - r_hi[b_axis]
+                    else:
+                        rem = 0.0
+                if rem < min_web_mm - 1e-6:
+                    violations.append(
+                        f"{p.id}: bore {bore.id} ({bore.face}, depth {bore.depth:g} mm) "
+                        f"leaves {rem:.2f} mm web to {rect.kind} {rect.id} "
+                        f"(minimum {min_web_mm:g} mm)"
+                    )
+        # Flag hardware anchors placed directly inside a full-depth notch.
+        full_notches = [
+            (rect, _op_box(p, rect))
+            for rect in rect_ops
+            if rect.depth >= p.size[AXES.index(rect.face[0])] - 1e-6
+        ]
+        for hw in job.hardware:
+            if hw.piece != p.id:
+                continue
+            rel = tuple(hw.at[k] - p.origin[k] for k in range(3))
+            for rect, (r_lo, r_hi) in full_notches:
+                if all(r_lo[k] - 1e-6 <= rel[k] <= r_hi[k] + 1e-6 for k in range(3)):
+                    violations.append(
+                        f"{p.id}: hardware {hw.id} lies inside full-depth {rect.kind} {rect.id}"
+                    )
+    return violations
+
+
+def _wing_transform(wing, piece):
+    """Return (pivot, axis_dir, angle_deg) mapping deployed wing/cleat to folded state."""
+    hx, hy, hz = wing.hinge_origin
+    dz = piece.size[2]
+    axis_map = {
+        "x-": (0.0, 1.0, 0.0),
+        "x+": (0.0, -1.0, 0.0),
+        "y-": (-1.0, 0.0, 0.0),
+        "y+": (1.0, 0.0, 0.0),
+    }
+    axis_dir = axis_map[wing.hinge_edge]
+    if wing.fold_deg < 0:
+        return (hx, hy, hz), axis_dir, abs(wing.fold_deg)
+    return (hx, hy, hz + dz), axis_dir, -abs(wing.fold_deg)
+
+
+def _rotate_point(pt, pivot, axis_dir, angle_deg):
+    theta = radians(angle_deg)
+    c, s = cos(theta), sin(theta)
+    kx, ky, kz = axis_dir
+    vx, vy, vz = pt[0] - pivot[0], pt[1] - pivot[1], pt[2] - pivot[2]
+    cx, cy, cz = ky * vz - kz * vy, kz * vx - kx * vz, kx * vy - ky * vx
+    dot = kx * vx + ky * vy + kz * vz
+    return [
+        round(pivot[0] + vx * c + cx * s + kx * dot * (1 - c), 6),
+        round(pivot[1] + vy * c + cy * s + ky * dot * (1 - c), 6),
+        round(pivot[2] + vz * c + cz * s + kz * dot * (1 - c), 6),
+    ]
 
 
 def cutter(piece, op):
@@ -329,6 +460,14 @@ def viewer_meshes(job, parts, bounds):
     from ..exchange import tessellate_shape
 
     groups = features(job)
+    if job.pieces:
+        lo_all = [min(p.origin[k] for p in job.pieces) for k in range(3)]
+        hi_all = [max(p.origin[k] + p.size[k] for p in job.pieces) for k in range(3)]
+        center = [(lo_all[k] + hi_all[k]) / 2 for k in range(3)]
+        span = [max(hi_all[k] - lo_all[k], bounds[k]) for k in range(3)]
+    else:
+        center = [bounds[k] / 2 for k in range(3)]
+        span = list(bounds)
     meshes = []
     for p, s in zip(job.pieces, parts, strict=True):
         ops = groups[p.id]
@@ -378,16 +517,16 @@ def viewer_meshes(job, parts, bounds):
             "joist"
             if p.stock == "board"
             else "model"
-            if front
+            if (front or p.role in ("wing", "wing-cleat"))
             else "bearing"
-            if "back" in p.id
+            if ("back" in p.id or p.role == "caster-block")
             else "gable"
         )
-        delta = [(p.origin[k] + p.size[k] / 2 - bounds[k] / 2) * 0.42 for k in range(3)]
+        delta = [(p.origin[k] + p.size[k] / 2 - center[k]) * 0.42 for k in range(3)]
         if front:
-            delta[1] -= bounds[1] * 0.36
+            delta[1] -= span[1] * 0.36
         if p.id.startswith("top"):
-            delta[2] += bounds[2] * 0.28
+            delta[2] += span[2] * 0.28
         meshes.append(
             {
                 "id": p.id,
@@ -400,6 +539,33 @@ def viewer_meshes(job, parts, bounds):
             }
         )
     return meshes
+
+
+def _folded_viewer_meshes(job, meshes):
+    by_id = {p.id: p for p in job.pieces}
+    transforms = {}
+    for w in job.wings:
+        wp = by_id[w.piece]
+        xf = _wing_transform(w, wp)
+        transforms[w.piece] = xf
+        if w.cleat:
+            transforms[w.cleat] = xf
+    out = []
+    for entry in meshes:
+        xf = transforms.get(entry["id"])
+        if xf is None:
+            out.append(entry)
+            continue
+        pivot, axis_dir, angle = xf
+        pts = [_rotate_point(pt, pivot, axis_dir, angle) for pt in entry["points"]]
+        out.append(
+            {
+                **entry,
+                "points": pts,
+                "detail": entry["detail"] + " [folded]",
+            }
+        )
+    return out
 
 
 def write(stage, job, data):
@@ -419,11 +585,22 @@ def write(stage, job, data):
     bounds = [data[k + "_mm"] for k in ("width", "depth", "height")]
     meshes = viewer_meshes(job, parts, bounds)
     dims = " × ".join(f"{n:g}" for n in bounds)
-    html = page(
-        json.dumps([meshes], separators=(",", ":")),
-        data["name"],
-        f"{dims} mm   /   {len(parts)} wood parts   /   {len(job.operations)} operations",
-    )
+    desc = f"{dims} mm   /   {len(parts)} wood parts   /   {len(job.operations)} operations"
+    if job.wings:
+        folded = _folded_viewer_meshes(job, meshes)
+        html = page(
+            json.dumps([meshes, folded], separators=(",", ":")),
+            data["name"],
+            desc + f"   /   {len(job.wings)} folding wings",
+            tabs=("Deployed", "Folded"),
+            hide_roof=True,
+        )
+    else:
+        html = page(
+            json.dumps([meshes], separators=(",", ":")),
+            data["name"],
+            desc,
+        )
     (stage / "model.html").write_text(
         html.replace("Open building.step or framing.step", "Open model.step"),
         encoding="utf8",
@@ -435,7 +612,9 @@ def verify(path, job, data):
     from OCP.BRepClass3d import BRepClass3d_SolidClassifier
     from OCP.gp import gp_Pnt
     from OCP.TopAbs import TopAbs_IN
-    from build123d import import_step
+    from build123d import Axis, Pos, Solid, import_step
+
+    from .instructions import _blocks
 
     root = import_step(path)
     parts = {part.label: part for part in root.children}
@@ -445,41 +624,61 @@ def verify(path, job, data):
         and BRepCheck_Analyzer(root.wrapped, True, False).IsValid(),
         "Incorrect STEP component names or counts",
     )
-    box = root.bounding_box()
-    require(
-        dist(box.min, (0, 0, 0)) < 1e-3
-        and dist(box.size, [data[k + "_mm"] for k in ("width", "depth", "height")])
-        < 1e-3,
-        "Unexpected assembled envelope",
-    )
     groups = features(job)
+    has_ext = bool(
+        data.get("extra_boards") or data.get("extra_panels") or job.wings
+    )
+    box = root.bounding_box()
+    if not has_ext:
+        require(
+            dist(box.min, (0, 0, 0)) < 1e-3
+            and dist(box.size, [data[k + "_mm"] for k in ("width", "depth", "height")])
+            < 1e-3,
+            "Unexpected assembled envelope",
+        )
+    else:
+        bnds = [expected_bounds(p, groups[p.id]) for p in job.pieces]
+        exp_min = tuple(min(o[k] for o, _ in bnds) for k in range(3))
+        exp_max = tuple(max(o[k] + s[k] for o, s in bnds) for k in range(3))
+        exp_size = tuple(exp_max[k] - exp_min[k] for k in range(3))
+        require(
+            dist(box.min, exp_min) < 1e-3 and dist(box.size, exp_size) < 1e-3,
+            "Unexpected assembled envelope",
+        )
     net = 0
     boxes = {}
     for p in job.pieces:
         part = parts[p.id]
         limits = part.bounding_box()
         boxes[p.id] = limits
+        ops = groups[p.id]
+        exp_origin, exp_p_size = expected_bounds(p, ops)
         part_solids = part.solids()
         require(
             len(part_solids) == 1
-            and dist(limits.min, p.origin) < 0.001
-            and dist(limits.size, p.size) < 0.001,
+            and dist(limits.min, exp_origin) < 0.001
+            and dist(limits.size, exp_p_size) < 0.001,
             f"Incorrect STEP placement for {p.id}",
         )
-        expected = prod(p.size)
+        rect_ops = [op for op in ops if len(op.size) == 2]
+        bore_ops = [op for op in ops if len(op.size) == 1]
+        if rect_ops:
+            expected = sum(
+                prod(hi[k] - lo[k] for k in range(3))
+                for lo, hi in _blocks(p, rect_ops)
+            )
+        else:
+            expected = prod(p.size)
         solid = part_solids[0]
-        ops = groups[p.id]
         if ops:
             clf = BRepClass3d_SolidClassifier(solid.wrapped)
             for op in ops:
                 a, other, s, origin, _ = local(p, op)
                 if len(op.size) == 1:
-                    area = pi * op.size[0] ** 2 / 4
+                    expected -= (pi * op.size[0] ** 2 / 4) * op.depth
                 else:
-                    area = prod(op.size)
                     for i, k in enumerate(other):
                         origin[k] += op.size[i] / 2
-                expected -= area * op.depth
                 origin[a] += s * op.depth / 2
                 clf.Perform(gp_Pnt(*origin), 1e-6)
                 require(
@@ -502,9 +701,85 @@ def verify(path, job, data):
                 volume(parts[a].intersect(parts[b])) < 1e-4,
                 f"Wood solids interfere at {a} and {b}",
             )
-    return dict(
+    result = dict(
         step_solids=len(parts),
         verified_operations=len(job.operations),
         net_wood_mm3=round(net, 3),
         clashes=0,
     )
+    if job.wings:
+        by_id = {p.id: p for p in job.pieces}
+        folded_parts = dict(parts)
+        folded_boxes = dict(boxes)
+        wing_piece_ids = set()
+        for w in job.wings:
+            wp = by_id[w.piece]
+            pivot, axis_dir, angle = _wing_transform(w, wp)
+            rot_axis = Axis(pivot, axis_dir)
+            for pid in (w.piece, *((w.cleat,) if w.cleat else ())):
+                wing_piece_ids.add(pid)
+                rotated = parts[pid].rotate(rot_axis, angle)
+                folded_parts[pid] = rotated
+                folded_boxes[pid] = rotated.bounding_box()
+        for a, b in combinations(folded_parts, 2):
+            if a not in wing_piece_ids and b not in wing_piece_ids:
+                continue
+            left, right = folded_boxes[a], folded_boxes[b]
+            if all(
+                min(i, j) - max(u, v) > 1e-5
+                for i, j, u, v in zip(left.max, right.max, left.min, right.min)
+            ):
+                require(
+                    volume(folded_parts[a].intersect(folded_parts[b])) < 1e-4,
+                    f"Folded wood solids interfere at {a} and {b}",
+                )
+        casters = job.casters
+        floor_z = -casters["mounted_height_mm"] if casters else 0.0
+        keepouts = []
+        if casters:
+            margin = max(casters["plate_mm"]) * 0.5
+            h_c = casters["mounted_height_mm"]
+            for p in job.pieces:
+                if p.role == "caster-block":
+                    kx0 = p.origin[0] - margin
+                    ky0 = p.origin[1] - margin
+                    ksx = p.size[0] + 2 * margin
+                    ksy = p.size[1] + 2 * margin
+                    keepouts.append(
+                        Pos(kx0, ky0, -h_c) * Solid.make_box(ksx, ksy, h_c)
+                    )
+        fronts = [
+            p for p in job.pieces if p.role in ("drawer-front", "door")
+        ]
+        for w in job.wings:
+            for pid in (w.piece, *((w.cleat,) if w.cleat else ())):
+                fb = folded_boxes[pid]
+                require(
+                    fb.min.Z >= floor_z - 1e-3,
+                    f"Folded wing {w.id} ({pid}) hits the floor",
+                )
+                for keepout in keepouts:
+                    kb = keepout.bounding_box()
+                    if all(
+                        min(i, j) - max(u, v) > 1e-5
+                        for i, j, u, v in zip(fb.max, kb.max, fb.min, kb.min)
+                    ):
+                        require(
+                            volume(folded_parts[pid].intersect(keepout)) < 1e-4,
+                            f"Folded wing {w.id} ({pid}) interferes with caster clearance",
+                        )
+                for front in fronts:
+                    fx0, fy0, fz0 = front.origin
+                    fx1 = fx0 + front.size[0]
+                    fz1 = fz0 + front.size[2]
+                    if (
+                        min(fb.max.X, fx1) - max(fb.min.X, fx0) > 1e-3
+                        and min(fb.max.Z, fz1) - max(fb.min.Z, fz0) > 1e-3
+                        and fb.min.Y < fy0 - 1e-3
+                        and fb.max.Y <= fy0 + max(w.bracket_clearance_mm, 0.0) + 50.0
+                    ):
+                        raise ValueError(
+                            f"Folded wing {w.id} ({pid}) blocks {front.id}"
+                        )
+        result.update(deployed_clashes=0, folded_clashes=0, wings=len(job.wings))
+    return result

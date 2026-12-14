@@ -1,0 +1,198 @@
+"""Phase 2 & 3 tests for custom pieces, grooves/notches, caster mobility, and folding wings."""
+
+import csv
+import shutil
+import tomllib
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest import TestCase
+
+from workshop import core, cutting, wood
+from workshop.review import model, records
+from workshop.wood import solids
+
+
+class SawStandAndWoodUpgrades(TestCase):
+    def setUp(self):
+        tmp = TemporaryDirectory(prefix="saw stand ")
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.example = core.ROOT / "examples/wood/saw-stand.toml"
+
+    def _copy_saw_stand(self, name="saw-stand", mutate=None):
+        project = self.root / name
+        project.mkdir()
+        (project / "out").mkdir()
+        (project / "src").mkdir()
+        data = tomllib.loads(self.example.read_text(encoding="utf8"))
+        data["name"] = name
+        if mutate:
+            mutate(data)
+        lines = []
+        scalars = {
+            k: v for k, v in data.items() if not isinstance(v, (dict, list))
+        }
+        for k, v in scalars.items():
+            lines.append(f"{k} = {repr(v).replace(chr(39), chr(34))}")
+        for table_name in ("frame", "case", "hardware", "prices", "casters"):
+            if table_name in data and data[table_name] is not None:
+                lines.append(f"\n[{table_name}]")
+                for k, v in data[table_name].items():
+                    lines.append(f"{k} = {self._toml_val(v)}")
+        for array_name in (
+            "notches",
+            "extra_boards",
+            "extra_panels",
+            "wings",
+            "grooves",
+            "extra_hardware",
+        ):
+            for entry in data.get(array_name, ()):
+                lines.append(f"\n[[{array_name}]]")
+                for k, v in entry.items():
+                    lines.append(f"{k} = {self._toml_val(v)}")
+        (project / "design.toml").write_text("\n".join(lines) + "\n", encoding="utf8")
+        return project
+
+    @staticmethod
+    def _toml_val(v):
+        if isinstance(v, bool):
+            return "true" if v else "false"
+        if isinstance(v, str):
+            return f'"{v}"'
+        if isinstance(v, list):
+            return "[" + ", ".join(SawStandAndWoodUpgrades._toml_val(x) for x in v) + "]"
+        return str(v)
+
+    def test_saw_stand_end_to_end_build_validate_review_and_cut(self):
+        project = self.root / "saw-stand"
+        project.mkdir()
+        (project / "out").mkdir()
+        (project / "src").mkdir()
+        shutil.copy2(self.example, project / "design.toml")
+
+        dest, report = wood.build(project)
+        self.assertEqual(wood.validate(project), (dest, report))
+        checks = report["checks"]
+        self.assertEqual(checks["clashes"], 0)
+        self.assertEqual(checks["deployed_clashes"], 0)
+        self.assertEqual(checks["folded_clashes"], 0)
+        self.assertEqual(checks["wings"], 2)
+        self.assertEqual(checks["dxf_pockets"], 6)
+        self.assertGreater(checks["dxf_pockets"], 0)
+
+        mobility = report["mobility"]
+        self.assertEqual(mobility["caster_count"], 4)
+        self.assertEqual(mobility["mounted_height_mm"], 127.0)
+        self.assertEqual(mobility["finished_elevation_mm"], 660.0)
+        self.assertGreater(mobility["static_tipping_screening"]["tipping_horizontal_force_kgf"], 0)
+        self.assertIn("wing_edge_vertical_tip_load_kg", mobility["static_tipping_screening"])
+
+        rec = records.read(project)
+        desc = records.describe(rec)
+        self.assertEqual(desc["metrics"]["finished_elevation_mm"], 660.0)
+        self.assertIn("mobility", desc["assumptions"])
+        self.assertIn("panel.infeed-wing", desc["features"])
+        self.assertIn("panel.outfeed-wing", desc["features"])
+        self.assertIn("panel.lower-tray", desc["features"])
+        self.assertIn("panel.caster-block-front-01", desc["features"])
+        self.assertIn("board.riser-fl", desc["features"])
+        self.assertIn("hardware.paddle-switch", desc["features"])
+        self.assertIn("op.miter-slot-front", desc["features"])
+        self.assertIn("op.notch-fl", desc["features"])
+
+        model_html = (dest / "model.html").read_text(encoding="utf8")
+        self.assertIn("Deployed", model_html)
+        self.assertIn("Folded", model_html)
+        self.assertIn("infeed-wing", model_html)
+
+        items, _ = model.bodies(rec)
+        self.assertEqual(len(items), report["pieces"])
+        viewer = model.inspection(project, False)
+        self.assertTrue(Path(viewer["viewer"]).is_file())
+
+        # Default cutting + partial-panel sheet_sizes_mm cutting.
+        cut_full_dir, cut_full = cutting.build(project)
+        self.assertEqual(cutting.validate(project), (cut_full_dir, cut_full))
+
+        (project / "src" / "cutting.toml").write_text(
+            'sheet_sizes_mm = [[2438.4, 1219.2], [1219.2, 1219.2], [1219.2, 609.6]]\n'
+            '[prices]\n"spf 38.1 x 88.9 mm" = 2.10\n"spf 25.4 x 88.9 mm" = 1.60\n'
+            '"birch-ply 18 mm" = 84\n"hardboard 6 mm" = 25\n"maple-ply 12 mm" = 70\n',
+            encoding="utf8",
+        )
+        cut_partial_dir, cut_partial = cutting.build(project)
+        self.assertEqual(cutting.validate(project), (cut_partial_dir, cut_partial))
+        self.assertGreater(
+            cut_partial["sheets"]["utilization_percent"],
+            cut_full["sheets"]["utilization_percent"],
+        )
+        self.assertLess(cut_partial["sheets"]["gross"], cut_full["sheets"]["gross"])
+        with (cut_partial_dir / "shopping.csv").open(encoding="utf8", newline="") as f:
+            shopping = list(csv.DictReader(f))
+        groups = {row["group"] for row in shopping}
+        self.assertIn("paddle-switch-15a-dual", groups)
+        self.assertIn("caster", groups)
+        self.assertIn("folding-bracket-16", groups)
+        self.assertIn("folding-bracket-20", groups)
+
+    def test_fastener_web_validation_rejects_opposite_face_groove_intrusion(self):
+        def add_unsafe_groove(d):
+            d["grooves"].append(
+                {
+                    "id": "unsafe-top-groove",
+                    "piece": "top-01",
+                    "uv_mm": [100, 30],
+                    "size_mm": [50, 30],
+                    "depth_mm": 16,
+                    "face": "z-",
+                    "kind": "groove",
+                }
+            )
+
+        project = self._copy_saw_stand("web-fail", add_unsafe_groove)
+        with self.assertRaisesRegex(ValueError, "unsafe-top-groove"):
+            wood.build(project)
+
+    def test_folded_wing_collisions_caught_for_rail_caster_and_drawer(self):
+        # 1. Extra board protruding under the wing passes deployed, fails folded.
+        def add_blocking_rail(d):
+            d["extra_boards"].append(
+                {
+                    "id": "protruding-tie",
+                    "material": "spf",
+                    "origin_mm": [762.5, 200, 480],
+                    "size_mm": [30, 88.9, 38.1],
+                    "role": "tie",
+                }
+            )
+
+        p_rail = self._copy_saw_stand("fold-rail-clash", add_blocking_rail)
+        with self.assertRaisesRegex(ValueError, "Folded wood solids interfere"):
+            wood.build(p_rail)
+
+        # 2. Long wing hits the floor/caster envelope when folded.
+        def lengthen_wing(d):
+            d["wings"][1]["size_mm"] = [920, 610, 18]
+
+        p_floor = self._copy_saw_stand("fold-floor-clash", lengthen_wing)
+        with self.assertRaisesRegex(ValueError, "hits the floor"):
+            wood.build(p_floor)
+
+        # 3. Front wing folding across the drawer front is flagged as blocking access.
+        def add_front_wing(d):
+            d["wings"].append(
+                {
+                    "id": "front-wing",
+                    "material": "birch-ply",
+                    "size_mm": [500, 240, 18],
+                    "hinge_edge": "y+",
+                    "hinge_origin_mm": [130, 0, 480],
+                    "fold_deg": -90,
+                    "bracket_clearance_mm": 0,
+                }
+            )
+
+        p_drawer = self._copy_saw_stand("fold-drawer-block", add_front_wing)
+        with self.assertRaisesRegex(ValueError, "blocks"):
+            wood.build(p_drawer)

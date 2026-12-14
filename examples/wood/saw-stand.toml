@@ -1,0 +1,178 @@
+# Rolling table saw stand with corner riser notches, custom tray/aprons,
+# miter-slot outfeed grooves, locking casters, and folding infeed/outfeed wings.
+# Dimensions in millimetres. Verify actual hardware hole patterns and tool clearance before cutting.
+name = "saw-stand"
+kind = "wood"
+family = "workbench"
+units = "mm"
+currency = "USD"
+material = "birch-ply"
+width_mm = 762
+depth_mm = 610
+height_mm = 533
+thickness_mm = 18
+
+[frame]
+material = "spf"
+thickness_mm = 38.1
+width_mm = 88.9
+inset_mm = 26
+bays = ["drawers"]
+top_sections = 1
+lower_rail_z_mm = 36
+
+[case]
+back_material = "hardboard"
+back_mm = 6
+drawer_material = "maple-ply"
+drawer_mm = 12
+drawers = 1
+
+[hardware]
+slide_length_mm = 450
+
+[prices]
+case-screw = 0.12
+top-screw = 0.15
+slide = 9.0
+handle = 4.0
+caster = 18.0
+folding-bracket-16 = 18.0
+folding-bracket-20 = 22.0
+paddle-switch-15a-dual = 22.0
+
+[casters]
+count = 4
+mounted_height_mm = 127
+plate_mm = [95, 67]
+load_rating_kg = 136
+block_material = "birch-ply"
+block_thickness_mm = 18
+unit_cost = 18.0
+payload_kg = 36
+payload_cg_z_mm = 660
+
+[[notches]]
+id = "notch-fl"
+piece = "top-01"
+uv_mm = [0, 0]
+size_mm = [91, 26]
+
+[[notches]]
+id = "notch-fr"
+piece = "top-01"
+uv_mm = [671, 0]
+size_mm = [91, 26]
+
+[[notches]]
+id = "notch-rl"
+piece = "top-01"
+uv_mm = [0, 584]
+size_mm = [91, 26]
+
+[[notches]]
+id = "notch-rr"
+piece = "top-01"
+uv_mm = [671, 584]
+size_mm = [91, 26]
+
+[[extra_boards]]
+id = "riser-fl"
+material = "spf"
+origin_mm = [0, 0, 345.1]
+size_mm = [88.9, 25.4, 400]
+role = "riser-post"
+
+[[extra_boards]]
+id = "riser-fr"
+material = "spf"
+origin_mm = [673.1, 0, 345.1]
+size_mm = [88.9, 25.4, 400]
+role = "riser-post"
+
+[[extra_boards]]
+id = "riser-rl"
+material = "spf"
+origin_mm = [0, 584.6, 345.1]
+size_mm = [88.9, 25.4, 400]
+role = "riser-post"
+
+[[extra_boards]]
+id = "riser-rr"
+material = "spf"
+origin_mm = [673.1, 584.6, 345.1]
+size_mm = [88.9, 25.4, 400]
+role = "riser-post"
+
+[[extra_boards]]
+id = "apron-left"
+material = "spf"
+origin_mm = [0, 26, 656.2]
+size_mm = [38.1, 558, 88.9]
+role = "wing-apron"
+
+[[extra_boards]]
+id = "apron-right"
+material = "spf"
+origin_mm = [723.9, 26, 656.2]
+size_mm = [38.1, 558, 88.9]
+role = "wing-apron"
+
+[[extra_panels]]
+id = "lower-tray"
+material = "maple-ply"
+origin_mm = [150, 35, 18]
+size_mm = [462, 540, 12]
+grain = "width"
+role = "tray"
+
+[[wings]]
+id = "infeed-wing"
+material = "birch-ply"
+size_mm = [400, 610, 18]
+hinge_edge = "x+"
+hinge_origin_mm = [0, 0, 745.1]
+fold_deg = -90
+bracket_clearance_mm = 30
+grain = "width"
+bracket_kind = "folding-bracket-16"
+bracket_count = 2
+bracket_unit_cost = 18.0
+
+[[wings]]
+id = "outfeed-wing"
+material = "birch-ply"
+size_mm = [500, 610, 18]
+hinge_edge = "x-"
+hinge_origin_mm = [762, 0, 745.1]
+fold_deg = -90
+bracket_clearance_mm = 30
+grain = "width"
+bracket_kind = "folding-bracket-20"
+bracket_count = 2
+bracket_unit_cost = 22.0
+
+[[grooves]]
+id = "miter-slot-front"
+piece = "outfeed-wing"
+uv_mm = [0, 150]
+size_mm = [500, 22]
+depth_mm = 12
+face = "z+"
+kind = "groove"
+
+[[grooves]]
+id = "miter-slot-rear"
+piece = "outfeed-wing"
+uv_mm = [0, 438]
+size_mm = [500, 22]
+depth_mm = 12
+face = "z+"
+kind = "groove"
+
+[[extra_hardware]]
+id = "paddle-switch"
+kind = "paddle-switch-15a-dual"
+piece = "post-01-front"
+at_mm = [70.45, 26, 320]
+unit_cost = 22.0

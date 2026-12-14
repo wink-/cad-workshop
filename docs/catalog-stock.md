@@ -46,6 +46,8 @@ For a sheet with `grain = true`, face grain runs along `length_mm`. Plain hardbo
 | `shelf-pin` | 5 mm bore, 10 mm deep, 3 mm seat offset | Pin length, seat geometry and rated load |
 | `case-screw`, `top-screw` | 4.5 or 5 mm clearance, 3 mm pilot in the wood examples | Thread, actual length, head seat and engagement |
 | `dowel-8x40-mm` | 8 × 40 mm pin, sample bores 8.1 mm diameter and 21 mm deep | Dry fit, glue space and actual drilled depth |
+| `folding-bracket-16`, `-20`, `-24` | 406.4, 508, or 609.6 mm locking folding arm, nominal bracket width and folded projection | Verify actual manufacturer hole patterns, fastener type, wall backing, and load rating before drilling |
+| `caster-swivel-lock-3in`, `-4in` | 76.2 / 101.6 mm polyurethane wheel, 101.6 / 127 mm mounted height, 95 × 67 mm nominal plate | Mount on flat face-grain backing blocks; verify actual manufacturer hole patterns and swivel clearance before drilling |
 
 The generic records describe the [furniture](furniture.md) and [joinery](joinery.md) examples. A match may check only a subset of the interface, such as cup diameter and depth. Never transfer the sample drilling pattern to a branded fitting without the current planning sheet and a test in scrap.
 

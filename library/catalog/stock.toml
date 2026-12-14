@@ -454,3 +454,55 @@ part_number = "SML-C125-100"
 dimensions = { length_mm = 31.75 }
 source = "Kreg Zinc Pocket-Hole Screws, SML-C125-100, 1 1/4 in at 25.4 mm/in. https://www.kregtool.com/shop/pocket-hole-joinery/pocket-hole-screws-plugs/zinc-pocket-hole-screws/SMLZINCSCREWS.html"
 notes = "Indoor zinc Maxi-Loc head, coarse thread, 100 screws per listed pack. Confirm joint material and jig setting separately."
+
+# Shop-fixture hardware references. Nominal envelopes only; verify manufacturer hole patterns before drilling.
+
+[[items]]
+id = "folding-bracket-16"
+name = "Heavy-duty locking folding shelf bracket, 16 in"
+category = "cabinet"
+tags = ["folding-bracket", "bracket", "folding", "shop-fixture", "table-wing"]
+dimensions = { arm_length_mm = 406.4, wall_leg_mm = 175, folded_projection_mm = 30, bracket_width_mm = 25, mounting_hole_diameter_mm = 6 }
+properties = { nominal_pair_load_kg = 150, lock_angle_deg = 90 }
+source = "Nominal 16 in (406.4 mm at 25.4 mm/in) locking folding bracket shop-stand reference."
+notes = "Nominal mounting footprint and folded projection clearance only. Verify actual manufacturer hole patterns, fastener type, wall backing, and load rating before drilling."
+
+[[items]]
+id = "folding-bracket-20"
+name = "Heavy-duty locking folding shelf bracket, 20 in"
+category = "cabinet"
+tags = ["folding-bracket", "bracket", "folding", "shop-fixture", "table-wing"]
+dimensions = { arm_length_mm = 508, wall_leg_mm = 195, folded_projection_mm = 32, bracket_width_mm = 28, mounting_hole_diameter_mm = 6 }
+properties = { nominal_pair_load_kg = 180, lock_angle_deg = 90 }
+source = "Nominal 20 in (508.0 mm at 25.4 mm/in) locking folding bracket shop-stand reference."
+notes = "Nominal mounting footprint and folded projection clearance only. Verify actual manufacturer hole patterns, fastener type, wall backing, and load rating before drilling."
+
+[[items]]
+id = "folding-bracket-24"
+name = "Heavy-duty locking folding shelf bracket, 24 in"
+category = "cabinet"
+tags = ["folding-bracket", "bracket", "folding", "shop-fixture", "table-wing"]
+dimensions = { arm_length_mm = 609.6, wall_leg_mm = 215, folded_projection_mm = 35, bracket_width_mm = 30, mounting_hole_diameter_mm = 6.5 }
+properties = { nominal_pair_load_kg = 200, lock_angle_deg = 90 }
+source = "Nominal 24 in (609.6 mm at 25.4 mm/in) locking folding bracket shop-stand reference."
+notes = "Nominal mounting footprint and folded projection clearance only. Verify actual manufacturer hole patterns, fastener type, wall backing, and load rating before drilling."
+
+[[items]]
+id = "caster-swivel-lock-3in"
+name = "Total-lock polyurethane swivel caster, 3 in wheel / 4 in mounted height"
+category = "cabinet"
+tags = ["caster", "swivel-caster", "total-lock", "polyurethane", "shop-fixture"]
+dimensions = { wheel_diameter_mm = 76.2, wheel_width_mm = 31.75, mounted_height_mm = 101.6, plate_length_mm = 95, plate_width_mm = 67, hole_spacing_x_mm = 75, hole_spacing_y_mm = 45, swivel_radius_mm = 70, bolt_diameter_mm = 8 }
+properties = { nominal_load_rating_kg = 113 }
+source = "Nominal 3 in wheel / 4 in mounted height (76.2 / 101.6 mm at 25.4 mm/in) total-lock polyurethane swivel caster reference."
+notes = "Nominal top-plate footprint and swivel radius only; mount on flat face-grain backing blocks. Verify actual manufacturer hole patterns and slotted centers before drilling."
+
+[[items]]
+id = "caster-swivel-lock-4in"
+name = "Total-lock polyurethane swivel caster, 4 in wheel / 5 in mounted height"
+category = "cabinet"
+tags = ["caster", "swivel-caster", "total-lock", "polyurethane", "shop-fixture"]
+dimensions = { wheel_diameter_mm = 101.6, wheel_width_mm = 31.75, mounted_height_mm = 127, plate_length_mm = 95, plate_width_mm = 67, hole_spacing_x_mm = 75, hole_spacing_y_mm = 45, swivel_radius_mm = 88, bolt_diameter_mm = 8 }
+properties = { nominal_load_rating_kg = 136 }
+source = "Nominal 4 in wheel / 5 in mounted height (101.6 / 127.0 mm at 25.4 mm/in) total-lock polyurethane swivel caster reference."
+notes = "Nominal top-plate footprint and swivel radius only; mount on flat face-grain backing blocks. Verify actual manufacturer hole patterns and slotted centers before drilling."

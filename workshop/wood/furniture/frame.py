@@ -3,8 +3,52 @@
 import itertools
 
 from ...parts.catalog import require
-from ..types import Piece
+from ..types import Hardware, Piece
 from .cases import cabinet
+
+
+def caster_blocks(b, w, d, inset, wide, narrow, casters):
+    bt = casters["block_thickness_mm"]
+    px, py = casters["plate_mm"]
+    bx = max(wide, px + 20)
+    by = max(narrow, py + 20)
+    per_row = casters["count"] // 2
+    require(
+        2 * by < d - 2 * inset and per_row * bx < w - 2 * inset,
+        "Caster backing blocks do not fit within the footprint",
+    )
+    xs = (
+        [inset]
+        if per_row == 1
+        else [
+            inset + i * (w - 2 * inset - bx) / (per_row - 1)
+            for i in range(per_row)
+        ]
+    )
+    mat = casters["block_material"]
+    cost = casters["unit_cost"]
+    idx = 0
+    for end, y in (("front", inset), ("rear", d - inset - by)):
+        for col, x in enumerate(xs, 1):
+            idx += 1
+            block = b.sheet(
+                f"caster-block-{end}-{col:02}",
+                "caster-block",
+                (x, y, 0),
+                (bx, by, bt),
+                material=mat,
+                grain="width",
+            )
+            b.job.hardware.append(
+                Hardware(
+                    f"caster-{idx:02}",
+                    "caster",
+                    block.id,
+                    (x + bx / 2, y + by / 2, 0.0),
+                    cost,
+                )
+            )
+    return bt
 
 
 def frame(b, data):
@@ -30,7 +74,21 @@ def frame(b, data):
     require(min(clear) >= 150, "Frame bays too narrow for legs and cross rails")
     length = w - 2 * inset
     rail_z = h - b.t - wide
-    require(rail_z >= 150, "Frame is too short for the upper rails")
+    casters = data.get("casters")
+    leg_z0 = 0
+    if casters:
+        bt = casters["block_thickness_mm"]
+        require(
+            sill >= bt,
+            "Raise lower_rail_z_mm at least to caster block_thickness_mm",
+        )
+        require(
+            rail_z - bt >= 150,
+            "Frame is too short above caster backing blocks for the upper rails",
+        )
+        leg_z0 = caster_blocks(b, w, d, inset, wide, narrow, casters)
+    else:
+        require(rail_z >= 150, "Frame is too short for the upper rails")
     rows = (("front", inset), ("rear", d - inset - narrow))
 
     def board(name, role, origin, size, axes):
@@ -53,8 +111,8 @@ def frame(b, data):
             board(
                 f"post-{i:02}-{end}",
                 "leg",
-                (x, y, 0),
-                (wide, narrow, rail_z),
+                (x, y, leg_z0),
+                (wide, narrow, rail_z - leg_z0),
                 (2, 1, 0),
             )
 

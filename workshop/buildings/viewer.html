@@ -24,7 +24,7 @@ input{accent-color:#11635f;width:clamp(76px,15vw,190px)}
 @media(max-width:600px){.tools{font-size:12px;gap:6px}.tools input{width:85px}}
 </style>
 <main><header><div><small>CAD WORKSHOP &nbsp; / &nbsp; CONCEPT</small><h1>@TITLE@</h1><p>@INFO@</p></div>
-<nav aria-label="Model controls"><div class="tabs"><button id="shell" aria-pressed="true">Envelope</button><button id="frame" aria-pressed="false">Framing</button></div>
+<nav aria-label="Model controls"><div class="tabs"><button id="shell" aria-pressed="true">@TAB0@</button><button id="frame" aria-pressed="false">@TAB1@</button></div>
 <label id="storeys" hidden>View <select id="storey" aria-label="Storey or system"></select></label>
 <button id="roof" aria-pressed="true">Roof on</button><button id="reset">Reset view</button></nav></header>
 <div class="tools"><label>Cutaway <select id="axis"><option value="-1">Off</option><option value="0">X</option><option value="1">Y</option><option value="2">Z</option></select></label>
@@ -70,8 +70,9 @@ shader(gl.FRAGMENT_SHADER,`precision highp float; varying vec3 tint; varying flo
 gl.linkProgram(program); if(!gl.getProgramParameter(program,gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(program));
 gl.useProgram(program);gl.enable(gl.DEPTH_TEST);gl.disable(gl.DITHER);
 const uniform=n=>gl.getUniformLocation(program,n), byId=id=>document.getElementById(id);
-if(sets.length===1){
-  document.querySelector(".tabs").hidden=true;byId("roof").hidden=true;
+if(sets.length===1 || @HIDE_ROOF@){
+  if(sets.length===1)document.querySelector(".tabs").hidden=true;
+  byId("roof").hidden=true;
   byId("spread").hidden=sets[0].length<2;
 }
 const architecture=sets.length===1 && sets[0].some(p=>p.level);

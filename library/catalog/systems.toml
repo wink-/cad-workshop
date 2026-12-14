@@ -496,3 +496,13 @@ tags = ["tee", "fitting", "butt-weld", "equal", "nps2"]
 source = "ASME B16.9, straight tees, SI nominal dimensions for NPS 2."
 notes = "All three ends share the outside diameter. Run length is twice the center distance. Check the schedule, branch clearance, bevels and actual fitting body."
 dimensions = { end_outside_mm = 60.3, run_center_to_end_mm = 64, branch_center_to_end_mm = 64, run_face_to_face_mm = 128 }
+
+[[items]]
+id = "paddle-switch-15a-dual"
+name = "External 15A dual-outlet paddle safety switch"
+category = "electrical"
+tags = ["paddle-switch", "safety-switch", "switch", "15a", "dual-outlet", "shop-fixture"]
+source = "Nominal 15A 120V shop-stand external dual-outlet paddle safety switch reference."
+notes = "Nominal box footprint, paddle reach, and rear cord clearance only. Verify actual manufacturer hole patterns, electrical ratings, and cord strain relief before drilling or wiring."
+dimensions = { width_mm = 92, height_mm = 142, depth_mm = 68, paddle_height_mm = 110, mounting_hole_spacing_mm = 118, cord_clearance_mm = 40 }
+properties = { rated_current_a = 15, rated_voltage_v = 120, outlets = 2 }

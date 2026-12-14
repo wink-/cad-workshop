@@ -5,7 +5,7 @@ import itertools
 from ...parts.catalog import require
 
 
-def feet(b, w, d):
+def feet(b, w, d, z0=0):
     h = b.case["plinth_mm"]
     if not h:
         return
@@ -13,9 +13,9 @@ def feet(b, w, d):
     t = b.t
     require(h >= t and d - toe >= 3 * t, "Check toe recess and plinth height")
     for hand, x in (("left", 0), ("right", w - t)):
-        b.sheet("base-" + hand, "plinth", (x, toe, 0), (t, d - toe, h), 0)
+        b.sheet("base-" + hand, "plinth", (x, toe, z0), (t, d - toe, h), 0)
     for end, y in (("front", toe), ("rear", d - t)):
-        b.sheet("base-" + end, "plinth", (t, y, 0), (w - 2 * t, t, h), 1)
+        b.sheet("base-" + end, "plinth", (t, y, z0), (w - 2 * t, t, h), 1)
 
 
 def shelves(b, name, sides, with_doors):

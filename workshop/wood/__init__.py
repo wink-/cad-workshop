@@ -48,6 +48,10 @@ def parse(data) -> Job:
             and all(o.piece in ids for o in group),
             "Duplicate feature or missing piece",
         )
+    from . import solids
+
+    web_issues = solids.check_fastener_web(job)
+    require(not web_issues, "; ".join(web_issues))
     return job
 
 
@@ -124,6 +128,92 @@ def draw(folder, job, d):
     (folder / "review.svg").write_bytes(sheet(job, d))
 
 
+def _mobility_report(job, d, net_wood_mm3):
+    casters = job.casters
+    if not casters:
+        return None
+    mounted_h = casters["mounted_height_mm"]
+    wood_h = d["height_mm"]
+    max_wood_z = max(p.origin[2] + p.size[2] for p in job.pieces)
+    finished_elevation_mm = round(wood_h + mounted_h, 3)
+    max_floor_elevation_mm = round(max_wood_z + mounted_h, 3)
+    caster_hw = [h for h in job.hardware if h.kind == "caster"]
+    vols = [p.size[0] * p.size[1] * p.size[2] for p in job.pieces]
+    total_vol = sum(vols)
+    wood_mass_kg = round(net_wood_mm3 * 1e-9 * 550.0, 3)
+    cg_x = sum(v * (p.origin[0] + p.size[0] / 2) for p, v in zip(job.pieces, vols)) / total_vol
+    cg_y = sum(v * (p.origin[1] + p.size[1] / 2) for p, v in zip(job.pieces, vols)) / total_vol
+    cg_z_wood = (
+        sum(v * (p.origin[2] + p.size[2] / 2) for p, v in zip(job.pieces, vols))
+        / total_vol
+    )
+    payload_kg = casters["payload_kg"]
+    total_mass_kg = wood_mass_kg + payload_kg
+    cg_x = (wood_mass_kg * cg_x + payload_kg * (d["width_mm"] / 2)) / total_mass_kg
+    cg_y = (wood_mass_kg * cg_y + payload_kg * (d["depth_mm"] / 2)) / total_mass_kg
+    cg_z_floor = (
+        mounted_h
+        + (wood_mass_kg * cg_z_wood + payload_kg * casters["payload_cg_z_mm"])
+        / total_mass_kg
+    )
+    xs = [h.at[0] for h in caster_hw]
+    ys = [h.at[1] for h in caster_hw]
+    swivel_inset = max(casters["plate_mm"]) * 0.5
+    x_lo, x_hi = min(xs) + swivel_inset, max(xs) - swivel_inset
+    y_lo, y_hi = min(ys) + swivel_inset, max(ys) - swivel_inset
+    dx = max(0.0, min(cg_x - x_lo, x_hi - cg_x))
+    dy = max(0.0, min(cg_y - y_lo, y_hi - cg_y))
+    d_eff = min(dx, dy)
+    h_tip = max(finished_elevation_mm, max_floor_elevation_mm)
+    f_horiz_kgf = round(total_mass_kg * d_eff / h_tip, 2)
+    f_horiz_n = round(f_horiz_kgf * 9.80665, 1)
+    wing_tip_loads = []
+    by_id = {p.id: p for p in job.pieces}
+    for w in job.wings:
+        wp = by_id[w.piece]
+        wx0, wy0, _ = wp.origin
+        wx1, wy1 = wx0 + wp.size[0], wy0 + wp.size[1]
+        if wx0 < x_lo:
+            wing_tip_loads.append(total_mass_kg * max(0.0, cg_x - x_lo) / (x_lo - wx0))
+        if wx1 > x_hi:
+            wing_tip_loads.append(total_mass_kg * max(0.0, x_hi - cg_x) / (wx1 - x_hi))
+        if wy0 < y_lo:
+            wing_tip_loads.append(total_mass_kg * max(0.0, cg_y - y_lo) / (y_lo - wy0))
+        if wy1 > y_hi:
+            wing_tip_loads.append(total_mass_kg * max(0.0, y_hi - cg_y) / (wy1 - y_hi))
+    screening = {
+        "estimated_wood_mass_kg": wood_mass_kg,
+        "payload_kg": payload_kg,
+        "total_mass_kg": round(total_mass_kg, 3),
+        "center_of_gravity_floor_mm": [
+            round(cg_x, 2),
+            round(cg_y, 2),
+            round(cg_z_floor, 2),
+        ],
+        "swivel_trail_inset_mm": round(swivel_inset, 2),
+        "effective_half_track_mm": round(d_eff, 2),
+        "tipping_horizontal_force_kgf": f_horiz_kgf,
+        "tipping_horizontal_force_n": f_horiz_n,
+        "disclaimer": (
+            "Analytical screening estimate only. Assumes rigid joints, level floor, locked wheels, "
+            "550 kg/m3 wood density and worst-case swivel trail. Verify stability, brake hold and "
+            "caster load capacity physically before use."
+        ),
+    }
+    if wing_tip_loads:
+        screening["wing_edge_vertical_tip_load_kg"] = round(min(wing_tip_loads), 2)
+    return {
+        "caster_count": casters["count"],
+        "mounted_height_mm": mounted_h,
+        "plate_mm": casters["plate_mm"],
+        "load_rating_kg": casters["load_rating_kg"],
+        "rated_total_capacity_kg": round(casters["count"] * casters["load_rating_kg"], 2),
+        "finished_elevation_mm": finished_elevation_mm,
+        "max_floor_elevation_mm": max_floor_elevation_mm,
+        "static_tipping_screening": screening,
+    }
+
+
 def report(folder, job, d):
     from . import solids, drawing, instructions
     from .sheet import sheet
@@ -137,7 +227,7 @@ def report(folder, job, d):
     checks = solids.verify(folder / "model.step", job, d)
     checks.update(drawing.verify(folder / "machining.dxf", job))
     checks.update(instructions.verify(folder / "assembly.pdf", job, d))
-    return dict(
+    result = dict(
         kind="wood",
         family=d["family"],
         size_mm=[d[k + "_mm"] for k in ("width", "depth", "height")],
@@ -151,6 +241,10 @@ def report(folder, job, d):
         checks=checks,
         status="Concept. Check measured stock, hardware patterns, joints, tip restraint and load capacity.",
     )
+    mobility = _mobility_report(job, d, checks["net_wood_mm3"])
+    if mobility is not None:
+        result["mobility"] = mobility
+    return result
 
 
 def build(folder, *, out=None):

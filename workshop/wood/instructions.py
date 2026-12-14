@@ -105,10 +105,23 @@ def _groups(job, data):
     """Use the same stage sequence as the furniture generator, within each stage by bay."""
     if data["family"] in joints.FAMILIES:
         return [Plate("Joint detail", 0, job.pieces, [])]
+    extra_ids = {
+        entry["id"]
+        for key in ("extra_boards", "extra_panels")
+        for entry in data.get(key, ())
+        if isinstance(entry, dict) and "id" in entry
+    }
+    wing_ids = {w.piece for w in job.wings} | {w.cleat for w in job.wings if w.cleat}
     groups = defaultdict(list)
     cases = defaultdict(list)
     for p in job.pieces:
-        if p.role in ("rail", "leg", "support"):
+        if p.id in wing_ids or p.role in ("wing", "wing-cleat"):
+            key = (8, "Folding wings")
+        elif p.id in extra_ids or p.role in ("custom-board", "custom-panel"):
+            key = (7, "Custom fixtures")
+        elif p.role == "caster-block":
+            key = (1, "Caster backing blocks")
+        elif p.role in ("rail", "leg", "support"):
             key = (1, "Front frame" if p.id.endswith("front") else "Rear frame")
         elif p.role == "brace":
             key = (1, "Transverse rails")
@@ -174,6 +187,14 @@ def _offsets(plate, data):
                 )
             else:
                 v = (0, 0, 0) if p == plate.pieces[0] else (span * 0.53, 0, 0)
+        elif p.role == "caster-block":
+            v = (x * 0.55, y * 0.55, -span * 0.12)
+        elif p.role == "wing":
+            v = (x * 0.45, y * 0.45, span * 0.18)
+        elif p.role == "wing-cleat":
+            v = (x * 0.45, y * 0.45, -span * 0.15)
+        elif p.role in ("custom-board", "custom-panel"):
+            v = (x * 0.35, y * 0.35, z * 0.35)
         elif p.role in ("rail", "leg", "support", "plinth"):
             v = (
                 (0, 0, span * 0.115 if p.role == "rail" else 0)

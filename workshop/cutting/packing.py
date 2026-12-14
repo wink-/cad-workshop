@@ -212,7 +212,7 @@ def split(box, w, h, kerf, vertical):
     return scraps, cuts if vertical else list(reversed(cuts))
 
 
-def sheets(pieces, size, trim, kerf, rotate, *, search=False):
+def _sheets_single(pieces, size, trim, kerf, rotate, *, search=False):
     """Try several input orders and split directions. Tie-break by largest remnant."""
     width, height = size
     usable = Rect(trim, trim, width - 2 * trim, height - 2 * trim)
@@ -271,6 +271,81 @@ def sheets(pieces, size, trim, kerf, rotate, *, search=False):
             for turn in turns
         ),
         key=lambda plan: (
+            len(plan),
+            -max((r.area for s in plan for r in s.offcuts), default=0),
+        ),
+    )
+
+
+def sheets(pieces, size, trim, kerf, rotate, *, search=False, sizes=None):
+    """Pack panels onto one sheet size or select the minimum-area mix from candidate sizes."""
+    if not sizes:
+        return _sheets_single(pieces, size, trim, kerf, rotate, search=search)
+    candidates = sorted(set(sizes), key=lambda s: (s[0] * s[1], s[0], s[1]))
+    if len(candidates) == 1:
+        return _sheets_single(pieces, candidates[0], trim, kerf, rotate, search=search)
+    for w, h in candidates:
+        require(min(w - 2 * trim, h - 2 * trim) > 0, "Sheet trim consumes the stock")
+    for p in pieces:
+        require(
+            any(
+                w <= cw - 2 * trim and h <= ch - 2 * trim
+                for cw, ch in candidates
+                for w, h, _ in p.options(rotate)
+            ),
+            f"Panel {p.id} exceeds usable stock in the allowed grain orientation",
+        )
+    by_id = {p.id: p for p in pieces}
+
+    def fits_all(sub, cw, ch):
+        uw, uh = cw - 2 * trim, ch - 2 * trim
+        return all(
+            any(w <= uw and h <= uh for w, h, _ in p.options(rotate)) for p in sub
+        )
+
+    def shrink(plan):
+        out = []
+        for s in plan:
+            sub = [by_id[uid] for uid, _, _ in s.layouts]
+            picked = s
+            for cw, ch in candidates:
+                if cw * ch >= s.w * s.h:
+                    break
+                if fits_all(sub, cw, ch):
+                    attempt = _sheets_single(
+                        sub, (cw, ch), trim, kerf, rotate, search=search
+                    )
+                    if len(attempt) == 1:
+                        picked = attempt[0]
+                        break
+            out.append(picked)
+        return out
+
+    caps = [c for c in candidates if fits_all(pieces, *c)]
+    if caps:
+        plans = [
+            shrink(_sheets_single(pieces, cap, trim, kerf, rotate, search=search))
+            for cap in caps
+        ]
+    else:
+        # Fallback: assign each piece to the smallest sheet that fits it, then pack per size.
+        by_cap = defaultdict(list)
+        for p in pieces:
+            cap = next(c for c in candidates if fits_all([p], *c))
+            by_cap[cap].append(p)
+        plans = [
+            shrink(
+                [
+                    s
+                    for cap, group in by_cap.items()
+                    for s in _sheets_single(group, cap, trim, kerf, rotate, search=search)
+                ]
+            )
+        ]
+    return min(
+        plans,
+        key=lambda plan: (
+            sum(s.w * s.h for s in plan),
             len(plan),
             -max((r.area for s in plan for r in s.offcuts), default=0),
         ),

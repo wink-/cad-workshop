@@ -217,3 +217,51 @@ class WoodCut(unittest.TestCase):
         packed = sheets(panels, (20, 12), 1, 1, True, search=True)
         verify(packed, panels, 1, True)
         self.assertEqual(len(packed), 1)
+
+    def test_partial_sheet_sizes_reduce_waste_and_split_shopping(self):
+        small_panels = """id,material,thickness_mm,width_mm,height_mm,grain,x_mm,y_mm,z_mm,span_x_mm,span_y_mm,span_z_mm
+back-1,hardboard,6,500,450,none,0,0,0,500,6,450
+drawer-side-1,maple-ply,12,450,150,width,0,0,0,12,450,150
+drawer-side-2,maple-ply,12,450,150,width,0,0,0,12,450,150
+tray-large,birch-ply,18,1800,600,width,0,0,0,1800,600,18
+tray-small,birch-ply,18,500,400,width,0,0,0,500,400,18
+"""
+        rec = sample(
+            self.folder,
+            boards=header(BOARDS),
+            panels=small_panels,
+            hardware=header(HARDWARE),
+        )
+        full_cfg = cutting.options(self.folder, {})
+        _, full_r = cutting.layouts(rec, full_cfg)
+
+        (self.folder / "src" / "cutting.toml").write_text(
+            'sheet_sizes_mm = [[2438.4, 1219.2], [1219.2, 1219.2], [1219.2, 609.6]]\n'
+            '[prices]\n"birch-ply 18 mm" = 84\n"hardboard 6 mm" = 25\n"maple-ply 12 mm" = 70\n',
+            encoding="utf8",
+        )
+        with patch.object(cutting.records, "read", return_value=rec):
+            dest, partial_r = cutting.build(self.folder)
+            self.assertEqual(cutting.validate(self.folder), (dest, partial_r))
+
+        self.assertGreater(
+            partial_r["sheets"]["utilization_percent"],
+            full_r["sheets"]["utilization_percent"],
+        )
+        self.assertLess(partial_r["sheets"]["gross"], full_r["sheets"]["gross"])
+        self.assertLess(partial_r["estimated_cost"], full_r["estimated_cost"])
+
+        stock_rows = {row["stock"]: row for row in data(
+            {f.name: f.read_bytes() for f in dest.iterdir() if f.is_file()}, "stock.csv"
+        )}
+        sizes = {(row["group"], float(row["x_mm"]), float(row["y_mm"])) for row in stock_rows.values()}
+        self.assertIn(("hardboard 6 mm", 1219.2, 609.6), sizes)
+        self.assertIn(("maple-ply 12 mm", 1219.2, 609.6), sizes)
+        self.assertIn(("birch-ply 18 mm", 2438.4, 1219.2), sizes)
+
+        with (dest / "shopping.csv").open(encoding="utf8", newline="") as stream:
+            shopping = list(csv.DictReader(stream))
+        self.assertEqual(
+            sum(Decimal(row["cost"]) for row in shopping),
+            Decimal(str(partial_r["estimated_cost"])),
+        )

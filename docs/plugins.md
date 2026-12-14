@@ -86,7 +86,7 @@ To connect any standard MCP client directly without a plugin wrapper, generate t
 ./cad mcp --studio --config
 ```
 
-On Windows PowerShell use `.\cad.cmd mcp --studio --config`. Add a specific approved project name (`./cad mcp NAME --config`) only when reviewing that project's revisions.
+On Windows PowerShell use `.\cad.cmd mcp --studio --config`. In `--studio` mode, read-only project review (`list_revisions`, `describe_revision`, `review_revision`, `compare_revisions`) and interactive MCP Apps 3D preview (`get_3d_preview`) are available for any active workspace project via a validated `project` parameter, while `get_preview`, `list_jobs`, `ai_review_summary`, and write actions remain excluded unless configured explicitly for a single project (`./cad mcp NAME --config`).
 
 ## Lifecycle Hooks & Privacy Guarantees
 
