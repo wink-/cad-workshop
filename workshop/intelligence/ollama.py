@@ -14,13 +14,17 @@ from ..review.records import regular
 from . import protocol
 
 
-def manifest(model):
+def validate_model(model):
     require(
         isinstance(model, str)
         and re.fullmatch(r"[a-z0-9][a-z0-9._-]{0,46}:[a-z0-9][a-z0-9._-]{0,46}", model)
         and "cloud" not in model,
         "Choose a local library model with an explicit tag.",
     )
+
+
+def manifest(model):
+    validate_model(model)
     root = Path(os.environ.get("OLLAMA_MODELS") or Path.home() / ".ollama/models")
     require(
         root.is_absolute() and not str(root).startswith(("//", "\\\\")),

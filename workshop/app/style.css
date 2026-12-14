@@ -501,6 +501,37 @@ canvas {
 #assemblyEditor h2 svg, #proposal strong {
   color: var(--green);
 }
+#aiConfig {
+  max-width: 850px;
+}
+#aiFields {
+  min-width: 0;
+  border: 0;
+  margin: 0;
+}
+#aiFields .plannerFields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(235px, 100%), 1fr));
+  gap: 16px;
+}
+#aiFields label {
+  display: block;
+  margin-bottom: 6px;
+  font-weight: 600;
+}
+.plannerFields select, .plannerFields input {
+  width: 100%;
+}
+#aiFields .actions {
+  margin-top: 20px;
+}
+#aiFields #plannerNote, #settingsResult {
+  margin-top: 12px;
+  font-size: 13px;
+}
+#settingsResult {
+  color: var(--green);
+}
 #editFields {
   margin: 0;
   padding: 0;

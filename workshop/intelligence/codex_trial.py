@@ -65,9 +65,9 @@ def invoke(variant, confirmation):
     return _turn(protocol.request(case), case["image_png"])
 
 
-def plan(prompt):
+def plan(prompt, model=MODEL):
     """A separately authorized text-only request. No drawing or source files."""
-    return _turn(prompt, None)["raw"]
+    return _turn(prompt, None, model)["raw"]
 
 
 def _text_home():
@@ -87,7 +87,7 @@ def _text_home():
     return str(home)
 
 
-def _turn(prompt, image):
+def _turn(prompt, image, model=MODEL):
     client = shutil.which("codex.exe" if os.name == "nt" else "codex")
     require(client and Path(client).is_absolute(), "Codex executable unavailable.")
     with TemporaryDirectory(prefix="cw-turn-") as tmp:
@@ -153,7 +153,7 @@ def _turn(prompt, image):
             "--color",
             "never",
             "--model",
-            MODEL,
+            model,
             "--enable",
             "skip_host_skill_discovery",
             "-c",

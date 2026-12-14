@@ -37,6 +37,7 @@ const names = {
   skills: "Skills",
   fleet: "Fleet",
   benchmarks: "Benchmarks",
+  aiSettings: "AI settings",
   keys: "API keys",
 };
 const paths = {
@@ -52,6 +53,7 @@ const paths = {
   fleet: "M2 4h20v13H2zM8 21h8m-4-4v4",
   benchmarks: "M3 3v18h18M7 16v-5m6 5V5m6 11V8",
   keys: "M10 13a6 6 0 1 1 3 3l-3 3H7v3H2v-5l8-8M16 7h.01",
+  aiSettings: "M3 6h5m4 0h9M3 12h10m4 0h4M3 18h3m4 0h11M8 4h4v4H8zM13 10h4v4h-4zM6 16h4v4H6z",
   plus: "M5 12h14M12 5v14",
   arrow: "M4 12h16m-6-6 6 6-6 6",
   search: "M17 10.5A6.5 6.5 0 1 1 4 10.5a6.5 6.5 0 1 1 13 0ZM15 15l6 6",
@@ -304,6 +306,7 @@ async function go(dest, name) {
     if (tab === "skills") return skills();
     if (tab === "fleet") return fleet();
     if (tab === "keys") return await apiKeys(ticket);
+    if (tab === "aiSettings") return await aiSettings(ticket);
     if (tab === "benchmarks") return await benchmarks(ticket);
     if (tab === "materials") return await materials(p, ticket);
     if (p?.kind === "assembly") {
@@ -339,13 +342,116 @@ async function go(dest, name) {
     if (generation === ticket) toast(e.message);
   }
 }
+function plannerFields(settings, editing = false) {
+  const available = settings.providers.map(item =>
+    `<option value="${esc(item.id)}" ${editing && !item.ready && item.id !== settings.provider ? "disabled" : ""}>${esc(item.name)} · ${item.remote ? "Cloud" : "Local AI"}${item.ready ? "" : " (unavailable)"}</option>`);
+  return `<div class="plannerFields">
+    <div><label for="planner">${editing ? "Edit with" : "Provider"}</label>
+      <select id="planner"><option value="offline">Offline commands · No AI</option>${available.join("")}</select></div>
+    <div id="modelField"><label for="plannerModel">Model</label>
+      <select id="plannerModel"></select>
+      <input id="localModel" aria-label="Installed Ollama model and tag" spellcheck="false" autocomplete="off" placeholder="name:tag" maxlength="95" hidden></div>
+    </div><p id="plannerNote"></p>${settings.warning ? note(settings.warning) : ""}`;
+}
+function bindPlanner(settings, onChange, editing = false) {
+  const provider = $("#planner"), model = $("#plannerModel"), local = $("#localModel");
+  const selected = () => settings.providers.find(x => x.id === provider.value);
+  const value = () => model.value === "custom" ? local.value.trim() : model.value;
+  const choice = () => ({provider: provider.value, model: value()});
+  function describe(item, id) {
+    if (!item) return editing ? "Use a short command or select an AI provider." : "No model or account needed. Common commands run on this computer.";
+    const route = item.routes[id];
+    return (item.ready ? "" : "CLI unavailable on this computer. ") + item.detail +
+      (route ? " OpenRouter will forward this request to " + route + " only." : "");
+  }
+  function changed() {
+    const item = selected();
+    local.hidden = model.value !== "custom";
+    $("#plannerNote").textContent = describe(item, value());
+    onChange(item, choice());
+  }
+  function loadModels() {
+    const item = selected();
+    const custom = item?.id === "ollama";
+    $("#modelField").hidden = editing && !item;
+    model.disabled = !item;
+    model.innerHTML = item ? item.models.map(id =>
+      `<option value="${esc(id)}">${esc(id)}</option>`).join("") +
+      (custom ? '<option value="custom">Other installed model…</option>' : "") :
+      '<option value="">No model needed</option>';
+    local.value = "";
+    if (item) {
+      if (custom && !item.models.includes(item.model)) {
+        model.value = "custom";
+        local.value = item.model;
+      } else model.value = item.model;
+    }
+    changed();
+  }
+  provider.value = settings.provider;
+  provider.onchange = loadModels;
+  model.onchange = changed;
+  local.oninput = changed;
+  loadModels();
+  return { choice, selected, changed, describe };
+}
+async function aiSettings(ticket) {
+  screen.innerHTML = title("AI settings", "Choose the default for enclosure edits on this computer.",
+    btn("manageKeys", "API keys", "keys") + (current?.edit_id ? btn("openEditor", "Open design", "design") : "")) +
+    '<div id="aiConfig" role="status">Loading preferences…</div>';
+  click("#manageKeys", () => go("keys"));
+  click("#openEditor", () => go("design"));
+  if (db.demo) {
+    $("#aiConfig").innerHTML = note("The demo uses offline commands. Open a personal session to configure AI.");
+    return;
+  }
+  const data = await api("ai-settings", {action: "get"});
+  if (ticket !== generation) return;
+  function draw(settings, message = "") {
+    const saved = settings.providers.find(item => item.id === settings.provider);
+    $("#aiConfig").innerHTML = `<section class="panel">
+      <div class="keyIntro"><h2>${icon("assistant")} Enclosure editing</h2>
+        <p>Current default · <strong>${saved ? esc(saved.name) + " / " + esc(saved.model) : "Offline commands"}</strong></p></div>
+      <fieldset id="aiFields" class="pad">${plannerFields(settings)}
+        <div class="actions">${btn("saveAI", "Save default", "check", "primary")}${btn("resetAI","Reset to offline")}</div>
+        <p id="settingsResult" role="status">${esc(message)}</p></fieldset>
+      <div class="keyRow"><h2>Where this applies</h2><p>New enclosure editing sessions use this selection. You can switch models for a single edit in Design. Chat, independent reviews and benchmarks keep their own settings.</p>
+      <p>Opening or saving settings stays local. Model choices come from Workshop’s built-in list. Review each request before sending it. Provider availability and charges depend on your account.</p></div>
+    </section>`;
+    const fields = $("#aiFields"), status = $("#settingsResult");
+    const picker = bindPlanner(settings, (item, choice) => {
+      $("#saveAI").disabled = !!settings.warning || (!!item && !choice.model);
+    });
+    fields.oninput = () => {status.textContent = "";};
+    async function save(params) {
+      fields.disabled = true;
+      status.textContent = "Saving locally…";
+      try {
+        const result = await api("ai-settings", params);
+        if (ticket === generation) draw(result, params.action === "reset" ? "Offline defaults restored." : "Saved. Open Design to use this default.");
+      } catch (error) {
+        status.className = "problem";
+        status.textContent = error.message;
+      } finally {
+        fields.disabled = false;
+      }
+    }
+    $("#saveAI").onclick = () => save({action:"save", ...picker.choice()});
+    $("#resetAI").onclick = () => {
+      if (confirm("Clear remembered model choices and return to offline commands? Saved API keys will stay in place.")) save({action:"reset"});
+    };
+  }
+  draw(data);
+}
 async function apiKeys(ticket) {
   screen.innerHTML =
     title(
       "API keys",
       "Manage provider access for your user account on this computer.",
+      btn("chooseAI", "AI settings", "aiSettings"),
     ) + '<div id="keyStore" role="status"></div>';
   const store = $("#keyStore");
+  click("#chooseAI", () => go("aiSettings"));
   if (db.demo) {
     store.innerHTML = note(
       "API keys are disabled in the demo. Start cad app --open in your personal workspace to manage keys.",
@@ -664,19 +770,16 @@ async function assemblyDesign(p, ticket) {
 async function assemblyEditor(p, ticket, show) {
   const panel = $("#assemblyEditor");
   const request = (action, data = {}) => api("assembly-edit", { action, ...data }, p);
-  const { controls, runtime, providers } = await request("options");
+  const settings = await request("options");
+  const { controls, runtime } = settings;
   if (ticket !== generation) return;
   let preview = null;
   const commands = ["20 mm taller", "Add 1 vent", "Round the corners", "Add lid grips"];
   const version = p.edit_version;
-  panel.innerHTML = `<div class="row"><h2>${icon("assistant")} Edit enclosure</h2><div class="grow"></div><span class="tag">v${version}</span></div>
+  panel.innerHTML = `<div class="row"><h2>${icon("assistant")} Edit enclosure</h2><div class="grow"></div><span class="tag">v${version}</span>${db.demo ? "" : tiny("editSettings","AI settings","aiSettings")}</div>
     <fieldset id="editFields">
     <div id="proposal"></div>
-    ${runtime.ready ? `<label for="planner">Edit with</label>
-    <select id="planner"><option value="offline">Offline commands · No AI</option>
-    ${providers.map(x => `<option value="${esc(x.id)}" ${x.ready ? "" : "disabled"}>${esc(x.name)} · ${x.remote ? "Cloud" : "Local AI"}</option>`).join("")}</select>
-    <input id="localModel" aria-label="Installed Ollama model and tag" hidden>
-    <p id="plannerNote"></p>
+    ${runtime.ready ? `${plannerFields(settings, true)}
     <textarea id="instruction" rows="3" maxlength="1000" aria-label="Describe an enclosure change" placeholder="Make the enclosure 20 mm taller" spellcheck="false"></textarea>
     <div class="row examples">${commands.map(x => `<button type="button">${x}</button>`).join("")}</div>
     ${btn("planEdit", "Preview change", "design", "primary")}` : note(runtime.detail)}
@@ -690,18 +793,16 @@ async function assemblyEditor(p, ticket, show) {
     ${btn("restoreVersion","Preview","history")}</div></details>` : ""}
     </fieldset>`;
   const fields = $("#editFields"), progress = $("#editProgress"), provider = $("#planner");
-  const selected = () => providers.find(x => x.id === provider.value);
+  click("#editSettings", () => go("aiSettings"));
+  let picker;
   function commandExample(field, value, low, high) {
     const example = value === high ? low : high;
     if (field === "rear_switch") return "Move the power switch to the " + (value ? "front" : "rear");
     const name = {height_mm: "height", lid_mm: "lid thickness", vent_width_mm: "vent width", vent_count: "vent count", corner_mm: "corner radius", gland_x_mm: "gland X", grip_mm: "grip depth"}[field];
     return "Set " + name + " to " + example + (field.endsWith("_mm") ? " mm" : "");
   }
-  function providerChanged() {
-    const item = selected();
-    $("#localModel").hidden = item?.id !== "ollama";
-    $("#localModel").value = item?.model || "";
-    $("#plannerNote").textContent = item ? (item.id === "ollama" ? "" : item.model + " · ") + item.detail : "Use a short command or choose an AI provider above.";
+  function providerChanged(item, choice) {
+    $("#planEdit").disabled = !!item && (!item.ready || !choice.model);
     $("#planEdit").textContent = item ? "Review AI request" : preview ? "Revise preview" : "Preview change";
   }
   function progressText(text, failed = false) {
@@ -732,7 +833,7 @@ async function assemblyEditor(p, ticket, show) {
     $("#files").disabled = $("#validate").disabled = dirty;
     if ($("#restorePanel")) $("#restorePanel").hidden = dirty;
     if (provider) {
-      providerChanged();
+      picker.changed();
       $("#instruction").value = "";
       $("#instruction").placeholder = dirty ? "Revise this preview, e.g. 5 mm shorter" : "Make the enclosure 20 mm taller";
     }
@@ -773,16 +874,15 @@ async function assemblyEditor(p, ticket, show) {
   if (version) $("#restoreVersion").onclick = () => run("Checking the saved version…", async () =>
     present(await request("restore", {version: Number($("#version").value)})));
   if (!provider) return;
-  provider.onchange = providerChanged;
-  providerChanged();
+  picker = bindPlanner(settings, providerChanged, true);
   all("#assemblyEditor .examples button").forEach(b => b.onclick = () => {
     $("#instruction").value = b.textContent;
     $("#instruction").focus();
   });
-  $("#planEdit").onclick = () => run(selected() ? "Preparing the request locally…" : building, async () => {
-    const item = selected();
+  $("#planEdit").onclick = () => run(picker.selected() ? "Preparing the request locally…" : building, async () => {
+    const item = picker.selected();
     const result = await request("prepare", {
-      provider: provider.value, model: $("#localModel").value,
+      ...picker.choice(),
       message: $("#instruction").value.trim(), previous: preview?.token || null,
     });
     if (ticket !== generation) return;
@@ -790,7 +890,7 @@ async function assemblyEditor(p, ticket, show) {
     progressText("");
     dialog.innerHTML = `<h2>Review one ${item.remote ? "cloud" : "local"} request</h2>
       <p><strong>${esc(item.name)} · ${esc(result.model)}</strong></p>
-      <p>${esc(item.detail)}</p>
+      <p>${esc(picker.describe(item, result.model))}</p>
       <p>Review the full Workshop prompt below. It includes your text and dimensions. Remove sensitive details before sending. Approval to save the result is separate.</p>
       <pre class="editPrompt">${esc(result.prompt)}</pre>
       <div class="row">${btn("cancelPlan","Cancel")}${btn("sendPlan",item.remote ? "Send once to "+esc(item.name) : "Run once locally","send","primary")}</div>`;

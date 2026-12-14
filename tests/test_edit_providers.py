@@ -159,6 +159,42 @@ class EditProviderTests(unittest.TestCase):
         self.run.assert_not_called()
         self.local.assert_not_called()
 
+    def test_models_are_bound_to_provider_request_and_response(self):
+        for provider, reply in responses().items():
+            for model in edits.CHOICES[provider]:
+                with self.subTest(provider=provider, model=model):
+                    data = reply | {"model": model}
+                    if provider == "openrouter":
+                        data["provider"] = edits.route(model)
+                    self.reply.read.return_value = json.dumps(data).encode()
+                    self.assertEqual(edits.generate(provider, model, PROMPT), ANSWER)
+                    body = json.loads(self.conn.request.call_args.kwargs["body"])
+                    self.assertEqual(body["model"], model)
+                    if provider == "openrouter":
+                        self.assertEqual(
+                            body["provider"]["only"], [data["provider"].lower()]
+                        )
+                        self.assertFalse(body["provider"]["allow_fallbacks"])
+                    if provider == "openai" and model.startswith("gpt-6"):
+                        self.assertEqual(body["reasoning"]["effort"], "low")
+                    if provider == "gemini" and model.startswith("gemini-4"):
+                        self.assertEqual(
+                            body["generation_config"]["thinking_level"], "low"
+                        )
+        for provider, model in (
+            ("openai", "gpt-5-nano"),
+            ("gemini", "gemini-3.6-flash"),
+            ("anthropic", "claude-sonnet-5-5"),
+        ):
+            self.reply.read.return_value = json.dumps(responses()[provider]).encode()
+            with self.assertRaises(ValueError):
+                edits.generate(provider, model, PROMPT)
+        model = "anthropic/claude-sonnet-4.6"
+        wrong_route = responses()["openrouter"] | {"model": model}
+        self.reply.read.return_value = json.dumps(wrong_route).encode()
+        with self.assertRaises(ValueError):
+            edits.generate("openrouter", model, PROMPT)
+
     def test_redirects_failures_and_diagnostics_do_not_escape(self):
         for status in (302, 401, 429, 500):
             self.reply.status = status
@@ -276,6 +312,13 @@ class EditProviderTests(unittest.TestCase):
             return SimpleNamespace(returncode=0, stdout=stdout.encode(), stderr=b"")
 
         self.run.side_effect = invoke
+        self.assertEqual(generate("codex"), ANSWER)
+        self.assertEqual(edits.generate("codex", "gpt-6.2-sol", PROMPT), ANSWER)
+        cmd = self.run.call_args.args[0]
+        self.assertEqual(cmd[cmd.index("--model") + 1], "gpt-6.2-sol")
+        self.assertEqual(codex_trial.MODEL, edits.MODELS["codex"])
+        self.assertEqual(self.run.call_count, 6)
+        self.run.reset_mock()
         self.assertEqual(generate("codex"), ANSWER)
         self.assertEqual(self.run.call_count, 3)
         (home / "AGENTS.override.md").write_text("Extra context.")

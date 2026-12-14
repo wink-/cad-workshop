@@ -209,6 +209,49 @@ class AssemblyEdits(unittest.TestCase):
         self.assertIsNone(self.session.edit_preview)
         self.assertIsNone(self.session.edit_consent)
 
+    def test_saved_choice_and_override_are_separate_from_consent(self):
+        with (
+            patch.object(
+                machine, "SETTINGS", self.root.parent.parent / ".cad" / "machine.json"
+            ),
+            patch.object(
+                enclosure.scad_runtime, "status", return_value={"ready": True}
+            ),
+        ):
+            self.session.dispatch(
+                dict(
+                    op="ai-settings",
+                    action="save",
+                    provider="gemini",
+                    model="gemini-3.6-flash",
+                )
+            )
+            options = self.call("options")
+            self.assertEqual(options["provider"], "gemini")
+            item = next(p for p in options["providers"] if p["id"] == "gemini")
+            self.assertEqual(item["model"], "gemini-3.6-flash")
+            prompt = self.call(
+                "prepare",
+                provider="openai",
+                model="gpt-5-nano",
+                message="6 vents",
+                previous=None,
+            )
+            self.send.assert_not_called()
+            self.assertEqual(prompt["model"], "gpt-5-nano")
+            preview = self.call("confirm", challenge=prompt["challenge"])
+            self.send.assert_called_once_with("openai", "gpt-5-nano", prompt["prompt"])
+            self.assertEqual(preview["planner"], "openai/gpt-5-nano")
+            self.assertEqual(self.call("options")["provider"], "gemini")
+            with self.assertRaises(ValueError):
+                self.call(
+                    "prepare",
+                    provider="gemini",
+                    model="gpt-5-nano",
+                    message="6 vents",
+                    previous=None,
+                )
+
     def test_failure_preserves_previous_preview_and_never_retries(self):
         preview = self.plan()
         for raw in (

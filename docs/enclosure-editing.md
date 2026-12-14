@@ -16,12 +16,12 @@ Open **Available changes and limits** for project-specific ranges. Examples incl
 
 ## Choose an AI planner
 
-Select a provider under **Edit with**. Enter a request like “Give me one extra slot above the processor and round the outside corners to 2 mm.” Choose **Review AI request**. Check the destination, model and full Workshop prompt. **Cancel** stops here. **Send once** or **Run once locally** authorizes one planning turn. Review the resulting local preview separately. Never type keys, personal data or private notes into the request.
+Set a default under [System → AI settings](app.md#ai-settings), or pick **Edit with** and **Model** directly in Design for the current session. Enter a request like “Give me one extra slot above the processor and round the outside corners to 2 mm.” Choose **Review AI request**. Check the destination, model and full Workshop prompt. **Cancel** stops here. **Send once** or **Run once locally** authorizes one planning turn. Review the resulting local preview separately. Never type keys, personal data or private notes into the request.
 
 | Planner | Requirements and scope |
 |---|---|
 | Offline commands | No model or inference account. Fixed grammar, local geometry only. |
-| OpenAI, Google Gemini, Anthropic, OpenRouter | [Save the selected key](app.md#manage-api-keys) on this computer. Each confirmed request can incur charges. OpenRouter routes through OpenAI. A key access check does not verify model access. |
+| OpenAI, Google Gemini, Anthropic, OpenRouter | [Save the selected key](app.md#manage-api-keys) on this computer. Each confirmed request can incur charges. For OpenRouter the selected model determines the displayed upstream provider, either OpenAI or Anthropic. Routing fallback is disabled. A key access check does not verify model access. |
 | Codex CLI | Installed CLI 0.177.4 with a ChatGPT login. A single ephemeral turn runs in a temporary directory with tools disabled. The CLI adds system context, which can include the temporary directory path, and may consume subscription limits. Global Codex instruction files block this mode. |
 | Local Ollama | Installed CLI, running trusted local-only server, accessible local weights and an explicit model tag. Check the service's network and retention settings. Workshop downloads no model. |
 

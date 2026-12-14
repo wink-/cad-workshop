@@ -50,6 +50,7 @@ With the machine skill enabled, type `machine recommend render` in the Workshop 
 | Skills | Enable or disable built-in guidance for this browser session. Inspect the actual guide text. Selection changes assistant context only. It grants no extra permissions. |
 | Benchmarks | Download the [challenge pack](benchmarks.md), score agent submissions, review drawings, replay evidence and compare trial results. Save JSON reports before stopping the server. Use [Vision comparison](#compare-vision-reports-offline) for separate drawing qualification results. |
 | Fleet | Use **Inspect hardware** for CPU, memory, GPU, driver and [verified renderer](hardware.md) details. Use **Check availability** to plan a job and **Refresh queue** to monitor [local jobs](jobs.md). Run a local acceptance check, save its portable JSON, and import reports from other installations. Compare version, Python, dependency lock, engine fingerprint and measured results. Recheck each computer after updates. |
+| AI settings | [Choose the default provider and model](#ai-settings) for prepared enclosure edits. |
 | API keys | In a personal session, [manage local credentials](#manage-api-keys) and check access to one provider at a time. |
 
 The [manufacturing](manufacturing.md), [engineering](simulation.md) and [catalog](catalog-project.md) guides describe the data required for a real project. Verify physical fit, material properties, stock, loading, machine setup and professional requirements independently.
@@ -78,6 +79,26 @@ Each build creates a new timestamped directory under `out/`. The app can retrian
 ### Edit enclosure
 
 Prepared two-bay OpenSCAD assemblies have an **Edit enclosure** panel beside the 3D view. Select **20 mm taller → Preview change** for a local example. To use AI, choose a planner in **Edit with**, describe a supported change, then select **Review AI request**. Inspect the proposed dimensions and 3D geometry before saving. [Enclosure editing](enclosure-editing.md) covers the compiler, consent, limits, warnings and restore workflow.
+
+## AI settings
+
+1. In a personal session open **System → AI settings**. You can also click the sliders beside the version number in **Edit enclosure**, or choose **AI settings** on the API keys page.
+2. Pick **Provider** and **Model**. The model list changes with the provider. For an installed Ollama model outside the list, select **Other installed model…** and enter its full `name:tag`.
+3. Click **Save default** and check **Current default**. Open Design again to apply it. To override the selection for the current editing session, change **Edit with** and **Model** there. Overrides leave saved preferences intact.
+
+Workshop remembers a model for each provider you save. Selecting **Offline commands** and saving keeps those choices. **Reset to offline** clears all remembered models and keeps your API keys. No setting contacts a provider, downloads a model or grants permission to generate. The built-in catalog lists supported request formats. Verify model access with your provider. If a selected CLI is unavailable, choose an available alternative explicitly.
+
+The CLI uses the same preferences. On Windows use `.\cad.cmd` in place of `./cad`.
+
+```sh
+./cad ai settings --json
+./cad ai settings --provider openai --model gpt-5-nano
+./cad ai settings --provider ollama --model qwen3:4b
+./cad ai settings --provider offline
+./cad ai settings --reset
+```
+
+The checkout stores only the selected provider and remembered model IDs in the ignored `.cad/ai.json`. Use [API keys](#manage-api-keys) for credentials. A damaged settings file leaves the editor in offline mode with a warning. Inspect the file privately or reset it. This setting applies to enclosure edits. The local chat assistant, independent reviews and synthetic trials use separate settings.
 
 ## Manage API keys
 

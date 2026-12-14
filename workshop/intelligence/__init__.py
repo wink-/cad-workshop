@@ -1,4 +1,4 @@
-"""Independent observations. Only explicit foreground CLI actions can use a model."""
+"""Independent observations, confirmed model requests and local preferences."""
 
 import json
 import sqlite3
@@ -42,7 +42,7 @@ def summary(project):
 
 def register(sub):
     from ..benchmark import qualification
-    from . import keys
+    from . import ai_settings, keys
 
     group = sub.add_parser(
         "ai", help="inspect independent review evidence and run opt-in trials"
@@ -51,6 +51,7 @@ def register(sub):
     drawings.register(actions)
     qualification.register(actions)
     keys.register(actions)
+    ai_settings.register(actions)
     for name, help_text in (
         ("providers", "inspect installed review tools offline"),
         ("plan", "preview routing for one revision or the public drawing"),
@@ -125,7 +126,12 @@ def run(args):
             from ..benchmark import qualification
 
             return qualification.run(args)
-        data = workflow.run(args)
+        if args.action == "settings":
+            from . import ai_settings
+
+            data = ai_settings.run(args)
+        else:
+            data = workflow.run(args)
     except sqlite3.Error as exc:
         raise ValueError(
             "Review store unavailable. Preserve the database and inspect locally."

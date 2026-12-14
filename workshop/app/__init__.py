@@ -127,6 +127,19 @@ class Session:
             "assembly-file",
         ):
             return p.assembly_action(self.projects, q)
+        if op == "ai-settings":
+            from ..intelligence import ai_settings
+
+            require(not self.demo, "Open a personal session to change AI settings.")
+            action = q.get("action")
+            require(action in ("get", "save", "reset"), "Choose a settings action.")
+            fields = {"op", "action"}
+            if action == "save":
+                fields.update(("provider", "model"))
+            require(q.keys() == fields, "Unexpected AI settings options.")
+            return ai_settings.manage(
+                action, provider=q.get("provider"), model=q.get("model")
+            )
         if op == "api-keys":
             from ..intelligence import keys
 

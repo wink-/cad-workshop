@@ -75,17 +75,51 @@ def check_key_panel(page):
     """Use synthetic browser fixtures only. The server remains in demo mode."""
     from playwright.sync_api import expect
 
-    page.click('[data-tab="keys"]')
+    page.click('[data-tab="aiSettings"]')
+    expect(page.locator("#aiConfig")).to_contain_text("demo uses offline commands")
+    page.click("#manageKeys")
     expect(page.locator("#keyStore")).to_contain_text("disabled in the demo")
     expect(page.locator("#newKey")).to_have_count(0)
     secret = "disposable-synthetic-example"
     calls = []
+    settings = {
+        "provider": "offline",
+        "providers": [
+            dict(
+                id="openai",
+                name="OpenAI",
+                ready=True,
+                remote=True,
+                model="example-a",
+                models=["example-a", "example-b"],
+                routes={},
+                detail="Example provider.",
+            )
+        ],
+    }
 
     def fixture(route):
         q = route.request.post_data_json
         if q["op"] == "dashboard":
             data = route.fetch().json()
             route.fulfill(json={**data, "demo": False})
+            return
+        if q["op"] == "ai-settings":
+            if q["action"] == "save":
+                assert q == dict(
+                    op="ai-settings",
+                    action="save",
+                    provider="openai",
+                    model="example-b",
+                )
+                settings["provider"] = q["provider"]
+                settings["providers"][0]["model"] = q["model"]
+            elif q["action"] == "reset":
+                settings["provider"] = "offline"
+                settings["providers"][0]["model"] = "example-a"
+            else:
+                assert q["action"] == "get"
+            route.fulfill(json=settings)
             return
         if q["op"] != "api-keys":
             route.continue_()
@@ -144,6 +178,16 @@ def check_key_panel(page):
     assert calls == ["list", "set", "test", "set", "remove"]
     assert secret not in page.content()
     assert secret not in page.evaluate("JSON.stringify([localStorage,sessionStorage])")
+    page.click("#chooseAI")
+    expect(page.locator("#plannerModel")).to_be_disabled()
+    page.select_option("#planner", "openai")
+    page.select_option("#plannerModel", "example-b")
+    page.click("#saveAI")
+    expect(page.locator("#settingsResult")).to_contain_text("Saved.")
+    expect(page.locator("#aiConfig strong")).to_have_text("OpenAI / example-b")
+    page.click("#resetAI")
+    expect(page.locator("#planner")).to_have_value("offline")
+    assert calls == ["list", "set", "test", "set", "remove"]
     page.unroute("**/api", fixture)
 
 

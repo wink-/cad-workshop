@@ -10,9 +10,13 @@ Run `./cad workspace show` after installation. For a new personal folder, use `.
 
 This public source tree starts at **v0.14.5**. Use a fresh clone. Keep your projects, measured hardware, inventory and printer profiles in a [separate personal workspace](docs/workspaces.md). Existing installations with unrelated Git history need a separate checkout. Avoid publishing branches, archives or tags from an earlier repository.
 
+## Phase 20.1 · Choose an editing provider and model
+
+Open **System → AI settings**, choose **Provider** and **Model**, then click **Save default**. The [enclosure editor](docs/enclosure-editing.md#choose-an-ai-planner) remembers each provider's last saved model on this computer. You can override it in Design without changing the default. Saving stays local and each model request needs separate confirmation. See [AI settings](docs/app.md#ai-settings) for CLI examples and reset options.
+
 ## Phase 20 · Edit an enclosure in the browser
 
-**Available on `main`.** The [manual installation instructions](#install-manually-on-a-new-computer) distinguish the development branch, which includes Phases 18.1 through 20, from the pinned v0.18.0 release.
+The [manual installation instructions](#install-manually-on-a-new-computer) distinguish the development branch, which includes Phases 18.1 through 20, from the pinned v0.18.0 release.
 
 Open an existing project with `./cad app --open --project NAME` or `.\cad.cmd app --open --project NAME` on Windows. Replace `NAME` with the project folder name. For a prepared two-bay OpenSCAD enclosure, the **Design** page shows **Edit enclosure** next to the 3D view.
 

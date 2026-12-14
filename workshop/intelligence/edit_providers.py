@@ -14,14 +14,57 @@ from . import codex_trial, keys, ollama, vault
 PROMPT_LIMIT = 16_384
 ANSWER_LIMIT = 8_192
 MAX_OUTPUT = 1_024
-MODELS = {
-    "openai": "gpt-5-mini",
-    "gemini": "gemini-3.5-flash-lite",
-    "anthropic": "claude-haiku-4-5-20251001",
-    "openrouter": "openai/gpt-5-mini",
-    "ollama": "qwen3:4b",
-    "codex": codex_trial.MODEL,
+# The first entry is the existing default. Listing choices requires no account
+# access. These IDs are specific to the editor, separate from trial baselines.
+CHOICES = {
+    "openai": (
+        "gpt-5-mini",
+        "gpt-5-nano",
+        "gpt-6.2-sol",
+        "gpt-6.2-astra",
+        "gpt-6.3-astra",
+    ),
+    "gemini": (
+        "gemini-3.5-flash-lite",
+        "gemini-3.6-flash",
+        "gemini-3.8-flash",
+        "gemini-4-carbon",
+        "gemini-4-neon",
+    ),
+    "anthropic": (
+        "claude-haiku-4-5-20251001",
+        "claude-sonnet-4-6",
+        "claude-haiku-5-5",
+        "claude-sonnet-5-5",
+        "claude-opus-5-5",
+    ),
+    "openrouter": (
+        "openai/gpt-5-mini",
+        "openai/gpt-5-nano",
+        "openai/gpt-6.3-astra",
+        "anthropic/claude-sonnet-4.6",
+    ),
+    "ollama": ("qwen3:4b", "qwen3:8b", "qwen3:14b"),
+    "codex": (codex_trial.MODEL, "gpt-6.2-astra", "gpt-6.2-sol"),
 }
+MODELS = {provider: choices[0] for provider, choices in CHOICES.items()}
+
+
+def validate_model(provider, model):
+    require(
+        isinstance(provider, str) and provider in CHOICES and isinstance(model, str),
+        "Choose a supported provider and model.",
+    )
+    if provider == "ollama":
+        ollama.validate_model(model)
+    else:
+        require(
+            model in CHOICES[provider], "Choose a supported model for this provider."
+        )
+
+
+def route(model):
+    return {"openai": "OpenAI", "anthropic": "Anthropic"}[model.split("/")[0]]
 
 
 def options():
@@ -45,13 +88,15 @@ def options():
         else:
             name = keys.ENDPOINTS[provider][0]
             detail = "Requires a saved key. One API request may incur charges."
-            if provider == "openrouter":
-                detail += " OpenRouter forwards the request to OpenAI."
         items.append(
             dict(
                 id=provider,
                 name=name,
                 model=model,
+                models=list(CHOICES[provider]),
+                routes={m: route(m) for m in CHOICES[provider]}
+                if provider == "openrouter"
+                else {},
                 remote=provider != "ollama",
                 ready=ready,
                 detail=detail,
@@ -69,7 +114,7 @@ def _request(provider, model, prompt):
             store=False,
             stream=False,
             max_output_tokens=MAX_OUTPUT,
-            reasoning={"effort": "minimal"},
+            reasoning={"effort": "minimal" if model.startswith("gpt-5-") else "low"},
             text={"format": {"type": "json_object"}},
         )
     if provider == "gemini":
@@ -83,7 +128,9 @@ def _request(provider, model, prompt):
             cache_control={"mode": "off"},
             generation_config={
                 "max_output_tokens": MAX_OUTPUT,
-                "thinking_level": "minimal",
+                "thinking_level": "minimal"
+                if model in ("gemini-3.5-flash-lite", "gemini-3.6-flash")
+                else "low",
             },
             response_format={"type": "text", "mime_type": "application/json"},
         )
@@ -95,18 +142,20 @@ def _request(provider, model, prompt):
             stream=False,
         )
     require(provider == "openrouter", "Unknown API provider.")
-    return "/api/v1/chat/completions", dict(
+    body = dict(
         model=model,
         messages=[message],
         stream=False,
         max_completion_tokens=MAX_OUTPUT,
         provider={
-            "only": ["openai"],
+            "only": [route(model).lower()],
             "allow_fallbacks": False,
             "data_collection": "deny",
         },
-        response_format={"type": "json_object"},
     )
+    if route(model) == "OpenAI":
+        body["response_format"] = {"type": "json_object"}
+    return "/api/v1/chat/completions", body
 
 
 def _single(items):
@@ -114,16 +163,19 @@ def _single(items):
     return items[0]
 
 
-def _answer(provider, data):
+def _answer(provider, model, data):
     require(data.get("error") is None and not data.get("errors"), "Provider error.")
-    expected = {MODELS[provider]}
-    if provider in ("openai", "openrouter"):
-        # The gpt-5-mini alias may resolve to the documented snapshot.
-        expected.add(MODELS[provider] + "-2025-08-07")
+    expected = {model}
+    if provider in ("openai", "openrouter") and model.split("/")[-1] in (
+        "gpt-5-mini",
+        "gpt-5-nano",
+    ):
+        expected.add(model + "-2025-08-07")
     require(data["model"] in expected, "Unexpected model.")
     if provider == "openrouter":
-        if "provider" in data:
-            require(data["provider"].casefold() == "openai", "Unexpected route.")
+        require(
+            data["provider"].casefold() == route(model).casefold(), "Unexpected route."
+        )
         choice = _single(data["choices"])
         msg = choice["message"]
         require(
@@ -185,7 +237,9 @@ def _remote(provider, model, prompt, key):
         conn.request("POST", path, body=json.dumps(body).encode(), headers=headers)
         with conn.getresponse() as response:
             require(response.status == 200, "Provider refused the request.")
-            return _answer(provider, intent.decode(response.read(intent.LIMIT + 1)))
+            return _answer(
+                provider, model, intent.decode(response.read(intent.LIMIT + 1))
+            )
 
 
 def _local(model, prompt):
@@ -232,13 +286,7 @@ def _local(model, prompt):
 
 def generate(provider, model, prompt):
     """Called only after exact-payload approval, without retries or substitution."""
-    require(
-        isinstance(provider, str)
-        and provider in MODELS
-        and isinstance(model, str)
-        and (provider == "ollama" or model == MODELS[provider]),
-        "Choose a supported provider and model.",
-    )
+    validate_model(provider, model)
     require(
         isinstance(prompt, str)
         and prompt.strip()
@@ -258,7 +306,7 @@ def generate(provider, model, prompt):
         if provider == "ollama":
             answer = _local(model, prompt)
         elif provider == "codex":
-            answer = codex_trial.plan(prompt)
+            answer = codex_trial.plan(prompt, model)
         else:
             answer = _remote(provider, model, prompt, key)
         require(
