@@ -19,6 +19,7 @@ class PublicSourceTests(TestCase):
     def test_path_policy(self):
         for name in (
             ".agents/unreviewed",
+            ".agents/unreviewed.json",
             "projects/fixture/design.toml",
             ".cad/settings.json",
             "profiles/local/desk.toml",
@@ -32,6 +33,7 @@ class PublicSourceTests(TestCase):
         ):
             self.assertFalse(privacy.path_ok(name), name)
         for name in (
+            ".agents/environment.json",
             ".agents/setup",
             "README.md",
             "projects/README.md",

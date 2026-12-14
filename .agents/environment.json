@@ -1,0 +1,3 @@
+{
+  "install": "bash setup/install.sh"
+}

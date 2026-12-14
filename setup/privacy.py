@@ -33,6 +33,7 @@ ALLOWED = {
     "workshop": {".py", ".css", ".html"},
 }
 FIXED = {
+    ".agents/environment.json",
     ".agents/setup",
     "workshop/app/app.js",
     "workshop/app/viewer.js",
