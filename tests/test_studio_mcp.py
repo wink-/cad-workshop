@@ -13,6 +13,7 @@ from unittest import TestCase
 from unittest.mock import Mock, patch
 
 from setup import privacy
+from tests import fixtures
 from workshop import core, machine, wood
 from workshop.app import assistant, projects as app_projects
 from workshop.parts import catalog, design
@@ -250,8 +251,7 @@ class StudioToolsTests(TestCase):
 
         projects_dir = self.ws / "projects"
         projects_dir.mkdir()
-        plate = core.new_project("part", "mount-plate", base=projects_dir, part="plate")
-        app_projects.build(plate, machine.defaults())
+        fixtures.copy_built(projects_dir, "part", "mount-plate", part="plate")
         core.new_project("plan", "draft-plan", base=projects_dir, units="mm")
 
         # Create a broken project to confirm error strings with paths never leak.

@@ -9,6 +9,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
+from tests import fixtures
 from workshop import core, cutting
 from workshop.catalog.project import demand
 from workshop.parts.catalog import hardware
@@ -29,20 +30,14 @@ class CatalogProjectTest(unittest.TestCase):
             "dimensions": asdict(hardware()["M4"]),
         }
         for name, kind, kwargs in (
-            ("bench", "wood", {"family": "workbench"}),
-            ("case", "cabinet", {}),
+            ("shed", "building", {"cutting_kwargs": {}}),
+            ("bench", "wood", {"family": "workbench", "cutting_kwargs": {}}),
+            ("case", "cabinet", {"cutting_kwargs": {"kerf_mm": 3, "trim_mm": 8}}),
             ("flange", "part", {"part": "flange"}),
             ("coupon", "part", {"part": "coupon"}),
         ):
-            folder = core.new_project(kind, name, base=cls.home, **kwargs)
-            if kind == "part":
-                core.workflow(kind).build(folder, "generic-pla")
-            else:
-                core.workflow(kind).build(folder)
-                if kind == "wood":
-                    cutting.build(folder)
-                else:
-                    cls.case_cut, _ = cutting.build(folder, kerf_mm=3, trim_mm=8)
+            fixtures.copy_built(cls.home, kind, name, **kwargs)
+        cls.case_cut = next((cls.home / "case/out").glob("cutting-*Z"))
         core.new_project("plan", "rooms", base=cls.home)
 
     def plan(self, name, items=None):
@@ -143,8 +138,7 @@ class CatalogProjectTest(unittest.TestCase):
                     file.write_bytes(old)
 
     def test_missing_and_outdated_plan_rejected(self):
-        folder = core.new_project("wood", "joint", base=self.home, family="dowel")
-        core.workflow("wood").build(folder)
+        folder = fixtures.copy_built(self.home, "wood", "joint", family="dowel")
         with self.assertRaisesRegex(ValueError, "cad cut"):
             self.plan("joint")
         cutting.build(folder)
@@ -157,9 +151,9 @@ class CatalogProjectTest(unittest.TestCase):
             self.plan("joint")
 
     def test_framing_is_section_only(self):
-        folder = core.new_project("building", "shed", base=self.home)
-        core.workflow("building").build(folder)
-        _, report = cutting.build(folder)
+        folder = self.home / "shed"
+        cut_dir = next((folder / "out").glob("cutting-*Z"))
+        report = json.loads((cut_dir / "checks.json").read_text(encoding="utf8"))
         catalog = {k: v for k, v in self.catalog.items() if k.startswith("spf-2x4-")}
         plan = self.plan("shed", catalog)
         count = sum(line["quantity"] for line in plan["lines"])

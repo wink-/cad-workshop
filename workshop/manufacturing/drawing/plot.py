@@ -1,16 +1,18 @@
 """One paper-space drawing shared by the PDF and standalone SVG."""
 
+from functools import lru_cache
 from html import escape
 from math import dist, radians, tan
 from xml.etree import ElementTree
 
-from pypdf import PdfReader, Transformation
+from pypdf import PdfReader
 from reportlab.lib.colors import HexColor
 from reportlab.pdfbase.pdfmetrics import stringWidth
-from shapely import LineString, STRtree, box
+from shapely import LineString, Point, STRtree, box
 
 from ...parts.catalog import require
 from ...plans.annotations import PT
+from ...plans.inspect import iter_ops
 from .model import polar
 
 INK = "#162F42"
@@ -21,6 +23,11 @@ PALE = "#E8F3F1"
 RULE = "#C7D5D9"
 RUST = "#A44225"
 WHITE = "#FFFFFF"
+
+
+@lru_cache(maxsize=64)
+def _color(value):
+    return HexColor(value)
 
 
 class Paper:
@@ -34,6 +41,7 @@ class Paper:
         ]
         self.labels = []
         self.boxes = []
+        self._box_bounds = []
         self.lines = []
         self.strokes = []
         self.measures = []
@@ -42,14 +50,14 @@ class Paper:
         self.rect(0, 0, self.w, self.h, WHITE)
 
     def rect(self, x, y, w, h, color):
-        self.c.setFillColor(HexColor(color))
+        self.c.setFillColor(_color(color))
         self.c.rect(x, y, w, h, stroke=0, fill=1)
         self.svg.append(
             f'<rect x="{x}" y="{self.h - y - h}" width="{w}" height="{h}" fill="{color}"/>'
         )
 
     def style(self, color, lw, dash):
-        self.c.setStrokeColor(HexColor(color))
+        self.c.setStrokeColor(_color(color))
         self.c.setLineWidth(lw)
         self.c.setDash(dash)
         pattern = ' stroke-dasharray="' + " ".join(map(str, dash)) + '"' if dash else ""
@@ -64,12 +72,24 @@ class Paper:
         if length is not None:
             self.measures.append((len(self.lines), length))
         self.lines.append((*a, *b))
-        self.strokes.append(LineString([a, b]).buffer(lw / 2 + 0.08))
+        self.strokes.append(LineString([a, b]).buffer(lw / 2 + 0.08, quad_segs=2))
 
     def arc(self, center, r, start=0, end=360, color=INK, lw=0.38, dash=()):
         style = self.style(color, lw, dash)
-        contour = LineString([polar(center, r, t) for t in range(start, end + 1)])
-        self.strokes.append(contour.buffer(lw / 2 + 0.08))
+        tol = lw / 2 + 0.08
+        if end - start == 360:
+            outer = Point(center).buffer(r + tol, quad_segs=16)
+            self.strokes.append(
+                outer.difference(Point(center).buffer(r - tol, quad_segs=16))
+                if r > tol
+                else outer
+            )
+        else:
+            angles = list(range(start, end, 5))
+            if not angles or angles[-1] != end:
+                angles.append(end)
+            contour = LineString([polar(center, r, t) for t in angles])
+            self.strokes.append(contour.buffer(tol, quad_segs=2))
         a = polar(center, r, start)
         path = self.c.beginPath()
         path.moveTo(*a)
@@ -113,27 +133,27 @@ class Paper:
         width = stringWidth(label, font, size) / PT
         height = size / PT
         left = {"left": 0, "middle": -width / 2, "right": -width}[align]
-        rect = (
-            box(-height * 0.58, left - 0.15, height * 0.58, left + width + 0.15)
+        bounds = (
+            (-height * 0.58, left - 0.15, height * 0.58, left + width + 0.15)
             if vertical
-            else box(left - 0.15, -height * 0.58, left + width + 0.15, height * 0.58)
+            else (left - 0.15, -height * 0.58, left + width + 0.15, height * 0.58)
         )
-        bounds = rect.bounds
-        rect = box(x + bounds[0], y + bounds[1], x + bounds[2], y + bounds[3])
+        x0, y0, x1, y1 = x + bounds[0], y + bounds[1], x + bounds[2], y + bounds[3]
         require(
-            box(5, 5, self.w - 5, self.h - 5).covers(rect),
+            5 <= x0 and x1 <= self.w - 5 and 5 <= y0 and y1 <= self.h - 5,
             f"Label outside sheet {label}",
         )
-        for other, word in self.boxes:
+        for ox0, oy0, ox1, oy1, word in self._box_bounds:
             require(
-                not rect.intersects(other),
+                not (x0 <= ox1 and ox0 <= x1 and y0 <= oy1 and oy0 <= y1),
                 f"Labels overlap: {label} and {word}. Try larger paper or a shorter label.",
             )
-        self.boxes.append((rect, label))
+        self.boxes.append((box(x0, y0, x1, y1), label))
+        self._box_bounds.append((x0, y0, x1, y1, label))
         self.labels.append(label)
         self.c.saveState()
         self.c.setFont(font, height)
-        self.c.setFillColor(HexColor(color))
+        self.c.setFillColor(_color(color))
         self.c.translate(x, y)
         self.c.rotate(90 if vertical else 0)
         self.c.drawString(left, -0.36 * height, label)
@@ -172,29 +192,42 @@ class Paper:
 
 def vectors(page):
     """Reapply PDF transformations, then compare coordinates in actual paper mm."""
-    matrix = Transformation()
+    a, b, c, d, e, f = 1.0, 0.0, 0.0, 1.0, 0.0, 0.0
     stack = []
     current = None
     lines = []
     curves = []
-    for args, op in page.get_contents().operations:
-        if op == b"q":
-            stack.append(matrix)
+    pt_div = PT
+    for args, op in iter_ops(page):
+        if op == b"l":
+            x, y = args[-2], args[-1]
+            pt = ((x * a + y * c + e) / pt_div, (x * b + y * d + f) / pt_div)
+            lines.append((*current, *pt))
+            current = pt
+        elif op == b"m":
+            x, y = args[-2], args[-1]
+            current = ((x * a + y * c + e) / pt_div, (x * b + y * d + f) / pt_div)
+        elif op == b"c":
+            x1, y1, x2, y2, x3, y3 = args[-6:]
+            p1x, p1y = (x1 * a + y1 * c + e) / pt_div, (x1 * b + y1 * d + f) / pt_div
+            p2x, p2y = (x2 * a + y2 * c + e) / pt_div, (x2 * b + y2 * d + f) / pt_div
+            p3x, p3y = (x3 * a + y3 * c + e) / pt_div, (x3 * b + y3 * d + f) / pt_div
+            curves.append((p1x, p1y, p2x, p2y, p3x, p3y))
+            current = (p3x, p3y)
+        elif op == b"q":
+            stack.append((a, b, c, d, e, f))
         elif op == b"Q":
-            matrix = stack.pop()
+            a, b, c, d, e, f = stack.pop()
         elif op == b"cm":
-            matrix = Transformation(tuple(map(float, args))).transform(matrix)
-        elif op in (b"m", b"l", b"c"):
-            pts = tuple(
-                v / PT
-                for pair in zip(args[::2], args[1::2])
-                for v in matrix.apply_on(tuple(map(float, pair)))
+            a0, b0, c0, d0, e0, f0 = args[-6:]
+            a, b, c, d, e, f = (
+                a0 * a + b0 * c,
+                a0 * b + b0 * d,
+                c0 * a + d0 * c,
+                c0 * b + d0 * d,
+                e0 * a + f0 * c + e,
+                e0 * b + f0 * d + f,
             )
-            if op == b"l":
-                lines.append((*current, *pts))
-            elif op == b"c":
-                curves.append(pts)
-            current = pts[-2:]
     return lines, curves
 
 

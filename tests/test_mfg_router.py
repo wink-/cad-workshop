@@ -7,10 +7,12 @@ from unittest import TestCase
 import ezdxf
 from pypdf import PdfWriter
 
+from tests import fixtures
 from workshop import core, manufacturing
 from workshop.manufacturing import router
 from workshop.manufacturing.laser.geometry import Loop, Pattern
 from workshop.manufacturing.router import drawing
+from workshop.review import records
 
 
 class Template(TestCase):
@@ -19,10 +21,10 @@ class Template(TestCase):
         tmp = TemporaryDirectory()
         cls.addClassCleanup(tmp.cleanup)
         cls.root = Path(tmp.name)
-        folder = core.new_project(
-            "part", "test", base=cls.root / "projects", part="plate"
+        folder = fixtures.copy_built(
+            cls.root / "projects", "part", "fixture", part="plate"
         )
-        cls.source = core.workflow("part").build(folder, "generic-pla")[0]
+        cls.source = records.read(folder).directory
         cls.config = core.read_toml(manufacturing.template("router"))
         cls.guide = router.design(cls.config, router.read(cls.source))
         cls.dest = cls.root / "guide"

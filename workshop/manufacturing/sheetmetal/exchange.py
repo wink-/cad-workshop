@@ -108,7 +108,9 @@ def solids(source, output, p):
         shape = base.fuse(*(make_leg(p, b) for b in p.bends)).clean()
         shape.label = f"Plate - {name}"
         path = output / f"{name}.step"
-        require(export_step(shape, path), "Sheet STEP export failed")
+        require(
+            export_step(shape, path, write_pcurves=False), "Sheet STEP export failed"
+        )
         checked = inspect_step(path, p, folded)
         if folded:
             member = mesh(Item("Folded plate", checked, "model"))

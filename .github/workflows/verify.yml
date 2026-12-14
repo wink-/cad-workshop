@@ -2,70 +2,96 @@ name: Verify CAD installations
 on: workflow_dispatch
 permissions:
   contents: read
+env:
+  UV_CACHE_DIR: ${{ runner.temp }}/uv-cache
+  UV_PYTHON_INSTALL_DIR: ${{ runner.temp }}/uv-python
 jobs:
-  install:
+  tests:
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-24.04, windows-latest, macos-15, macos-15-intel]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 35
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
           path: CAD Workshop
+      - name: Cache uv toolchain and Python packages
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: |
+            ${{ runner.temp }}/uv-cache
+            ${{ runner.temp }}/uv-python
+            CAD Workshop/.cad/uv-*
+          key: uv-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('CAD Workshop/.python-version', 'CAD Workshop/uv.lock', 'CAD Workshop/setup/uv.csv') }}-${{ github.job }}
+          restore-keys: |
+            uv-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('CAD Workshop/.python-version', 'CAD Workshop/uv.lock', 'CAD Workshop/setup/uv.csv') }}-
       - name: Install and test on Linux or macOS
         if: runner.os != 'Windows'
         working-directory: CAD Workshop
         run: |
           bash setup/install.sh
           bash setup/install.sh --offline
-          ./cad apps bim --install
-          ./cad machine configure --require bim
-          ./cad bim-check --json
-          ./cad example catalog --json
-          ./cad example manufacturing --json
-          ./cad example simulation --json
-          ./cad example simulation --study structural --native --json
-          ./cad example simulation --study optimization --native --json
-          ./cad example workshop
-          ./cad example capture
-          ./cad example wood
-          ./cad example architecture
-          ./cad fleet check --json
-          .cad/venv/bin/python -Es -m unittest discover -s tests -v
+          .cad/venv/bin/python -Es setup/test.py -v --timings
       - name: Install and test with Windows PowerShell
         if: runner.os == 'Windows'
         working-directory: CAD Workshop
         shell: powershell
         run: |
           .\setup\install.ps1
+          if ($LASTEXITCODE -ne 0) { throw 'Windows setup failed' }
           .\setup\install.ps1 -Offline
+          if ($LASTEXITCODE -ne 0) { throw 'Windows offline setup failed' }
+          .\.cad\venv\Scripts\python.exe -Es setup\test.py -v --timings
+          if ($LASTEXITCODE -ne 0) { throw 'Test suite failed' }
+
+  examples:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-latest, macos-15, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          path: CAD Workshop
+      - name: Cache uv toolchain and Python packages
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: |
+            ${{ runner.temp }}/uv-cache
+            ${{ runner.temp }}/uv-python
+            CAD Workshop/.cad/uv-*
+          key: uv-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('CAD Workshop/.python-version', 'CAD Workshop/uv.lock', 'CAD Workshop/setup/uv.csv') }}-${{ github.job }}
+          restore-keys: |
+            uv-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('CAD Workshop/.python-version', 'CAD Workshop/uv.lock', 'CAD Workshop/setup/uv.csv') }}-
+      - name: Cache FreeCAD 26.3
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: CAD Workshop/.cad/apps/freecad-26.3
+          key: freecad-26.3-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('CAD Workshop/setup/apps.toml') }}
+      - name: Install and run examples on Linux or macOS
+        if: runner.os != 'Windows'
+        working-directory: CAD Workshop
+        run: |
+          bash setup/install.sh
+          ./cad apps bim --install
+          ./cad machine configure --require bim
+          .cad/venv/bin/python -Es setup/ci_examples.py
+      - name: Install and run examples with Windows PowerShell
+        if: runner.os == 'Windows'
+        working-directory: CAD Workshop
+        shell: powershell
+        run: |
+          .\setup\install.ps1
+          if ($LASTEXITCODE -ne 0) { throw 'Windows setup failed' }
           .\cad.cmd apps bim --install
           if ($LASTEXITCODE -ne 0) { throw 'FreeCAD setup failed' }
           .\cad.cmd machine configure --require bim
           if ($LASTEXITCODE -ne 0) { throw 'FreeCAD profile failed' }
-          .\cad.cmd bim-check --json
-          if ($LASTEXITCODE -ne 0) { throw 'NativeIFC round trip failed' }
-          .\cad.cmd example catalog --json
-          if ($LASTEXITCODE -ne 0) { throw 'Catalog validation failed' }
-          .\cad.cmd example manufacturing --json
-          if ($LASTEXITCODE -ne 0) { throw 'Manufacturing examples failed' }
-          .\cad.cmd example simulation --json
-          if ($LASTEXITCODE -ne 0) { throw 'Simulation examples failed' }
-          .\cad.cmd example simulation --study structural --native --json
-          if ($LASTEXITCODE -ne 0) { throw 'Gmsh + CalculiX study failed' }
-          .\cad.cmd example simulation --study optimization --native --json
-          if ($LASTEXITCODE -ne 0) { throw 'Native stock comparison failed' }
-          .\cad.cmd example workshop
-          if ($LASTEXITCODE -ne 0) { throw 'Workshop example failed' }
-          .\cad.cmd example capture
-          if ($LASTEXITCODE -ne 0) { throw 'Capture examples failed' }
-          .\cad.cmd example wood
-          if ($LASTEXITCODE -ne 0) { throw 'Wood examples failed' }
-          .\cad.cmd example architecture
-          if ($LASTEXITCODE -ne 0) { throw 'Architecture examples failed' }
-          .\cad.cmd fleet check --json
-          if ($LASTEXITCODE -ne 0) { throw 'Fleet check failed' }
-          .\.cad\venv\Scripts\python.exe -Es -m unittest discover -s tests -v
+          .\.cad\venv\Scripts\python.exe -Es setup\ci_examples.py
+          if ($LASTEXITCODE -ne 0) { throw 'CI examples failed' }

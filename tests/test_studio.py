@@ -1,26 +1,36 @@
 """Cross-workflow tests for the private dashboard, experiments and packages."""
 
 import json
+import shutil
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase
 from unittest.mock import patch
 from zipfile import ZipFile
 
-from workshop import core, desk, handoff, variants, cutting
+from tests import fixtures
+from workshop import core, desk, handoff, variants
 from workshop.review import records, delta, model, sheet
 
 
 class StudioTests(TestCase):
+    @classmethod
+    def setUpClass(cls):
+        tmp = TemporaryDirectory(prefix="studio tpl ")
+        cls.addClassCleanup(tmp.cleanup)
+        template_projects = Path(tmp.name) / "projects"
+        cls._plate_tpl = fixtures.copy_built(
+            template_projects, "part", "fixture", part="plate"
+        )
+        cls._rev_name = records.read(cls._plate_tpl).directory.name
+
     def setUp(self):
         temp = TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name)
         self.projects = self.root / "projects"
-        self.plate = core.new_project(
-            "part", "fixture", base=self.projects, part="plate"
-        )
-        self.rev, _ = core.workflow("part").build(self.plate, "generic-pla")
+        self.plate = shutil.copytree(self._plate_tpl, self.projects / "fixture")
+        self.rev = self.plate / "out" / self._rev_name
 
     def test_verified_handoff_excludes_private_sources(self):
         (self.plate / "brief.md").write_text("private-survey")
@@ -129,25 +139,25 @@ class StudioTests(TestCase):
                 desk.build(["fixture"], True)
 
     def test_stock_plan_links_only_matching_outputs(self):
-        book = core.new_project("cabinet", "bookcase", base=self.projects)
-        core.workflow("cabinet").build(book)
-        cut, _ = cutting.build(book)
+        book = fixtures.copy_built(
+            self.projects, "cabinet", "case", cutting_kwargs={}
+        )
+        cut = next((book / "out").glob("cutting-*Z"))
         with patch.object(core, "ROOT", self.root):
-            _, rows = desk.build(["bookcase"], True)
+            _, rows = desk.build(["case"], True)
             self.assertEqual(len(rows[0]["groups"]), 2)
             (cut / "stock.csv").write_bytes(b"changed")
-            _, rows = desk.build(["bookcase"])
+            _, rows = desk.build(["case"])
             self.assertEqual(rows[0]["state"], "Review")
             self.assertEqual(len(rows[0]["groups"]), 1)
 
     def test_step_comparison_on_new_projects(self):
-        for kind, key, value in [
-            ("cabinet", "shelves", "2"),
-            ("custom", "parameters.width", "104"),
+        for kind, name, key, value in [
+            ("cabinet", "case", "shelves", "2"),
+            ("custom", "tray", "parameters.width", "104"),
         ]:
-            folder = core.new_project(kind, "my-" + kind, base=self.projects)
+            folder = fixtures.copy_built(self.projects, kind, name)
             engine = core.workflow(kind)
-            engine.build(folder)
             a = records.read(folder)
             (folder / "design.toml").write_bytes(
                 variants.change(a.files["design.toml"], key, value)

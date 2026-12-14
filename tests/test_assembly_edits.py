@@ -1,7 +1,9 @@
 """Synthetic two-bay enclosure, real mesh processing, no model or compiler needed."""
 
+import copy
 import json
 import re
+import shutil
 import struct
 import unittest
 from pathlib import Path
@@ -64,13 +66,13 @@ def compile_fixture(source, names):
 
 
 class AssemblyEdits(unittest.TestCase):
-    def setUp(self):
-        home = Path(self.enterContext(TemporaryDirectory()))
-        self.enterContext(patch.object(core, "data_root", return_value=home))
-        self.session = Session(home, machine.defaults())
-        self.root = home / "projects" / "fixture"
-        self.src = self.root / "src"
-        self.src.mkdir(parents=True)
+    @classmethod
+    def setUpClass(cls):
+        tmp = TemporaryDirectory()
+        cls.addClassCleanup(tmp.cleanup)
+        cls._template_root = Path(tmp.name) / "fixture"
+        src = cls._template_root / "src"
+        src.mkdir(parents=True)
         manifest = dict(
             name="fixture",
             title="Private title",
@@ -81,7 +83,7 @@ class AssemblyEdits(unittest.TestCase):
         )
         for i, (role, raw) in enumerate(zip(enclosure.ROLES, solids(), strict=True)):
             filename = f"part{i}.stl"
-            (self.src / filename).write_bytes(raw)
+            (src / filename).write_bytes(raw)
             y, z, axes = {
                 "lid": (10, 40, [1, -2, -3]),
                 "panel": (12, 0, [1, -3, 2]),
@@ -98,9 +100,9 @@ class AssemblyEdits(unittest.TestCase):
                 )
             )
         data = json.dumps(manifest).encode()
-        (self.src / "assembly.json").write_bytes(data)
-        (self.src / "master.scad").write_bytes(b"// Original")
-        self.profile = dict(
+        (src / "assembly.json").write_bytes(data)
+        (src / "master.scad").write_bytes(b"// Original")
+        cls._profile = dict(
             master="master.scad",
             source_sha=sha(b"// Original"),
             manifest_sha=sha(data),
@@ -118,8 +120,16 @@ class AssemblyEdits(unittest.TestCase):
             min_base_mm=36,
             vent_origin=[4, 4],
         )
-        (self.src / "edit-profile.json").write_bytes(json.dumps(self.profile).encode())
-        mesh_assembly.build(self.root)
+        (src / "edit-profile.json").write_bytes(json.dumps(cls._profile).encode())
+        mesh_assembly.build(cls._template_root)
+
+    def setUp(self):
+        home = Path(self.enterContext(TemporaryDirectory()))
+        self.enterContext(patch.object(core, "data_root", return_value=home))
+        self.root = home / "projects" / "fixture"
+        self.src = self.root / "src"
+        shutil.copytree(self._template_root, self.root)
+        self.profile = copy.deepcopy(self._profile)
         self.compiler = self.enterContext(
             patch.object(
                 enclosure.scad_runtime, "compile_parts", side_effect=compile_fixture
@@ -128,6 +138,7 @@ class AssemblyEdits(unittest.TestCase):
         self.send = self.enterContext(
             patch.object(edit_providers, "generate", return_value='{"vent_count":6}')
         )
+        self.session = Session(home, machine.defaults())
         self.refresh()
 
     def refresh(self):

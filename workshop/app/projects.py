@@ -187,7 +187,7 @@ def guard(folder, request):
     return raw
 
 
-def build(folder, config, before=None):
+def _build_checked(folder, config, before=None):
     kind = records.kind_of(folder)
     opts = []
     if kind == "part":
@@ -198,7 +198,11 @@ def build(folder, config, before=None):
             before.report.get(k) if before.data.get(k) == data.get(k) else None
             for k in ("paper", "scale")
         ]
-    return core.workflow(kind).build(folder, *opts)[0]
+    return core.workflow(kind).build(folder, *opts)
+
+
+def build(folder, config, before=None):
+    return _build_checked(folder, config, before)[0]
 
 
 def mesh(rec, framing=False):
@@ -240,8 +244,12 @@ def candidate(folder, request, config):
         stage = Path(tmp) / folder.name
         stage.mkdir()
         (stage / "design.toml").write_bytes(raw)
-        build(stage, config, before)
+        dest, built = _build_checked(stage, config, before)
         rec = records.read(stage)
+        require(
+            dest == rec.directory and built == rec.report,
+            "Build changed during validation.",
+        )
         guard(folder, request)
         yield rec
 
@@ -249,10 +257,7 @@ def candidate(folder, request, config):
 def edit(folder, request, config):
     with candidate(folder, request, config) as rec:
         spec = intent.current(folder)
-        assessment = None
-        if spec is not None:
-            intent.checked(rec)
-            assessment = intent.evaluate(rec, spec)
+        assessment = intent.evaluate(rec, spec) if spec is not None else None
         if request["op"] == "preview":
             info = records.describe(rec)
             return {
@@ -273,8 +278,6 @@ def edit(folder, request, config):
                 assessment["ok"],
                 "Correction required. " + " ".join(assessment["corrections"][:4]),
             )
-        else:
-            core.workflow(rec.kind).validate(rec.folder)
         dest = folder / "out" / rec.directory.name
         source = folder / "design.toml"
         shutil.copymode(source, rec.folder / "design.toml")

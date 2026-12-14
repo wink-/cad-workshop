@@ -2,6 +2,7 @@
 
 import json
 import os
+import shutil
 import sys
 import threading
 from contextlib import closing, redirect_stdout
@@ -13,6 +14,7 @@ from unittest import TestCase
 from unittest.mock import patch
 
 from setup import privacy
+from tests import fixtures
 from workshop import __main__, capabilities, core, intelligence, machine, workspace
 from workshop.app import Server, Session, assistant, projects
 from workshop.capabilities import adapt
@@ -68,6 +70,19 @@ def _scope(info):
 
 
 class AppAgentSessionTests(TestCase):
+    @classmethod
+    def setUpClass(cls):
+        tmp = TemporaryDirectory(prefix="agent app tpl ")
+        cls.addClassCleanup(tmp.cleanup)
+        template_home = Path(tmp.name).resolve()
+        template_projects = template_home / "projects"
+        cls._plate_tpl = fixtures.copy_built(
+            template_projects, "part", "plate-one", part="plate"
+        )
+        cls._other_tpl = fixtures.copy_built(
+            template_projects, "part", "spacer-two", part="spacer"
+        )
+
     def setUp(self):
         tmp = TemporaryDirectory(prefix="agent app ")
         self.addCleanup(tmp.cleanup)
@@ -75,15 +90,13 @@ class AppAgentSessionTests(TestCase):
         self.enterContext(patch.object(core, "data_root", return_value=self.home))
         self.session = Session(self.home, machine.defaults(), demo=False)
         self.session.projects.mkdir()
-        self.plate_dir = core.new_project(
-            "part", "plate-one", self.session.projects, part="plate"
+        self.plate_dir = shutil.copytree(
+            self._plate_tpl, self.session.projects / "plate-one"
         )
-        projects.build(self.plate_dir, self.session.config)
         self.plate = projects.describe(self.plate_dir)
-        self.other_dir = core.new_project(
-            "part", "spacer-two", self.session.projects, part="spacer"
+        self.other_dir = shutil.copytree(
+            self._other_tpl, self.session.projects / "spacer-two"
         )
-        projects.build(self.other_dir, self.session.config)
         self.other = projects.describe(self.other_dir)
 
     def dispatch(self, **payload):

@@ -18,7 +18,7 @@ from reportlab.pdfgen.canvas import Canvas
 
 from .. import revisions
 from ..parts.catalog import require
-from ..plans.inspect import segments
+from ..plans.inspect import iter_ops, pdf_texts, segments
 from ..review import records
 from .solids import local
 from .types import Piece
@@ -494,10 +494,11 @@ def _check_shapes(page, tile):
     marks = []
     clipped = False
     previous = None
-    for args, command in page.get_contents().operations:
+    for args, command in iter_ops(page):
         if command == b"cm":
             require(
-                list(args) == [1, 0, 0, 1, 0, 0], "Unexpected template scale transform"
+                [float(a) for a in args] == [1, 0, 0, 1, 0, 0],
+                "Unexpected template scale transform",
             )
         if command in (b"W", b"W*"):
             require(
@@ -527,13 +528,15 @@ def _check_shapes(page, tile):
 def verify(path, guides):
     """Read physical PDF coordinates, including both bars and all pattern edges."""
     reader = PdfReader(path)
+    texts = pdf_texts(path)
     require(
-        len(reader.pages) == sum(g.cols * g.rows for g in guides),
+        len(reader.pages) == sum(g.cols * g.rows for g in guides)
+        and len(texts) == len(reader.pages),
         "Template page count mismatch",
     )
     lines_checked = 0
     tiles = (tile for g in guides for tile in g.tiles())
-    for page, tile in zip(reader.pages, tiles, strict=True):
+    for page, text, tile in zip(reader.pages, texts, tiles, strict=True):
         g = tile.guide
         require(
             page.user_unit == 1 and page.rotation == 0,
@@ -544,10 +547,10 @@ def verify(path, guides):
                 math.dist([float(q) / mm for q in box], (0, 0, *g.paper)) < 0.005,
                 "Template paper size mismatch",
             )
-        text = page.extract_text()
+        norm = " ".join(text.split())
         require(
             all(
-                t in text
+                " ".join(t.split()) in norm
                 for t in (
                     g.piece.id,
                     g.face.upper() + " face",

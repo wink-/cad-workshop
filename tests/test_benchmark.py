@@ -11,6 +11,7 @@ from unittest import TestCase
 from unittest.mock import patch
 from zipfile import ZipFile
 
+from tests import fixtures
 from workshop import benchmark
 from workshop.benchmark import grader, report, results, suite
 from workshop.benchmark.desk import Desk
@@ -52,8 +53,9 @@ def trial(run, label, seconds=900, cost=3):
 class BenchmarkTests(TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.good = results.evaluate()
-        cls.bad = results.evaluate(faults())
+        with fixtures.cached_benchmark_builds():
+            cls.good = results.evaluate()
+            cls.bad = results.evaluate(faults())
 
     def test_verified_control(self):
         results.verify(self.good)
@@ -269,3 +271,30 @@ class ProtocolTests(TestCase):
         self.assertFalse(grader.matches(0, False))
         self.assertTrue(grader.matches(5.001, 5))
         self.assertFalse(grader.matches(5.01, 5))
+
+    def test_evaluate_per_call_cache_isolation(self):
+        fake = {
+            "checks": [
+                {
+                    "axis": "accuracy",
+                    "label": "Mock check",
+                    "actual": 1,
+                    "expected": 1,
+                    "passed": True,
+                }
+            ],
+            "source_sha256": "0" * 64,
+            "drawing": "PHN2Zy8+",
+        }
+        cache = {}
+        with patch.object(grader, "grade", side_effect=lambda *_: deepcopy(fake)) as mocked:
+            first = results.evaluate(results.control(), _cache=cache)
+            self.assertEqual(mocked.call_count, 6)
+            first["cases"]["plate"]["checks"][0]["label"] = "mutated"
+            other = results.control()
+            other["answers"]["audit"] = {}
+            second = results.evaluate(other, _cache=cache)
+            self.assertEqual(mocked.call_count, 7)
+            self.assertEqual(second["cases"]["plate"]["checks"][0]["label"], "Mock check")
+            results.evaluate(results.control())
+            self.assertEqual(mocked.call_count, 13)

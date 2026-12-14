@@ -3,10 +3,15 @@
 import json
 import math
 
+from OCP.BRepAdaptor import BRepAdaptor_Curve
+from OCP.GeomAbs import GeomAbs_Circle, GeomAbs_Line
+from OCP.TopAbs import TopAbs_EDGE
+from OCP.TopExp import TopExp
+from OCP.TopoDS import TopoDS
+from OCP.TopTools import TopTools_IndexedMapOfShape
 from build123d import (
     Color,
     Compound,
-    GeomType,
     Plane,
     Pos,
     Solid,
@@ -19,6 +24,35 @@ from ..parts.catalog import require
 from ..review.assembly import Item
 from ..review.model import mesh
 from .sheet import mm
+
+_BOX_FACES = (
+    (0, 3, 2),
+    (0, 2, 1),
+    (4, 5, 6),
+    (4, 6, 7),
+    (0, 1, 5),
+    (0, 5, 4),
+    (2, 3, 7),
+    (2, 7, 6),
+    (0, 4, 7),
+    (0, 7, 3),
+    (1, 2, 6),
+    (1, 6, 5),
+)
+_BOX_EDGES = (
+    (0, 1),
+    (1, 2),
+    (2, 3),
+    (3, 0),
+    (4, 5),
+    (5, 6),
+    (6, 7),
+    (7, 4),
+    (0, 4),
+    (1, 5),
+    (2, 6),
+    (3, 7),
+)
 
 
 def body(panel):
@@ -45,7 +79,11 @@ def body(panel):
 def write(folder, job):
     shapes = [body(panel) for panel in job.panels]
     require(
-        export_step(Compound(children=shapes, label="Cabinet"), folder / "model.step"),
+        export_step(
+            Compound(children=shapes, label="Cabinet"),
+            folder / "model.step",
+            write_pcurves=False,
+        ),
         "Could not export cabinet STEP",
     )
     models = []
@@ -55,19 +93,63 @@ def write(folder, job):
         role = {"back": "model", "left": "joist", "right": "joist"}.get(
             panel.id, "gable"
         )
-        data = mesh(Item(panel.id, shape, role))
-        # Sharp panel outlines and bore rims make the small clearances legible.
-        for edge in shape.edges():
-            n = 32 if edge.geom_type == GeomType.CIRCLE else 1
-            if n == 1 and panel.holes:
-                c = edge.center()
-                if 0 < c.Y < panel.size[1] and 0 < c.Z < panel.size[2]:
-                    continue  # Do not draw the seam on a cylindrical wall.
-            start = len(data["points"])
-            data["points"].extend(
-                [round(v, 6) for v in edge.position_at(i / n)] for i in range(n + 1)
-            )
-            data["edges"].extend([k, k + 1] for k in range(start, start + n))
+        if not panel.holes:
+            x0, y0, z0 = panel.origin
+            sx, sy, sz = panel.size
+            rx0, ry0, rz0 = round(x0, 6), round(y0, 6), round(z0, 6)
+            rx1, ry1, rz1 = round(x0 + sx, 6), round(y0 + sy, 6), round(z0 + sz, 6)
+            data = {
+                "id": panel.id,
+                "points": [
+                    [rx0, ry0, rz0],
+                    [rx1, ry0, rz0],
+                    [rx1, ry1, rz0],
+                    [rx0, ry1, rz0],
+                    [rx0, ry0, rz1],
+                    [rx1, ry0, rz1],
+                    [rx1, ry1, rz1],
+                    [rx0, ry1, rz1],
+                ],
+                "faces": [list(tri) for tri in _BOX_FACES],
+                "edges": [list(edge) for edge in _BOX_EDGES],
+                "role": role,
+            }
+        else:
+            data = mesh(Item(panel.id, shape, role))
+            # Sharp panel outlines and bore rims make the small clearances legible.
+            emap = TopTools_IndexedMapOfShape()
+            TopExp.MapShapes_s(shape.wrapped, TopAbs_EDGE, emap)
+            for idx in range(1, emap.Extent() + 1):
+                curve = BRepAdaptor_Curve(TopoDS.Edge_s(emap.FindKey(idx)))
+                kind = curve.GetType()
+                u0 = curve.FirstParameter()
+                u1 = curve.LastParameter()
+                if kind == GeomAbs_Circle:
+                    n = 16
+                    start = len(data["points"])
+                    step = (u1 - u0) / n
+                    for i in range(n + 1):
+                        pt = curve.Value(u0 + step * i)
+                        data["points"].append(
+                            [round(pt.X(), 6), round(pt.Y(), 6), round(pt.Z(), 6)]
+                        )
+                    data["edges"].extend([k, k + 1] for k in range(start, start + n))
+                elif kind == GeomAbs_Line:
+                    p1 = curve.Value(u0)
+                    p2 = curve.Value(u1)
+                    if (
+                        0 < 0.5 * (p1.Y() + p2.Y()) < panel.size[1]
+                        and 0 < 0.5 * (p1.Z() + p2.Z()) < panel.size[2]
+                    ):
+                        continue  # Do not draw the seam on a cylindrical wall.
+                    start = len(data["points"])
+                    data["points"].append(
+                        [round(p1.X(), 6), round(p1.Y(), 6), round(p1.Z(), 6)]
+                    )
+                    data["points"].append(
+                        [round(p2.X(), 6), round(p2.Y(), 6), round(p2.Z(), 6)]
+                    )
+                    data["edges"].append([start, start + 1])
         data["detail"] = (
             f"{panel.id}  /  {panel.material}    •    "
             + " × ".join(mm(n) for n in panel.stock)
@@ -116,11 +198,21 @@ def verify(path, job):
             math.isclose(part.volume, p.volume, rel_tol=1e-8, abs_tol=0.001),
             f"Wrong volume for {p.id}",
         )
-        rims = [
-            (*e.arc_center, 2 * e.radius)
-            for e in part.edges()
-            if e.geom_type == GeomType.CIRCLE and e.is_closed
-        ]
+        emap = TopTools_IndexedMapOfShape()
+        TopExp.MapShapes_s(part.wrapped, TopAbs_EDGE, emap)
+        rims = []
+        for idx in range(1, emap.Extent() + 1):
+            curve = BRepAdaptor_Curve(TopoDS.Edge_s(emap.FindKey(idx)))
+            if (
+                curve.GetType() == GeomAbs_Circle
+                and abs(
+                    abs(curve.LastParameter() - curve.FirstParameter()) - 2 * math.pi
+                )
+                < 1e-6
+            ):
+                circ = curve.Circle()
+                loc = circ.Location()
+                rims.append((loc.X(), loc.Y(), loc.Z(), 2 * circ.Radius()))
         require(len(rims) == 2 * len(p.holes), f"Unexpected drilling on {p.id}")
         for hole in p.holes:
             (x, y, z), axis = p.axis(hole)

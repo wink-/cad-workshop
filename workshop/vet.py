@@ -4,6 +4,7 @@ import hashlib
 import json
 import re
 from datetime import date, timedelta
+from functools import lru_cache
 from html import escape
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -35,7 +36,8 @@ def fingerprint(path):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
-def fixture(track):
+@lru_cache(maxsize=4)
+def _build_fixture(track):
     """Regenerate expected measurements independently of the candidate files."""
     from .parts.design import starter as part
     from .plans.starter import starter as plan
@@ -53,11 +55,14 @@ def fixture(track):
         folder = Path(root) / name
         folder.mkdir()
         (folder / "design.toml").write_bytes(raw)
-        core.workflow(records.kind_of(folder)).build(
+        dest, built = core.workflow(records.kind_of(folder)).build(
             folder, *(["generic-pla"] if track == "step" else [])
         )
         rec = records.read(folder)
-        intent.checked(rec)
+        require(
+            dest == rec.directory and built == rec.report,
+            "Build changed during validation.",
+        )
         report = rec.report
         if track == "step":
             dims = report["envelope_mm"]
@@ -88,7 +93,16 @@ def fixture(track):
                     if o["id"] == "D1"
                 ),
             }
-        return filename, (rec.directory / filename).read_bytes(), goals
+        data = rec.files.get(filename)
+        if data is None:
+            data = (rec.directory / filename).read_bytes()
+        return filename, data, tuple(goals.items())
+
+
+def fixture(track):
+    """Regenerate expected measurements independently of the candidate files."""
+    filename, data, goals = _build_fixture(track)
+    return filename, data, dict(goals)
 
 
 def label(s):
@@ -288,10 +302,11 @@ def benchmarks(card, entries, baseline):
         baseline["trial"] not in [e["trial"] for e in entries],
         "Use a distinct baseline trial.",
     )
-    base = results.evaluate(baseline)
+    cache = {}
+    base = results.evaluate(baseline, _cache=cache)
     trials = []
     for e in entries:
-        run = results.evaluate(e)
+        run = results.evaluate(e, _cache=cache)
         change = results.compare([base, run])["rows"][1]
         missed = [k for k in suite.TASKS if k not in run["summary"]["passed"]]
         trials.append(

@@ -1,9 +1,13 @@
 """Vector woodworking assembly sheets with occlusion-tested exploded assemblies."""
 
+from functools import lru_cache
 import math
+import re
 from collections import Counter, defaultdict
 from dataclasses import dataclass
 
+import numpy as np
+import shapely
 from pypdf import PdfReader
 from reportlab.lib.colors import HexColor
 from reportlab.pdfbase.pdfmetrics import stringWidth
@@ -12,6 +16,7 @@ from shapely import Point, Polygon, STRtree, union_all
 
 from ..parts.catalog import require
 from ..plans.annotations import PT
+from ..plans.inspect import pdf_texts
 from . import joints
 
 PAPER = (420, 297)
@@ -28,6 +33,52 @@ PAINT = ("#367873", "#70ADA6", "#ACDAD1")
 BOARD = ("#8A5D43", "#BF8965", "#DFAD80")
 SHADE = ("#C1D0D3", "#DAE4E5", "#E9EEF0")
 COS = math.sqrt(3) / 2
+
+_TOKEN_RE = re.compile(
+    rb"%[^\r\n]*|<<|>>|<[^>]*>|/[^\x00\t\n\f\r ()<>[\]{}/%]*|\(|(?<![^\x00\t\n\f\r ()<>[\]{}/%])(?:n|l|B\*?)(?=[\x00\t\n\f\r ()<>[\]{}/%]|\Z)"
+)
+_PAREN_RE = re.compile(rb"[\\()]")
+
+
+@lru_cache(maxsize=64)
+def _color(value):
+    return HexColor(value)
+
+
+def _count_polygons(data):
+    polygons = 0
+    edges = 0
+    pos = 0
+    n = len(data)
+    while pos < n:
+        match = _TOKEN_RE.search(data, pos)
+        if match is None:
+            break
+        tok = match.group(0)
+        pos = match.end()
+        if tok == b"(":
+            depth = 1
+            while depth > 0:
+                pm = _PAREN_RE.search(data, pos)
+                if pm is None:
+                    pos = n
+                    break
+                ch = pm.group(0)
+                if ch == b"\\":
+                    pos = pm.end() + 1
+                elif ch == b"(":
+                    depth += 1
+                    pos = pm.end()
+                else:
+                    depth -= 1
+                    pos = pm.end()
+        elif tok == b"n":
+            edges = 0
+        elif tok == b"l":
+            edges += 1
+        elif tok in (b"B", b"B*") and edges >= 3:
+            polygons += 1
+    return polygons
 
 
 def _xyz(values):
@@ -235,26 +286,63 @@ def _faces(pieces, ops, offsets):
     ]
 
 
+def _depths(axis, at, px, py):
+    return np.where(
+        axis == 0,
+        2 * at - px / COS,
+        np.where(axis == 1, px / COS - 2 * at, 2 * (at - py)),
+    )
+
+
 def _visible(faces):
     """Hide projected surfaces behind nearer boards, including partially obscured rails."""
-    index = STRtree([f.shape for f in faces])
-    for face in faces:
-        blockers = []
-        for i in index.query(face.shape):
-            other = faces[i]
-            if other is face:
-                continue
-            overlap = face.shape.intersection(other.shape)
-            if overlap.area < 1e-5:
-                continue
-            pt = overlap.representative_point()
-            if other.depth(pt) > face.depth(pt) + 1e-5:
-                blockers.append(other.shape)
-        visible = (
-            face.shape.difference(union_all(blockers), grid_size=1e-6)
-            if blockers
-            else face.shape
-        )
+    if not faces:
+        return
+    shapes = np.array([f.shape for f in faces], dtype=object)
+    axes = np.array([f.axis for f in faces], dtype=np.int8)
+    ats = np.array([f.at for f in faces], dtype=np.float64)
+    bounds = shapely.bounds(shapes)
+    xmin, ymin, xmax, ymax = bounds[:, 0], bounds[:, 1], bounds[:, 2], bounds[:, 3]
+    min_d = np.where(
+        axes == 0,
+        2 * ats - xmax / COS,
+        np.where(axes == 1, xmin / COS - 2 * ats, 2 * (ats - ymax)),
+    )
+    max_d = np.where(
+        axes == 0,
+        2 * ats - xmin / COS,
+        np.where(axes == 1, xmax / COS - 2 * ats, 2 * (ats - ymin)),
+    )
+    index = STRtree(shapes)
+    src, dst = index.query(shapes, predicate="intersects")
+    mask = (
+        (src != dst)
+        & (max_d[dst] > min_d[src] + 1e-5)
+        & ~((axes[dst] == axes[src]) & (np.abs(ats[dst] - ats[src]) <= 1e-5))
+    )
+    src = src[mask]
+    dst = dst[mask]
+    blockers_by_src = [[] for _ in range(len(faces))]
+    if src.size:
+        overlaps = shapely.intersection(shapes[src], shapes[dst])
+        keep = shapely.area(overlaps) >= 1e-5
+        if np.any(keep):
+            src = src[keep]
+            dst = dst[keep]
+            coords = shapely.get_coordinates(shapely.point_on_surface(overlaps[keep]))
+            px, py = coords[:, 0], coords[:, 1]
+            front = _depths(axes[dst], ats[dst], px, py) > (
+                _depths(axes[src], ats[src], px, py) + 1e-5
+            )
+            for s_idx, d_idx in zip(src[front].tolist(), dst[front].tolist()):
+                blockers_by_src[s_idx].append(shapes[d_idx])
+    for face, blockers in zip(faces, blockers_by_src):
+        if not blockers:
+            visible = face.shape
+        elif len(blockers) == 1:
+            visible = face.shape.difference(blockers[0], grid_size=1e-6)
+        else:
+            visible = face.shape.difference(union_all(blockers), grid_size=1e-6)
         for region in getattr(visible, "geoms", [visible]):
             if region.area > 1e-4:
                 yield face, region
@@ -266,7 +354,7 @@ def _text(c, x, y, value, size=9, color=INK, bold=False, width=0, right=False):
         size = min(size, width * PT / stringWidth(value, font, 1))
     require(size >= 5.5, "Assembly label is too long. Shorten project or material IDs.")
     c.setFont(font, size / PT)
-    c.setFillColor(HexColor(color))
+    c.setFillColor(_color(color))
     (c.drawRightString if right else c.drawString)(x, y, value)
 
 
@@ -288,22 +376,22 @@ def _wrap(c, x, y, value, width, size=9, limit=3):
 
 
 def _rect(c, x, y, w, h, color):
-    c.setFillColor(HexColor(color))
+    c.setFillColor(_color(color))
     c.rect(x, y, w, h, stroke=0, fill=1)
 
 
 def _line(c, a, b, color=RULE, width=0.25):
-    c.setStrokeColor(HexColor(color))
+    c.setStrokeColor(_color(color))
     c.setLineWidth(width)
     c.line(*a, *b)
 
 
 def _badge(c, x, y, value, color=TEAL):
-    c.setStrokeColor(HexColor(WHITE))
-    c.setFillColor(HexColor(color))
+    c.setStrokeColor(_color(WHITE))
+    c.setFillColor(_color(color))
     c.setLineWidth(0.45)
     c.circle(x, y, 4.1, stroke=1, fill=1)
-    c.setFillColor(HexColor(WHITE))
+    c.setFillColor(_color(WHITE))
     c.setFont("VeraBold", 7.3 / PT)
     c.drawCentredString(x, y - 0.91, value)
 
@@ -344,7 +432,7 @@ def _markers(c, anchors, labels, panel, dots, clearance):
         if point != anchor:
             _line(c, point, anchor, WHITE, 0.9)
             _line(c, point, anchor, INK, 0.32)
-            c.setFillColor(HexColor(INK))
+            c.setFillColor(_color(INK))
             c.circle(*anchor, 0.59, stroke=0, fill=1)
         _badge(c, *point, labels[key], INK)
 
@@ -356,8 +444,8 @@ def _polygon(c, polygon, plot, color, edge, width):
         for pt in ring.coords[1:]:
             path.lineTo(*plot(pt))
         path.close()
-    c.setFillColor(HexColor(color))
-    c.setStrokeColor(HexColor(edge))
+    c.setFillColor(_color(color))
+    c.setStrokeColor(_color(edge))
     c.setLineWidth(width)
     c.drawPath(path, stroke=1, fill=1, fillMode=0)
 
@@ -461,8 +549,8 @@ def _diagram(c, job, data, plate, labels, panel):
                 radius = op.size[0] / 2
                 dots.append((plot(uv), max(0.68, scale * radius)))
                 if scale * radius < 0.8:
-                    c.setFillColor(HexColor(AMBER))
-                    c.setStrokeColor(HexColor(WHITE))
+                    c.setFillColor(_color(AMBER))
+                    c.setStrokeColor(_color(WHITE))
                     c.setLineWidth(0.13)
                     c.circle(*plot(uv), 0.68, stroke=1, fill=1)
                 else:
@@ -629,8 +717,8 @@ def _locator(c, job, keys, top):
     z = 55 + (height - 15 - h * scale) / 2
     for p in sorted(job.pieces, key=lambda p: (p.id in keys, -p.origin[1])):
         active = p.id in keys
-        c.setFillColor(HexColor("#80C9B9" if active else "#D8E1E3"))
-        c.setStrokeColor(HexColor(TEAL if active else "#A5B6B9"))
+        c.setFillColor(_color("#80C9B9" if active else "#D8E1E3"))
+        c.setStrokeColor(_color(TEAL if active else "#A5B6B9"))
         c.setLineWidth(0.18)
         c.rect(
             x + (p.origin[0] - low[0]) * scale,
@@ -781,10 +869,14 @@ def verify(path, job, data):
     """Reopen every sheet. Check the edition, action sequence and per-piece placement."""
     plates = _groups(job, data)
     pages = PdfReader(path).pages
-    require(len(pages) == len(plates) + 1, "Missing assembly sheets")
+    texts = pdf_texts(path)
+    require(
+        len(pages) == len(plates) + 1 and len(texts) == len(pages),
+        "Missing assembly sheets",
+    )
     seen = []
     labels = {p.id: _id(i) for i, p in enumerate(job.pieces, 1)}
-    for i, page in enumerate(pages, 1):
+    for i, (page, raw) in enumerate(zip(pages, texts), 1):
         require(
             page.user_unit == 1 and not page.rotation, "Unexpected assembly page units"
         )
@@ -793,7 +885,7 @@ def verify(path, job, data):
                 math.dist([float(n) / PT for n in box], (0, 0, *PAPER)) < 0.01,
                 "Incorrect assembly page size",
             )
-        text = " ".join(page.extract_text().split())
+        text = " ".join(raw.split())
         for token in (
             data["name"],
             _size(data),
@@ -832,15 +924,8 @@ def verify(path, job, data):
                     "Wrong assembly step for this group",
                 )
         # Count filled polygon paths separately from the circular part badges.
-        polygons = 0
-        edges = 0
-        for _, operator in page.get_contents().operations:
-            if operator == b"n":
-                edges = 0
-            elif operator == b"l":
-                edges += 1
-            elif operator in (b"B", b"B*") and edges >= 3:
-                polygons += 1
+        contents = page.get_contents()
+        polygons = _count_polygons(contents.get_data()) if contents is not None else 0
         require(
             polygons >= 3,
             "Assembly illustration missing",

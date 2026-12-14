@@ -11,13 +11,14 @@ from unittest import TestCase
 from unittest.mock import patch
 
 import ezdxf
-from pypdf import PdfReader, PdfWriter
+from pypdf import PdfWriter
 from shapely import Point, box
 
 from workshop import core
 from workshop.buildings import framing, schedules, sheets, solids, views, workflow
 from workshop.buildings.model import parse_building
 from workshop.buildings.starter import starter
+from workshop.plans.inspect import pdf_texts
 from workshop.plans.starter import starter as studio
 
 IN = 25.4
@@ -257,7 +258,7 @@ class Projects(TestCase):
                 for _, poly in views.section(b, 1).shapes
             )
         )
-        self.assertIn("8 / 12", PdfReader(new / "drawings.pdf").pages[1].extract_text())
+        self.assertIn("8 / 12", pdf_texts(new / "drawings.pdf")[1])
         with (new / "openings.csv").open() as stream:
             self.assertAlmostEqual(
                 float(next(csv.DictReader(stream))["offset_mm"]) / IN, 50.25

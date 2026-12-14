@@ -12,8 +12,9 @@ from unittest import TestCase
 from unittest.mock import patch
 from xml.etree import ElementTree
 
+from tests import fixtures
 from workshop import core
-from workshop.parts import workflow
+from workshop.review import records
 from workshop.simulation import airflow
 from workshop.simulation.airflow import foam
 
@@ -25,10 +26,10 @@ class Airflow(TestCase):
         cls.addClassCleanup(tmp.cleanup)
         cls.root = Path(tmp.name)
         cls.config = core.read_toml(core.ROOT / "examples/simulation/airflow.toml")
-        project = core.new_project(
-            "part", "tube", part="spacer", fastener="M4", base=cls.root
+        project = fixtures.copy_built(
+            cls.root, "part", "ring", part="spacer", fastener="M4"
         )
-        cls.source, _ = workflow.build(project, "generic-pla")
+        cls.source = records.read(project).directory
 
     def setUp(self):
         self.out = self.root / self._testMethodName
@@ -59,10 +60,10 @@ class Airflow(TestCase):
         self.assertEqual(len([p for p in case.rglob("*") if p.is_file()]), 7)
 
     def test_selected_plate_bore(self):
-        plate = core.new_project(
-            "part", "bracket", part="plate", fastener="M4", base=self.out
+        plate = fixtures.copy_built(
+            self.out, "part", "fixture", part="plate", fastener="M4"
         )
-        source, _ = workflow.build(plate, "generic-pla")
+        source = records.read(plate).directory
         bore = airflow.passage(source, 4)
         self.assertEqual(bore["center_mm"], [30, 15])
         self.assertEqual(bore["length_mm"], 5)

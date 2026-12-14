@@ -85,23 +85,20 @@ def inputs(folder, paper=None, scale=None):
 
 
 def draw(stage, design):
-    from build123d import Mesher, export_step, export_stl
+    from build123d import export_step
 
     from ..buildings.viewer import page
-    from ..exchange import write_3mf
+    from ..exchange import write_3mf_and_stl
     from ..review.assembly import Item
     from ..review.model import mesh
     from .sheet import sheet
 
     body, info = design.body, design.info
-    require(export_step(body, stage / "model.step"), "STEP export failed")
-    mesher = Mesher()
-    mesher.add_shape(body, linear_deflection=0.002, angular_deflection=0.08)
-    write_3mf(mesher, stage / "print.3mf")
     require(
-        export_stl(body, stage / "print.stl", tolerance=0.002, angular_tolerance=0.08),
-        "STL export failed",
+        export_step(body, stage / "model.step", write_pcurves=False),
+        "STEP export failed",
     )
+    write_3mf_and_stl(body, stage / "print.3mf", stage / "print.stl")
     with (stage / "features.csv").open("w", newline="", encoding="utf8") as f:
         keys = [
             "op",

@@ -7,6 +7,7 @@ from unittest.mock import patch
 import contextlib
 import io
 import json
+import shutil
 import sys
 import tomllib
 
@@ -17,12 +18,19 @@ from workshop.__main__ import main
 
 
 class CaptureTests(TestCase):
+    @classmethod
+    def setUpClass(cls):
+        d = TemporaryDirectory()
+        cls.addClassCleanup(d.cleanup)
+        cls._sample = Path(d.name) / "flat test.png"
+        image.sample(cls._sample)
+
     def setUp(self):
         d = TemporaryDirectory()
         self.addCleanup(d.cleanup)
         self.root = Path(d.name)
         self.src = self.root / "flat test.png"
-        image.sample(self.src)
+        shutil.copyfile(self._sample, self.src)
         self.base = self.root / "projects"
 
     def test_calibrated_source_and_immutable_evidence(self):

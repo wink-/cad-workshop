@@ -15,9 +15,10 @@ import ezdxf
 from build123d import Rectangle, export_step, extrude
 from shapely import Polygon
 
-from workshop import core
+from tests import fixtures
 from workshop.manufacturing import laser
 from workshop.manufacturing.laser.geometry import Loop, Pattern
+from workshop.review import records
 
 CONFIG = Path(__file__).resolve().parents[1] / "examples/manufacturing/laser.toml"
 
@@ -28,10 +29,12 @@ class LaserJobTest(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory(prefix="laser checks ")
         cls.addClassCleanup(tmp.cleanup)
         cls.root = Path(tmp.name)
-        profile = core.new_project("profile", "pattern", base=cls.root)
-        cls.pattern, _ = core.workflow("profile").build(profile)
-        plate = core.new_project("part", "plate", base=cls.root, part="plate")
-        cls.plate, _ = core.workflow("part").build(plate, "generic-pla")
+        cls.pattern = records.read(
+            fixtures.copy_built(cls.root, "profile", "pattern")
+        ).directory
+        cls.plate = records.read(
+            fixtures.copy_built(cls.root, "part", "fixture", part="plate")
+        ).directory
         cls.config = tomllib.loads(CONFIG.read_text(encoding="utf8"))
 
     def setUp(self):

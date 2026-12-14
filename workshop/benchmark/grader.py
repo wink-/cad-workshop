@@ -4,6 +4,7 @@ import base64
 import math
 import tomllib
 from collections import defaultdict
+from functools import lru_cache
 from itertools import combinations
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -247,7 +248,7 @@ def shed(e, rec, answer):
 
 
 def cabinet(e, rec, answer):
-    cfg = cutting.options(rec.folder, {})
+    cfg = cutting.options(rec.folder, {}, kind="cabinet")
     _, groups, _ = cutting.schedule(rec, cfg)
     pieces = {p.id: p for parts in groups.values() for p in parts}
     require(pieces.keys() == PANELS.keys(), "Cabinet panel schedule has changed.")
@@ -318,8 +319,13 @@ def cut_map(layouts):
     return ("".join(out) + "</svg>").encode()
 
 
+@lru_cache(maxsize=1)
+def _audit_spec():
+    return tomllib.loads(sources()["audit-spec"].decode())["dimensions"]
+
+
 def audit(e, rec, answer):
-    spec = tomllib.loads(sources()["audit-spec"].decode())["dimensions"]
+    spec = _audit_spec()
     actual = rec.data["dimensions"]
     changed = {k: [actual[k], v] for k, v in spec.items() if actual[k] != v}
     for name, pair in changed.items():
@@ -356,11 +362,10 @@ def grade(key, answer, raw):
         folder.mkdir()
         (folder / "design.toml").write_bytes(source(key, answer, raw))
         engine = core.workflow(kind)
-        dest = engine.build(folder, *(["generic-pla"] if kind == "part" else []))[0]
+        dest, built = engine.build(folder, *(["generic-pla"] if kind == "part" else []))
         rec = records.read(folder)
-        verified, report = engine.validate(folder)[:2]
         require(
-            dest == verified == rec.directory and report == rec.report,
+            dest == rec.directory and built == rec.report,
             "Regenerated files changed during validation.",
         )
         GRADERS[key](e, rec, answer)

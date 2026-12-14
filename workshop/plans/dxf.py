@@ -20,7 +20,7 @@ LAYERS = {
 
 
 def write(path, plan, notes):
-    doc = ezdxf.new("R2010", setup=True, units=units.MM)
+    doc = ezdxf.new("R2010", setup=["dimstyles"], units=units.MM)
     doc.header["$MEASUREMENT"] = 1
     m = doc.modelspace()
     s = plan.scale
@@ -74,7 +74,17 @@ def write(path, plan, notes):
             },
         )
         obj.render()
-    zoom.extents(m, factor=1.15)
+    xmin, ymin, xmax, ymax = notes.bounds
+    pad = 3.5 * s
+    xmin -= pad
+    ymin -= pad
+    xmax += pad
+    ymax += pad
+    cx = (xmin + xmax) / 2
+    cy = (ymin + ymax) / 2
+    hw = (xmax - xmin) * 1.15 / 2
+    hh = (ymax - ymin) * 1.15 / 2
+    zoom.window(m, (cx - hw, cy - hh), (cx + hw, cy + hh))
     doc.saveas(path)
 
 

@@ -149,20 +149,30 @@ def seal(run):
     return {**body, "sha256": suite.digest(body)}
 
 
-def evaluate(entry=None):
+def evaluate(entry=None, *, _cache=None):
     reference = entry is None
     entry = control() if reference else deepcopy(entry)
     validate(entry)
     start = time.perf_counter()
-    raw = suite.sources()
+    raw = None
     cases = {}
     for key in suite.TASKS:
+        answer = entry["answers"][key]
+        cache_key = (key, suite.canonical(answer)) if _cache is not None else None
+        if cache_key is not None and cache_key in _cache:
+            cases[key] = deepcopy(_cache[cache_key])
+            continue
+        if raw is None:
+            raw = suite.sources()
         try:
-            cases[key] = grader.grade(key, entry["answers"][key], raw[key])
+            graded = grader.grade(key, answer, raw[key])
         except ValueError as exc:
             if reference:
                 raise
-            cases[key] = {"error": str(exc)[:500], "checks": [], "drawing": ""}
+            graded = {"error": str(exc)[:500], "checks": [], "drawing": ""}
+        if cache_key is not None:
+            _cache[cache_key] = deepcopy(graded)
+        cases[key] = graded
     return seal(
         {
             "schema": 1,

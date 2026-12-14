@@ -1,11 +1,13 @@
 """One paper-space drawing for vector PDF and SVG. No raster steps or fit-to-page transforms."""
 
+from functools import lru_cache
 import math
+from xml.sax.saxutils import escape
 
-from reportlab.graphics import renderPDF, renderSVG
 from reportlab.graphics import shapes as g
 from reportlab.lib.colors import HexColor
 from reportlab.pdfbase.pdfmetrics import stringWidth
+from reportlab.pdfgen.canvas import Canvas
 
 from .annotations import PT
 from .model import PAPERS, check
@@ -19,6 +21,11 @@ WHITE = "#FFFFFF"
 GLASS = "#007FA0"
 
 
+@lru_cache(maxsize=64)
+def _color(value):
+    return HexColor(value)
+
+
 class Pen:
     """Small drawing vocabulary using physical mm, with type sizes in points."""
 
@@ -29,7 +36,7 @@ class Pen:
         self.drawing.add(
             g.Line(
                 *(n * PT for n in (*a, *b)),
-                strokeColor=HexColor(color),
+                strokeColor=_color(color),
                 strokeWidth=width * PT,
             )
         )
@@ -41,8 +48,8 @@ class Pen:
                 y * PT,
                 w * PT,
                 h * PT,
-                fillColor=HexColor(fill) if fill else None,
-                strokeColor=HexColor(edge) if edge else None,
+                fillColor=_color(fill) if fill else None,
+                strokeColor=_color(edge) if edge else None,
                 strokeWidth=width * PT,
             )
         )
@@ -52,7 +59,7 @@ class Pen:
             g.Polygon(
                 [n * PT for p in points for n in p],
                 strokeColor=None,
-                fillColor=HexColor(color),
+                fillColor=_color(color),
             )
         )
 
@@ -82,7 +89,7 @@ class Pen:
             fontName=font,
             fontSize=size,
             textAnchor=anchor,
-            fillColor=HexColor(color),
+            fillColor=_color(color),
         )
         group = g.Group(node)
         group.translate(x * PT, y * PT)
@@ -95,7 +102,7 @@ class Pen:
         x, y = pivot
         dx, dy = radius * math.cos(t), radius * math.sin(t)
         k = 4 * (math.sqrt(2) - 1) / 3
-        path = g.Path(strokeColor=HexColor(TEAL), strokeWidth=PT * 0.22, fillColor=None)
+        path = g.Path(strokeColor=_color(TEAL), strokeWidth=PT * 0.22, fillColor=None)
         path.moveTo((x + dx) * PT, (y + dy) * PT)
         path.curveTo(
             *[
@@ -111,6 +118,276 @@ class Pen:
             ]
         )
         self.drawing.add(path)
+
+
+class CanvasPen:
+    """Direct-to-canvas drawing vocabulary using physical mm, with type sizes in points."""
+
+    def __init__(self, canvas, w, h):
+        self.canvas = canvas
+        self.w = w
+        self.h = h
+        canvas.setPageSize((w * PT, h * PT))
+        self._stroke = None
+        self._fill = None
+        self._width = None
+        self._font = None
+
+    def line(self, a, b, color=INK, width=0.18):
+        c = self.canvas
+        if self._stroke != color:
+            c.setStrokeColor(_color(color))
+            self._stroke = color
+        lw = width * PT
+        if self._width != lw:
+            c.setLineWidth(lw)
+            self._width = lw
+        c.line(a[0] * PT, a[1] * PT, b[0] * PT, b[1] * PT)
+
+    def rect(self, x, y, w, h, fill=None, edge=None, width=0.18):
+        c = self.canvas
+        if fill and self._fill != fill:
+            c.setFillColor(_color(fill))
+            self._fill = fill
+        if edge:
+            if self._stroke != edge:
+                c.setStrokeColor(_color(edge))
+                self._stroke = edge
+            lw = width * PT
+            if self._width != lw:
+                c.setLineWidth(lw)
+                self._width = lw
+        c.rect(
+            x * PT,
+            y * PT,
+            w * PT,
+            h * PT,
+            stroke=1 if edge else 0,
+            fill=1 if fill else 0,
+        )
+
+    def polygon(self, points, color):
+        pts = list(points)
+        if not pts:
+            return
+        c = self.canvas
+        if self._fill != color:
+            c.setFillColor(_color(color))
+            self._fill = color
+        path = c.beginPath()
+        x0, y0 = pts[0]
+        path.moveTo(x0 * PT, y0 * PT)
+        for px, py in pts[1:]:
+            path.lineTo(px * PT, py * PT)
+        path.close()
+        c.drawPath(path, stroke=0, fill=1)
+
+    def text(
+        self,
+        x,
+        y,
+        txt,
+        size=8,
+        color=INK,
+        bold=False,
+        anchor="start",
+        vertical=False,
+        max_width=None,
+    ):
+        font = "VeraBold" if bold else "Vera"
+        if max_width:
+            size = min(size, max_width * PT / stringWidth(txt, font, 1))
+            check(
+                size >= 5.5,
+                f"Label {txt!r} is too wide for this sheet. Shorten it or use a larger drawing scale.",
+            )
+        c = self.canvas
+        if anchor == "start":
+            draw = c.drawString
+        elif anchor == "middle":
+            draw = c.drawCentredString
+        elif anchor == "end":
+            draw = c.drawRightString
+        else:
+            raise ValueError(f"bad value for textAnchor {anchor!r}")
+        if vertical:
+            c.saveState()
+            c.translate(x * PT, y * PT)
+            c.rotate(90)
+            if self._fill != color:
+                c.setFillColor(_color(color))
+            if self._font != (font, size):
+                c.setFont(font, size)
+            draw(0, 0, txt)
+            c.restoreState()
+            self._stroke = None
+            self._fill = None
+            self._width = None
+            self._font = None
+        else:
+            if self._fill != color:
+                c.setFillColor(_color(color))
+                self._fill = color
+            if self._font != (font, size):
+                c.setFont(font, size)
+                self._font = (font, size)
+            draw(x * PT, y * PT, txt)
+
+    def arc(self, pivot, start, radius):
+        t = math.radians(start)
+        x, y = pivot
+        dx, dy = radius * math.cos(t), radius * math.sin(t)
+        k = 4 * (math.sqrt(2) - 1) / 3
+        c = self.canvas
+        if self._stroke != TEAL:
+            c.setStrokeColor(_color(TEAL))
+            self._stroke = TEAL
+        lw = PT * 0.22
+        if self._width != lw:
+            c.setLineWidth(lw)
+            self._width = lw
+        path = c.beginPath()
+        path.moveTo((x + dx) * PT, (y + dy) * PT)
+        path.curveTo(
+            (x + dx - k * dy) * PT,
+            (y + dy + k * dx) * PT,
+            (x - dy + k * dx) * PT,
+            (y + dx + k * dy) * PT,
+            (x - dy) * PT,
+            (y + dx) * PT,
+        )
+        c.drawPath(path, stroke=1, fill=0)
+
+
+class SvgPen:
+    """Direct SVG writer using physical mm, with type sizes in points."""
+
+    def __init__(self, w, h):
+        self.w = w
+        self.h = h
+        self._nodes = []
+
+    def line(self, a, b, color=INK, width=0.18):
+        h = self.h
+        self._nodes.append(
+            f'<line x1="{a[0] * PT:.3f}" y1="{(h - a[1]) * PT:.3f}" '
+            f'x2="{b[0] * PT:.3f}" y2="{(h - b[1]) * PT:.3f}" '
+            f'stroke="{color}" stroke-width="{width * PT:.3f}"/>'
+        )
+
+    def rect(self, x, y, w, h, fill=None, edge=None, width=0.18):
+        stroke = (
+            f'stroke="{edge}" stroke-width="{width * PT:.3f}"'
+            if edge
+            else 'stroke="none"'
+        )
+        self._nodes.append(
+            f'<rect x="{x * PT:.3f}" y="{(self.h - y - h) * PT:.3f}" '
+            f'width="{w * PT:.3f}" height="{h * PT:.3f}" '
+            f'fill="{fill or "none"}" {stroke}/>'
+        )
+
+    def polygon(self, points, color):
+        pts = list(points)
+        if not pts:
+            return
+        h = self.h
+        coords = " ".join(f"{px * PT:.3f},{(h - py) * PT:.3f}" for px, py in pts)
+        self._nodes.append(f'<polygon points="{coords}" fill="{color}" stroke="none"/>')
+
+    def text(
+        self,
+        x,
+        y,
+        txt,
+        size=8,
+        color=INK,
+        bold=False,
+        anchor="start",
+        vertical=False,
+        max_width=None,
+    ):
+        font = "VeraBold" if bold else "Vera"
+        if max_width:
+            size = min(size, max_width * PT / stringWidth(txt, font, 1))
+            check(
+                size >= 5.5,
+                f"Label {txt!r} is too wide for this sheet. Shorten it or use a larger drawing scale.",
+            )
+        weight = ' font-weight="bold"' if bold else ""
+        escaped = escape(str(txt))
+        if vertical:
+            pos = f'x="0" y="0" transform="translate({x * PT:.3f},{(self.h - y) * PT:.3f}) rotate(-90)"'
+        else:
+            pos = f'x="{x * PT:.3f}" y="{(self.h - y) * PT:.3f}"'
+        self._nodes.append(
+            f'<text {pos} font-family="DejaVu Sans,sans-serif"{weight} '
+            f'font-size="{size:.3f}" text-anchor="{anchor}" fill="{color}">{escaped}</text>'
+        )
+
+    def arc(self, pivot, start, radius):
+        t = math.radians(start)
+        x, y = pivot
+        dx, dy = radius * math.cos(t), radius * math.sin(t)
+        k = 4 * (math.sqrt(2) - 1) / 3
+        h = self.h
+        x0, y0 = (x + dx) * PT, (h - (y + dy)) * PT
+        x1, y1 = (x + dx - k * dy) * PT, (h - (y + dy + k * dx)) * PT
+        x2, y2 = (x - dy + k * dx) * PT, (h - (y + dx + k * dy)) * PT
+        x3, y3 = (x - dy) * PT, (h - (y + dx)) * PT
+        self._nodes.append(
+            f'<path d="M {x0:.3f} {y0:.3f} C {x1:.3f} {y1:.3f} {x2:.3f} {y2:.3f} {x3:.3f} {y3:.3f}" '
+            f'fill="none" stroke="{TEAL}" stroke-width="{0.22 * PT:.3f}"/>'
+        )
+
+    def render(self) -> str:
+        wp, hp = self.w * PT, self.h * PT
+        return (
+            '<?xml version="1.0" encoding="utf-8"?>'
+            f'<svg xmlns="http://www.w3.org/2000/svg" width="{wp:.3f}" height="{hp:.3f}" '
+            f'viewBox="0 0 {wp:.3f} {hp:.3f}">'
+            f'{"".join(self._nodes)}'
+            "</svg>"
+        )
+
+
+class MultiPen:
+    """Forward drawing calls to multiple pens in a single pass."""
+
+    def __init__(self, *pens):
+        self.pens = pens
+
+    def line(self, a, b, color=INK, width=0.18):
+        for pen in self.pens:
+            pen.line(a, b, color, width)
+
+    def rect(self, x, y, w, h, fill=None, edge=None, width=0.18):
+        for pen in self.pens:
+            pen.rect(x, y, w, h, fill, edge, width)
+
+    def polygon(self, points, color):
+        pts = list(points)
+        for pen in self.pens:
+            pen.polygon(pts, color)
+
+    def text(
+        self,
+        x,
+        y,
+        txt,
+        size=8,
+        color=INK,
+        bold=False,
+        anchor="start",
+        vertical=False,
+        max_width=None,
+    ):
+        for pen in self.pens:
+            pen.text(x, y, txt, size, color, bold, anchor, vertical, max_width)
+
+    def arc(self, pivot, start, radius):
+        for pen in self.pens:
+            pen.arc(pivot, start, radius)
 
 
 def scale_label(plan):
@@ -312,19 +589,17 @@ def schedule(pen, plan):
 def sheet(plan, notes, folder):
     w, h = PAPERS[plan.paper]
     plot = frame(plan, notes)
-    pen = Pen(w, h)
+    canvas = Canvas(str(folder / "plan.pdf"), invariant=1, pageCompression=1)
+    svg = SvgPen(w, h)
+    pen = MultiPen(CanvasPen(canvas, w, h), svg)
     pen.rect(8, 8, w - 16, h - 16, WHITE, INK, 0.32)
     pen.line((8, 29), (w - 8, 29), INK, 0.32)
     plan_view(pen, plan, notes, plot)
     schedule(pen, plan)
     title_block(pen, plan, "A-101", "FLOOR PLAN")
-    (folder / "plan.pdf").write_bytes(renderPDF.drawToString(pen.drawing, invariant=1))
-    svg = renderSVG.drawToString(pen.drawing)
-    svg = svg.replace(
-        "font-family: VeraBold;",
-        "font-family: DejaVu Sans,sans-serif; font-weight:bold;",
-    ).replace("font-family: Vera;", "font-family: DejaVu Sans,sans-serif;")
-    (folder / "review.svg").write_text(svg, encoding="utf8")
+    canvas.showPage()
+    canvas.save()
+    (folder / "review.svg").write_text(svg.render(), encoding="utf8")
 
 
 def title_block(pen, plan, code, title):

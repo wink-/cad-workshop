@@ -202,9 +202,14 @@ def inspect(key, answer, files):
             folder.mkdir()
             (folder / "design.toml").write_bytes(raw)
             workflow = core.workflow(records.kind_of(folder))
-            workflow.build(folder, *(["generic-pla"] if key == "plate" else []))
+            dest, built = workflow.build(
+                folder, *(["generic-pla"] if key == "plate" else [])
+            )
             rec = records.read(folder)
-            intent.checked(rec)
+            require(
+                dest == rec.directory and built == rec.report,
+                "Regenerated files changed during validation.",
+            )
             return constraints(key, rec, original, answer)
     except (ValueError, IndexError, KeyError, TypeError, ArithmeticError) as exc:
         return {

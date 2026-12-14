@@ -4,19 +4,28 @@ from html import escape
 
 
 def paths(body, eye, up, cx, cy, width, height, hidden=False):
-    from build123d import GeomType
+    from OCP.BRepAdaptor import BRepAdaptor_Curve
+    from OCP.GeomAbs import GeomAbs_Line
 
     visible, obscured = body.project_to_viewport(eye, viewport_up=up, look_at=(0, 0, 0))
 
     def sample(edges):
         for edge in edges:
-            count = 1 if edge.geom_type == GeomType.LINE else 64
-            yield edge.positions(i / count for i in range(count + 1))
+            curve = BRepAdaptor_Curve(edge.wrapped)
+            u0, u1 = curve.FirstParameter(), curve.LastParameter()
+            count = 1 if curve.GetType() == GeomAbs_Line else 24
+            pts = []
+            for i in range(count + 1):
+                pt = curve.Value(u0 + (u1 - u0) * i / count)
+                pts.append((pt.X(), pt.Y()))
+            yield pts
 
     front = list(sample(visible))
     points = [p for line in front for p in line]
-    xmin, xmax = min(p.X for p in points), max(p.X for p in points)
-    ymin, ymax = min(p.Y for p in points), max(p.Y for p in points)
+    xmin = min(p[0] for p in points)
+    xmax = max(p[0] for p in points)
+    ymin = min(p[1] for p in points)
+    ymax = max(p[1] for p in points)
     scale = min(width / (xmax - xmin), height / (ymax - ymin))
     w, h = (xmax - xmin) * scale, (ymax - ymin) * scale
     x0, y0 = cx - w / 2 - xmin * scale, cy - h / 2 + ymax * scale
@@ -24,7 +33,7 @@ def paths(body, eye, up, cx, cy, width, height, hidden=False):
     def path(lines):
         return " ".join(
             "M"
-            + " ".join(f"{x0 + p.X * scale:.2f},{y0 - p.Y * scale:.2f}" for p in line)
+            + " ".join(f"{x0 + px * scale:.2f},{y0 - py * scale:.2f}" for px, py in line)
             for line in lines
         )
 

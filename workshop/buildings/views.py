@@ -1,5 +1,6 @@
 """True orthographic projections and cross-sections from the same solid profiles as STEP."""
 
+import math
 from dataclasses import dataclass, field
 from shapely import LineString, Polygon, box
 from shapely.affinity import scale
@@ -156,9 +157,12 @@ def dxf(path, views, plan, verify=False):
             ("A-TEXT", 3),
         ):
             doc.layers.add(layer, color=color)
+    xmin = ymin = math.inf
+    xmax = ymax = -math.inf
     y = 0
     for _, _, title, items in views:
         x = 0
+        row_height = 0
         layer = {
             "ELEVATIONS": "A-ELEV",
             "SECTIONS & LAYOUTS": "A-SECT",
@@ -166,6 +170,9 @@ def dxf(path, views, plan, verify=False):
         }[title]
         for view in items:
             a, c, d, e = view.bounds
+            w_view = d - a
+            h_view = e - c
+            row_height = max(row_height, h_view)
 
             def point(u, z):
                 return (x + u - a, y + z - c)
@@ -176,7 +183,15 @@ def dxf(path, views, plan, verify=False):
                         txt, height=2.3 * plan.scale, dxfattribs={"layer": "A-TEXT"}
                     ).set_placement(p, align=TextEntityAlignment.MIDDLE_CENTER)
 
-            label(view.title, ((d - a) / 2 + x, y - 6 * plan.scale))
+            title_x = w_view / 2 + x
+            title_y = y - 6 * plan.scale
+            label(view.title, (title_x, title_y))
+            if not verify:
+                title_hw = len(view.title) * 2.3 * plan.scale * 0.6
+                xmin = min(xmin, x, title_x - title_hw)
+                ymin = min(ymin, y, title_y - 1.15 * plan.scale)
+                xmax = max(xmax, x + w_view, title_x + title_hw)
+                ymax = max(ymax, y + h_view)
             for text, t, z, w, h in view.labels:
                 if min(w, h) > 8 * plan.scale:
                     label(text, point(t, z))
@@ -188,18 +203,32 @@ def dxf(path, views, plan, verify=False):
                         check(
                             line is not None
                             and line.closed
-                            and line.dxf.layer == layer
-                            and Polygon(line.get_points("xy")).equals_exact(
-                                Polygon(pts), 0.001
-                            ),
+                            and line.dxf.layer == layer,
+                            "DXF projection mismatch",
+                        )
+                        actual_pts = line.get_points("xy")
+                        check(
+                            (
+                                len(actual_pts) == len(pts)
+                                and all(
+                                    math.dist(pt_a, pt_b) <= 0.001
+                                    for pt_a, pt_b in zip(actual_pts, pts)
+                                )
+                            )
+                            or Polygon(actual_pts).equals_exact(Polygon(pts), 0.001),
                             "DXF projection mismatch",
                         )
                     else:
                         m.add_lwpolyline(pts, close=True, dxfattribs={"layer": layer})
-            x += d - a + 25 * plan.scale
-        y += max(v.bounds[3] - v.bounds[1] for v in items) + 30 * plan.scale
+            x += w_view + 25 * plan.scale
+        y += row_height + 30 * plan.scale
     if verify:
         check(next(outlines, None) is None, "Extra DXF geometry")
     else:
-        zoom.extents(m, factor=1.15)
+        if xmin < xmax and ymin < ymax:
+            cx = (xmin + xmax) / 2
+            cy = (ymin + ymax) / 2
+            hw = (xmax - xmin) * 1.15 / 2
+            hh = (ymax - ymin) * 1.15 / 2
+            zoom.window(m, (cx - hw, cy - hh), (cx + hw, cy + hh))
         doc.saveas(path)

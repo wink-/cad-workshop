@@ -175,7 +175,7 @@ class ExportTests(TestCase):
                 for a, b in inspect.segments(page)
             )
         )
-        self.assertIn("24'-0\"", page.extract_text())
+        self.assertIn("24'-0\"", inspect.pdf_texts(out / "plan.pdf")[0])
         self.assertTrue(
             ElementTree.parse(out / "review.svg").getroot().tag.endswith("svg")
         )
@@ -212,7 +212,7 @@ class ExportTests(TestCase):
         dest, info = workflow.build(self.folder)
         self.assertEqual(info["checks"]["pdf"]["bar_mm"], 20)
         self.assertEqual(info["checks"]["pdf"]["dimensions_verified"], 19)
-        self.assertIn("4368.8", PdfReader(dest / "plan.pdf").pages[0].extract_text())
+        self.assertIn("4368.8", inspect.pdf_texts(dest / "plan.pdf")[0])
 
     def test_no_openings(self):
         source = self.source.read_text()

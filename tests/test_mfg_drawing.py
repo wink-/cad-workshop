@@ -10,10 +10,12 @@ from xml.etree import ElementTree
 import ezdxf
 from pypdf import PdfReader, PdfWriter, Transformation
 
+from tests import fixtures
 from workshop import core
 from workshop.manufacturing import drawing
 from workshop.manufacturing.drawing import book, exchange, model, plot
-from workshop.parts import catalog, design, workflow
+from workshop.parts import catalog, design
+from workshop.review import records
 
 
 class Drawing(TestCase):
@@ -22,10 +24,8 @@ class Drawing(TestCase):
         root = TemporaryDirectory(prefix="drawing checks ")
         cls.addClassCleanup(root.cleanup)
         cls.path = Path(root.name)
-        folder = core.new_project(
-            "part", "plate-demo", base=cls.path, part="plate", fastener="M4"
-        )
-        cls.source, _ = workflow.build(folder, catalog.DEFAULT_PROFILE)
+        folder = fixtures.copy_built(cls.path, "part", "fixture", part="plate")
+        cls.source = records.read(folder).directory
         cls.config = core.read_toml(core.ROOT / "examples/manufacturing/drawing.toml")
 
     def setUp(self):

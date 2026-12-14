@@ -9,6 +9,7 @@ from unittest import TestCase
 from unittest.mock import patch
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tomllib
@@ -171,51 +172,18 @@ class MachineTests(TestCase):
 
 
 class ReleaseTests(TestCase):
-    def setUp(self):
-        tmp = TemporaryDirectory()
-        self.addCleanup(tmp.cleanup)
-        self.enterContext(redirect_stdout(StringIO()))
-        self.enterContext(redirect_stderr(StringIO()))
-        self.remote = Path(tmp.name) / "release source"
-        self.root = Path(tmp.name) / "test station"
-        self.remote.mkdir()
-        self.root.mkdir()
-        self.git("init", "-q", "-b", "main")
-        (self.remote / "setup").mkdir()
-        (self.remote / ".gitignore").write_text(
-            ".cad/\nprojects/\nprofiles/local/\nout/\n"
-        )
-        for name in (
-            "cad",
-            "cad.cmd",
-            "uv.lock",
-            "setup/install.ps1",
-            "setup/install.sh",
-        ):
-            (self.remote / name).write_text("test")
-        self.old = self.publish("0.9.0")
-        release.git(self.root, "clone", "-q", "--no-tags", str(self.remote), ".")
-        self.new = self.publish("0.10.0")
-        self.git("tag", "v0.11.0-rc1")
-        for name in (
-            "projects/private/design.toml",
-            "profiles/local/measured.toml",
-            ".cad/machine.json",
-        ):
-            path = self.root / name
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text("local")
-        self.install = self.enterContext(patch.object(release, "install"))
+    @classmethod
+    def _git_in(cls, repo, *args):
+        return release.git(repo, *args)
 
-    def git(self, *args):
-        return release.git(self.remote, *args)
-
-    def publish(self, version):
-        (self.remote / "pyproject.toml").write_text(
+    @classmethod
+    def _publish_in(cls, repo, version):
+        (repo / "pyproject.toml").write_text(
             f'[project]\nversion = "{version}"\n'
         )
-        self.git("add", "-A")
-        self.git(
+        cls._git_in(repo, "add", "-A")
+        cls._git_in(
+            repo,
             "-c",
             "user.name=Workshop Tests",
             "-c",
@@ -226,8 +194,69 @@ class ReleaseTests(TestCase):
             "-qm",
             "test",
         )
-        self.git("tag", "v" + version)
-        return self.git("rev-parse", "HEAD")
+        cls._git_in(repo, "tag", "v" + version)
+        return cls._git_in(repo, "rev-parse", "HEAD")
+
+    @classmethod
+    def setUpClass(cls):
+        tpl = TemporaryDirectory()
+        cls.addClassCleanup(tpl.cleanup)
+        cls._tpl_dir = Path(tpl.name)
+        cls._tpl_remote = cls._tpl_dir / "release source"
+        tpl_root = cls._tpl_dir / "test station"
+        cls._tpl_remote.mkdir()
+        tpl_root.mkdir()
+        cls._git_in(cls._tpl_remote, "init", "-q", "-b", "main")
+        (cls._tpl_remote / "setup").mkdir()
+        (cls._tpl_remote / ".gitignore").write_text(
+            ".cad/\nprojects/\nprofiles/local/\nout/\n"
+        )
+        for name in (
+            "cad",
+            "cad.cmd",
+            "uv.lock",
+            "setup/install.ps1",
+            "setup/install.sh",
+        ):
+            (cls._tpl_remote / name).write_text("test")
+        cls._old = cls._publish_in(cls._tpl_remote, "0.9.0")
+        release.git(tpl_root, "clone", "-q", "--no-tags", str(cls._tpl_remote), ".")
+        cls._new = cls._publish_in(cls._tpl_remote, "0.10.0")
+        cls._git_in(cls._tpl_remote, "tag", "v0.11.0-rc1")
+        for name in (
+            "projects/private/design.toml",
+            "profiles/local/measured.toml",
+            ".cad/machine.json",
+        ):
+            path = tpl_root / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("local")
+
+    def setUp(self):
+        tmp = TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.enterContext(redirect_stdout(StringIO()))
+        self.enterContext(redirect_stderr(StringIO()))
+        self.temp = Path(tmp.name)
+        shutil.copytree(self._tpl_dir, self.temp, dirs_exist_ok=True)
+        self.remote = self.temp / "release source"
+        self.root = self.temp / "test station"
+        cfg = self.root / ".git/config"
+        text = cfg.read_text(encoding="utf8").replace(
+            str(self._tpl_remote), str(self.remote)
+        )
+        if self._tpl_remote.as_posix() != str(self._tpl_remote):
+            text = text.replace(self._tpl_remote.as_posix(), self.remote.as_posix())
+        cfg.write_text(text, encoding="utf8")
+        self.old = self._old
+        self.new = self._new
+        self.install = self.enterContext(patch.object(release, "install"))
+
+    def git(self, *args):
+        return self._git_in(self.remote, *args)
+
+    def publish(self, version):
+        return self._publish_in(self.remote, version)
 
     def run_release(self, command="update", **kwargs):
         options = dict(offline=False, to=None, check=False) | kwargs

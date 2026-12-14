@@ -5,11 +5,12 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase
 
-from pypdf import PdfReader, PdfWriter, Transformation
+from pypdf import PdfWriter, Transformation
 from shapely import box as rectangle
 
 from workshop.architecture import parse, sheet_views, sheets
 from workshop.architecture.types import Element, prism
+from workshop.plans.inspect import pdf_texts
 
 
 def example(name):
@@ -59,7 +60,7 @@ class Drawings(TestCase):
         self.assertEqual(
             cut["slab"].intersection(rectangle(1660, 2848, 6290, 3048)).area, 0
         )
-        text = [page.extract_text() for page in PdfReader(self.path).pages]
+        text = pdf_texts(self.path)
         for index, label in [
             (1, "ground-space-1"),
             (2, "loft-w3"),

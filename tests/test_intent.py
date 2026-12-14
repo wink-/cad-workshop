@@ -1,11 +1,13 @@
 """Project contracts, regression handling and the isolated correction loop."""
 
 import json
+import shutil
 from copy import deepcopy
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase
 
+from tests import fixtures
 from workshop import backup, handoff, intent, machine, sync
 from workshop.app import Session
 from workshop.benchmark import feedback, results, suite
@@ -63,20 +65,25 @@ class RuleTests(TestCase):
 
 
 class ProjectTests(TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls._template = TemporaryDirectory()
+        cls.addClassCleanup(cls._template.cleanup)
+        cls._root = Path(cls._template.name)
+        fixtures.copy_built(cls._root / "projects", "part", "fixture", part="plate")
+
     def setUp(self):
         tmp = TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.home = Path(tmp.name)
         self.s = Session(self.home, machine.defaults(), demo=True)
-        self.s.projects.mkdir()
-        p = self.s.dispatch(
-            {"op": "new", "name": "test", "kind": "part", "part": "plate"}
-        )
-        self.folder = self.s.projects / "test"
-        self.p = self.ask("build", p)
+        shutil.copytree(self._root / "projects", self.s.projects)
+        self.folder = self.s.projects / "fixture"
+        self.p = self.ask("project", name="fixture")
         self.record = records.read(self.folder)
 
-    def ask(self, op, p, **opts):
+    def ask(self, op, p=None, **opts):
+        p = p or {}
         return self.s.dispatch(
             {
                 **{
@@ -161,17 +168,18 @@ class FeedbackTests(TestCase):
         cls.files = {k: v.decode() for k, v in suite.contents().items()}
 
     def test_challenges(self):
-        valid = results.control()
-        self.assertTrue(feedback.request(valid, self.files)["ok"])
-        bad = deepcopy(valid)
-        a = bad["answers"]
-        a["plate"]["pitch_x_mm"] = 60
-        a["enclosure"]["width"] = 92
-        a["plan"]["doors.D2.width"] = 36
-        a["shed"]["pitch"] = 6
-        a["cabinet"]["top"] = a["cabinet"]["bottom"]
-        a["audit"]["width_mm"] = [80, 80]
-        issues = feedback.request(bad, self.files)
+        with fixtures.cached_benchmark_builds():
+            valid = results.control()
+            self.assertTrue(feedback.request(valid, self.files)["ok"])
+            bad = deepcopy(valid)
+            a = bad["answers"]
+            a["plate"]["pitch_x_mm"] = 60
+            a["enclosure"]["width"] = 92
+            a["plan"]["doors.D2.width"] = 36
+            a["shed"]["pitch"] = 6
+            a["cabinet"]["top"] = a["cabinet"]["bottom"]
+            a["audit"]["width_mm"] = [80, 80]
+            issues = feedback.request(bad, self.files)
         for case in issues["cases"].values():
             self.assertFalse(case["ok"])
             self.assertTrue(case["corrections"])
@@ -185,7 +193,8 @@ class FeedbackTests(TestCase):
         first["answers"]["cabinet"] = None
         proposed["answers"]["plate"] = None
         proposed["answers"]["cabinet"] = None
-        changed, log = feedback.revise(first, proposed, self.files)
+        with fixtures.cached_benchmark_builds():
+            changed, log = feedback.revise(first, proposed, self.files)
         self.assertFalse(log["ok"])
         self.assertEqual(log["cases"]["cabinet"]["decision"], "unresolved")
         self.assertEqual(log["cases"]["audit"]["decision"], "corrected")

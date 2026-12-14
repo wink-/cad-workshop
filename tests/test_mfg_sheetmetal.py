@@ -11,9 +11,11 @@ import ezdxf
 import numpy as np
 from build123d import import_step
 
+from tests import fixtures
 from workshop import core, evidence
 from workshop.manufacturing import sheetmetal
 from workshop.manufacturing.sheetmetal import exchange, plan, read_web
+from workshop.review import records
 
 
 class SheetMetalTests(unittest.TestCase):
@@ -22,12 +24,8 @@ class SheetMetalTests(unittest.TestCase):
         tmp = TemporaryDirectory(prefix="metal job ")
         cls.addClassCleanup(tmp.cleanup)
         cls.root = Path(tmp.name)
-        cls.folder = core.new_project(
-            "part", "plate", base=cls.root, part="plate", fastener="M4"
-        )
-        workflow = core.workflow("part")
-        workflow.build(cls.folder, "generic-pla")
-        cls.source = workflow.validate(cls.folder)[0]
+        cls.folder = fixtures.copy_built(cls.root, "part", "fixture", part="plate")
+        cls.source = records.read(cls.folder).directory
         cls.web = read_web(cls.source)
         cls.settings = core.read_toml(
             core.ROOT / "examples/manufacturing/sheetmetal.toml"

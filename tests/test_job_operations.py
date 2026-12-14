@@ -7,6 +7,7 @@ from tempfile import TemporaryDirectory
 from unittest import TestCase
 from unittest.mock import patch
 
+from tests import fixtures
 from workshop import capabilities, core, intent, machine, simulation
 from workshop.app import projects
 from workshop.jobs import operations, queue
@@ -18,7 +19,7 @@ from workshop.review import records
 def job(task, **opts):
     return {
         "task": task,
-        "project": "plate",
+        "project": "fixture",
         "study": "structural" if task == "simulation" else None,
         "native": False,
         "cpu": False,
@@ -36,15 +37,15 @@ class JobOperations(TestCase):
         cls.addClassCleanup(tmp.cleanup)
         cls.root = Path(tmp.name)
         cls.enterClassContext(patch("workshop.workspace.home", return_value=cls.root))
-        cls.master = core.new_project("part", "plate", base=cls.root, part="plate")
-        cls.revision = core.workflow("part").build(cls.master, "generic-pla")[0].name
+        cls.master = fixtures.copy_built(cls.root, "part", "fixture", part="plate")
+        cls.revision = records.read(cls.master).directory.name
         simulation.project_run(cls.master, "structural", init=True)
 
     def setUp(self):
         tmp = TemporaryDirectory(dir=self.root)
         self.addCleanup(tmp.cleanup)
         self.home = Path(tmp.name)
-        self.folder = shutil.copytree(self.master, self.home / "projects" / "plate")
+        self.folder = shutil.copytree(self.master, self.home / "projects" / "fixture")
         self.out = self.folder / "out"
         self.source = self.folder / "design.toml"
         self.enterContext(patch.object(core, "data_root", return_value=self.home))

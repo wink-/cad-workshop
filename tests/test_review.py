@@ -9,6 +9,7 @@ from tempfile import TemporaryDirectory
 from unittest import TestCase
 from unittest.mock import patch
 
+from tests import fixtures
 from workshop import core
 from workshop.buildings import workflow as buildings
 from workshop.parts import workflow as parts
@@ -19,16 +20,16 @@ from workshop.review.delta import compare
 
 
 def make_pair(root, kind, name, edit):
-    project = core.new_project(
-        kind, name, base=root, part="plate" if kind == "part" else None
+    project = fixtures.copy_built(
+        root, kind, name, **({"part": "plate"} if kind == "part" else {})
     )
+    first = records.read(project).directory
     source = project / "design.toml"
     build = {
         "part": lambda p: parts.build(p, "generic-pla"),
         "plan": plans.build,
         "building": buildings.build,
     }[kind]
-    first = build(project)[0]
     source.write_text(edit(source.read_text(encoding="utf8")), encoding="utf8")
     second = build(project)[0]
     return (records.read(project, first.name), records.read(project, second.name))

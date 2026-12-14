@@ -8,13 +8,13 @@ from xml.etree import ElementTree
 import ezdxf
 from ezdxf.enums import TextEntityAlignment
 from pypdf import PdfReader
-from reportlab.graphics import renderPDF, renderSVG
 from reportlab.pdfbase.pdfmetrics import stringWidth
+from reportlab.pdfgen.canvas import Canvas
 from shapely import LineString, Polygon, box, get_parts, union_all
 
 from ..plans import dxf, sheet
 from ..plans.annotations import PT, annotations, room_label
-from ..plans.inspect import segments
+from ..plans.inspect import pdf_texts, segments
 from ..plans.model import PAPERS, check
 from ..plans.sheet import INK, MID, RULE, TEAL, WHITE
 
@@ -188,7 +188,9 @@ def sidebar(pen, plan, items, conflicts, paths):
 def write_sheet(stage, plan, notes, items, conflicts, paths):
     w, h = PAPERS[plan.paper]
     plot = sheet.frame(plan, notes)
-    pen = sheet.Pen(w, h)
+    canvas = Canvas(str(stage / "layout.pdf"), invariant=1, pageCompression=1)
+    svg = sheet.SvgPen(w, h)
+    pen = sheet.MultiPen(sheet.CanvasPen(canvas, w, h), svg)
     pen.rect(8, 8, w - 16, h - 16, WHITE, INK, 0.32)
     pen.line((8, 29), (w - 8, 29), INK, 0.32)
     sheet.plan_view(pen, plan, notes, plot)
@@ -272,16 +274,9 @@ def write_sheet(stage, plan, notes, items, conflicts, paths):
 
     sidebar(pen, plan, items, conflicts, paths)
     sheet.title_block(pen, plan, "A-102", "FURNITURE LAYOUT")
-    (stage / "layout.pdf").write_bytes(renderPDF.drawToString(pen.drawing, invariant=1))
-    svg = (
-        renderSVG.drawToString(pen.drawing)
-        .replace(
-            "font-family: VeraBold;",
-            "font-family: DejaVu Sans,sans-serif; font-weight:bold;",
-        )
-        .replace("font-family: Vera;", "font-family: DejaVu Sans,sans-serif;")
-    )
-    (stage / "review.svg").write_text(svg, encoding="utf8")
+    canvas.showPage()
+    canvas.save()
+    (stage / "review.svg").write_text(svg.render(), encoding="utf8")
     check(
         ElementTree.parse(stage / "review.svg").getroot().tag.endswith("svg"),
         "Invalid layout preview",
@@ -292,7 +287,8 @@ def write_sheet(stage, plan, notes, items, conflicts, paths):
 def verify_pdf(path, plan, notes, items):
     w, h = PAPERS[plan.paper]
     reader = PdfReader(path)
-    check(len(reader.pages) == 1, "Expected one layout sheet")
+    texts = pdf_texts(path)
+    check(len(reader.pages) == 1 and len(texts) == 1, "Expected one layout sheet")
     page = reader.pages[0]
     check(page.user_unit == 1 and not page.rotation, "Invalid PDF orientation")
     for rect in (page.mediabox, page.cropbox):
@@ -300,9 +296,11 @@ def verify_pdf(path, plan, notes, items):
             dist([float(c) / PT for c in rect], (0, 0, w, h)) < 0.01,
             "Incorrect layout page size",
         )
-    text = page.extract_text()
+    text = " ".join(texts[0].split())
     check(
-        "A-102" in text and sheet.scale_label(plan) in text and plan.title in text,
+        "A-102" in text
+        and " ".join(sheet.scale_label(plan).split()) in text
+        and " ".join(plan.title.split()) in text,
         "Incorrect layout title or scale",
     )
     actual = list(segments(page))

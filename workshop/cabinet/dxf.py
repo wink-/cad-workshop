@@ -29,9 +29,13 @@ def write(path, job):
     for name, color in (("CUT", 7), ("THROUGH", 1), ("PINS", 4), ("NOTES", 3)):
         doc.layers.add(name, color=color)
     space = doc.modelspace()
+    max_x = max_h = 0.0
     for x, p, corners, label in panels(job):
+        w, h, _ = p.stock
+        max_x = max(max_x, x + w)
+        max_h = max(max_h, h)
         space.add_lwpolyline(corners, close=True, dxfattribs={"layer": "CUT"})
-        size = min(11, (p.stock[0] + 40) / len(label))
+        size = min(11, (w + 40) / len(label))
         space.add_text(label, height=size, dxfattribs={"layer": "NOTES"}).set_placement(
             (x, -24)
         )
@@ -41,7 +45,7 @@ def write(path, job):
                 radius=hole.diameter / 2,
                 dxfattribs={"layer": hole.layer},
             )
-    zoom.extents(space)
+    zoom.window(space, (0, -40), (max_x + 20, max_h + 20))
     doc.saveas(path)
 
 

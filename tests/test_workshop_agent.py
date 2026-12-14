@@ -1,12 +1,14 @@
 """Tests for the built-in Workshop AI agent engine (synthetic data and mocks only)."""
 
 import json
+import shutil
 import subprocess
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase
 from unittest.mock import patch
 
+from tests import fixtures
 from workshop import core, machine
 from workshop.app import Session, projects
 from workshop.intelligence import agent, keys, ollama, vault
@@ -200,8 +202,9 @@ class WorkshopAgentContextAndPrepareTests(TestCase):
         cls.home = Path(cls.enterClassContext(TemporaryDirectory(prefix="agent test ")))
         cls.projects_dir = cls.home / "projects"
         cls.projects_dir.mkdir()
-        cls.plate_folder = core.new_project("part", "plate-one", cls.projects_dir, part="plate")
-        projects.build(cls.plate_folder, machine.defaults())
+        cls.plate_folder = fixtures.copy_built(
+            cls.projects_dir, "part", "plate-one", part="plate"
+        )
         cls.plate_info = projects.describe(cls.plate_folder)
 
     def test_build_context_design_and_home_modes_and_scrubbing(self):
@@ -443,14 +446,24 @@ class WorkshopAgentNetworkAndOllamaTests(TestCase):
 
 
 class WorkshopAgentParseAndOfflineTests(TestCase):
+    @classmethod
+    def setUpClass(cls):
+        tmp = TemporaryDirectory(prefix="agent offline tpl ")
+        cls.addClassCleanup(tmp.cleanup)
+        template_projects = Path(tmp.name).resolve() / "projects"
+        cls._plate_tpl = fixtures.copy_built(
+            template_projects, "part", "fixture", part="plate"
+        )
+
     def setUp(self):
         tmp = TemporaryDirectory(prefix="agent offline ")
         self.addCleanup(tmp.cleanup)
         self.home = Path(tmp.name).resolve()
         self.session = Session(self.home, machine.defaults(), demo=True)
         self.session.projects.mkdir()
-        self.folder = core.new_project("part", "fixture", self.session.projects, part="plate")
-        projects.build(self.folder, machine.defaults())
+        self.folder = shutil.copytree(
+            self._plate_tpl, self.session.projects / "fixture"
+        )
         self.plate = projects.describe(self.folder)
 
     def test_parse_reply_fences_plain_text_and_validation(self):
@@ -607,8 +620,7 @@ class WorkshopAgentParseAndOfflineTests(TestCase):
         self.assertIn("dimensions.outside_mm", agent.offline_reply("dimensions", unbuilt)["reply"])
 
         # Ambiguous plan width still raises ValueError
-        plan_folder = core.new_project("plan", "studio-plan", self.session.projects)
-        projects.build(plan_folder, machine.defaults())
+        plan_folder = fixtures.copy_built(self.session.projects, "plan", "studio")
         plan_info = projects.describe(plan_folder)
         with self.assertRaises(ValueError):
             agent.offline_reply("set width to 34", plan_info)

@@ -17,21 +17,28 @@ def overlay(a, b, delta):
         layer = []
         features = describe(rec)["features"]
         if rec.kind in ("custom", "cabinet", "profile", "wood", "architecture"):
-            from build123d import GeomType
+            from OCP.BRepAdaptor import BRepAdaptor_Curve
+            from OCP.GeomAbs import GeomAbs_Line
+            from OCP.TopAbs import TopAbs_EDGE
+            from OCP.TopExp import TopExp
+            from OCP.TopoDS import TopoDS
+            from OCP.TopTools import TopTools_IndexedMapOfShape
+
             from .delta import step_solids
 
+            is_front = rec.kind in ("cabinet", "wood", "architecture")
             for body in step_solids(rec.files["model.step"]):
-                for edge in body.edges():
-                    count = 1 if edge.geom_type == GeomType.LINE else 64
+                emap = TopTools_IndexedMapOfShape()
+                TopExp.MapShapes_s(body.wrapped, TopAbs_EDGE, emap)
+                for idx in range(1, emap.Extent() + 1):
+                    curve = BRepAdaptor_Curve(TopoDS.Edge_s(emap.FindKey(idx)))
+                    u0, u1 = curve.FirstParameter(), curve.LastParameter()
+                    count = 1 if curve.GetType() == GeomAbs_Line else 24
                     coords = []
                     for i in range(count + 1):
-                        point = edge.position_at(i / count)
-                        x, y = (
-                            point.X,
-                            point.Z
-                            if rec.kind in ("cabinet", "wood", "architecture")
-                            else point.Y,
-                        )
+                        pt = curve.Value(u0 + (u1 - u0) * i / count)
+                        x = pt.X()
+                        y = pt.Z() if is_front else pt.Y()
                         points.append((x, y))
                         coords.append(f"{x:.5f},{-y:.5f}")
                     layer.append(

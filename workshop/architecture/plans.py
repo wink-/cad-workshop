@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass
 from html import escape
-from math import dist
+from math import dist, inf
 
 import ezdxf
 from ezdxf import units, zoom
@@ -175,6 +175,8 @@ def write(path, m):
     doc = ezdxf.new("R2013", units=units.MM)
     doc.appids.add(APP)
     space = doc.modelspace()
+    min_x = min_y = inf
+    max_x = max_y = -inf
     for name, hidden, r in marks(m):
         if name not in doc.layers:
             layer = doc.layers.add(name, color=LAYERS[r.group])
@@ -182,12 +184,32 @@ def write(path, m):
                 layer.off()
         attrs = {"layer": name}
         if r.text:
+            x, y = r.coords[0][:2]
+            half_w = max(125.0, len(r.text) * 65.0)
+            half_h = 80.0
+            min_x = min(min_x, x - half_w)
+            min_y = min(min_y, y - half_h)
+            max_x = max(max_x, x + half_w)
+            max_y = max(max_y, y + half_h)
             item = space.add_text(r.text, height=125, dxfattribs=attrs)
             item.set_placement(r.coords[0], align=TextEntityAlignment.MIDDLE_CENTER)
         else:
+            for pt in r.coords:
+                x, y = pt[0], pt[1]
+                min_x = min(min_x, x)
+                min_y = min(min_y, y)
+                max_x = max(max_x, x)
+                max_y = max(max_y, y)
             item = space.add_lwpolyline(r.coords, close=r.closed, dxfattribs=attrs)
         item.set_xdata(APP, [(1000, r.key)])
-    zoom.extents(space, factor=1.05)
+    if min_x <= max_x and min_y <= max_y:
+        pad_x = max(100.0, (max_x - min_x) * 0.025)
+        pad_y = max(100.0, (max_y - min_y) * 0.025)
+        zoom.window(
+            space, (min_x - pad_x, min_y - pad_y), (max_x + pad_x, max_y + pad_y)
+        )
+    else:
+        zoom.extents(space, factor=1.05)
     doc.saveas(path)
 
 

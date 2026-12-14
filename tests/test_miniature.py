@@ -14,6 +14,7 @@ from xml.etree import ElementTree
 
 from build123d import import_step
 
+from tests import fixtures
 from workshop import core, miniature, revisions
 from workshop.parts.inspection import triangles_3mf
 from workshop.review import records
@@ -25,12 +26,11 @@ class Miniature(TestCase):
         temporary = TemporaryDirectory(prefix="CAD miniatures ")
         cls.addClassCleanup(temporary.cleanup)
         cls.root = Path(temporary.name)
-        cls.plan = core.new_project("plan", "studio", base=cls.root / "projects")
-        cls.shed = core.new_project(
-            "building", "shed", base=cls.root / "projects", units="mm"
+        cls.plan = fixtures.copy_built(cls.root / "projects", "plan", "studio")
+        cls.shed = fixtures.copy_built(
+            cls.root / "projects", "building", "shed", units="mm"
         )
-        cls.source, _ = core.workflow("plan").build(cls.plan)
-        core.workflow("building").build(cls.shed)
+        cls.source = records.read(cls.plan).directory
 
     def test_plan_partitions_openings_and_scale(self):
         # Drawing is 1:48 in inches. The physical model has its own scale.
@@ -152,8 +152,8 @@ class Miniature(TestCase):
         self.assertEqual(before, set((self.plan / "out").iterdir()))
 
     def test_select_older_revision(self):
-        p = core.new_project("plan", "prior", base=self.root / "projects")
-        src, _ = core.workflow("plan").build(p)
+        p = fixtures.copy_built(self.root / "prior", "plan", "studio")
+        src = records.read(p).directory
         design = p / "design.toml"
         design.write_bytes(design.read_bytes().replace(b"Garden studio", b"New title"))
         core.workflow("plan").build(p)
@@ -165,8 +165,8 @@ class Miniature(TestCase):
         self.assertIn(b"New title", design.read_bytes())
 
     def test_reject_modified_design_and_damaged_source(self):
-        p = core.new_project("plan", "stale", base=self.root / "projects")
-        src, _ = core.workflow("plan").build(p)
+        p = fixtures.copy_built(self.root / "stale", "plan", "studio")
+        src = records.read(p).directory
         raw = (p / "design.toml").read_bytes()
         (p / "design.toml").write_bytes(raw + b"\n")
         with self.assertRaisesRegex(ValueError, "Design changed"):

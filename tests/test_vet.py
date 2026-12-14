@@ -7,6 +7,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase
 
+from tests import fixtures
 from workshop import vet
 from workshop.benchmark import results, write
 
@@ -54,6 +55,11 @@ class ToolTrials(TestCase):
 
     def test_step_repetition_and_expiry(self):
         self.prepare("step")
+        _, _, mutated = vet.fixture("step")
+        mutated["solids"] = 99
+        self.assertEqual(vet.fixture("step")[2]["solids"], 1)
+        with self.assertRaises(ValueError):
+            vet.fixture("unknown")
         self.assertGreater(self.good["measurements"]["volume_mm3"], 0)
         second = {**self.good, "trial": "two"}
         self.assertEqual(self.review(self.good, second)["status"], "pending")
@@ -124,11 +130,12 @@ class ToolTrials(TestCase):
         new["answers"]["audit"] = {}
         baseline = self.save(base, "base.json")
         path = self.save(new, "candidate-1.json")
-        with self.assertRaisesRegex(ValueError, "expected candidate"):
-            vet.evaluate(self.path, self.bin, [path], baseline)
-        self.card["participant"] = {k: new[k] for k in ("model", "agent", "skill")}
-        self.sign_off_fixture()
-        decision = vet.evaluate(self.path, self.bin, [path], baseline)
+        with fixtures.cached_benchmark_builds():
+            with self.assertRaisesRegex(ValueError, "expected candidate"):
+                vet.evaluate(self.path, self.bin, [path], baseline)
+            self.card["participant"] = {k: new[k] for k in ("model", "agent", "skill")}
+            self.sign_off_fixture()
+            decision = vet.evaluate(self.path, self.bin, [path], baseline)
         self.assertEqual(decision["status"], "blocked")
         self.assertLess(decision["trials"][0]["delta"], 0)
         self.assertTrue(decision["trials"][0]["changes"]["audit"]["regressed"])

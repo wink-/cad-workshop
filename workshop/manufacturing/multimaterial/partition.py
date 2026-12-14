@@ -8,6 +8,7 @@ import shapely
 from scipy.sparse import coo_array
 from scipy.sparse.csgraph import connected_components
 
+from ...exchange import unique_vertices
 from ...parts.catalog import require
 
 
@@ -90,7 +91,7 @@ def volume(mesh):
 
 
 def indexed(mesh):
-    vertices, index = np.unique(mesh.reshape(-1, 3), axis=0, return_inverse=True)
+    vertices, index = unique_vertices(mesh.reshape(-1, 3))
     return vertices, index.reshape(-1, 3)
 
 

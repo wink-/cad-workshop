@@ -19,21 +19,16 @@ def solid(layout):
 
 
 def export(folder, nominal, printable):
-    from build123d import Mesher, export_step, export_stl
+    from build123d import export_step
 
-    from ..exchange import write_3mf
+    from ..exchange import write_3mf_and_stl
     from .catalog import require
 
     shape = solid(nominal)
-    require(export_step(shape, folder / "model.step"), "STEP export failed")
+    require(
+        export_step(shape, folder / "model.step", write_pcurves=False),
+        "STEP export failed",
+    )
     if printable != nominal:
         shape = solid(printable)
-    mesher = Mesher()
-    mesher.add_shape(shape, linear_deflection=0.002, angular_deflection=0.08)
-    write_3mf(mesher, folder / "print.3mf")
-    require(
-        export_stl(
-            shape, folder / "print.stl", tolerance=0.002, angular_tolerance=0.08
-        ),
-        "STL export failed",
-    )
+    write_3mf_and_stl(shape, folder / "print.3mf", folder / "print.stl")

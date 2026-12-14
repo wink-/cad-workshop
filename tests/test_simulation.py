@@ -11,9 +11,11 @@ from tempfile import TemporaryDirectory
 from unittest import TestCase
 from unittest.mock import patch
 
+from tests import fixtures
 from workshop import core
 from workshop import simulation as sim
 from workshop.__main__ import main
+from workshop.review import records
 from workshop.simulation import optimization, tools
 
 
@@ -23,24 +25,36 @@ class StudyTests(TestCase):
         tmp = TemporaryDirectory(prefix="Engineering tests ")
         cls.addClassCleanup(tmp.cleanup)
         cls.base = Path(tmp.name)
-        cls.master = core.new_project(
-            "part", "mount", base=cls.base / "original", part="plate"
+        cls.master = fixtures.copy_built(
+            cls.base / "original", "part", "fixture", part="plate"
         )
-        cls.revision = core.workflow("part").build(cls.master, "generic-pla")[0].name
+        cls.revision = records.read(cls.master).directory.name
+        cls.master_ran = shutil.copytree(cls.master, cls.base / "ran" / "fixture")
+        sim.project_run(cls.master_ran, "structural", init=True)
+        sim.project_run(cls.master_ran, "structural")
+
+    def _use(self, master, *, init=False):
+        if hasattr(self, "folder") and self.folder.exists():
+            shutil.rmtree(self.folder)
+        self.folder = shutil.copytree(master, self._work / "fixture")
+        self.source = self.folder / "out" / self.revision
+        if init:
+            self.config = Path(
+                sim.project_run(self.folder, "structural", init=True)["file"]
+            )
+        else:
+            self.config = self.folder / "src" / "structural.toml"
 
     def setUp(self):
         tmp = TemporaryDirectory(dir=self.base)
         self.addCleanup(tmp.cleanup)
-        self.folder = shutil.copytree(self.master, Path(tmp.name) / "mount")
-        self.source = self.folder / "out" / self.revision
-        self.config = Path(
-            sim.project_run(self.folder, "structural", init=True)["file"]
-        )
+        self._work = Path(tmp.name)
+        self._use(self.master, init=True)
 
     def invoke(self, *args):
         with (
             patch.object(core, "project", return_value=self.folder),
-            patch.object(sys, "argv", ["cad", "simulate", "mount", "--json", *args]),
+            patch.object(sys, "argv", ["cad", "simulate", "fixture", "--json", *args]),
             redirect_stdout(StringIO()) as capture,
         ):
             self.assertEqual(main(), 0)
@@ -72,7 +86,9 @@ class StudyTests(TestCase):
             sim.project_run(self.folder, "optimization")
 
     def test_tampering_and_newest_revision(self):
-        path = Path(self.invoke()["file"])
+        self._use(self.master_ran)
+        old = self.invoke("--check")
+        path = Path(old["file"])
         raw = path.read_bytes()
         path.write_bytes(raw + b"!")
         with self.assertRaisesRegex(ValueError, "files changed"):
@@ -92,14 +108,17 @@ class StudyTests(TestCase):
             self.invoke()
 
     def test_stale_master(self):
-        self.invoke()
+        self._use(self.master_ran)
+        old = self.invoke("--check")
+        self.assertTrue(old["ok"])
         design = self.folder / "design.toml"
         design.write_bytes(design.read_bytes() + b"\n")
         with self.assertRaisesRegex(ValueError, "Design changed"):
             self.invoke("--check")
 
     def test_no_partial_publication_or_silent_fallback(self):
-        old = self.invoke()
+        self._use(self.master_ran)
+        old = self.invoke("--check")
         with (
             patch("os.environ", dict(os.environ, CAD_GMSH="missing-executable")),
             self.assertRaisesRegex(ValueError, "CAD_GMSH"),

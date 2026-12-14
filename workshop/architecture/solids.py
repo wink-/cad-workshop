@@ -31,10 +31,18 @@ PALETTE = {
 
 
 def solid(element):
-    from build123d import Color, Face, Solid, Wire
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeFace, BRepBuilderAPI_MakePolygon
+    from OCP.BRepPrimAPI import BRepPrimAPI_MakePrism
+    from OCP.gp import gp_Pnt, gp_Vec
+    from build123d import Color, Solid
 
-    face = Face(Wire.make_polygon(element.bottom))
-    body = Solid.extrude(face, element.vector)
+    poly = BRepBuilderAPI_MakePolygon()
+    for pt in element.bottom:
+        poly.Add(gp_Pnt(*pt))
+    poly.Close()
+    face = BRepBuilderAPI_MakeFace(poly.Wire(), True)
+    prism = BRepPrimAPI_MakePrism(face.Face(), gp_Vec(*element.vector))
+    body = Solid(prism.Shape())
     body.label = element.id
     body.color = Color(int(PALETTE.get(element.role, "#c49163")[1:], 16))
     return body
@@ -45,14 +53,35 @@ def write(path, model):
 
     shapes = [solid(e) for e in model.elements]
     require(
-        export_step(Compound(children=shapes, label="Architecture"), path),
+        export_step(
+            Compound(children=shapes, label="Architecture"), path, write_pcurves=False
+        ),
         "STEP export failed",
     )
 
 
 def clashes(elements, parts):
     """Find positive common volume. Bounding-box contact alone is allowed."""
+    import numpy as np
+
+    def _sat(e):
+        pts = np.asarray(e.points, dtype=float)
+        bot = pts[: len(e.bottom)]
+        vec = np.asarray(e.vector, dtype=float)
+        edges = np.roll(bot, -1, axis=0) - bot
+        raw = np.vstack((np.asarray(e.area_vector, dtype=float)[None, :], np.cross(edges, vec)))
+        norms = np.linalg.norm(raw, axis=1)
+        axes = []
+        for row, norm in zip(raw, norms):
+            if norm <= 1e-12:
+                continue
+            u = row / norm
+            if all(abs(float(u @ v)) < 1.0 - 1e-12 for v in axes):
+                axes.append(u)
+        return pts, (np.array(axes, dtype=float) if axes else np.empty((0, 3), dtype=float))
+
     candidates = STRtree([p.footprint for p in elements])
+    sat_cache = [None] * len(elements)
     conflicts = []
     for i, p in enumerate(elements):
         for j in candidates.query(p.footprint):
@@ -67,6 +96,24 @@ def clashes(elements, parts):
                 continue
             if p.footprint.intersection(q.footprint).area < 1e-5:
                 continue
+            if sat_cache[i] is None:
+                sat_cache[i] = _sat(p)
+            if sat_cache[j] is None:
+                sat_cache[j] = _sat(q)
+            pts_p, axes_p = sat_cache[i]
+            pts_q, axes_q = sat_cache[j]
+            if len(axes_p) and len(axes_q):
+                axes = np.vstack((axes_p, axes_q))
+            else:
+                axes = axes_p if len(axes_p) else axes_q
+            if len(axes):
+                pp = pts_p @ axes.T
+                qq = pts_q @ axes.T
+                if np.any(
+                    (pp.max(axis=0) <= qq.min(axis=0) + 1e-5)
+                    | (qq.max(axis=0) <= pp.min(axis=0) + 1e-5)
+                ):
+                    continue
             overlap = volume(parts[p.id].intersect(parts[q.id]))
             if overlap > 0.01:
                 conflicts.append(f"{p.id} / {q.id} ({overlap:.2f} mm³)")
@@ -76,6 +123,11 @@ def clashes(elements, parts):
 
 
 def verify(path, model):
+    from OCP.BRep import BRep_Tool
+    from OCP.TopAbs import TopAbs_VERTEX
+    from OCP.TopExp import TopExp
+    from OCP.TopoDS import TopoDS
+    from OCP.TopTools import TopTools_IndexedMapOfShape
     from build123d import import_step
 
     root = import_step(path)
@@ -87,13 +139,18 @@ def verify(path, model):
     )
     for element in model.elements:
         item = parts[element.id]
-        actual = [tuple(p) for p in item.vertices()]
         require(
             item.is_valid
             and len(item.solids()) == 1
             and isclose(item.volume, element.volume, rel_tol=1e-7, abs_tol=0.01),
             f"STEP volume or shape mismatch at {element.id}",
         )
+        vmap = TopTools_IndexedMapOfShape()
+        TopExp.MapShapes_s(item.wrapped, TopAbs_VERTEX, vmap)
+        actual = []
+        for i in range(1, vmap.Extent() + 1):
+            pnt = BRep_Tool.Pnt_s(TopoDS.Vertex_s(vmap.FindKey(i)))
+            actual.append((pnt.X(), pnt.Y(), pnt.Z()))
         expected = element.points
         require(
             len(expected) == len(actual)

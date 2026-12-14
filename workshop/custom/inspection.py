@@ -1,10 +1,10 @@
 """Check exchanged geometry against the final, resolved custom solid."""
 
 import math
-from collections import Counter
 
 import numpy as np
 
+from ..exchange import unique_vertices
 from ..parts.catalog import require
 from ..parts.inspection import CAD_EPS, MESH_EPS, triangles_3mf, triangles_stl
 from ..review.delta import step_solid, volume
@@ -21,7 +21,7 @@ def mesh(triangles, design):
     require(
         len(triangles) and np.isfinite(triangles).all(), "Missing or nonfinite mesh"
     )
-    vertices, indices = np.unique(triangles.reshape(-1, 3), axis=0, return_inverse=True)
+    vertices, indices = unique_vertices(triangles.reshape(-1, 3))
     bounds(
         [vertices.min(axis=0), vertices.max(axis=0)],
         design.body.bounding_box(),
@@ -36,14 +36,18 @@ def mesh(triangles, design):
         and math.isclose(signed, design.body.volume, abs_tol=0.001, rel_tol=0.002),
         "Mesh signed volume mismatch",
     )
-    edges = Counter()
-    for i, j, k in indices.reshape(-1, 3).tolist():
-        edges.update(((i, j), (j, k), (k, i)))
+    tris = indices.reshape(-1, 3).astype(np.int64)
+    u = tris.ravel()
+    v = np.roll(tris, -1, axis=1).ravel()
+    edge_keys, counts = np.unique((u << 32) | v, return_counts=True)
+    rev_keys = np.sort((v << 32) | u)
     require(
-        all(n == 1 and edges[j, i] == 1 for (i, j), n in edges.items()),
+        (counts == 1).all()
+        and len(edge_keys) == len(rev_keys)
+        and np.array_equal(edge_keys, rev_keys),
         "Open, repeated or misoriented mesh edges",
     )
-    euler = len(vertices) - len(edges) // 2 + len(triangles)
+    euler = len(vertices) - len(edge_keys) // 2 + len(triangles)
     for name, h in design.info["through_bores"].items():
         delta = vertices[:, :2] - h["xy"]
         r = h["diameter"] / 2

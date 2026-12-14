@@ -71,13 +71,15 @@ def bodies(rec, assembled=False, framing=False):
 def mesh(item, brep=False):
     from build123d import export_brep
 
+    from ..exchange import tessellate_shape
+
     body = item.body
     data = {}
     if brep:
         stream = BytesIO()
         require(export_brep(body, stream), "Could not prepare native shape")
         data["brep"] = stream.getvalue().decode("ascii")
-    pts, faces = body.tessellate(0.04, 0.12)
+    pts, faces = tessellate_shape(body, 0.04, 0.12, relative=True)
     bounds = body.bounding_box()
     role = (
         item.source.split(":")[0].split("-")[0]
@@ -88,8 +90,8 @@ def mesh(item, brep=False):
     return dict(
         id=item.name,
         detail=f"{item.name}  /  {item.source}  ·  {size} mm",
-        points=[[round(x, 6) for x in p] for p in pts],
-        faces=faces,
+        points=[[round(x, 6), round(y, 6), round(z, 6)] for x, y, z in pts],
+        faces=[list(f) for f in faces],
         edges=[],
         role=role,
         **data,

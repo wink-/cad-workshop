@@ -11,6 +11,7 @@ from .records import cut_groups, describe, finding
 def step_solids(blob):
     """Use only the verified bytes and a plain STEP reader without linked documents."""
     from build123d import Compound
+    from OCP.BRepCheck import BRepCheck_Analyzer
     from OCP.IFSelect import IFSelect_RetDone
     from OCP.STEPControl import STEPControl_Reader
 
@@ -20,9 +21,12 @@ def step_solids(blob):
         and reader.TransferRoots(),
         "Cannot read STEP solid",
     )
-    solids = Compound.cast(reader.OneShape()).solids()
+    compound = Compound.cast(reader.OneShape())
+    solids = compound.solids()
     require(
-        solids and all(s.is_valid and s.volume > 0 for s in solids),
+        solids
+        and BRepCheck_Analyzer(compound.wrapped, True, False).IsValid()
+        and all(s.volume > 0 for s in solids),
         "Invalid STEP solids",
     )
     return solids

@@ -146,10 +146,17 @@ def write(path, job):
     for name, color in LAYERS.items():
         doc.layers.add(name, color=color)
     model = doc.modelspace()
+    xmin = ymin = math.inf
+    xmax = ymax = -math.inf
     for view in layout(job):
         x, y = view.origin
+        w, d = view.size
+        xmin = min(xmin, x)
+        ymin = min(ymin, y)
+        xmax = max(xmax, x + w)
+        ymax = max(ymax, y + d)
         border = model.add_lwpolyline(
-            outline(x, y, *view.size), close=True, dxfattribs={"layer": "STOCK"}
+            outline(x, y, w, d), close=True, dxfattribs={"layer": "STOCK"}
         )
         border.set_xdata(APPID, tags(view))
         for op in view.ops:
@@ -166,10 +173,21 @@ def write(path, job):
                 )
             entity.set_xdata(APPID, tags(view, op))
         for layer, value, dx, dy, h in view.labels:
+            lx = x + dx
+            ly = y + dy
+            xmin = min(xmin, lx)
+            ymin = min(ymin, ly)
+            xmax = max(xmax, lx + len(value) * h * 1.55)
+            ymax = max(ymax, ly + h)
             model.add_text(value, height=h, dxfattribs={"layer": layer}).set_placement(
-                (x + dx, y + dy)
+                (lx, ly)
             )
-    zoom.extents(model, factor=1.08)
+    if xmin < xmax and ymin < ymax:
+        cx = (xmin + xmax) / 2
+        cy = (ymin + ymax) / 2
+        hw = (xmax - xmin) * 1.08 / 2
+        hh = (ymax - ymin) * 1.08 / 2
+        zoom.window(model, (cx - hw, cy - hh), (cx + hw, cy + hh))
     doc.saveas(path)
 
 

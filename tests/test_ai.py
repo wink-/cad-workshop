@@ -13,6 +13,7 @@ from types import SimpleNamespace
 from unittest import TestCase
 from unittest.mock import patch
 
+from tests import fixtures
 from workshop import core, intelligence, machine
 from workshop.benchmark import drawings
 from workshop.intelligence import (
@@ -24,7 +25,7 @@ from workshop.intelligence import (
     routing,
     workflow,
 )
-from workshop.review import server
+from workshop.review import records, server
 
 
 def parse(*argv):
@@ -122,8 +123,8 @@ class PrivateReview(Isolated):
     @classmethod
     def setUpClass(cls):
         base = Path(cls.enterClassContext(TemporaryDirectory()))
-        cls.folder = core.new_project("part", "fixture", base, part="plate")
-        cls.dest = core.workflow("part").build(cls.folder, "generic-pla")[0]
+        cls.folder = fixtures.copy_built(base, "part", "fixture", part="plate")
+        cls.dest = records.read(cls.folder).directory
 
     def setUp(self):
         super().setUp()

@@ -11,8 +11,8 @@ from tempfile import TemporaryDirectory
 from unittest import TestCase
 from unittest.mock import patch
 
+from tests import fixtures
 from workshop import bim, core, revisions
-from workshop.buildings import workflow as buildings
 from workshop.plans import workflow as plans
 from workshop.review import records
 
@@ -32,8 +32,8 @@ class PlanExport(TestCase):
         tmp = TemporaryDirectory(prefix="ifc test ")
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
-        self.folder = core.new_project("plan", "studio", base=self.root / "projects")
-        self.revision, _ = plans.build(self.folder)
+        self.folder = fixtures.copy_built(self.root / "projects", "plan", "studio")
+        self.revision = records.read(self.folder).directory
         self.design = self.folder / "design.toml"
 
     def test_command_and_semantic_relationships(self):
@@ -151,8 +151,8 @@ class PlanExport(TestCase):
 class BuildingExport(TestCase):
     def test_separate_frame_geometry_and_shell_quantities(self):
         with TemporaryDirectory() as tmp:
-            folder = core.new_project("building", "shed", base=Path(tmp), units="mm")
-            _, build = buildings.build(folder)
+            folder = fixtures.copy_built(Path(tmp), "building", "shed", units="mm")
+            build = records.read(folder).report
             with self.assertRaisesRegex(ValueError, "wall_height"):
                 bim.export(folder, height_mm=2700)
             path, report = bim.export(folder)

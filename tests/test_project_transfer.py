@@ -2,6 +2,7 @@
 
 import io
 import json
+import shutil
 import subprocess
 from argparse import Namespace
 from contextlib import redirect_stdout
@@ -85,10 +86,72 @@ class Backups(Projects):
 
 
 class Sync(Projects):
+    @classmethod
+    def _populate_unpaired(cls, root):
+        a = root / "first machine"
+        b = root / "second machine"
+        a.mkdir()
+        b.mkdir()
+        (b / "projects").mkdir()
+        folder = core.new_project("building", "cabin", a / "projects")
+        (folder / "references/survey.txt").write_text("private")
+        (folder / "src/master.FCStd").write_bytes(b"model")
+        (folder / "out").mkdir()
+        (folder / "out/demo.pdf").write_bytes(b"plot")
+        (folder / ".env").write_text("private")
+        remote = root / "storage with spaces.git"
+        sync.git(root, "init", "--bare", "-b", "main", str(remote))
+        return a, b, folder, remote
+
+    @classmethod
+    def _run_action(cls, cmd, root, remote, **options):
+        args = (
+            dict(
+                action=cmd,
+                name="cabin",
+                remote=str(remote),
+                message="update cabin",
+                include=[],
+                json=True,
+            )
+            | options
+        )
+        with redirect_stdout(io.StringIO()):
+            sync.run(Namespace(**args), root / "projects")
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        tpl_tmp = TemporaryDirectory()
+        cls.addClassCleanup(tpl_tmp.cleanup)
+        tpl_root = Path(tpl_tmp.name)
+
+        cls._tpl_unpaired = tpl_root / "unpaired"
+        cls._tpl_unpaired.mkdir()
+        _, _, unpaired_folder, _ = cls._populate_unpaired(cls._tpl_unpaired)
+        cls._default_design = (unpaired_folder / "design.toml").read_bytes()
+        cls._default_brief = (unpaired_folder / "brief.md").read_bytes()
+
+        cls._tpl_paired = tpl_root / "paired"
+        shutil.copytree(cls._tpl_unpaired, cls._tpl_paired)
+        paired_a = cls._tpl_paired / "first machine"
+        paired_b = cls._tpl_paired / "second machine"
+        cls._tpl_paired_remote = cls._tpl_paired / "storage with spaces.git"
+        cls._tpl_paired_remote_url = cls._tpl_paired_remote.resolve().as_posix()
+        cls._run_action("init", paired_a, cls._tpl_paired_remote)
+        cls._run_action("push", paired_a, cls._tpl_paired_remote)
+        cls._run_action("clone", paired_b, cls._tpl_paired_remote)
+
     def setUp(self):
-        super().setUp()
+        tmp = TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.temp = Path(tmp.name)
+        shutil.copytree(self._tpl_unpaired, self.temp, dirs_exist_ok=True)
+        self.a = self.temp / "first machine"
+        self.b = self.temp / "second machine"
+        self.folder = self.a / "projects/cabin"
+        self.other = self.b / "projects/cabin"
         self.remote = self.temp / "storage with spaces.git"
-        sync.git(self.temp, "init", "--bare", "-b", "main", str(self.remote))
 
     def action(self, cmd, root=None, **options):
         args = (
@@ -108,6 +171,26 @@ class Sync(Projects):
         return json.loads(stream.getvalue())
 
     def pair(self):
+        if (
+            (self.folder / "design.toml").read_bytes() == self._default_design
+            and (self.folder / "brief.md").read_bytes() == self._default_brief
+            and not (self.folder / ".git").exists()
+        ):
+            for path in (self.a, self.b, self.remote):
+                if path.exists():
+                    shutil.rmtree(path)
+            shutil.copytree(self._tpl_paired, self.temp, dirs_exist_ok=True)
+            new_url = self.remote.resolve().as_posix()
+            old_urls = dict.fromkeys(
+                (self._tpl_paired_remote_url, str(self._tpl_paired_remote))
+            )
+            for repo in (self.folder, self.other):
+                cfg = repo / ".git/config"
+                text = cfg.read_text(encoding="utf8")
+                for old in old_urls:
+                    text = text.replace(old, new_url)
+                cfg.write_text(text, encoding="utf8")
+            return
         self.action("init")
         self.action("push")
         self.action("clone", self.b)

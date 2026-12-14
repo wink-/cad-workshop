@@ -12,7 +12,7 @@ from reportlab.pdfbase.pdfmetrics import stringWidth
 from reportlab.pdfgen.canvas import Canvas
 
 from ...parts.catalog import require
-from ...plans.inspect import segments
+from ...plans.inspect import iter_ops, pdf_texts, segments
 
 PAPERS = {
     "a4": (210, 297),
@@ -178,7 +178,8 @@ def pdf(path, g):
 def verify_pdf(path, g):
     w, h, *_ = positions(g)
     pdf = PdfReader(path)
-    require(len(pdf.pages) == 1, "Expected one template sheet")
+    texts = pdf_texts(path)
+    require(len(pdf.pages) == 1 and len(texts) == 1, "Expected one template sheet")
     page = pdf.pages[0]
     require(
         page.user_unit == 1
@@ -189,7 +190,7 @@ def verify_pdf(path, g):
         ),
         "Guide page scale mismatch",
     )
-    text = page.extract_text()
+    text = " ".join(texts[0].split())
     require(
         all(t in text for t in ("100 mm / X", "100 mm / Y", "ACTUAL SIZE")),
         "Missing scale instructions",
@@ -203,7 +204,7 @@ def verify_pdf(path, g):
             any(dist(a, x) < 0.002 and dist(b, y) < 0.002 for x, y in lines),
             "Missing or rescaled guide mark",
         )
-    ops = Counter(op for args, op in page.get_contents().operations)
+    ops = Counter(op for _, op in iter_ops(page))
     require(ops[b"c"] == 16, "Missing registration circles")
 
 

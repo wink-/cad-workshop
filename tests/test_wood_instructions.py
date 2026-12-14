@@ -10,6 +10,7 @@ from unittest import TestCase
 from pypdf import PdfReader, PdfWriter
 
 from workshop import wood
+from workshop.plans.inspect import pdf_texts
 from workshop.wood import instructions
 
 
@@ -33,8 +34,8 @@ class AssemblyInstructions(TestCase):
                 self.assertEqual(checks["assembly_pieces"], len(job.pieces))
                 self.assertEqual(checks["assembly_steps"], len(job.steps))
                 self.assertGreaterEqual(checks["assembly_pages"], 2)
-                for page in PdfReader(self.pdf).pages:
-                    self.assertNotIn("Hidden in projection", page.extract_text())
+                for text in pdf_texts(self.pdf):
+                    self.assertNotIn("Hidden in projection", text)
                 if family == "workbench":
                     self.assertEqual(checks["assembly_pieces"], 60)
                     self.assertGreater(checks["assembly_pages"], 10)

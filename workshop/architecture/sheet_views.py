@@ -120,15 +120,25 @@ def elevation(model, direction):
         )
         for face in faces:
             coords = [project(p) for p in face]
+            area2 = abs(
+                sum(
+                    x1 * y2 - x2 * y1
+                    for (x1, y1), (x2, y2) in zip(coords, coords[1:] + coords[:1])
+                )
+            )
+            if area2 <= 2e-6:
+                continue
             poly = Polygon(coords)
             if poly.area > 1e-6:
                 groups[depth, e.role].append(poly)
 
+    partitions = {
+        w["id"]
+        for w in model.tables.get("walls.csv", [])
+        if w["kind"] == "partition"
+    }
     for row in model.tables.get("openings.csv", []):
-        if any(
-            w["id"] == row["wall"] and w["kind"] == "partition"
-            for w in model.tables.get("walls.csv", [])
-        ):
+        if row["wall"] in partitions:
             continue
         a, b = endpoints(row)
         u, v = sign * a[1 - axis], sign * b[1 - axis]

@@ -5,6 +5,7 @@ import platform
 import re
 import shutil
 from dataclasses import dataclass
+from functools import lru_cache
 from importlib import metadata
 from pathlib import Path
 
@@ -14,6 +15,16 @@ from ..parts import catalog
 from ..review.records import regular, sha
 from ..simulation import tools
 from . import store
+
+_ORIG_META_VERSION = metadata.version
+
+
+@lru_cache(maxsize=64)
+def _dist_version(name: str) -> str | None:
+    try:
+        return metadata.version(name)
+    except metadata.PackageNotFoundError:
+        return None
 
 
 def version(value):
@@ -146,10 +157,13 @@ def discover():
         "dependencies"
     ]:
         name, expected = dependency.split("==")
-        try:
-            actual = metadata.version(name)
-        except metadata.PackageNotFoundError:
-            actual = None
+        if metadata.version is _ORIG_META_VERSION:
+            actual = _dist_version(name)
+        else:
+            try:
+                actual = metadata.version(name)
+            except metadata.PackageNotFoundError:
+                actual = None
         software[name] = {
             "installed": actual is not None,
             "version": version(actual),

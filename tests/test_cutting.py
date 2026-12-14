@@ -8,7 +8,8 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from xml.etree import ElementTree
 
-from workshop import core, cutting
+from tests import fixtures
+from workshop import cutting
 from workshop.cutting.packing import Piece, Rect, boards, sheets, ticks, verify
 
 
@@ -61,11 +62,6 @@ class Workshop(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
 
-    def starter(self, kind):
-        f = core.new_project(kind, "sample", base=self.root)
-        core.workflow(kind).build(f)
-        return f
-
     def check_balance(self, d, r):
         self.assertEqual(cutting.validate(d.parents[1]), (d, r))
         self.assertAlmostEqual(
@@ -89,7 +85,7 @@ class Workshop(unittest.TestCase):
             ElementTree.fromstring(fragment)
 
     def test_building_checks_takeoff_and_reserves_plumb_cuts(self):
-        f = self.starter("building")
+        f = fixtures.copy_built(self.root, "building", "shed")
         d, r = cutting.build(f)
         self.check_balance(d, r)
         self.assertEqual(r["pieces"], 160)
@@ -112,7 +108,7 @@ class Workshop(unittest.TestCase):
         self.assertEqual(list((f / "out").glob("cutting-*")), [d])
 
     def test_cabinet_prices_checks_and_regeneration(self):
-        f = self.starter("cabinet")
+        f = fixtures.copy_built(self.root, "cabinet", "case")
         d, r = cutting.build(f)
         self.check_balance(d, r)
         self.assertEqual((r["pieces"], r["stock_count"]), (8, 2))

@@ -97,15 +97,14 @@ def key(pen, b, center, width, height):
             face([(x - e, *lo), (u + e, *lo), (u + e, *last), (x - e, *last)], INK)
 
 
-def page(b, notes):
+def draw(pen, b, notes):
     """Leave the standalone plan unchanged and use it directly when space is tight."""
     p = b.plan
     w, h = PAPERS[p.paper]
     dx = (w - 78) / 2
     x, y, u, v = notes.bounds
     if dx < 155 or (u - x) / p.scale > dx - 20 or (v - y) / p.scale > h - 123:
-        return None, None
-    pen = Pen(w, h)
+        return None
     pen.rect(8, 8, w - 16, h - 16, WHITE, INK, 0.32)
     pen.line((8, 29), (w - 8, 29), INK, 0.32)
     mid = (h - 29 + 92) / 2
@@ -169,4 +168,13 @@ def page(b, notes):
     )
     schedule(pen, p)
     title_block(pen, p, "A-101", "FLOOR PLAN")
+    return plot
+
+
+def page(b, notes):
+    w, h = PAPERS[b.plan.paper]
+    pen = Pen(w, h)
+    plot = draw(pen, b, notes)
+    if plot is None:
+        return None, None
     return pen.drawing, plot

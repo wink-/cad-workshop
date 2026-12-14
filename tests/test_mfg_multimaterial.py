@@ -13,10 +13,12 @@ from zipfile import ZipFile
 
 import numpy as np
 
-from workshop import core, custom, profile
+from tests import fixtures
+from workshop import core, profile
 from workshop.manufacturing import multimaterial as mm
 from workshop.manufacturing.multimaterial import package, partition
 from workshop.parts import catalog, workflow
+from workshop.review import records
 
 
 class MultiMaterial(TestCase):
@@ -121,8 +123,9 @@ class MultiMaterial(TestCase):
                     self.assertAlmostEqual(radii.min(), 4.65 / 2, delta=0.001)
 
     def test_enclosure_and_rejected_cuts(self):
-        project = core.new_project("custom", "tray", base=self.root)
-        source, _ = custom.build(project)
+        src_root = Path(self.enterContext(TemporaryDirectory(dir=self.root)))
+        project = fixtures.copy_built(src_root, "custom", "tray")
+        source = records.read(project).directory
         result = mm.run(self.config, source, self.out)
         area = 92 * 62 - (92 - 4.8) * (62 - 4.8)
         self.assertAlmostEqual(result["bodies"][1]["volume_mm3"], area, places=3)

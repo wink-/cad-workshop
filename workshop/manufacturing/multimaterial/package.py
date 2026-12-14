@@ -1,11 +1,13 @@
 """One 3MF Core build item with two registered, material-assigned components."""
 
 from xml.etree import ElementTree as ET
+from xml.sax.saxutils import quoteattr
 from zipfile import ZIP_DEFLATED, BadZipFile, ZipFile
 
 import lib3mf
 import numpy as np
 
+from ...exchange import unique_vertices
 from ...parts.catalog import require
 from .partition import indexed
 
@@ -31,44 +33,47 @@ def _property(material):
 
 
 def write(path, materials, meshes):
-    root = ET.Element(
-        "model", {"xmlns": CORE, "unit": "millimeter", "xml:lang": "en-US"}
-    )
-    resources = ET.SubElement(root, "resources")
-    group = ET.SubElement(resources, "basematerials", id="1")
+    parts = [
+        f'<?xml version="1.0" encoding="utf-8"?>'
+        f'<model xmlns="{CORE}" unit="millimeter" xml:lang="en-US">'
+        '<resources><basematerials id="1">'
+    ]
     for material in materials:
-        ET.SubElement(group, "base", _property(material))
-    for i, (role, body) in enumerate(zip(ROLES, meshes, strict=True)):
-        obj = ET.SubElement(
-            resources,
-            "object",
-            id=str(i + 2),
-            name=role,
-            type="model",
-            pid="1",
-            pindex=str(i),
+        prop = _property(material)
+        parts.append(
+            f'<base name={quoteattr(prop["name"])} displaycolor={quoteattr(prop["displaycolor"])}/>'
         )
-        mesh = ET.SubElement(obj, "mesh")
+    parts.append("</basematerials>")
+    for i, (role, body) in enumerate(zip(ROLES, meshes, strict=True)):
         vertices, faces = indexed(body)
-        points = ET.SubElement(mesh, "vertices")
-        for x, y, z in vertices.tolist():
-            ET.SubElement(points, "vertex", x=str(x), y=str(y), z=str(z))
-        triangles = ET.SubElement(mesh, "triangles")
-        for a, b, c in faces.tolist():
-            ET.SubElement(triangles, "triangle", v1=str(a), v2=str(b), v3=str(c))
-    obj = ET.SubElement(
-        resources, "object", id="4", name="Two material print", type="model"
+        parts.append(
+            f'<object id="{i + 2}" name="{role}" type="model" pid="1" pindex="{i}">'
+            "<mesh><vertices>"
+        )
+        parts.extend(
+            f'<vertex x="{x}" y="{y}" z="{z}"/>' for x, y, z in vertices.tolist()
+        )
+        parts.append("</vertices><triangles>")
+        parts.extend(
+            f'<triangle v1="{a}" v2="{b}" v3="{c}"/>' for a, b, c in faces.tolist()
+        )
+        parts.append("</triangles></mesh></object>")
+    parts.append(
+        '<object id="4" name="Two material print" type="model">'
+        "<components>"
+        '<component objectid="2"/>'
+        '<component objectid="3"/>'
+        "</components>"
+        "</object>"
+        "</resources>"
+        '<build><item objectid="4"/></build>'
+        "</model>"
     )
-    assembly = ET.SubElement(obj, "components")
-    ET.SubElement(assembly, "component", objectid="2")
-    ET.SubElement(assembly, "component", objectid="3")
-    ET.SubElement(ET.SubElement(root, "build"), "item", objectid="4")
+    xml_bytes = "".join(parts).encode("utf-8")
     with ZipFile(path, "w", ZIP_DEFLATED, allowZip64=False) as archive:
         archive.writestr("[Content_Types].xml", TYPES)
         archive.writestr("_rels/.rels", RELATIONSHIPS)
-        archive.writestr(
-            MODEL, ET.tostring(root, encoding="utf-8", xml_declaration=True)
-        )
+        archive.writestr(MODEL, xml_bytes)
 
 
 def _read_mesh(obj):
@@ -77,17 +82,33 @@ def _read_mesh(obj):
         mesh is not None and len(obj) == 1 and len(mesh) == 2,
         "Expected one mesh per body",
     )
-    points = mesh.findall("{*}vertices/{*}vertex")
-    faces = mesh.findall("{*}triangles/{*}triangle")
+    ns = mesh.tag[: mesh.tag.rfind("}") + 1] if "}" in mesh.tag else ""
+    verts_el = mesh.find(ns + "vertices")
+    tris_el = mesh.find(ns + "triangles")
+    vtag = ns + "vertex"
+    ttag = ns + "triangle"
     require(
-        points and faces and all(set(f.attrib) == {"v1", "v2", "v3"} for f in faces),
+        verts_el is not None
+        and tris_el is not None
+        and len(verts_el) > 0
+        and len(tris_el) > 0
+        and all(v.tag == vtag for v in verts_el)
+        and all(f.tag == ttag and f.attrib.keys() == {"v1", "v2", "v3"} for f in tris_el),
         "Missing mesh data or unexpected material override",
     )
-    vertices = np.array([[float(p.attrib[axis]) for axis in "xyz"] for p in points])
-    indices = np.array([[int(f.attrib[k]) for k in ("v1", "v2", "v3")] for f in faces])
+    vertices = np.fromiter(
+        (float(v.attrib[k]) for v in verts_el for k in ("x", "y", "z")),
+        dtype=float,
+        count=3 * len(verts_el),
+    ).reshape(-1, 3)
+    indices = np.fromiter(
+        (int(f.attrib[k]) for f in tris_el for k in ("v1", "v2", "v3")),
+        dtype=np.intp,
+        count=3 * len(tris_el),
+    ).reshape(-1, 3)
     require(
         np.isfinite(vertices).all()
-        and len(np.unique(vertices, axis=0)) == len(vertices)
+        and len(unique_vertices(vertices, return_inverse=False)) == len(vertices)
         and indices.min() == 0
         and indices.max() == len(vertices) - 1
         and len(np.unique(indices)) == len(vertices),
@@ -95,7 +116,8 @@ def _read_mesh(obj):
     )
     # Single-precision readers must also retain distinct vertex positions.
     require(
-        len(np.unique(vertices.astype(np.float32), axis=0)) == len(vertices),
+        len(unique_vertices(vertices.astype(np.float32), return_inverse=False))
+        == len(vertices),
         "Body vertices collapse in a single-precision reader. Change cap_mm or move the drawing closer to the origin.",
     )
     return vertices[indices]

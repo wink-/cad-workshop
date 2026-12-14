@@ -107,7 +107,10 @@ def _step(path, s, c, slot, removed, bore_area):
         shape.label = label
         shape.color = Color(color)
     assembly = Compound(children=blocks, label="Flat milling setup")
-    require(export_step(assembly, path), "CNC setup STEP export failed")
+    require(
+        export_step(assembly, path, write_pcurves=False),
+        "CNC setup STEP export failed",
+    )
     solids = list(step_solids(path.read_bytes()))
     require(len(solids) == 4, "Expected stock, backing and two clamp solids")
     for index, (shape, volume) in enumerate(zip(blocks, expected, strict=True)):

@@ -1,14 +1,20 @@
 """One public index over the design references and versioned TOML collections."""
 
+import copy
 import hashlib
 import json
 import math
 import operator
 import re
 from dataclasses import asdict
+from functools import lru_cache
+from pathlib import Path
 
 from .. import core
 from ..parts.catalog import hardware, require
+
+_ORIG_HARDWARE = hardware
+_ORIG_ROOT = core.ROOT
 
 CATEGORIES = (
     "bearing",
@@ -152,13 +158,53 @@ def collection(data):
     return data["items"]
 
 
-def builtin():
+def _insert_fast(items, seen_keys, seen_codes, row, *, standard=False):
+    item = validate(row, standard=standard)
+    key = item["id"]
+    key_cf = key.casefold()
+    require(key_cf not in seen_keys, f"Duplicate item {key}")
+    code = None
+    if "supplier" in item:
+        code = (item["supplier"].casefold(), item["part_number"].casefold())
+        require(
+            code not in seen_codes,
+            f"Duplicate supplier and part number on {key}",
+        )
+    seen_keys.add(key_cf)
+    if code is not None:
+        seen_codes.add(code)
+    items[key] = item
+
+
+def _catalog_signature(root):
+    try:
+        hw_stat = (root / "library/hardware.csv").stat()
+        comp_stat = (root / "library/components.csv").stat()
+        toml_stats = tuple(
+            (path.name, st.st_mtime_ns, st.st_size)
+            for path in sorted((root / "library/catalog").glob("*.toml"))
+            for st in (path.stat(),)
+        )
+    except OSError:
+        return None
+    return (
+        (hw_stat.st_mtime_ns, hw_stat.st_size),
+        (comp_stat.st_mtime_ns, comp_stat.st_size),
+        toml_stats,
+    )
+
+
+def _build_builtin(root):
     from ..review.assembly import catalog
 
     items = {}
+    seen_keys: set[str] = set()
+    seen_codes: set[tuple[str, str]] = set()
     for k, f in hardware().items():
-        insert(
+        _insert_fast(
             items,
+            seen_keys,
+            seen_codes,
             {
                 "id": k,
                 "name": f"{k} socket head screw",
@@ -181,8 +227,10 @@ def builtin():
         if r["family"] == "screw":
             continue
         bearing = r["family"] == "bearing"
-        insert(
+        _insert_fast(
             items,
+            seen_keys,
+            seen_codes,
             {
                 "id": k,
                 "name": k.split("-", 1)[1].upper()
@@ -195,15 +243,29 @@ def builtin():
             },
             standard=True,
         )
-    for path in sorted((core.ROOT / "library/catalog").glob("*.toml")):
+    for path in sorted((root / "library/catalog").glob("*.toml")):
         try:
             for row in collection(core.read_toml(path)):
-                insert(items, row)
+                _insert_fast(items, seen_keys, seen_codes, row)
         except ValueError as exc:
             raise ValueError(f"{path.name}: {exc}") from exc
     missing = set(CATEGORIES) - {r["category"] for r in items.values()}
     require(not missing, "Missing catalog families: " + ", ".join(sorted(missing)))
     return items
+
+
+@lru_cache(maxsize=4)
+def _builtin_cached(root_str, sig):
+    return _build_builtin(Path(root_str))
+
+
+def builtin():
+    if hardware is not _ORIG_HARDWARE or core.ROOT != _ORIG_ROOT:
+        return _build_builtin(core.ROOT)
+    sig = _catalog_signature(core.ROOT)
+    if sig is None:
+        return _build_builtin(core.ROOT)
+    return copy.deepcopy(_builtin_cached(str(core.ROOT), sig))
 
 
 def digest(data):

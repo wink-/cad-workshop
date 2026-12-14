@@ -1,15 +1,21 @@
 """Independent read-back of STEP, geometry-only 3MF and binary STL for our extrusions."""
 
-from collections import Counter
-from math import isclose
+from math import isclose, pi
 from pathlib import Path
 from struct import unpack_from
 from xml.etree import ElementTree as ET
 from zipfile import ZipFile
 
 import numpy as np
-from build123d import GeomType, import_step
+from OCP.BRepAdaptor import BRepAdaptor_Curve
+from OCP.GeomAbs import GeomAbs_Circle
+from OCP.TopAbs import TopAbs_EDGE
+from OCP.TopExp import TopExp
+from OCP.TopoDS import TopoDS
+from OCP.TopTools import TopTools_IndexedMapOfShape
+from build123d import import_step
 
+from ..exchange import unique_vertices
 from .catalog import require
 
 # Numerical limits apply to exchanged coordinates. Physical tolerances live in the design.
@@ -35,15 +41,25 @@ def step(path, layout):
     )
     box = shape.bounding_box()
     bounds(list(box.min), list(box.max), layout, CAD_EPS)
+    vol = shape.volume
     require(
-        isclose(shape.volume, layout.volume, rel_tol=1e-7, abs_tol=0.001),
+        isclose(vol, layout.volume, rel_tol=1e-7, abs_tol=0.001),
         "STEP volume mismatch",
     )
-    rings = [
-        (*edge.arc_center, 2 * edge.radius)
-        for edge in shape.edges()
-        if edge.geom_type == GeomType.CIRCLE and edge.is_closed
-    ]
+    emap = TopTools_IndexedMapOfShape()
+    TopExp.MapShapes_s(shape.wrapped, TopAbs_EDGE, emap)
+    rings = []
+    for i in range(1, emap.Extent() + 1):
+        curve = BRepAdaptor_Curve(TopoDS.Edge_s(emap.FindKey(i)))
+        if curve.GetType() == GeomAbs_Circle:
+            u0 = curve.FirstParameter()
+            u1 = curve.LastParameter()
+            if abs(abs(u1 - u0) - 2 * pi) < 1e-6 or (
+                abs(u1 - u0) > 1e-6 and curve.Value(u0).Distance(curve.Value(u1)) < 1e-7
+            ):
+                circ = curve.Circle()
+                loc = circ.Location()
+                rings.append((loc.X(), loc.Y(), loc.Z(), 2 * circ.Radius()))
     for hole in layout.holes:
         for z in (0, layout.height):
             target = (hole.x, hole.y, z, hole.diameter)
@@ -53,7 +69,7 @@ def step(path, layout):
             )
     return {
         "solids": 1,
-        "volume_mm3": round(shape.volume, 6),
+        "volume_mm3": round(vol, 6),
         "verified_bores": len(layout.holes),
     }
 
@@ -74,15 +90,29 @@ def triangles_3mf(path):
         is meshes[0],
         "3MF build item must reference the mesh",
     )
-    vertices = np.array(
-        [[float(v.get(k)) for k in "xyz"] for v in meshes[0].iterfind(".//{*}vertex")]
+    ns = root.tag[: root.tag.rfind("}") + 1] if "}" in root.tag else ""
+    verts_el = meshes[0].find(ns + "vertices")
+    tris_el = meshes[0].find(ns + "triangles")
+    require(
+        verts_el is not None and tris_el is not None,
+        "Invalid 3MF vertex reference",
     )
-    faces = np.array(
-        [
-            [int(f.get(k)) for k in ("v1", "v2", "v3")]
-            for f in meshes[0].iterfind(".//{*}triangle")
-        ]
+    vtag = ns + "vertex"
+    ttag = ns + "triangle"
+    require(
+        all(v.tag == vtag for v in verts_el) and all(f.tag == ttag for f in tris_el),
+        "Invalid 3MF vertex reference",
     )
+    vertices = np.fromiter(
+        (float(v.attrib[k]) for v in verts_el for k in ("x", "y", "z")),
+        dtype=float,
+        count=3 * len(verts_el),
+    ).reshape(-1, 3)
+    faces = np.fromiter(
+        (int(f.attrib[k]) for f in tris_el for k in ("v1", "v2", "v3")),
+        dtype=np.intp,
+        count=3 * len(tris_el),
+    ).reshape(-1, 3)
     require(
         faces.size and faces.min() >= 0 and faces.max() < len(vertices),
         "Invalid 3MF vertex reference",
@@ -107,7 +137,7 @@ def mesh(triangles, layout):
         len(triangles) > 0 and np.isfinite(triangles).all(), "Empty or nonfinite mesh"
     )
     # STL repeats each vertex on every face. Index by coordinates for both file types.
-    vertices, indices = np.unique(triangles.reshape(-1, 3), axis=0, return_inverse=True)
+    vertices, indices = unique_vertices(triangles.reshape(-1, 3))
     bounds(vertices.min(axis=0), vertices.max(axis=0), layout, MESH_EPS)
     a, b, c = triangles.transpose(1, 0, 2)
     normals = np.cross(b - a, c - a)
@@ -119,14 +149,18 @@ def mesh(triangles, layout):
         isclose(volume, layout.volume, rel_tol=0.002, abs_tol=0.001),
         f"Mesh signed volume {volume:.4f} does not match {layout.volume:.4f}",
     )
-    edges = Counter()
-    for i, j, k in indices.reshape(-1, 3).tolist():
-        edges.update(((i, j), (j, k), (k, i)))
+    tris = indices.reshape(-1, 3).astype(np.int64)
+    u = tris.ravel()
+    v = np.roll(tris, -1, axis=1).ravel()
+    edge_keys, counts = np.unique((u << 32) | v, return_counts=True)
+    rev_keys = np.sort((v << 32) | u)
     require(
-        all(n == 1 and edges[v, u] == 1 for (u, v), n in edges.items()),
+        (counts == 1).all()
+        and len(edge_keys) == len(rev_keys)
+        and np.array_equal(edge_keys, rev_keys),
         "Mesh has open, repeated or inconsistently wound edges",
     )
-    euler = len(vertices) - len(edges) // 2 + len(triangles)
+    euler = len(vertices) - len(edge_keys) // 2 + len(triangles)
     require(
         euler == 2 - 2 * len(layout.holes), "Unexpected mesh topology or bore count"
     )

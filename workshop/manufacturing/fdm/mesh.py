@@ -8,6 +8,7 @@ import numpy as np
 import shapely
 from build123d import GeomType, import_step
 
+from ...exchange import unique_vertices
 from ...parts.catalog import require
 from ...parts.inspection import CAD_EPS, triangles_3mf
 
@@ -129,7 +130,7 @@ def balance(mesh, bed, center):
 
 def write(path, mesh):
     """Single solid, fixed ZIP metadata, no slicer settings or inherited attachments."""
-    points, ids = np.unique(mesh.reshape(-1, 3), axis=0, return_inverse=True)
+    points, ids = unique_vertices(mesh.reshape(-1, 3))
     vertices = "".join(
         f'<vertex x="{x}" y="{y}" z="{z}"/>' for x, y, z in points.tolist()
     )

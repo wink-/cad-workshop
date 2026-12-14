@@ -13,9 +13,10 @@ git config --local core.hooksPath .githooks
 
 Use the [setup instructions](README.md#install-manually-on-a-new-computer) and a [personal workspace](docs/workspaces.md). Add synthetic fixtures for regression tests. Keep private names, installation paths, supplier quotes, exact site coordinates and account details out of file content, branch names, messages and tag annotations. Substitute invented examples for project data. Inspect sample metadata and licensing before contributing third-party data.
 
-From the root run the checks below. On Windows use `.\.cad\venv\Scripts\python.exe` for the interpreter.
+From the root run the checks below. Use `.cad/venv/bin/python -Es setup/test.py` (Windows: `.\.cad\venv\Scripts\python.exe -Es setup\test.py`) for the fast parallel test suite, or run `unittest discover` directly.
 
 ```sh
+.cad/venv/bin/python -Es setup/test.py -v --timings
 .cad/venv/bin/python -Es -m unittest discover -s tests -v
 git diff --cached --check
 .cad/venv/bin/python -I setup/privacy.py --staged

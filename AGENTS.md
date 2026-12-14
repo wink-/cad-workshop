@@ -81,7 +81,7 @@ Use the [lab skill](.agents/skills/workshop-lab/SKILL.md) for release monitoring
 ## Repository changes
 
 - Keep the pinned Python environment separate from FreeCAD and Blender interpreters. Avoid global pip installs. Change pins and `uv.lock` together, with a reason and a cross-platform validation plan.
-- Use `.cad/venv/bin/python -Es -m unittest discover -s tests -v` or `.\.cad\venv\Scripts\python.exe -Es -m unittest discover -s tests -v`. Run doctor after setup changes. Test offline reinstall and paths containing spaces. Keep optional apps optional.
+- Use `.cad/venv/bin/python -Es setup/test.py` (or `.\.cad\venv\Scripts\python.exe -Es setup\test.py` on Windows) for the fast parallel test suite, alongside `.cad/venv/bin/python -Es -m unittest discover -s tests -v` or `.\.cad\venv\Scripts\python.exe -Es -m unittest discover -s tests -v`. Run doctor after setup changes. Test offline reinstall and paths containing spaces. Keep optional apps optional.
 - Preserve the reference shed inputs and expected measurements when testing new projects. A change to the reference requires a deliberate update of the tests and documentation. The sample is a conceptual shell only.
 
 ## Mechanical part jobs

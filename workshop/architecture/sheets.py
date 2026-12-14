@@ -1,11 +1,14 @@
 """Scaled architectural drawing set and independent PDF read-back checks."""
 
+import ctypes
 import itertools
 import json
 from collections import defaultdict
 from dataclasses import dataclass
 from math import atan2, ceil, cos, dist, hypot, pi, sin
 
+import pypdfium2
+import pypdfium2.raw as pdfium_c
 from pypdf import PdfReader
 from reportlab.lib.colors import HexColor
 from reportlab.pdfbase.pdfmetrics import stringWidth
@@ -86,6 +89,9 @@ class Plate:
         self.strings = []
         self.tags = []
         self.reserved = []
+        self._reserved_bounds = []
+        self._reserved_geoms = []
+        self._reserved_synced = 0
         self.notes = []
         self.dimensions = []
         self.opening_spans = []
@@ -94,6 +100,18 @@ class Plate:
         if self.c:
             self.c.scale(PT, PT)
             self.c.setLineJoin(1)
+
+    def _reserve_box(self, x0, y0, x1, y1):
+        bounds = (min(x0, x1), min(y0, y1), max(x0, x1), max(y0, y1))
+        self.reserved.append(box(*bounds))
+        self._reserved_bounds.append(bounds)
+        self._reserved_synced += 1
+
+    def _reserve_geom(self, geom):
+        self.reserved.append(geom)
+        if not geom.is_empty:
+            self._reserved_geoms.append((*geom.bounds, geom))
+        self._reserved_synced += 1
 
     def text(
         self,
@@ -212,12 +230,8 @@ class Plate:
         c, d = self.at((r, t))
         low = self.at(self.bounds[:2])[1] - 16
         right = self.at(self.bounds[2:])[0] + 16
-        self.reserved.extend(
-            (
-                box(a - 2, low - 2, c + 2, low + 5),
-                box(right - 5, b - 2, right + 2, d + 2),
-            )
-        )
+        self._reserve_box(a - 2, low - 2, c + 2, low + 5)
+        self._reserve_box(right - 5, b - 2, right + 2, d + 2)
         for delta, p, q, vertical in [
             (r - x, (a, low), (c, low), False),
             (t - y, (right, b), (right, d), True),
@@ -256,11 +270,24 @@ class Plate:
         self.tags.append((self.at(point), str(value), color, off, angle))
 
     def labels(self):
+        if not self.tags:
+            return
+        if self._reserved_synced > len(self.reserved):
+            self._reserved_bounds.clear()
+            self._reserved_geoms.clear()
+            self._reserved_synced = 0
+        if self._reserved_synced < len(self.reserved):
+            for geom in self.reserved[self._reserved_synced :]:
+                if not geom.is_empty:
+                    self._reserved_geoms.append((*geom.bounds, geom))
+            self._reserved_synced = len(self.reserved)
         for (x, y), value, color, offset, angle in self.tags:
             size = min(7.4, 54 * PT / stringWidth(value, "VeraBold", 1))
             half = stringWidth(value, "VeraBold", size) / (2 * PT) + 1.25
             if offset:
                 offset = max(offset, half * abs(cos(angle)) + 2)
+            label = None
+            x0 = y0 = x1 = y1 = 0.0
             for radius in (
                 offset,
                 offset + 6,
@@ -281,7 +308,6 @@ class Plate:
                 ):
                     u = x + radius * cos(angle + turn)
                     v = y + radius * sin(angle + turn)
-                    label = box(u - half - 0.6, v - 3, u + half + 0.6, v + 3)
                     if (
                         u - half < 10
                         or u + half > self.side - 3
@@ -289,7 +315,22 @@ class Plate:
                         or v > self.h - 14
                     ):
                         continue
-                    if not any(label.intersects(o) for o in self.reserved):
+                    x0, y0, x1, y1 = u - half - 0.6, v - 3.0, u + half + 0.6, v + 3.0
+                    if any(
+                        x0 <= ox1 and ox0 <= x1 and y0 <= oy1 and oy0 <= y1
+                        for ox0, oy0, ox1, oy1 in self._reserved_bounds
+                    ):
+                        continue
+                    label = None
+                    blocked = False
+                    for ox0, oy0, ox1, oy1, geom in self._reserved_geoms:
+                        if x0 <= ox1 and ox0 <= x1 and y0 <= oy1 and oy0 <= y1:
+                            if label is None:
+                                label = box(x0, y0, x1, y1)
+                            if label.intersects(geom):
+                                blocked = True
+                                break
+                    if not blocked:
                         break
                 else:
                     continue
@@ -302,7 +343,11 @@ class Plate:
                 self.line((x, y), (u, v), color, 0.19)
             self.rect(u - half, v - 2.4, 2 * half, 4.8, WHITE)
             self.text(u, v - 0.94, value, size, color, True, "center")
+            if label is None:
+                label = box(x0, y0, x1, y1)
             self.reserved.append(label)
+            self._reserved_bounds.append((x0, y0, x1, y1))
+            self._reserved_synced += 1
 
     def panel(self, title, rows):
         x = self.side + 6
@@ -473,7 +518,7 @@ def draw_opening(p, r, wall, light):
             prev = nxt
         p.opening_spans.append((len(p.vectors), r["width_mm"]))
         p.line(u, prev, col, 0.4)
-        p.reserved.append(box(*v, *prev))
+        p._reserve_box(*v, *prev)
     else:
         p.opening_spans.append((len(p.vectors), r["width_mm"]))
         for ratio in (0.18, 0.5, 0.82):
@@ -578,7 +623,7 @@ def plan(p, arg):
     wall_shape = union_all(
         [e.footprint for e in elems if e.role in ("wall", "partition")]
     )
-    p.reserved.append(
+    p._reserve_geom(
         affine_transform(wall_shape, [1 / p.scale, 0, 0, 1 / p.scale, p.x0, p.y0])
     )
     gaps = [views.opening(r, walls[r["wall"]])[0] for r in openings]
@@ -662,12 +707,12 @@ def services(p, level, trade):
             p.poly(Point(a).buffer(2.6 * p.scale, quad_segs=8), None, col, 0.42)
         else:
             p.line(p.at(a), p.at(b), col, 0.66, system in ("drain", "lighting"))
-            p.reserved.append(LineString([p.at(a), p.at(b)]))
+            p._reserve_geom(LineString([p.at(a), p.at(b)]))
     for r in fixtures:
         a = r["x_mm"], r["y_mm"]
         p.poly(Point(a).buffer(1.5 * p.scale, quad_segs=6), WHITE, INK, 0.38)
         x, y = p.at(a)
-        p.reserved.append(box(x - 2.6, y - 2.6, x + 2.6, y + 2.6))
+        p._reserve_box(x - 2.6, y - 2.6, x + 2.6, y + 2.6)
         p.tag(a, r["id"], INK, 6)
     if systems:
         p.panel("Route key", [])
@@ -1042,8 +1087,49 @@ def write(path, model):
     canvas.save()
 
 
+def _pdf_labels(path):
+    doc = pypdfium2.PdfDocument(str(path))
+    pages = []
+    buf = ctypes.create_string_buffer(256)
+    ptr = ctypes.cast(buf, ctypes.POINTER(pdfium_c.FPDF_WCHAR))
+    try:
+        for page in doc:
+            tp = None
+            try:
+                tp = page.get_textpage()
+                labels = []
+                page_raw = page.raw
+                tp_raw = tp.raw
+                for idx in range(pdfium_c.FPDFPage_CountObjects(page_raw)):
+                    obj = pdfium_c.FPDFPage_GetObject(page_raw, idx)
+                    if pdfium_c.FPDFPageObj_GetType(obj) != pdfium_c.FPDF_PAGEOBJ_TEXT:
+                        continue
+                    bufsize = pdfium_c.FPDFTextObj_GetText(obj, tp_raw, None, 0)
+                    if bufsize <= 2:
+                        continue
+                    if bufsize > len(buf):
+                        buf = ctypes.create_string_buffer(bufsize)
+                        ptr = ctypes.cast(buf, ctypes.POINTER(pdfium_c.FPDF_WCHAR))
+                    written = pdfium_c.FPDFTextObj_GetText(obj, tp_raw, ptr, bufsize)
+                    if written <= 2:
+                        continue
+                    text = buf.raw[: written - 2].decode("utf-16-le").strip()
+                    if text:
+                        labels.append(text)
+                pages.append(labels)
+            finally:
+                if tp is not None:
+                    tp.close()
+                page.close()
+    finally:
+        doc.close()
+    return pages
+
+
 def verify(path, model):
     pdf = PdfReader(path)
+    page_labels = _pdf_labels(path)
+    require(len(page_labels) == len(pdf.pages), "Unexpected drawing sheet count")
     ids = []
     scales = {}
     bars = {}
@@ -1061,15 +1147,10 @@ def verify(path, model):
             ),
             f"Incorrect physical page size on {code}",
         )
-        labels = []
-
-        def read(text, *_, labels=labels):
-            if text.strip():
-                labels.append(text.strip())
-
-        page.extract_text(visitor_text=read)
+        labels = page_labels[i]
         require(
-            labels == [s.strip() for s in p.strings],
+            [" ".join(s.split()) for s in labels]
+            == [" ".join(s.split()) for s in p.strings],
             f"Label or schedule mismatch on {code}",
         )
         actual = list(segments(page))

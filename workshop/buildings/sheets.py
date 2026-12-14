@@ -3,9 +3,10 @@
 from io import BytesIO
 from math import dist
 from pypdf import PdfReader, PdfWriter
-from reportlab.graphics import renderPDF
+from reportlab.pdfgen.canvas import Canvas
 from ..plans import inspect
 from ..plans.sheet import (
+    CanvasPen,
     Pen,
     INK,
     TEAL,
@@ -222,40 +223,102 @@ def sidebar(pen, b, title):
     pen.text(x, 34.8, f"Bar measures {length:.2f} mm", 6.8, MID)
 
 
-def page_drawing(b, code, title, cells):
+def _build_page(pen, b, code, title, cells):
     w, h = PAPERS[b.plan.paper]
-    pen = Pen(w, h)
     pen.rect(8, 8, w - 16, h - 16, WHITE, INK, 0.3)
     for i, (view, cell) in enumerate(cells, 1):
         draw_view(pen, b.plan, view, cell, f"{i:02}")
     sidebar(pen, b, title)
     pen.line((8, 29), (w - 8, 29), INK, 0.32)
     title_block(pen, b.plan, code, title)
-    return pen.drawing
+    return pen
+
+
+def page_drawing(b, code, title, cells):
+    w, h = PAPERS[b.plan.paper]
+    return _build_page(Pen(w, h), b, code, title, cells).drawing
+
+
+class _VectorPen:
+    def __init__(self):
+        self.segments = []
+
+    def line(self, a, b, color=INK, width=0.18):
+        self.segments.append((*a, *b))
+
+    def rect(self, x, y, w, h, fill=None, edge=None, width=0.18):
+        pass
+
+    def polygon(self, points, color):
+        pts = list(points)
+        for a, b in zip(pts, pts[1:]):
+            self.segments.append((*a, *b))
+
+    def text(
+        self,
+        x,
+        y,
+        txt,
+        size=8,
+        color=INK,
+        bold=False,
+        anchor="start",
+        vertical=False,
+        max_width=None,
+    ):
+        pass
+
+
+def _overview_plot(p, notes):
+    w, h = PAPERS[p.paper]
+    dx = (w - 78) / 2
+    x, y, u, v = notes.bounds
+    if dx < 155 or (u - x) / p.scale > dx - 20 or (v - y) / p.scale > h - 123:
+        return None
+    mid = (h - 29 + 92) / 2
+    return lambda q: (
+        8 + dx / 2 + (q[0] - (x + u) / 2) / p.scale,
+        mid + (q[1] - (y + v) / 2) / p.scale,
+    )
 
 
 def write(folder, b, groups, notes):
-    writer = PdfWriter()
-    first, _ = overview.page(b, notes)
-    if first is not None:
-        writer.append(BytesIO(renderPDF.drawToString(first, invariant=1)))
-    else:
-        writer.append(folder / "plan.pdf")
+    w, h = PAPERS[b.plan.paper]
+    if _overview_plot(b.plan, notes) is not None:
+        canvas = Canvas(str(folder / "drawings.pdf"), invariant=1, pageCompression=1)
+        overview.draw(CanvasPen(canvas, w, h), b, notes)
+        canvas.showPage()
+        for data in pagination(b.plan, groups):
+            _build_page(CanvasPen(canvas, w, h), b, *data)
+            canvas.showPage()
+        canvas.save()
+        return
+    buf = BytesIO()
+    canvas = Canvas(buf, invariant=1, pageCompression=1)
     for data in pagination(b.plan, groups):
-        pdf = renderPDF.drawToString(page_drawing(b, *data), invariant=1)
-        writer.append(BytesIO(pdf))
+        _build_page(CanvasPen(canvas, w, h), b, *data)
+        canvas.showPage()
+    canvas.save()
+    buf.seek(0)
+    writer = PdfWriter()
+    writer.append(folder / "plan.pdf")
+    writer.append(buf)
     writer.write(folder / "drawings.pdf")
 
 
 def verify(folder, b, groups, notes):
-    pages = PdfReader(folder / "drawings.pdf").pages
+    path = folder / "drawings.pdf"
+    pages = PdfReader(path).pages
+    texts = inspect.pdf_texts(path)
     p = b.plan
     w, h = PAPERS[p.paper]
     planned = list(pagination(p, groups))
-    check(len(pages) == 1 + len(planned), "Missing building sheets")
-    _, plot = overview.page(b, notes)
-    inspect.verify_page(pages[0], p, notes, plot)
-    for page, data in zip(pages[1:], planned):
+    check(
+        len(pages) == 1 + len(planned) and len(texts) == len(pages),
+        "Missing building sheets",
+    )
+    inspect.verify_page(pages[0], p, notes, _overview_plot(p, notes), text=texts[0])
+    for page, text, data in zip(pages[1:], texts[1:], planned):
         code, title, cells = data
         check(
             page.user_unit == 1
@@ -266,7 +329,7 @@ def verify(folder, b, groups, notes):
             ),
             f"Incorrect sheet scale on {code}",
         )
-        text = page.extract_text()
+        norm = " ".join(text.split())
         for token in [
             code,
             p.title,
@@ -274,24 +337,15 @@ def verify(folder, b, groups, notes):
             title,
             *(v.title for v, _ in cells),
         ]:
-            check(token in text, f"Missing {token!r} on {code}")
+            check(" ".join(str(token).split()) in norm, f"Missing {token!r} on {code}")
         # Compare the actual transformed vector segments to every model edge,
         # dimension and scale bar in the unscaled paper-space drawing.
-        from reportlab.graphics.shapes import Line, Polygon
-
         lines = list(inspect.segments(page))
-        expected = []
-        for obj in page_drawing(b, *data).contents:
-            if isinstance(obj, Line):
-                expected.append((obj.x1, obj.y1, obj.x2, obj.y2))
-            if isinstance(obj, Polygon):
-                expected.extend(
-                    obj.points[i : i + 4] for i in range(0, len(obj.points) - 2, 2)
-                )
+        expected = _build_page(_VectorPen(), b, *data).segments
         check(len(lines) == len(expected), f"Unexpected vectors on {code}")
         for line, (first, last) in zip(expected, lines):
             check(
-                dist([v / PT for v in line], (*first, *last)) < 0.005,
+                dist(line, (*first, *last)) < 0.005,
                 f"Geometry or scale mismatch on {code}",
             )
     return len(pages)

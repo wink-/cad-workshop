@@ -141,7 +141,10 @@ def solid(path, g):
     face = profile(g.blank) - profile(g.opening)
     for xy in g.pins:
         face -= Pos(*xy) * Circle(r)
-    require(export_step(extrude(face, amount=h), path), "Guide STEP export failed")
+    require(
+        export_step(extrude(face, amount=h), path, write_pcurves=False),
+        "Guide STEP export failed",
+    )
     model = import_step(path)
     volume = (g.blank.area - g.opening.area - 4 * math.pi * r * r) * h
     x, y, u, v = g.blank.bounds

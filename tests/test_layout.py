@@ -4,6 +4,7 @@ import argparse
 import csv
 import io
 import json
+import shutil
 import tomllib
 from contextlib import redirect_stdout
 from pathlib import Path
@@ -14,6 +15,7 @@ from unittest.mock import patch
 import ezdxf
 from pypdf import PdfReader
 
+from tests import fixtures
 from workshop import core, layout, revisions
 from workshop.layout import drawing, model
 from workshop.plans import workflow
@@ -150,7 +152,8 @@ class LayoutRevisions(TestCase):
         tmp = TemporaryDirectory(prefix="plan with spaces ")
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
-        self.folder = core.new_project("plan", "studio", base=self.root / "projects")
+        self.projects = self.root / "projects"
+        self.folder = self.projects / "studio"
         self.source = self.folder / "src" / "layout.toml"
 
     def cli(self, *args):
@@ -164,6 +167,7 @@ class LayoutRevisions(TestCase):
         return code, json.loads(buf.getvalue())
 
     def test_scoped_snapshot_and_reproducible_plots(self):
+        core.new_project("plan", "studio", base=self.projects)
         base, _ = workflow.build(self.folder, paper="a3", scale=50)
         first, report = layout.build(self.folder, init=True)
         self.assertTrue(report["passed"])
@@ -190,7 +194,7 @@ class LayoutRevisions(TestCase):
             self.assertEqual((first / path).read_bytes(), (second / path).read_bytes())
 
     def test_failure_report_and_full_item_schedule(self):
-        workflow.build(self.folder)
+        fixtures.copy_built(self.projects, "plan", "studio")
         self.source.write_text(
             'units = "in"\nitems = [{ id = "WIDEWWWW", kind = "custom", at = [30,30], size = [12,12] },{ id = "Z", kind = "chair", at = [-500,0] }]\n'
         )
@@ -207,9 +211,12 @@ class LayoutRevisions(TestCase):
         self.assertEqual(self.cli("--catalog")[0], 0)
 
     def test_stale_or_modified_design_rejected_before_init(self):
+        core.new_project("plan", "studio", base=self.projects)
         with self.assertRaisesRegex(ValueError, "cad build"):
             layout.build(self.folder, True)
-        base, _ = workflow.build(self.folder)
+        shutil.rmtree(self.folder)
+        fixtures.copy_built(self.projects, "plan", "studio")
+        base = read(self.folder).directory
         design = self.folder / "design.toml"
         raw = design.read_bytes()
         design.write_bytes(raw + b"\n")
@@ -222,7 +229,7 @@ class LayoutRevisions(TestCase):
         self.assertFalse(self.source.exists())
 
     def test_pdf_readback_rejects_wrong_center(self):
-        workflow.build(self.folder)
+        fixtures.copy_built(self.projects, "plan", "studio")
         out, _ = layout.build(self.folder, True)
         plan = parse(core.read_toml(self.folder / "design.toml"))
         items = model.parse(core.read_toml(self.source))
@@ -232,7 +239,7 @@ class LayoutRevisions(TestCase):
             drawing.verify_pdf(out / "layout.pdf", plan, annotations(plan), items)
 
     def test_failed_readback_leaves_no_partial_revision(self):
-        workflow.build(self.folder)
+        fixtures.copy_built(self.projects, "plan", "studio")
         with (
             patch.object(drawing, "verify_pdf", side_effect=ValueError("readback")),
             self.assertRaisesRegex(ValueError, "readback"),

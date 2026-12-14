@@ -11,11 +11,13 @@ from unittest import TestCase
 from unittest.mock import patch
 from zipfile import ZipFile
 
+from tests import fixtures
 from workshop import core, evidence
 from workshop import manufacturing as mfg
 from workshop.__main__ import main
 from workshop.manufacturing import packet, profiles
 from workshop.parts import catalog, workflow
+from workshop.review import records
 
 
 def command(*args):
@@ -33,10 +35,10 @@ class Project(TestCase):
         scratch = TemporaryDirectory(prefix="Making test ")
         cls.addClassCleanup(scratch.cleanup)
         cls.base = Path(scratch.name)
-        cls.master = core.new_project(
-            "part", "fixture", base=cls.base / "source", part="plate"
+        cls.master = fixtures.copy_built(
+            cls.base / "source", "part", "fixture", part="plate"
         )
-        cls.source = workflow.build(cls.master, "generic-pla")[0].name
+        cls.source = records.read(cls.master).directory.name
         mfg.project_run(cls.master, "fdm", init=True)
         cls.job = Path(
             mfg.project_run(cls.master, "fdm", pack=True)["file"]

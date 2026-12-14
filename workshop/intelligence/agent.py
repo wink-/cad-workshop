@@ -63,7 +63,12 @@ _HOME_PATH_RE = re.compile(
 _TEMP_PATH_RE = re.compile(
     r"(?:/tmp/|/var/folders/|/private/var/)[^\s\"',;)}\]]+",
 )
-_EMAIL_RE = re.compile(r"[a-z0-9.+_%-]+@[a-z0-9.-]+\.[a-z]{2,}", re.IGNORECASE)
+_EMAIL_RE = re.compile(
+    r"(?<![A-Za-z0-9.+_%-])[a-z0-9.+_%-]+@[a-z0-9.-]+\.[a-z]{2,}",
+    re.IGNORECASE,
+)
+_SURROGATE_RE = re.compile(r"[\ud800-\udfff]")
+_STRIP_CTRL_RE = re.compile(r"[\x00-\x08\x0b-\x1f\ud800-\udfff]")
 _SECRET_RE = re.compile(
     r"-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----"
     r"|\b(?:gh[pousr]_|github_pat_|sk-proj-|sk-ant-|sk-or-|AIza)[\w-]{10,}"
@@ -115,26 +120,28 @@ _TEMPLATE_INFO = {
 
 
 def _has_surrogate(text):
-    return any(0xD800 <= ord(ch) <= 0xDFFF for ch in text)
+    return bool(_SURROGATE_RE.search(text))
+
+
+def _scrub_email(match):
+    addr = match[0]
+    if addr == "git@github.com" or addr.lower().endswith("@users.noreply.github.com"):
+        return addr
+    return "[email]"
 
 
 def _clean_text(value, limit=4000):
     if not isinstance(value, str):
         value = str(value)
-    text = "".join(
-        ch for ch in value if not (0xD800 <= ord(ch) <= 0xDFFF) and (ch >= " " or ch in "\n\t")
-    )
-    text = _HOME_PATH_RE.sub("[path]", text)
-    text = _TEMP_PATH_RE.sub("[temp-path]", text)
-    text = _SECRET_RE.sub("[redacted]", text)
-
-    def _scrub_email(match):
-        addr = match[0]
-        if addr == "git@github.com" or addr.lower().endswith("@users.noreply.github.com"):
-            return addr
-        return "[email]"
-
-    text = _EMAIL_RE.sub(_scrub_email, text)
+    text = _STRIP_CTRL_RE.sub("", value)
+    if "/" in text or "\\" in text:
+        text = _HOME_PATH_RE.sub("[path]", text)
+    if "/" in text:
+        text = _TEMP_PATH_RE.sub("[temp-path]", text)
+    if "-" in text or "_" in text or "AIza" in text or "AKIA" in text:
+        text = _SECRET_RE.sub("[redacted]", text)
+    if "@" in text:
+        text = _EMAIL_RE.sub(_scrub_email, text)
     return text[:limit]
 
 

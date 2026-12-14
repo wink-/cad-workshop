@@ -13,8 +13,9 @@ from unittest.mock import patch
 
 from pypdf import PdfReader, PdfWriter, Transformation
 
-from workshop import core, revisions, wood
-from workshop.plans.inspect import segments
+from tests import fixtures
+from workshop import core, revisions
+from workshop.plans.inspect import pdf_texts, segments
 from workshop.review import records
 from workshop.wood import furniture, joints, templates
 from workshop.wood.types import Job, Op, Piece
@@ -52,7 +53,9 @@ class FullSize(TestCase):
                 templates.draw(self.pdf, "trial", guides)
                 self.assertEqual(templates.verify(self.pdf, guides)["pages"], count)
                 reader = PdfReader(self.pdf)
-                for p in reader.pages:
+                texts = pdf_texts(self.pdf)
+                self.assertEqual(len(reader.pages), len(texts))
+                for p, text in zip(reader.pages, texts, strict=True):
                     lines = list(segments(p))
                     self.assertTrue(
                         any(
@@ -66,7 +69,7 @@ class FullSize(TestCase):
                             for a, b in lines
                         )
                     )
-                    self.assertIn("Print at 100%", p.extract_text())
+                    self.assertIn("Print at 100%", text)
 
     def test_outside_face_datum_and_real_bore_diameter(self):
         piece = Piece("sample", (22, 36, 77), (135, 93, 55), "maple")
@@ -78,7 +81,9 @@ class FullSize(TestCase):
         guides = templates.layout(job, paper="letter")
         templates.draw(self.pdf, "sample", guides)
         templates.verify(self.pdf, guides)
-        for g, p in zip(guides, PdfReader(self.pdf).pages, strict=True):
+        for g, p, text in zip(
+            guides, PdfReader(self.pdf).pages, pdf_texts(self.pdf), strict=True
+        ):
             with self.subTest(face=g.face):
                 tile = next(g.tiles())
                 flip = g.face in ("x-", "y+", "z-")
@@ -91,7 +96,7 @@ class FullSize(TestCase):
                         for a, b in segments(p)
                     )
                 )
-                self.assertIn("lower right" if flip else "lower left", p.extract_text())
+                self.assertIn("lower right" if flip else "lower left", text)
 
     def test_shared_seams_have_two_registration_marks_and_repeat_the_cut(self):
         p = Piece("wide", (0, 0, 0), (400, 410, 18), "ply")
@@ -137,16 +142,16 @@ class FullSize(TestCase):
         self.assertFalse(blank.ops)
 
     def test_publish_only_after_verified_readback(self):
-        folder = core.new_project(
-            "wood", "trial", base=self.root / "projects", family="dowel"
+        folder = fixtures.copy_built(
+            self.root / "projects", "wood", "joint", family="dowel"
         )
-        source, _ = wood.build(folder)
+        source = records.read(folder).directory
         parser = argparse.ArgumentParser()
         templates.register(parser.add_subparsers())
         args = parser.parse_args(
             [
                 "templates",
-                "trial",
+                "joint",
                 "--piece",
                 "front",
                 "--face",
@@ -169,7 +174,7 @@ class FullSize(TestCase):
         self.assertEqual(result["faces"][0]["operations"], 3)
         self.assertEqual(result["revision"], source.name)
         pdf = PdfReader(dest / "templates.pdf")
-        self.assertIn(source.name, pdf.pages[0].extract_text())
+        self.assertIn(source.name, pdf_texts(dest / "templates.pdf")[0])
         self.assertEqual(
             pdf.trailer["/Root"]["/ViewerPreferences"]["/PrintScaling"], "/None"
         )

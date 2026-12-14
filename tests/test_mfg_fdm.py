@@ -12,12 +12,14 @@ from xml.etree import ElementTree
 
 import numpy as np
 
+from tests import fixtures
 from workshop import core
 from workshop.manufacturing import fdm
 from workshop.manufacturing.fdm import mesh
 from workshop.parts import catalog
 from workshop.parts.catalog import profile
 from workshop.parts.inspection import triangles_3mf
+from workshop.review import records
 
 
 def box(w=20, d=10, h=5):
@@ -51,8 +53,8 @@ class Orientation(TestCase):
         tmp = TemporaryDirectory(prefix="CAD printing ")
         cls.addClassCleanup(tmp.cleanup)
         cls.root = Path(tmp.name)
-        housing = core.new_project("custom", "housing", base=cls.root)
-        cls.source, _ = core.workflow("custom").build(housing)
+        fixtures.copy_built(cls.root, "custom", "tray")
+        cls.source = next((cls.root / "tray/out").glob("custom-*Z"))
         cls.printer = profile("generic-pla")
         cls.cfg = core.read_toml(core.ROOT / "examples/manufacturing/fdm.toml")
 
@@ -157,14 +159,17 @@ class Orientation(TestCase):
         np.testing.assert_allclose(actual.max((0, 1)), [156, 141, 27])
 
     def test_profile_and_part_handoff(self):
-        for kind, name in [("part", "plate"), ("profile", "pattern")]:
-            folder = core.new_project(
-                kind, name, base=self.root, part="plate" if kind == "part" else None
+        src_root = Path(self.enterContext(TemporaryDirectory(dir=self.root)))
+        for kind, name in [("part", "fixture"), ("profile", "pattern")]:
+            folder = fixtures.copy_built(
+                src_root,
+                kind,
+                name,
+                **({"part": "plate"} if kind == "part" else {}),
             )
             dest = self.out / name
             dest.mkdir()
-            args = ["generic-pla"] if kind == "part" else []
-            source, _ = core.workflow(kind).build(folder, *args)
+            source = records.read(folder).directory
             result = fdm.run(self.cfg | {"orientation": "x-down"}, source, dest)
             self.assertEqual(result["recommended"], "z-up")
             self.assertEqual(result["selected"], "x-down")
@@ -178,8 +183,9 @@ class Orientation(TestCase):
             )
 
     def test_faceted_cylinder_cannot_balance_on_curved_side(self):
-        folder = core.new_project("part", "ring", base=self.root, part="spacer")
-        source, _ = core.workflow("part").build(folder, "generic-pla")
+        src_root = Path(self.enterContext(TemporaryDirectory(dir=self.root)))
+        folder = fixtures.copy_built(src_root, "part", "ring", part="spacer")
+        source = records.read(folder).directory
         result = fdm.run(self.cfg, source, self.out)
         eligible = [
             r["orientation"] for r in result["orientations"] if not r["exclusions"]

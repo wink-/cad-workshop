@@ -27,6 +27,8 @@ def connect(file, tables, schema, *, write=False):
     with closing(sqlite3.connect(uri, uri=True, timeout=3)) as db:
         db.row_factory = sqlite3.Row
         db.execute("PRAGMA trusted_schema=OFF")
+        if write:
+            db.execute("PRAGMA synchronous=NORMAL")
         db.execute("BEGIN IMMEDIATE" if write else "BEGIN")
         version = db.execute("PRAGMA user_version").fetchone()[0]
         names = {

@@ -11,6 +11,7 @@ from tempfile import TemporaryDirectory
 from unittest import TestCase
 from unittest.mock import patch
 
+from tests import fixtures
 from workshop import core, intelligence, machine
 from workshop.app import Server, Session, projects
 from workshop.review import server
@@ -52,9 +53,7 @@ class AppReviewTests(TestCase):
     def setUpClass(cls):
         cls.home = Path(cls.enterClassContext(TemporaryDirectory(prefix="ai app ")))
         root = cls.home / "projects"
-        root.mkdir()
-        folder = core.new_project("part", "fixture", root, part="plate")
-        projects.build(folder, machine.defaults())
+        folder = fixtures.copy_built(root, "part", "fixture", part="plate")
         project = projects.describe(folder)
         keys = ("name", "revision", "sha", "digest", "intent_sha")
         cls.request = {"op": "ai-review", **{k: project[k] for k in keys}}

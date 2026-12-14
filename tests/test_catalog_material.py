@@ -2,15 +2,18 @@
 
 import json
 import math
+import shutil
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase
 from unittest.mock import patch
 
+from tests import fixtures
 from workshop import core
 from workshop.catalog import material, records
 from workshop.parts import catalog
+from workshop.review import records as rev_records
 
 
 class MaterialCatalog(TestCase):
@@ -78,7 +81,10 @@ class MaterialCatalog(TestCase):
         item = self.items["steel-1018"]
         with self.assertRaises(ValueError):
             self.mass("tray", item)
-        dest, report = core.workflow("custom").build(folder)
+        shutil.rmtree(folder)
+        folder = fixtures.copy_built(self.projects, "custom", "tray")
+        rec = rev_records.read(folder)
+        dest, report = rec.directory, rec.report
         self.assertEqual(
             self.mass("tray", item)["volume_mm3"],
             report["checks"]["step"]["volume_mm3"],

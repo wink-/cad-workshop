@@ -1,5 +1,7 @@
 """End-to-end local application tests with throwaway private workspace data."""
 
+import copy
+import shutil
 import threading
 import tomllib
 from http.client import HTTPConnection
@@ -8,22 +10,39 @@ from tempfile import TemporaryDirectory
 from unittest import TestCase
 from unittest.mock import patch
 
+from tests import fixtures
 from workshop import core, machine
 from workshop.app import Server, Session, assistant, dimensions, services
 from workshop.review import records
 
 
 class AppTests(TestCase):
+    @classmethod
+    def setUpClass(cls):
+        tmp = TemporaryDirectory(prefix="workshop app tpl ")
+        cls.addClassCleanup(tmp.cleanup)
+        template_home = Path(tmp.name).resolve()
+        unbuilt_home = template_home / "unbuilt"
+        unbuilt_session = Session(unbuilt_home, machine.defaults(), demo=True)
+        unbuilt_session.projects.mkdir(parents=True)
+        core.new_project("part", "fixture", unbuilt_session.projects, part="plate")
+        cls._unbuilt = copy.deepcopy(
+            unbuilt_session.dispatch({"op": "project", "name": "fixture"})
+        )
+        cls._template = fixtures.copy_built(
+            template_home / "projects", "part", "fixture", part="plate"
+        )
+
     def setUp(self):
         tmp = TemporaryDirectory(prefix="workshop app ")
         self.addCleanup(tmp.cleanup)
         self.home = Path(tmp.name).resolve()
         self.s = Session(self.home, machine.defaults(), demo=True)
         self.s.projects.mkdir()
-        self.folder = core.new_project("part", "fixture", self.s.projects, part="plate")
+        self.folder = shutil.copytree(self._template, self.s.projects / "fixture")
         self.source = self.folder / "design.toml"
-        self.unbuilt = self.ask("project", name="fixture")
-        self.p = self.ask("build", self.unbuilt)
+        self.unbuilt = copy.deepcopy(self._unbuilt)
+        self.p = self.ask("project", name="fixture")
 
     def ask(self, op, p=None, **params):
         args = {k: p[k] for k in ("name", "revision", "sha", "digest") if p and k in p}

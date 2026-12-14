@@ -224,7 +224,10 @@ def resolve(data, overrides=None):
         isinstance(features, list) and 1 <= len(features) <= 96,
         "Supply 1 to 96 features in order",
     )
+    from OCP.BRepCheck import BRepCheck_Analyzer
+
     body = None
+    before = 0.0
     ledger = {}
     for row in features:
         require(
@@ -243,23 +246,26 @@ def resolve(data, overrides=None):
         )
         try:
             tool, values = primitive(row, params, body, printer)
-            before = body.volume if body else 0
             if body is None:
                 updated = tool
             elif op == "add":
                 updated = body.fuse(tool)
             else:
                 updated = body.cut(tool)
+            solids = updated.solids() if updated is not None else ()
             require(
-                updated is not None and len(updated.solids()) == 1 and updated.is_valid,
+                len(solids) == 1
+                and BRepCheck_Analyzer(updated.wrapped, True, False).IsValid(),
                 "Expected one connected, valid solid",
             )
-            body = updated.solids()[0]
-            diff = body.volume - before
+            body = solids[0]
+            vol = body.volume
+            diff = vol - before
             require(
                 diff > 1e-6 if op == "add" else diff < -1e-6,
                 "Feature has no material effect",
             )
+            before = vol
         except (ValueError, RuntimeError, TypeError) as exc:
             raise ValueError(f"Check feature {name}. {exc}") from exc
         ledger[name] = {
@@ -298,8 +304,8 @@ def resolve(data, overrides=None):
             "through_bores": bores(body, ledger, printer.wall),
             "envelope_mm": [round(n, 6) for n in box.size],
             "usable_bed_mm": usable,
-            "volume_mm3": round(body.volume, 6),
-            "estimate": estimate(body.volume, data["estimate"]),
+            "volume_mm3": round(before, 6),
+            "estimate": estimate(before, data["estimate"]),
             "limits": "Nominal geometry. Verify fit, thin regions, supports, placement, slicer time and actual cost. No profile bore correction applied.",
         },
     )
@@ -307,19 +313,41 @@ def resolve(data, overrides=None):
 
 def bores(body, ledger, wall):
     """Require full circular rims and an unobstructed vertical path after later edits."""
-    from build123d import GeomType, Pos, Solid
+    from OCP.BRep import BRep_Tool
+    from OCP.BRepAdaptor import BRepAdaptor_Curve
+    from OCP.GeomAbs import GeomAbs_Circle
+    from OCP.TopAbs import TopAbs_EDGE
+    from OCP.TopExp import TopExp
+    from OCP.TopoDS import TopoDS
+    from OCP.TopTools import TopTools_IndexedMapOfShape
+    from build123d import Compound, Pos, Solid
 
     from ..review.delta import volume
 
+    if not any(row["shape"] == "through" for row in ledger.values()):
+        return {}
     bb = body.bounding_box()
-    circles = [
-        (*edge.arc_center, edge.radius)
-        for edge in body.edges()
-        if edge.geom_type == GeomType.CIRCLE
-        and edge.is_closed
-        and abs(edge.normal().Z) > 0.999999
-    ]
+    emap = TopTools_IndexedMapOfShape()
+    TopExp.MapShapes_s(body.wrapped, TopAbs_EDGE, emap)
+    circles = []
+    for idx in range(1, emap.Extent() + 1):
+        edge = TopoDS.Edge_s(emap.FindKey(idx))
+        curve = BRepAdaptor_Curve(edge)
+        if curve.GetType() != GeomAbs_Circle:
+            continue
+        if not (
+            BRep_Tool.IsClosed_s(edge)
+            or abs((curve.LastParameter() - curve.FirstParameter()) - 2 * math.pi)
+            < 1e-5
+        ):
+            continue
+        circ = curve.Circle()
+        if abs(circ.Axis().Direction().Z()) <= 0.999999:
+            continue
+        loc = circ.Location()
+        circles.append((loc.X(), loc.Y(), loc.Z(), circ.Radius()))
     result = {}
+    tools = []
     for key, row in ledger.items():
         if row["shape"] != "through":
             continue
@@ -333,7 +361,7 @@ def bores(body, ledger, wall):
         zs = sorted({round(z, 6) for z, radius in rings if abs(radius - r) < 1e-5})
         require(len(zs) >= 2, f"{key} needs full circular rims")
         tool = Pos(x, y, bb.min.Z - 1) * Solid.make_cylinder(r - 1e-5, bb.size.Z + 2)
-        require(volume(body.intersect(tool)) < 1e-6, f"{key} through path blocked")
+        tools.append((key, tool))
         widths = [
             radius - r for z, radius in rings if radius > r + 1e-5 and round(z, 6) in zs
         ]
@@ -352,4 +380,14 @@ def bores(body, ledger, wall):
             "rims_z": zs,
             "concentric_wall_mm": round(min(widths), 6) if widths else None,
         }
+    if len(tools) == 1:
+        key, tool = tools[0]
+        require(volume(body.intersect(tool)) < 1e-6, f"{key} through path blocked")
+    elif len(tools) > 1:
+        if volume(body.intersect(Compound(children=[t for _, t in tools]))) >= 1e-6:
+            for key, tool in tools:
+                require(
+                    volume(body.intersect(tool)) < 1e-6,
+                    f"{key} through path blocked",
+                )
     return result

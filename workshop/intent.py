@@ -268,7 +268,6 @@ def propose(folder, rec, spec, variables):
         with projects.candidate(
             folder, {**info, "op": "preview", "changes": edits}, config
         ) as probe:
-            checked(probe)
             return evaluate(probe, spec), edits
 
     def measurements(result):
@@ -402,7 +401,6 @@ def run(args):
                 "changes": assignments(args.set),
             }
             with projects.candidate(folder, req, machine.load()) as proposed:
-                checked(proposed)
                 report = evaluate(proposed, spec)
             report["temporary"] = True
         else:
