@@ -1,0 +1,66 @@
+---
+name: workshop-start
+description: First stop for any CAD Workshop goal. Inspect this computer's verified capabilities, pick the right template and domain skill, and build, validate and review designs safely or launch the interactive Studio.
+---
+
+# Start here for any CAD Workshop goal
+
+CAD Workshop builds real, hash-checked engineering artifacts (STEP, 3MF, STL, DXF, IFC4, scaled vector PDFs, cut lists and review sheets) from editable local sources. Start every new task by checking what this station supports, matching the goal to a vetted template and domain skill, and keeping all private designs outside the public repository.
+
+## 1. Check verified station capabilities first
+
+Before proposing workflows, renders, FEA studies or slicer steps, inspect this computer passively:
+
+- **CLI**: run `./cad status --json` (or `.\cad.cmd status --json` on Windows).
+- **MCP**: call `station_profile` (available in `./cad mcp --studio` or `--allow-skills`).
+
+Use the reported capability profile to adapt cleanly:
+
+- **Core CAD** (`build123d`, Open CASCADE, `ezdxf`, `ifcopenshell`, `lib3mf`, `shapely`, `reportlab`) runs offline on every installed station for parts, solids, plans, woodworking, buildings, analytical screening and packaging.
+- **Optional native apps** (`FreeCAD 26.3` for BIM round trips and native CalculiX/Gmsh FEA, `Blender` for Cycles/EEVEE rendering, `PrusaSlicer` for slicing, `Ollama` for local inference) expand capabilities when installed and verified. Never run `./cad apps ... --install` unless the user explicitly asks to install desktop software.
+
+## 2. Route the user's goal to a template and domain skill
+
+Check active workspace projects first (`list_projects` over MCP or `./cad workspace show`), then select the matching template (`./cad new <kind> <name>`) and read that domain's `SKILL.md`:
+
+| User goal | Template (`./cad new ...`) | Primary skill |
+| --- | --- | --- |
+| Spacers, standoffs, mounting plates, flanges, fit coupons | `part --type <part> --hardware <id>` | `workshop-parts` |
+| Custom 3D enclosures, brackets, multi-feature solids | `custom` | `workshop-fabrication` |
+| Traced or measured 2D outlines extruded to 3D + DXF | `profile` | `workshop-fabrication` / `workshop-capture` |
+| Adjustable shelving cabinets with panel drilling | `cabinet` | `workshop-fabrication` |
+| Workbenches, desks, furniture & two-piece wood joinery | `wood --family <family>` | `workshop-fabrication` |
+| Orthogonal 2D floor plans, doors, room routes & PDFs | `plan --units in\|mm` | `workshop-plans` |
+| Single-storey framed sheds & small buildings | `building [--from-plan PLAN]` | `workshop-buildings` |
+| Multi-storey buildings, sites, utilities & IFC4 BIM | `architecture` | `workshop-buildings` |
+
+Once a design is built, pair it with the cross-cutting engineering skills as needed:
+
+- **Requirements & locked specs**: `workshop-intent` (`intent.json` targets and bounded parameter proposals)
+- **Hardware, materials & stock planning**: `workshop-catalog` (`./cad hardware`, `./cad catalog`, cut/stock estimates)
+- **Engineering screening & native FEA**: `workshop-simulation` (`./cad simulate`)
+- **Print, CNC, laser, sheet metal & router handoff**: `workshop-manufacturing` (`./cad manufacture`)
+- **Revision diffs & pre-handoff audit**: `workshop-review` (`./cad review`, `./cad compare --lock ...`)
+
+## 3. Iterate safely or launch the interactive Studio
+
+Choose the workflow that fits how the user wants to work:
+
+1. **Direct agentic CAD loop (CLI + editable TOML)**:
+   - Create a local project with `./cad new <kind> <name>` (or list available templates via `list_templates` over MCP).
+   - Edit `projects/<name>/design.toml` as the single authoritative source. Never patch generated files under `out/`.
+   - Rebuild, reopen exports and verify with:
+     - `./cad build <name> --json`
+     - `./cad validate <name> --json`
+     - `./cad review <name> --json` (and `./cad compare <name>` after revisions)
+2. **Interactive Web Studio & built-in AI agent**:
+   - Run `./cad start` for the active workspace, or `./cad start --demo` for disposable sample designs.
+   - The Studio provides the live 3D viewer, scaled PDF/SVG sheet viewer, parameter editor, revision comparison and built-in AI assistant supporting user-supplied API keys (**System → API keys** for OpenAI, Google Gemini, Anthropic, OpenRouter), **Local Ollama**, or **Offline** command mode.
+3. **Read-only external MCP discovery**:
+   - Generate client configuration with `./cad mcp --studio --config` for workspace discovery (`list_skills`, `get_skill`, `list_templates`, `list_projects`, `station_profile`, built-in catalog and machine capability tools) without exposing filesystem paths or API keys. Add a specific project name only when explicitly authorized to review that project's revisions.
+
+## 4. Safety, verification and privacy rules
+
+- **Keep private data out of Git**: `projects/`, local printer profiles, ledgers, credentials and absolute machine paths stay in the active [personal workspace](../../../docs/workspaces.md). Never commit them or echo local paths/keys in shared outputs.
+- **Never fabricate physical fit or safety claims**: digital geometry, mesh checks and analytical studies do not verify physical part fit, material strength, printer calibration, structural loads, foundations, egress or building code. Report measured CAD results, active printer/stock assumptions and physical checks still required.
+- **Preserve uncommitted work and master history**: inspect `git status` and existing project files before editing, and leave machine operation, slicing parameters and purchasing decisions with the user.

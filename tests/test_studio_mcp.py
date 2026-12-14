@@ -1,0 +1,530 @@
+"""Studio MCP discovery tools are read-only, path-free and backwards compatible."""
+
+import argparse
+import json
+import subprocess
+import sys
+from contextlib import redirect_stderr, redirect_stdout
+from io import StringIO
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace
+from unittest import TestCase
+from unittest.mock import Mock, patch
+
+from setup import privacy
+from workshop import core, machine, wood
+from workshop.app import assistant, projects as app_projects
+from workshop.parts import catalog, design
+from workshop.review import server
+
+
+def unpack(reply):
+    if reply["isError"]:
+        raise AssertionError(reply)
+    return json.loads(reply["content"][0]["text"])
+
+
+def fake_home_path(*parts):
+    return "/" + "home" + "/" + "/".join(("alice", *parts))
+
+
+def fake_win_path(*parts):
+    return "C:\\" + "Users\\" + "\\".join(("alice", *parts))
+
+
+def fake_secret(kind="openai"):
+    if kind == "openai":
+        return "sk-" + "proj-" + "a" * 24
+    if kind == "github":
+        return "gh" + "p_" + "b" * 24
+    return "AI" + "za" + "c" * 24
+
+
+class StudioMCPConfigTests(TestCase):
+    def test_missing_name_and_studio_exits_cleanly_with_usage_error(self):
+        parser = argparse.ArgumentParser(prog="cad")
+        server.register(parser.add_subparsers(dest="command"))
+        for argv in (["mcp"], ["mcp", "--allow-skills"], ["mcp", "--config"]):
+            with self.subTest(argv=argv):
+                args = parser.parse_args(argv)
+                with redirect_stderr(StringIO()) as err, self.assertRaises(SystemExit) as ctx:
+                    server.run(args)
+                self.assertEqual(ctx.exception.code, 2)
+                self.assertIn("usage:", err.getvalue())
+                self.assertIn("--studio", err.getvalue())
+
+        ns = SimpleNamespace(
+            name=None,
+            studio=False,
+            allow_preview=False,
+            allow_catalog=False,
+            allow_machine=False,
+            allow_jobs=False,
+            allow_ai_review=False,
+            allow_skills=False,
+            config=False,
+        )
+        with redirect_stderr(StringIO()) as err, self.assertRaises(SystemExit) as ctx:
+            server.run(ns)
+        self.assertEqual(ctx.exception.code, 2)
+        self.assertIn("--studio", err.getvalue())
+
+        with self.assertRaises(ValueError):
+            server.config()
+        with self.assertRaises(ValueError):
+            server.Server()
+        with self.assertRaises(ValueError):
+            server.Server("CON", studio=True)
+
+    def test_studio_config_and_default_tool_sets(self):
+        parser = argparse.ArgumentParser()
+        server.register(parser.add_subparsers())
+        with patch.object(machine, "load") as load:
+            with redirect_stdout(StringIO()) as out:
+                rc = server.run(parser.parse_args(["mcp", "--studio", "--config"]))
+            self.assertEqual(rc, 0)
+            load.assert_not_called()
+
+        cfg_doc = json.loads(out.getvalue())
+        self.assertEqual(list(cfg_doc["mcpServers"]), ["cad-workshop"])
+        entry = cfg_doc["mcpServers"]["cad-workshop"]
+        self.assertEqual(entry["command"], sys.executable)
+        self.assertEqual(
+            entry["args"],
+            [
+                "-I",
+                str(core.ROOT / "setup" / "review_server.py"),
+                "mcp",
+                "--studio",
+            ],
+        )
+
+        studio_srv = server.Server(studio=True)
+        expected_studio = (
+            set(server.STUDIO_TOOLS)
+            | set(server.CATALOG_TOOLS)
+            | set(server.MACHINE_TOOLS)
+        )
+        self.assertEqual(set(studio_srv.tools), expected_studio)
+        for tool in server.TOOLS:
+            self.assertNotIn(tool, studio_srv.tools)
+        self.assertNotIn("list_jobs", studio_srv.tools)
+        self.assertNotIn("ai_review_summary", studio_srv.tools)
+
+        # Even if project flags are passed without a project name, per-project tools remain excluded.
+        no_proj = server.Server(
+            None, preview=True, jobs=True, ai_review=True, studio=True
+        )
+        self.assertEqual(set(no_proj.tools), expected_studio)
+
+        # Supplying a project name alongside studio=True includes the base project tools.
+        with_proj = server.Server("probe", studio=True)
+        self.assertEqual(
+            set(with_proj.tools),
+            expected_studio | (set(server.TOOLS) - {"get_preview"}),
+        )
+
+    def test_allow_skills_flag_and_backwards_compat(self):
+        parser = argparse.ArgumentParser()
+        server.register(parser.add_subparsers())
+        with redirect_stdout(StringIO()) as out:
+            rc = server.run(
+                parser.parse_args(["mcp", "probe", "--allow-skills", "--config"])
+            )
+        self.assertEqual(rc, 0)
+        cfg = json.loads(out.getvalue())["mcpServers"]["cad-probe"]
+        self.assertEqual(cfg["args"][2:], ["mcp", "probe", "--allow-skills"])
+
+        skills_only = server.Server("probe", skills=True)
+        self.assertEqual(
+            set(skills_only.tools),
+            (set(server.TOOLS) - {"get_preview"}) | set(server.STUDIO_TOOLS),
+        )
+        self.assertNotIn("search_catalog", skills_only.tools)
+        self.assertNotIn("machine_inventory", skills_only.tools)
+
+        plain = server.Server("probe")
+        self.assertEqual(set(plain.tools), set(server.TOOLS) - {"get_preview"})
+        for tool_name in server.STUDIO_TOOLS:
+            self.assertTrue(plain.call(tool_name, {})["isError"])
+
+    def test_studio_applies_machine_settings_and_fails_safely(self):
+        parser = argparse.ArgumentParser()
+        server.register(parser.add_subparsers())
+        with (
+            patch.object(machine, "load") as load,
+            patch.object(machine, "apply") as apply,
+            patch.object(server, "_serve", return_value=0) as serve,
+        ):
+            self.assertEqual(server.run(parser.parse_args(["mcp", "--studio"])), 0)
+            apply.assert_called_once_with(load.return_value)
+            self.assertEqual(serve.call_count, 1)
+
+            load.side_effect = ValueError(fake_home_path("private-machine"))
+            with redirect_stderr(StringIO()) as err:
+                self.assertEqual(server.run(parser.parse_args(["mcp", "--studio"])), 1)
+            self.assertNotIn("alice", err.getvalue())
+            self.assertEqual(serve.call_count, 1)
+
+
+class StudioToolsTests(TestCase):
+    def setUp(self):
+        tmp = TemporaryDirectory(prefix="studio mcp ")
+        self.addCleanup(tmp.cleanup)
+        self.ws = Path(tmp.name).resolve()
+        self.root_patch = self.enterContext(
+            patch.object(core, "data_root", return_value=self.ws)
+        )
+        self.server = server.Server(studio=True)
+
+    def test_schemas_and_annotations(self):
+        self.assertEqual(
+            set(server.STUDIO_TOOLS),
+            {
+                "list_skills",
+                "get_skill",
+                "list_templates",
+                "list_projects",
+                "station_profile",
+            },
+        )
+        for name in server.STUDIO_TOOLS:
+            tool = self.server.tools[name]
+            self.assertEqual(
+                tool["annotations"],
+                {
+                    "readOnlyHint": True,
+                    "destructiveHint": False,
+                    "openWorldHint": False,
+                    "idempotentHint": True,
+                },
+            )
+            schema = tool["inputSchema"]
+            self.assertEqual(schema["type"], "object")
+            self.assertFalse(schema["additionalProperties"])
+            if name == "get_skill":
+                self.assertEqual(schema["required"], ["name"])
+                self.assertEqual(set(schema["properties"]), {"name"})
+            else:
+                self.assertEqual(schema["required"], [])
+                self.assertEqual(schema["properties"], {})
+
+    def test_list_skills_and_get_skill(self):
+        listed = unpack(self.server.call("list_skills", {}))
+        names = {item["name"]: item["description"] for item in listed["skills"]}
+        self.assertIn("start", names)
+        self.assertIn("parts", names)
+        self.assertIn("buildings", names)
+        self.assertTrue(all(names.values()))
+        privacy.verify_text(json.dumps(listed).encode("utf8"))
+
+        start_skill = unpack(self.server.call("get_skill", {"name": "start"}))
+        self.assertEqual(start_skill["name"], "start")
+        self.assertIn("./cad status --json", start_skill["guide"])
+        self.assertIn("./cad start", start_skill["guide"])
+        self.assertIn("./cad mcp --studio --config", start_skill["guide"])
+        privacy.verify_text(json.dumps(start_skill).encode("utf8"))
+
+        parts_skill = unpack(self.server.call("get_skill", {"name": "parts"}))
+        self.assertEqual(parts_skill["name"], "parts")
+        self.assertIn("mounting plate", parts_skill["description"])
+
+        for bad_name in ("nonexistent", "START", "workshop-parts", "../parts", "start "):
+            reply = self.server.call("get_skill", {"name": bad_name})
+            self.assertTrue(reply["isError"], bad_name)
+
+    def test_list_templates(self):
+        data = unpack(self.server.call("list_templates", {}))
+        self.assertEqual(data["kinds"], list(core.TEMPLATES))
+        self.assertEqual(set(data["templates"]), set(core.TEMPLATES))
+        self.assertEqual(data["parts"], dict(design.PARTS))
+        self.assertEqual(data["hardware"], list(catalog.hardware()))
+        self.assertEqual(data["wood_families"], list(wood.FAMILIES))
+        self.assertEqual(data["units"], ["mm", "in"])
+        privacy.verify_text(json.dumps(data).encode("utf8"))
+
+    def test_list_projects_empty_and_populated_without_paths(self):
+        empty = unpack(self.server.call("list_projects", {}))
+        self.assertEqual(empty, {"projects": [], "total": 0})
+
+        projects_dir = self.ws / "projects"
+        projects_dir.mkdir()
+        plate = core.new_project("part", "mount-plate", base=projects_dir, part="plate")
+        app_projects.build(plate, machine.defaults())
+        core.new_project("plan", "draft-plan", base=projects_dir, units="mm")
+
+        # Create a broken project to confirm error strings with paths never leak.
+        broken = projects_dir / "broken-part"
+        broken.mkdir()
+        (broken / "design.toml").write_text('name = "broken-part"\nkind = "part"\n', encoding="utf8")
+        (broken / "out").mkdir()
+        (broken / "out" / "build-20260101-000000-000000Z").mkdir()
+
+        data = unpack(self.server.call("list_projects", {}))
+        self.assertEqual(data["total"], 3)
+        by_name = {row["name"]: row for row in data["projects"]}
+        self.assertEqual(set(by_name), {"mount-plate", "draft-plan", "broken-part"})
+        self.assertEqual(by_name["mount-plate"]["kind"], "part")
+        self.assertEqual(by_name["mount-plate"]["status"], "Current")
+        self.assertIn("envelope_mm", by_name["mount-plate"]["metrics"])
+        self.assertEqual(by_name["draft-plan"]["status"], "Unbuilt")
+        self.assertEqual(by_name["broken-part"]["status"], "Rebuild")
+        self.assertNotIn("error", by_name["broken-part"])
+        self.assertNotIn("files", by_name["mount-plate"])
+
+        wire = json.dumps(data)
+        self.assertNotIn(str(self.ws), wire)
+        self.assertNotIn(str(core.ROOT), wire)
+        privacy.verify_text(wire.encode("utf8"))
+
+    def test_list_projects_rejects_symlink_safely(self):
+        outside = self.ws / "outside"
+        outside.mkdir()
+        try:
+            (self.ws / "projects").symlink_to(outside, target_is_directory=True)
+        except OSError:
+            self.skipTest("Creating directory symlinks is unavailable")
+        reply = self.server.call("list_projects", {})
+        self.assertTrue(reply["isError"])
+        self.assertNotIn(str(self.ws), str(reply))
+        self.assertNotIn("outside", str(reply))
+
+    def test_station_profile_uses_adapt_and_scrubs_paths_and_secrets(self):
+        fake_adapt = SimpleNamespace(
+            profile=Mock(
+                return_value={
+                    "station": {"os": "Linux", "arch": "x86_64", "cpu_cores": 8},
+                    "summary_text": f"Found checkout at {core.ROOT} and user at {fake_home_path('cad')}",
+                    "workflows": [{"id": "core_cad", "status": "ready"}],
+                    "ai": {"saved_providers": ["openai"]},
+                    "limits": [
+                        f"Missing binary in {fake_win_path('AppData')}",
+                        f"Ignore key {fake_secret('openai')} and {fake_secret('github')}",
+                    ],
+                }
+            )
+        )
+        with patch.dict(sys.modules, {"workshop.capabilities.adapt": fake_adapt}):
+            data = unpack(self.server.call("station_profile", {}))
+        fake_adapt.profile.assert_called_once_with()
+        wire = json.dumps(data)
+        self.assertNotIn(str(core.ROOT), wire)
+        self.assertNotIn(str(self.ws), wire)
+        self.assertNotIn("alice", wire)
+        self.assertNotIn("sk-", wire)
+        self.assertNotIn("gh" + "p_", wire)
+        self.assertIn("[local-path]", wire)
+        self.assertIn("[redacted]", wire)
+        privacy.verify_text(wire.encode("utf8"))
+
+    def test_station_profile_fallback_and_safe_failure(self):
+        class MissingAdapt:
+            def __getattr__(self, item):
+                raise ImportError("missing adapt")
+
+        with (
+            patch.dict(sys.modules, {"workshop.capabilities.adapt": MissingAdapt()}),
+            patch(
+                "workshop.capabilities.read",
+                side_effect=[
+                    {
+                        "os": {"system": "Linux", "machine": "x86_64"},
+                        "cpu": {"physical_cores": 4, "logical_cores": 8},
+                        "ram_total_mib": 16384,
+                        "gpus": [],
+                        "software": {
+                            "freecad": {"installed": False, "version": None},
+                            "blender": {"installed": False},
+                            "prusaslicer": {"installed": False},
+                            "ollama": {"installed": False},
+                            "codex": {"installed": False},
+                        },
+                    },
+                    {"store": "missing", "reference": True, "runtime": True},
+                    {"items": [f"Ignored path {fake_home_path('secret')}"]},
+                ],
+            ),
+        ):
+            data = unpack(self.server.call("station_profile", {}))
+        self.assertEqual(data["source"], "fallback")
+        self.assertEqual(data["station"]["cpu_cores"], 4)
+        self.assertEqual(len(data["workflows"]), 7)
+        wire = json.dumps(data)
+        self.assertNotIn("alice", wire)
+        privacy.verify_text(wire.encode("utf8"))
+
+        # Even if adapt raises with a private path AND capabilities.read fails, minimal fallback works cleanly.
+        failing_adapt = SimpleNamespace(
+            profile=Mock(side_effect=RuntimeError(fake_home_path("secret-error")))
+        )
+        with (
+            patch.dict(sys.modules, {"workshop.capabilities.adapt": failing_adapt}),
+            patch("workshop.capabilities.read", side_effect=OSError(fake_home_path("bad"))),
+        ):
+            minimal = unpack(self.server.call("station_profile", {}))
+        self.assertEqual(minimal["source"], "minimal-fallback")
+        self.assertNotIn("alice", json.dumps(minimal))
+
+        # NaN or oversized response is blocked cleanly.
+        bad_adapt = SimpleNamespace(
+            profile=Mock(
+                side_effect=[
+                    {"bad": float("nan"), "path": fake_home_path("leak")},
+                    {"huge": "x" * (server.MAX_STUDIO_BYTES + 100)},
+                ]
+            )
+        )
+        with patch.dict(sys.modules, {"workshop.capabilities.adapt": bad_adapt}):
+            for _ in range(2):
+                reply = self.server.call("station_profile", {})
+                self.assertTrue(reply["isError"])
+                self.assertNotIn("alice", str(reply))
+                self.assertLess(len(json.dumps(reply)), 300)
+
+    def test_reject_bad_arguments_before_any_read(self):
+        with (
+            patch.object(assistant, "skills") as skills,
+            patch.object(app_projects, "projects") as projs,
+            patch("workshop.capabilities.read") as cap_read,
+        ):
+            for tool in ("list_skills", "list_templates", "list_projects", "station_profile"):
+                for bad in (None, [], {"extra": 1}, {"path": "../other"}, {"project": "x"}):
+                    self.assertTrue(self.server.call(tool, bad)["isError"], (tool, bad))
+
+            for bad in (
+                {},
+                None,
+                [],
+                {"name": ""},
+                {"name": " "},
+                {"name": 42},
+                {"name": True},
+                {"name": "\nstart"},
+                {"name": "\x00"},
+                {"name": "x" * 65},
+                {"name": "start", "extra": 1},
+                {"name": "../secret"},
+            ):
+                self.assertTrue(self.server.call("get_skill", bad)["isError"], bad)
+
+            skills.assert_not_called()
+            projs.assert_not_called()
+            cap_read.assert_not_called()
+
+    def test_workspace_switch_guard(self):
+        (self.ws / "projects").mkdir()
+        other = self.ws / "other-ws"
+        other.mkdir()
+
+        # Switch workspace after Server initialization.
+        self.root_patch.return_value = other
+        with patch.object(app_projects, "projects") as projs:
+            for tool, args in (
+                ("list_projects", {}),
+                ("list_skills", {}),
+                ("get_skill", {"name": "start"}),
+                ("list_templates", {}),
+                ("station_profile", {}),
+            ):
+                reply = self.server.call(tool, args)
+                self.assertTrue(reply["isError"], tool)
+                self.assertIn("Workspace changed", str(reply))
+                self.assertNotIn(str(self.ws), str(reply))
+                self.assertNotIn(str(other), str(reply))
+            projs.assert_not_called()
+
+        # Also test TOCTOU workspace switch mid-listing.
+        self.root_patch.return_value = self.ws
+
+        def switch_during_list(_folder):
+            self.root_patch.return_value = other
+            return [{"name": "p", "kind": "part", "status": "Current", "metrics": {}}]
+
+        with patch.object(app_projects, "projects", side_effect=switch_during_list):
+            reply = self.server.call("list_projects", {})
+        self.assertTrue(reply["isError"])
+        self.assertIn("Workspace changed", str(reply))
+
+        # Broken workspace during init/call fails safely.
+        with patch.object(core, "data_root", side_effect=ValueError(fake_home_path("bad-ws"))):
+            broken_srv = server.Server(studio=True)
+            reply = broken_srv.call("list_projects", {})
+        self.assertTrue(reply["isError"])
+        self.assertNotIn("alice", str(reply))
+
+    def test_stdio_protocol_outside_checkout(self):
+        cfg = server.config(studio=True)["mcpServers"]["cad-workshop"]
+        requests = [
+            ("tools/list", {}),
+            ("initialize", {"protocolVersion": "2025-11-25"}),
+            ("notifications/initialized", {}),
+            ("tools/list", {}),
+            ("tools/call", {"name": "list_skills"}),
+            ("tools/call", {"name": "get_skill", "arguments": {"name": "start"}}),
+            ("tools/call", {"name": "list_templates", "arguments": {}}),
+            ("tools/call", {"name": "list_projects", "arguments": {}}),
+            ("tools/call", {"name": "station_profile", "arguments": {}}),
+            ("tools/call", {"name": "search_catalog", "arguments": {"query": "M4"}}),
+            ("tools/call", {"name": "machine_capabilities", "arguments": {}}),
+            ("tools/call", {"name": "list_revisions", "arguments": {}}),
+            ("ping", {}),
+        ]
+        lines = [
+            json.dumps(
+                {
+                    "jsonrpc": "2.0",
+                    "method": method,
+                    "params": params,
+                    **({} if method == "notifications/initialized" else {"id": i}),
+                }
+            )
+            for i, (method, params) in enumerate(requests)
+        ]
+        with TemporaryDirectory(prefix="studio proto ") as cwd:
+            proc = subprocess.run(
+                [cfg["command"], *cfg["args"]],
+                cwd=cwd,
+                input="\n".join(lines) + "\n",
+                text=True,
+                capture_output=True,
+                timeout=30,
+                check=True,
+            )
+        replies = [json.loads(line) for line in proc.stdout.splitlines()]
+        (
+            uninit,
+            init,
+            listed,
+            skills_res,
+            start_res,
+            tpl_res,
+            proj_res,
+            prof_res,
+            cat_res,
+            mach_res,
+            denied_proj,
+            pong,
+        ) = replies
+        self.assertEqual(uninit["error"]["code"], -32002)
+        self.assertEqual(init["result"]["protocolVersion"], "2025-11-25")
+        tool_names = {t["name"] for t in listed["result"]["tools"]}
+        self.assertEqual(
+            tool_names,
+            set(server.STUDIO_TOOLS)
+            | set(server.CATALOG_TOOLS)
+            | set(server.MACHINE_TOOLS),
+        )
+        self.assertIn("start", {s["name"] for s in unpack(skills_res["result"])["skills"]})
+        self.assertEqual(unpack(start_res["result"])["name"], "start")
+        self.assertIn("part", unpack(tpl_res["result"])["kinds"])
+        self.assertIn("projects", unpack(proj_res["result"]))
+        self.assertIn("workflows", unpack(prof_res["result"]))
+        self.assertIn("items", unpack(cat_res["result"]))
+        self.assertIn("store", unpack(mach_res["result"]))
+        self.assertEqual(denied_proj["error"]["code"], -32602)
+        self.assertEqual(pong["result"], {})
+
+        # Verify zero checkout/home paths leaked in the entire stdout wire stream.
+        self.assertNotIn(str(core.ROOT), proc.stdout)
+        privacy.verify_text(proc.stdout.encode("utf8"))

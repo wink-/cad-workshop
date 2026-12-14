@@ -4,6 +4,7 @@ import argparse
 import json
 import subprocess
 import sys
+from pathlib import Path
 
 from setup import release
 
@@ -43,13 +44,31 @@ from .review import cli as review
 from .review import records, server
 from .wood import FAMILIES, templates
 
+ROOT_EPILOG = """Quick start:
+  ./cad start                      Open the Web Studio and built-in AI assistant
+  ./cad start --demo               Try disposable sample projects in the browser
+  ./cad status [--json]            Inspect workspace, skills, and station capabilities
+  ./cad new <kind> <name>          Create a local design (part, custom, cabinet, wood, plan, building, architecture, profile)
+  ./cad mcp --studio --config      Print read-only MCP config for external AI agents
+
+Common workflows:
+  ./cad build <name> --json        Build exports and checks for a local project
+  ./cad validate <name> --json     Validate geometry, drawings, and intent targets
+  ./cad doctor                     Verify the runtime and CAD reference round trip
+  ./cad ai keys list               Check configured provider API keys (personal session)"""
+
 
 def plot_scale(value):
     return int(value.removeprefix("1:"))
 
 
 def main():
-    parser = argparse.ArgumentParser(prog="cad", description="CAD Workshop")
+    parser = argparse.ArgumentParser(
+        prog="cad",
+        description="CAD Workshop",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog=ROOT_EPILOG,
+    )
     sub = parser.add_subparsers(dest="command", required=True)
     workspace.register(sub)
     review.register(sub)
@@ -93,6 +112,33 @@ def main():
     }
     for module in dict.fromkeys(addons.values()):
         module.register(sub)
+    status = sub.add_parser(
+        "status",
+        help="inspect active workspace, projects, skills and station capabilities",
+    )
+    status.add_argument(
+        "--json", action="store_true", help="print a machine-readable report"
+    )
+    start = sub.add_parser(
+        "start", help="launch the local CAD Workshop Web Studio"
+    )
+    start.add_argument(
+        "--demo", action="store_true", help="use disposable sample projects and stock"
+    )
+    start.add_argument(
+        "--project", help="start in Design for a local project name"
+    )
+    start.add_argument(
+        "--port", type=int, default=0, help="loopback port, default automatic"
+    )
+    start.add_argument(
+        "--model", help="use an installed Ollama model on the local computer for chat"
+    )
+    start.add_argument(
+        "--no-open",
+        action="store_true",
+        help="print the session link without opening a browser",
+    )
     doctor = sub.add_parser(
         "doctor", help="verify the runtime and rebuild a temporary CAD sample"
     )
@@ -188,6 +234,64 @@ def main():
         return jobs.run(args)
     config = machine.load()
     machine.apply(config)
+    if args.command == "status":
+        from . import capabilities
+        from .app import assistant
+        from .app import projects as app_projects
+
+        ws_raw = workspace.show(core.ROOT)
+        ws_info = {
+            "ok": bool(ws_raw.get("ok")),
+            "mode": str(ws_raw.get("mode") or "local"),
+        }
+        projects_dir = Path(ws_raw["projects"])
+        if (
+            not projects_dir.exists()
+            and not projects_dir.is_symlink()
+            and not projects_dir.is_junction()
+        ):
+            project_count = 0
+        else:
+            project_count = len(app_projects.projects(projects_dir))
+        skill_count = len(assistant.skills())
+        profile = capabilities.adapt.profile()
+        if args.json:
+            print(
+                json.dumps(
+                    {
+                        "workspace": ws_info,
+                        "projects_count": project_count,
+                        "skills_count": skill_count,
+                        "profile": profile,
+                    },
+                    indent=2,
+                    allow_nan=False,
+                )
+            )
+        else:
+            print(
+                capabilities.adapt.format_status(
+                    profile, ws_info, project_count, skill_count
+                )
+            )
+        return 0
+    if args.command == "start":
+        from . import capabilities
+
+        try:
+            summary = capabilities.adapt.profile(demo=args.demo).get("summary_text")
+        except Exception:  # noqa: BLE001 - station summary must not block launch
+            summary = None
+        if summary:
+            mode = "demo"
+            if not args.demo:
+                try:
+                    mode = str(workspace.show(core.ROOT).get("mode") or "local")
+                except (OSError, ValueError):
+                    mode = "local"
+            print(f"CAD Workshop ({mode}) · {summary}", flush=True)
+        args.open = not args.no_open
+        return app.run(args)
     if args.command == "example":
         if args.kind == "manufacturing":
             if args.study or args.native:

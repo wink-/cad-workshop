@@ -2,6 +2,26 @@
 
 Run `cad workspace show` to identify the active [personal workspace](docs/workspaces.md). Project, local printer and ledger paths refer to that workspace. Keep private data and paths out of the public repository, logs, messages and pull requests.
 
+## Quick start for agents
+
+Read [the start skill](.agents/skills/workshop-start/SKILL.md) first, then inspect this computer's verified capabilities before selecting workflows or optional tools:
+
+- `./cad status --json` (or `.\cad.cmd status --json` on Windows) — passive station capability profile (core CAD, optional FreeCAD/Blender/PrusaSlicer, AI options).
+- `./cad start` (or `./cad start --demo` for disposable trials) — open the local Web Studio with 3D/drawing viewers and built-in BYO-key / Ollama / offline AI assistant.
+- `./cad mcp --studio --config` — print the read-only stdio MCP server configuration (`list_skills`, `get_skill`, `list_templates`, `list_projects`, `station_profile`, built-in catalog and machine tools, without leaking paths or keys).
+
+| User goal | Template (`./cad new ...`) | Skill |
+| --- | --- | --- |
+| Fastener spacers, standoffs, plates, flanges, coupons | `part` (`--type`, `--hardware`) | [workshop-parts](.agents/skills/workshop-parts/SKILL.md) |
+| Custom 3D enclosures and declarative solids | `custom` | [workshop-fabrication](.agents/skills/workshop-fabrication/SKILL.md) |
+| Traced 2D outlines extruded to 3D + DXF | `profile` | [workshop-fabrication](.agents/skills/workshop-fabrication/SKILL.md), [workshop-capture](.agents/skills/workshop-capture/SKILL.md) |
+| Adjustable sheet-goods cabinets and shelving | `cabinet` | [workshop-fabrication](.agents/skills/workshop-fabrication/SKILL.md) |
+| Furniture, shop benches and wood joinery | `wood` (`--family`) | [workshop-fabrication](.agents/skills/workshop-fabrication/SKILL.md) |
+| Orthogonal 2D floor plans and scaled PDFs | `plan` (`--units in\|mm`) | [workshop-plans](.agents/skills/workshop-plans/SKILL.md) |
+| Single-storey sheds and framed buildings | `building` (`--from-plan`) | [workshop-buildings](.agents/skills/workshop-buildings/SKILL.md) |
+| Multi-storey buildings, sites, utilities and IFC4 BIM | `architecture` | [workshop-buildings](.agents/skills/workshop-buildings/SKILL.md) |
+| Requirements, catalog, FEA, manufacturing, review | *(any checked revision)* | [intent](.agents/skills/workshop-intent/SKILL.md), [catalog](.agents/skills/workshop-catalog/SKILL.md), [simulation](.agents/skills/workshop-simulation/SKILL.md), [manufacturing](.agents/skills/workshop-manufacturing/SKILL.md), [review](.agents/skills/workshop-review/SKILL.md) |
+
 ## Start here
 
 - Read the project brief, design parameters, references and any project-specific instructions before editing. Check Git status in the workshop and the relevant project. Preserve uncommitted work.

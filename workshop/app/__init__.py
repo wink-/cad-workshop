@@ -36,6 +36,9 @@ JOB_FIELDS = (
     "cpu",
     "elapsed_s",
 )
+AGENT_IDENTITY = frozenset(
+    {"name", "sha", "revision", "digest", "intent_sha", "edit_id"}
+)
 
 
 def register(sub):
@@ -68,6 +71,8 @@ class Session:
         self.benchmarks = None
         self.edit_preview = None
         self.edit_consent = None
+        self.agent_consents = set()
+        self.agent_challenges = {}
         self.lock = threading.Lock()
         self.secret = secrets.token_urlsafe(32)
 
@@ -178,6 +183,256 @@ class Session:
                 "version": core.read_toml(core.ROOT / "pyproject.toml")["project"][
                     "version"
                 ],
+            }
+        if op == "station-profile":
+            require(q.keys() == {"op"}, "Station profile accepts no options.")
+            try:
+                return capabilities.adapt.profile(demo=self.demo)
+            except Exception:  # noqa: BLE001 - keep local paths out of responses
+                raise ValueError(
+                    "Could not check this computer. Inspect local machine settings."
+                ) from None
+        if op == "agent":
+            from ..intelligence import agent
+
+            action = q.get("action")
+            require(
+                isinstance(action, str)
+                and action in ("options", "prepare", "confirm", "cancel"),
+                "Choose an agent action.",
+            )
+            if action == "options":
+                require(q.keys() == {"op", "action"}, "Unexpected agent options.")
+                return agent.options(demo=self.demo, default_ollama=self.model) | {
+                    "consented_providers": sorted(
+                        {prov for prov, _ in self.agent_consents}
+                    )
+                }
+            if action == "cancel":
+                require(
+                    q.keys() <= ({"op", "action", "challenge"} | AGENT_IDENTITY),
+                    "Unexpected cancel options.",
+                )
+                challenge = q.get("challenge")
+                if isinstance(challenge, str):
+                    self.agent_challenges.pop(challenge, None)
+                return {"cancelled": True}
+            if action == "confirm":
+                require(
+                    q.keys()
+                    <= ({"op", "action", "challenge", "remember"} | AGENT_IDENTITY),
+                    "Unexpected confirmation options.",
+                )
+                challenge = q.get("challenge")
+                require(
+                    isinstance(challenge, str) and bool(challenge),
+                    "The request confirmation expired. Submit again.",
+                )
+                if "remember" in q:
+                    require(
+                        type(q["remember"]) is bool,
+                        "Remember flag must be a boolean.",
+                    )
+                entry = self.agent_challenges.pop(challenge, None)
+                require(
+                    entry is not None,
+                    "The request confirmation expired. Submit again.",
+                )
+                self.guard_workspace()
+                if self.demo and entry["remote"]:
+                    raise ValueError(
+                        "API keys require a personal session without --demo."
+                    )
+                if entry["project_key"] is not None:
+                    if "name" in q:
+                        require(
+                            q["name"] == entry["project_key"],
+                            "The project changed before sending. Review again.",
+                        )
+                    if "digest" in q:
+                        require(
+                            q["digest"] == entry["digest"],
+                            "The project changed before sending. Review again.",
+                        )
+                    folder = p.folder_at(self.projects, entry["project_key"])
+                    rec = records.read(folder)
+                    require(
+                        rec.digest == entry["digest"],
+                        "The project changed before sending. Review again.",
+                    )
+                    info = p.describe(folder)
+                else:
+                    require(
+                        not (q.keys() & AGENT_IDENTITY),
+                        "The project changed before sending. Review again.",
+                    )
+                    info = None
+                if q.get("remember") is True:
+                    self.agent_consents.add((entry["provider"], entry["project_key"]))
+                raw = (
+                    agent.run_remote(entry["provider"], entry["model"], entry["payload"])
+                    if entry["remote"]
+                    else agent.run_ollama(entry["model"], entry["payload"])
+                )
+                parsed = agent.parse_reply(raw, info)
+                return {
+                    "provider": entry["provider"],
+                    "provider_name": entry["provider_name"],
+                    "model": entry["model"],
+                    "remote": entry["remote"],
+                    **parsed,
+                }
+            # action == "prepare"
+            require(
+                q.keys()
+                <= (
+                    {
+                        "op",
+                        "action",
+                        "provider",
+                        "model",
+                        "message",
+                        "history",
+                        "skills",
+                        "review",
+                    }
+                    | AGENT_IDENTITY
+                ),
+                "Unexpected agent options.",
+            )
+            provider = q.get("provider")
+            require(
+                isinstance(provider, str)
+                and (provider == "offline" or provider in agent.SUPPORTED_PROVIDERS),
+                "Choose a supported AI provider.",
+            )
+            message = q.get("message")
+            require(
+                isinstance(message, str)
+                and 1 <= len(message.strip()) <= 2000
+                and len(message) <= 2000,
+                "Enter a message of 1 to 2,000 characters.",
+            )
+            if "review" in q:
+                require(type(q["review"]) is bool, "Review flag must be a boolean.")
+            review = bool(q.get("review", False))
+            skills = q.get("skills")
+            if skills is not None:
+                installed = assistant.skills()
+                require(
+                    isinstance(skills, (list, tuple))
+                    and all(isinstance(k, str) and k in installed for k in skills),
+                    "Choose installed skills.",
+                )
+            if "name" in q:
+                require(isinstance(q["name"], str), "Select a project.")
+                folder = p.folder_at(self.projects, q["name"])
+                p.guard(folder, q)
+                rec = records.read(folder)
+                require(
+                    q.get("digest") == rec.digest,
+                    "Refresh this project first.",
+                )
+                info = p.describe(folder)
+                project_key = folder.name
+                digest = rec.digest
+            else:
+                require(
+                    not (q.keys() & AGENT_IDENTITY),
+                    "Unexpected project identity.",
+                )
+                info = None
+                project_key = None
+                digest = None
+            try:
+                cap_profile = capabilities.adapt.profile(demo=self.demo)
+            except Exception:  # noqa: BLE001 - station profile is advisory
+                cap_profile = None
+            if provider == "offline":
+                require(
+                    q.get("model") in (None, ""),
+                    "Offline commands do not use a model.",
+                )
+                result = agent.offline_reply(
+                    message,
+                    project_info=info,
+                    active_skills=skills,
+                    capability_profile=cap_profile,
+                )
+                return {
+                    "provider": "offline",
+                    "provider_name": "Offline commands",
+                    "model": None,
+                    "remote": False,
+                    "local": result.get("local", False),
+                    **result,
+                }
+            if self.demo and provider in agent.CLOUD_PROVIDERS:
+                raise ValueError(
+                    "API keys require a personal session without --demo."
+                )
+            model = q.get("model")
+            if model is None or model == "":
+                opts = agent.options(demo=self.demo, default_ollama=self.model)
+                prov_opts = next(
+                    (item for item in opts["providers"] if item["id"] == provider),
+                    None,
+                )
+                model = (
+                    prov_opts["default_model"]
+                    if prov_opts and prov_opts.get("default_model")
+                    else (
+                        self.model
+                        if provider == "ollama" and self.model
+                        else agent.CHAT_MODELS[provider][0]
+                    )
+                )
+            else:
+                require(isinstance(model, str), "Choose a valid model ID.")
+            prepared = agent.prepare(
+                provider,
+                model,
+                message,
+                history=q.get("history"),
+                project_info=info,
+                active_skills=skills,
+                capability_profile=cap_profile,
+            )
+            if (provider, project_key) in self.agent_consents and not review:
+                raw = (
+                    agent.run_remote(provider, model, prepared["payload"])
+                    if prepared["remote"]
+                    else agent.run_ollama(model, prepared["payload"])
+                )
+                self.guard_workspace()
+                parsed = agent.parse_reply(raw, info)
+                return {
+                    "provider": provider,
+                    "provider_name": prepared["provider_name"],
+                    "model": model,
+                    "remote": prepared["remote"],
+                    **parsed,
+                }
+            while len(self.agent_challenges) >= 8:
+                self.agent_challenges.pop(next(iter(self.agent_challenges)))
+            challenge = secrets.token_urlsafe()
+            self.agent_challenges[challenge] = {
+                "provider": provider,
+                "model": model,
+                "remote": prepared["remote"],
+                "provider_name": prepared["provider_name"],
+                "payload": prepared["payload"],
+                "project_key": project_key,
+                "digest": digest,
+            }
+            return {
+                "challenge": challenge,
+                "provider": provider,
+                "provider_name": prepared["provider_name"],
+                "model": model,
+                "remote": prepared["remote"],
+                "context_summary": prepared["context_summary"],
+                "prompt_preview": prepared["prompt_preview"],
             }
         if op == "new":
             records.regular(self.projects, True)

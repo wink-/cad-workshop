@@ -186,3 +186,8 @@ def automatic(function, *args):
             "Machine history was not updated. Check cad machine refresh.",
             file=sys.stderr,
         )
+
+
+from . import adapt as adapt
+
+profile = adapt.profile

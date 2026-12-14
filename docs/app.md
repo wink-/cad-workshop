@@ -14,13 +14,17 @@ Run one command in the [installed checkout](../README.md#install-manually-on-a-n
 
 | Mode | macOS or Linux | Windows PowerShell |
 |---|---|---|
-| Temporary examples | `./cad app --demo --open` | `.\cad.cmd app --demo --open` |
-| Selected personal workspace | `./cad app --open` | `.\cad.cmd app --open` |
-| Open a project in Design | `./cad app --open --project NAME` | `.\cad.cmd app --open --project NAME` |
+| Quick Studio launch (personal workspace) | `./cad start` | `.\cad.cmd start` |
+| Quick Studio demo (temporary examples) | `./cad start --demo` | `.\cad.cmd start --demo` |
+| Inspect computer status (CLI / JSON) | `./cad status` / `./cad status --json` | `.\cad.cmd status` / `.\cad.cmd status --json` |
+| App launcher (no browser / custom port) | `./cad app --open` | `.\cad.cmd app --open` |
+| Open a project directly in Design | `./cad start --project NAME` | `.\cad.cmd start --project NAME` |
+
+`./cad start` prints a concise station capability summary and opens the browser Studio (`--no-open` prints the session URL without launching a browser; `./cad app` accepts the same `--demo`, `--port`, `--project`, and `--model` options). `./cad status` reads the local capability profile passively without starting model services or hardware probes.
 
 Use the project folder name for `NAME`. If you land on **Projects**, check the selected workspace and project name. If a model opens with **Parts** but no **Edit enclosure**, check the [profile and compiler requirements](enclosure-editing.md#prepare-and-transport-a-project). The stock Custom template and demo projects use their own design controls.
 
-Leave the terminal running. Omit `--open` to copy the printed private session link into your browser. Use Ctrl+C in that terminal to stop the server. The demo creates six examples, two saved versions of the mounting plate and synthetic inventory. Those designs disappear when the process stops. Files downloaded through the browser remain on disk.
+Leave the terminal running. Omit `--open` (or pass `--no-open` to `start`) to copy the printed private session link into your browser. Use Ctrl+C in that terminal to stop the server. The demo creates six examples, two saved versions of the mounting plate and synthetic inventory. Those designs disappear when the process stops. Files downloaded through the browser remain on disk.
 
 Run `cad workspace show` to confirm the [personal workspace](workspaces.md) before starting a real session. The application reads and writes the same projects as the CLI. Refresh after outside changes and restart the server after switching workspaces. Keep backups of important source files. Use one writer per project.
 
@@ -33,20 +37,27 @@ Run `cad workspace show` to confirm the [personal workspace](workspaces.md) befo
 
 The side panel edits simple decimal fields and named wall, door, window, level and opening dimensions in supported TOML layouts. For example, in the inch studio plan try `set doors.D1.width to 34`. Use the original input units. Some values such as scale are unitless. Use the editable project master for expressions, arrays of points, new geometry and other schema changes, then refresh and build. Complicated edits can take several seconds.
 
+## Studio Home, machine badges & built-in agent
+
+At the top of **Projects**, the Studio Header Strip pairs two passive panels with your project grid, while the left-rail station indicator links directly to **Fleet**:
+
+- **This computer (machine-adaptation badges)**: displays the station summary (matching `./cad status`) and status badges (`Ready`, `Adapted`, `Optional`, `Check`) across **Core CAD**, **BIM & Architecture**, **Simulation**, **Rendering**, **Manufacturing**, **Enclosure Editing**, and **AI Agent**. Choose **Inspect capabilities** (or click the left-rail station button) to open **Fleet** for full hardware and resource checks. **Engineering** and **Manufacturing** also display a compact workflow banner showing how this computer runs the active area alongside the exact CLI command.
+- **Build something new (Home Studio Agent)**: select **Offline commands** (default), a BYO-key cloud provider (**OpenAI**, **Google Gemini**, **Anthropic**, **OpenRouter**), or **Local Ollama** (`127.0.0.1:11434` with an installed `model:tag`). Try starter prompts such as `Design an M6 mounting plate`, `Build a garage workbench`, `Draft a metric floor plan`, or `What can this computer do?`. When the assistant proposes a new starter template (`create_project`), it renders a proposal card showing the template, hardware, or units—nothing is created on disk until you explicitly choose **Create & build**.
+
 ## Work areas
 
-With the machine skill enabled, type `machine recommend render` in the Workshop assistant, or substitute `preview`, `build`, `simulation`, `manufacturing` or `inference`. These exact requests use the local planner even with an Ollama model selected. The app excludes the question and reply from subsequent model history. Use **Fleet → Machine capabilities** for per-job estimates and the [machine guide](capabilities.md) for the verification rules.
+With the machine skill enabled, type `machine recommend render` in the Workshop assistant, or substitute `preview`, `build`, `simulation`, `manufacturing` or `inference`. These exact requests run deterministically offline even with a cloud provider or Ollama model selected, and are excluded from subsequent model history. Use **Fleet → Machine capabilities** for per-job estimates and the [machine guide](capabilities.md) for the verification rules.
 
 | Area | What you can do |
 |---|---|
-| Projects | Search by name, filter by type and see recent activity. Start a part, custom solid, profile, plan, building, architecture, cabinet or wood project. A stale or unbuilt design must be rebuilt before inspection. |
+| Projects | Inspect machine-adaptation badges, start templates with the Studio Home agent, search by name, filter by type and see recent activity. Start a part, custom solid, profile, plan, building, architecture, cabinet or wood project. A stale or unbuilt design must be rebuilt before inspection. |
 | Mesh assemblies | Open a [prepared set of STL parts](#build-a-mesh-assembly) from Projects. Build the assembly, inspect the fit coupon and save individual print files. |
-| Design | Inspect nominal CAD meshes or a 2D plan, preview parameter edits and discuss the saved revision. Appearance colors are illustrative. |
+| Design | Inspect nominal CAD meshes or a 2D plan, preview parameter edits and discuss the saved revision with Offline commands, Local Ollama or a BYO-key AI provider. Appearance colors are illustrative. |
 | Drawings | Switch from the review drawing to any generated PDF, move between sheets and zoom. Download the original PDF to print at actual size and check the scale bar. Screen pixels do not establish printed scale. |
 | History | Compare an earlier build against the latest. Review the exact volume comparison for supported mechanical designs and changed features or door routes where available. |
 | Materials | Search the catalog, inspect lots and quote history, generate cut plans and estimate project demand. Cabinet, building and wood jobs need a current cut plan. A priced subtotal excludes unpriced lines. Stock and quotes are read-only here. Use the [catalog commands](catalog.md) to record actual movements. |
-| Manufacturing | Select a compatible process. Create example settings once, review and edit the displayed project TOML path, then reselect the process to read it back. Prepare and verify a package. Downloads are rechecked against the job digest. No equipment commands are sent. |
-| Engineering | Revalidate CAD, inspect assumptions, read an [independent design review](#inspect-an-independent-design-review) and run a compatible screening calculation. **Verify latest** checks for changed study evidence. Use the [simulation CLI](simulation.md) for optional native solves. A successful file check does not establish physical performance. |
+| Manufacturing | Review the station manufacturing mode banner, select a compatible process, create example settings once, review and edit the displayed project TOML path, then reselect the process to read it back. Prepare and verify a package. Downloads are rechecked against the job digest. No equipment commands are sent. |
+| Engineering | Review the station simulation mode banner, revalidate CAD, inspect assumptions, read an [independent design review](#inspect-an-independent-design-review) and run a compatible screening calculation. **Verify latest** checks for changed study evidence. Use the [simulation CLI](simulation.md) for optional native solves. A successful file check does not establish physical performance. |
 | Skills | Enable or disable built-in guidance for this browser session. Inspect the actual guide text. Selection changes assistant context only. It grants no extra permissions. |
 | Benchmarks | Download the [challenge pack](benchmarks.md), score agent submissions, review drawings, replay evidence and compare trial results. Save JSON reports before stopping the server. Use [Vision comparison](#compare-vision-reports-offline) for separate drawing qualification results. |
 | Fleet | Use **Inspect hardware** for CPU, memory, GPU, driver and [verified renderer](hardware.md) details. Use **Check availability** to plan a job and **Refresh queue** to monitor [local jobs](jobs.md). Run a local acceptance check, save its portable JSON, and import reports from other installations. Compare version, Python, dependency lock, engine fingerprint and measured results. Recheck each computer after updates. |
@@ -145,8 +156,12 @@ The monitor is read-only. Use `cad jobs list` to review the queue from the termi
 
 ## Assistant and privacy
 
-The default assistant supports local commands for parameters, review findings, revision history and enabled skill guidance. Type `help` for examples. Questions refer to the saved revision. An explicit `set`, `change` or `preview` command only populates the preview. You decide whether to save.
+The default **Offline commands** mode runs locally without sending data to any model. On **Projects**, it can propose vetted starter templates (`create_project`) that require an explicit **Create & build** click. In **Design**, it supports dimension lookups, review findings, revision history, enabled skill guidance, single or multi-parameter edits (`set width to 88`, `make width 10 mm wider`), and `machine recommend` queries. Type `help` for examples. Questions refer to the saved revision. Proposed parameter edits only populate the preview—you decide whether to save.
 
-For open-ended conversation, supply `--model MODEL` with a locally installed Ollama model that you trust. The optional integration sends the question, recent chat, enabled guides and the saved revision's kind, measurements, parameters, assumptions and findings to the Ollama chat API at `127.0.0.1:11434`. This can include sensitive design information. Use a locally served model with cloud features disabled for private projects. Check the service's retention and network settings. The app does not install models, execute model responses or pass them to tools. A response may be incorrect.
+For open-ended conversation on **Projects** or **Design**, select a **BYO-key cloud provider** (**OpenAI**, **Google Gemini**, **Anthropic**, or **OpenRouter** using a key saved in **System → API keys**) or **Local Ollama** (`127.0.0.1:11434`, verified `model:tag`; you can also pass `--model MODEL` on launch to default to Ollama). Before sending to an unconsented provider (or whenever **Review prompt** is checked), the Studio opens **Review AI request** showing the provider, model, context summary (`mode`, project, skills, history turns, prompt byte size), and a collapsible prompt preview:
+
+- Choose **Cancel** to discard the request without calling the provider, or **Send to &lt;Provider&gt;** to execute one bounded request (with no retries, no provider fallback, and OpenRouter pinned to a single vendor with data collection denied).
+- Optionally select **Allow for this session** to allow further requests for that provider and scope (Studio Home or the current project) without re-prompting during the active server session; check **Review prompt** anytime to inspect the next request before sending.
+- Cloud API keys are disabled in `--demo` sessions. Local Ollama requests verify the local model digest and refuse `:cloud` / remote tags, though sending design context still shares the saved revision's kind, measurements, parameters, assumptions, findings, and enabled skill summaries with the configured service. The app never auto-saves edits, never auto-creates projects, and never passes model replies to shell tools. A response may be incorrect.
 
 The app binds to IPv4 loopback only, on an automatically selected port unless you pass `--port`. Use it on a trusted computer with trusted projects. Keep the session URL private. Anyone with that link and access to the running local service can edit projects. Never forward the port or share the link. The URL fragment becomes a per-tab credential and is removed from the address bar. The browser keeps the active selection and enabled skills in session storage. Chat and imported fleet reports stay in page memory until reload. Closing the tab does not stop the server.

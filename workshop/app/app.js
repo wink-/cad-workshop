@@ -127,8 +127,209 @@ let db,
   dirty = false,
   active,
   reports = [],
-  conversations = {};
+  conversations = {},
+  stationProfile = null,
+  agentState = null,
+  metaGeneration = 0,
+  homeChat = [],
+  agentPrefs = { provider: null, models: {}, review: false };
 const meshes = new Map();
+const WORKFLOW_LABELS = {
+  ready: "Ready",
+  adapted: "Adapted",
+  optional: "Optional",
+  check: "Check",
+};
+const HOME_WORKFLOW_IDS = [
+  "core_cad",
+  "bim_architecture",
+  "simulation",
+  "rendering",
+  "manufacturing",
+  "enclosure_editing",
+  "ai_agent",
+];
+const HOME_CHIPS = [
+  "Design an M6 mounting plate",
+  "Build a garage workbench",
+  "Draft a metric floor plan",
+  "What can this computer do?",
+];
+const DESIGN_CHIPS = [
+  "What are the dimensions?",
+  "Checks & warnings",
+  "What can this computer do?",
+];
+function fallbackStationProfile() {
+  return {
+    station: {},
+    summary_text: "Core Python CAD ready",
+    workflows: [
+      {
+        id: "core_cad",
+        title: "Core CAD",
+        status: "ready",
+        mode: "Built-in Python CAD",
+        summary: "Built-in Python CAD environment across STEP, STL, 3MF, DXF, IFC, PDF, and SVG.",
+        command: "./cad doctor",
+        optional_install: null,
+      },
+      {
+        id: "bim_architecture",
+        title: "BIM & Architecture",
+        status: "adapted",
+        mode: "Core DXF / PDF / IFC4",
+        summary: "Core 2D/3D DXF, PDF, and IFC4 outputs work offline without FreeCAD desktop.",
+        command: "./cad example architecture",
+        optional_install: "./cad apps bim --install",
+      },
+      {
+        id: "simulation",
+        title: "Simulation",
+        status: "adapted",
+        mode: "Core analytical screening",
+        summary: "Core analytical screening studies run offline without external FEM or CFD solvers.",
+        command: "./cad example simulation",
+        optional_install: "./cad apps bim --install",
+      },
+      {
+        id: "rendering",
+        title: "Rendering",
+        status: "optional",
+        mode: "Interactive 3D web preview",
+        summary: "Interactive 3D web preview and SVG/PDF drawings work without Blender.",
+        command: "./cad app",
+        optional_install: "./cad apps render --install",
+      },
+      {
+        id: "manufacturing",
+        title: "Manufacturing",
+        status: "adapted",
+        mode: "Verified STEP / 3MF / DXF / ZIP packages",
+        summary: "Offline STEP, 3MF, DXF, and manufacturing ZIP packages work without PrusaSlicer.",
+        command: "./cad example manufacturing",
+        optional_install: "./cad apps print --install",
+      },
+      {
+        id: "enclosure_editing",
+        title: "Enclosure Editing",
+        status: "adapted",
+        mode: "Mesh inspection & STL assemblies",
+        summary: "Mesh inspection, STL assembly checks, and built-in parametric enclosures.",
+        command: "./cad app",
+        optional_install: null,
+      },
+      {
+        id: "ai_agent",
+        title: "AI Agent",
+        status: "adapted",
+        mode: "Offline commands",
+        summary: "Offline deterministic commands are always ready.",
+        command: "./cad status",
+        optional_install: null,
+      },
+    ],
+    ai: {
+      demo: Boolean(db?.demo),
+      store_name: "Credential store",
+      store_available: false,
+      saved_providers: [],
+      ollama_installed: false,
+      ollama_models: 0,
+      codex_installed: false,
+    },
+    limits: [],
+  };
+}
+function fallbackAgentState() {
+  const ollamaDefault = db?.model || "qwen3:4b";
+  return {
+    store_name: "Credential store",
+    store_available: false,
+    demo: Boolean(db?.demo),
+    default_provider: db?.model ? "ollama" : "offline",
+    consented_providers: [],
+    providers: [
+      {
+        id: "offline",
+        name: "Offline commands",
+        remote: false,
+        ready: true,
+        saved: false,
+        models: [],
+        default_model: null,
+        detail: "Runs deterministic local dimension, template, capability, and machine queries without sending text to any model.",
+      },
+      {
+        id: "ollama",
+        name: "Local Ollama",
+        remote: false,
+        ready: Boolean(db?.model),
+        saved: false,
+        models: [ollamaDefault],
+        default_model: ollamaDefault,
+        detail: "Runs locally against 127.0.0.1:11434 with a verified local model:tag.",
+      },
+    ],
+  };
+}
+const currentAgentState = () => agentState || fallbackAgentState();
+const providerList = () => currentAgentState().providers || [];
+const providerInfo = (id) => providerList().find((x) => x.id === id) || providerList()[0];
+const activeProviderId = (preferred) => {
+  const list = providerList();
+  const chosen = preferred || agentPrefs.provider;
+  if (chosen && list.some((x) => x.id === chosen)) return chosen;
+  const def = currentAgentState().default_provider || "offline";
+  return list.some((x) => x.id === def) ? def : "offline";
+};
+const getProviderDefault = (id) => {
+  const p = providerInfo(id);
+  return p?.default_model || p?.models?.[0] || (id === "ollama" ? "qwen3:4b" : "");
+};
+const savedKeyCount = () =>
+  providerList().filter((p) => p.remote && p.saved).length;
+const isKeyError = (msg) =>
+  /\b(api keys?|save a key|credential store|provider failed|refused|unauthorized|denied|rejected|different provider|access)\b/i.test(
+    String(msg || ""),
+  );
+function renderStationRail() {
+  const box = $("#station");
+  if (!box || !db) return;
+  const summary = stationProfile?.summary_text || "Local session";
+  const sub = `Workshop v${db.version} · Fleet`;
+  const warn =
+    stationProfile?.station &&
+    (!stationProfile.station.reference_ok || !stationProfile.station.runtime_ok);
+  box.innerHTML = `<button type="button" id="stationBtn" class="stationBtn" title="Inspect station capabilities and hardware in Fleet">
+    <span class="dot${warn ? " warn" : ""}"></span>
+    <div><strong>${esc(summary)}</strong><small>${esc(sub)}</small></div>
+  </button>`;
+  const btnEl = $("#stationBtn");
+  if (btnEl) btnEl.onclick = () => go("fleet");
+}
+function syncStudioMetaUI() {
+  renderStationRail();
+  if (tab === "home") {
+    if ($("#capStrip")) renderCapStrip();
+    if ($("#homeProvider")) syncAgentControls("home");
+  } else if (tab === "design") {
+    if ($("#designProvider")) syncAgentControls("design");
+  } else if (tab === "engineering" || tab === "manufacturing") {
+    renderAdaptBanner(tab === "engineering" ? "simulation" : "manufacturing");
+  }
+}
+async function refreshStudioMeta() {
+  const ticket = ++metaGeneration;
+  const [profileRes, agentRes] = await Promise.all([
+    api("station-profile").catch(() => null),
+    api("agent", { action: "options" }).catch(() => null),
+  ]);
+  if (ticket !== metaGeneration) return;
+  stationProfile = profileRes || fallbackStationProfile();
+  agentState = agentRes || fallbackAgentState();
+  syncStudioMetaUI();
+}
 async function api(op, params = {}, p = null) {
   const r = await fetch("/api", {
     method: "POST",
@@ -234,8 +435,7 @@ function nav() {
     )
     .join("");
   all("[data-tab]").forEach((b) => (b.onclick = () => go(b.dataset.tab)));
-  $("#station").innerHTML =
-    `<span class="dot"></span><div>Local session<small>Workshop v${esc(db.version)}</small></div>`;
+  renderStationRail();
   $("#bar").innerHTML =
     `${tiny("menu", "Navigation", "menu")}<strong>${names[tab]}</strong>${
       current
@@ -267,6 +467,11 @@ async function refresh(name = current?.name, dest = tab, force = false) {
   dirty = false;
   const opening = !db;
   db = await api("dashboard");
+  if (agentState && agentState.demo !== Boolean(db.demo)) {
+    agentState = null;
+    stationProfile = null;
+  }
+  refreshStudioMeta();
   if (opening && db.start_project) {
     const start = db.projects.find(p => p.name === db.start_project);
     if (start && start.kind !== "unknown") {
@@ -386,6 +591,7 @@ async function apiKeys(ticket) {
       if (ticket !== generation) return;
       item.saved = result.saved;
       draw(row, item, result.saved ? "Saved locally. Choose Test to check access." : "Local copy removed.");
+      if (action === "set" || action === "remove") refreshStudioMeta();
     }
     click("#set-" + provider, () => {
       dialog.innerHTML = `<div class="row"><h2>${saved ? "Replace" : "Add"} ${esc(name)} key</h2>
@@ -439,7 +645,499 @@ async function apiKeys(ticket) {
   }
   all(".keyRow").forEach((row, i) => draw(row, data.providers[i]));
 }
+function agentControlsHtml(prefix) {
+  const clearId = prefix === "design" ? "clearChat" : prefix + "Clear";
+  return `<div class="agentControls">
+    <select id="${prefix}Provider" aria-label="AI provider"></select>
+    <select id="${prefix}Model" aria-label="AI model" hidden></select>
+    <input id="${prefix}Ollama" type="text" list="${prefix}OllamaList" aria-label="Local Ollama model and tag" placeholder="qwen3:4b" spellcheck="false" autocomplete="off" hidden>
+    <datalist id="${prefix}OllamaList"></datalist>
+    <button type="button" id="${prefix}Keys" class="keysLink"></button>
+    <label class="row agentToggle"><input type="checkbox" id="${prefix}Review" ${agentPrefs.review ? "checked" : ""}><span>Review prompt</span></label>
+    <button type="button" id="${clearId}" class="clearBtn">Clear</button>
+  </div>
+  <p id="${prefix}AgentHint" class="agentHint" role="status"></p>`;
+}
+function syncAgentControls(prefix) {
+  const providerEl = $("#" + prefix + "Provider");
+  const modelEl = $("#" + prefix + "Model");
+  const ollamaEl = $("#" + prefix + "Ollama");
+  const listEl = $("#" + prefix + "OllamaList");
+  const keysBtn = $("#" + prefix + "Keys");
+  const hintEl = $("#" + prefix + "AgentHint");
+  const reviewEl = $("#" + prefix + "Review");
+  if (!providerEl) return;
+
+  const state = currentAgentState();
+  const list = state.providers || [];
+  const selId = activeProviderId(agentPrefs.provider);
+  providerEl.innerHTML = list
+    .map((prov) => {
+      let suffix = "";
+      if (prov.id === "offline") suffix = "Local";
+      else if (prov.id === "ollama") suffix = prov.ready ? "Local AI" : "Not detected";
+      else if (state.demo) suffix = "Personal only";
+      else suffix = prov.saved ? "Key saved" : "No key";
+      return `<option value="${esc(prov.id)}" ${prov.id === selId ? "selected" : ""}>${esc(prov.name)} · ${esc(suffix)}</option>`;
+    })
+    .join("");
+  providerEl.value = selId;
+
+  const pInfo = providerInfo(selId);
+  if (selId === "offline") {
+    if (modelEl) modelEl.hidden = true;
+    if (ollamaEl) ollamaEl.hidden = true;
+  } else if (selId === "ollama") {
+    if (modelEl) modelEl.hidden = true;
+    if (ollamaEl) {
+      ollamaEl.hidden = false;
+      const models = pInfo?.models?.length ? pInfo.models : ["qwen3:4b"];
+      if (listEl) {
+        listEl.innerHTML = models.map((m) => `<option value="${esc(m)}">`).join("");
+      }
+      if (!ollamaEl.value && document.activeElement !== ollamaEl) {
+        ollamaEl.value = agentPrefs.models.ollama || pInfo?.default_model || models[0] || "qwen3:4b";
+      }
+    }
+  } else {
+    if (ollamaEl) ollamaEl.hidden = true;
+    if (modelEl) {
+      const models = pInfo?.models || [];
+      modelEl.hidden = !models.length;
+      const chosenModel =
+        agentPrefs.models[selId] && models.includes(agentPrefs.models[selId])
+          ? agentPrefs.models[selId]
+          : pInfo?.default_model || models[0] || "";
+      modelEl.innerHTML = models
+        .map((m) => `<option value="${esc(m)}" ${m === chosenModel ? "selected" : ""}>${esc(m)}</option>`)
+        .join("");
+      if (chosenModel) modelEl.value = chosenModel;
+    }
+  }
+
+  if (reviewEl) reviewEl.checked = Boolean(agentPrefs.review);
+
+  if (keysBtn) {
+    const n = savedKeyCount();
+    keysBtn.innerHTML = `${icon("keys")}<span>API keys</span><span class="keyBadge ${n ? "ready" : ""}">${state.demo ? "Demo" : n ? n + " saved" : "None"}</span>`;
+  }
+
+  if (hintEl) {
+    if (selId === "offline") {
+      hintEl.textContent = "Offline commands · No model or network calls.";
+    } else if (selId === "ollama") {
+      hintEl.textContent = pInfo?.ready
+        ? "Local Ollama on 127.0.0.1:11434 · Review prompt before first send."
+        : pInfo?.detail || "Install Ollama and pull a local model:tag.";
+    } else if (state.demo) {
+      hintEl.textContent =
+        "Cloud API keys require a personal session without --demo.";
+    } else if (!pInfo?.saved) {
+      hintEl.innerHTML = `No key saved for ${esc(pInfo?.name || selId)}. <button type="button" class="linkBtn" data-jump="keys">Open API keys</button>`;
+    } else {
+      hintEl.textContent = `${pInfo.name} key saved · Requests require confirmation and may incur charges.`;
+    }
+    hintEl.querySelectorAll("[data-jump]").forEach((el) => {
+      el.onclick = () => go(el.dataset.jump);
+    });
+  }
+}
+function bindAgentControls(prefix, { onClear }) {
+  const providerEl = $("#" + prefix + "Provider");
+  const modelEl = $("#" + prefix + "Model");
+  const ollamaEl = $("#" + prefix + "Ollama");
+  const reviewEl = $("#" + prefix + "Review");
+  const keysBtn = $("#" + prefix + "Keys");
+  const clearBtn = $("#" + (prefix === "design" ? "clearChat" : prefix + "Clear"));
+
+  if (providerEl) {
+    providerEl.onchange = () => {
+      agentPrefs.provider = providerEl.value;
+      if (ollamaEl && providerEl.value === "ollama") {
+        const pInfo = providerInfo("ollama");
+        ollamaEl.value = agentPrefs.models.ollama || pInfo?.default_model || "qwen3:4b";
+      }
+      syncAgentControls(prefix);
+    };
+  }
+  if (modelEl) {
+    modelEl.onchange = () => {
+      if (providerEl) agentPrefs.models[providerEl.value] = modelEl.value;
+    };
+  }
+  if (ollamaEl) {
+    ollamaEl.oninput = () => {
+      agentPrefs.models.ollama = ollamaEl.value;
+    };
+  }
+  if (reviewEl) {
+    reviewEl.onchange = () => {
+      agentPrefs.review = reviewEl.checked;
+    };
+  }
+  if (keysBtn) keysBtn.onclick = () => go("keys");
+  if (clearBtn) clearBtn.onclick = onClear;
+  syncAgentControls(prefix);
+}
+function renderThreadHtml(chat, emptyHtml) {
+  if (!chat.length) return emptyHtml;
+  return chat
+    .map((r, idx) => {
+      if (r.role === "user") return `<p class="user">${esc(r.content)}</p>`;
+      if (r.pending) {
+        return `<div class="msg pendingMsg"><p>${esc(r.content)}</p></div>`;
+      }
+      const metaHtml =
+        r.providerName && !r.error
+          ? `<span class="msgMeta">${esc(r.providerName)}${r.model ? ` · ${esc(r.model)}` : ""}</span>`
+          : "";
+      const changesHtml =
+        r.changes && entries(r.changes).length
+          ? `<div class="cmdChips">${entries(r.changes)
+              .map(([k, v]) => `<code class="cmdChip">${esc(k)} = ${esc(v)}</code>`)
+              .join("")}</div>`
+          : "";
+      let proposalHtml = "";
+      if (r.create_project) {
+        const cp = r.create_project;
+        const exists = db.projects.some((x) => x.name === cp.name);
+        const specs = [
+          `Template: ${label(cp.kind)}`,
+          cp.part && `Part: ${label(cp.part)}`,
+          cp.fastener && `Fastener: ${cp.fastener}`,
+          cp.units && `Units: ${cp.units}`,
+          cp.family && `Family: ${label(cp.family)}`,
+        ].filter(Boolean);
+        proposalHtml = `<div class="agentProposal">
+          <div class="row">
+            <strong>${esc(cp.name)}</strong>
+            <span class="grow"></span>
+            <span class="tag good">${label(cp.kind)}</span>
+          </div>
+          <p class="proposalMeta">${specs.map((s) => `<span>${esc(s)}</span>`).join(" · ")}</p>
+          <div class="row proposalActions">
+            ${
+              exists
+                ? `<button type="button" class="primary openProposalBtn" data-open-project="${esc(cp.name)}">${icon("design")}Open in Design</button>`
+                : `<button type="button" class="primary createProposalBtn" data-proposal="${idx}">${icon("plus")}Create &amp; build</button>`
+            }
+          </div>
+        </div>`;
+      }
+      const actionButtons = [
+        r.keyHint
+          ? `<button type="button" class="jumpBtn" data-jump="keys">${icon("keys")}Open API keys</button>`
+          : "",
+        r.next_tab && Object.hasOwn(names, r.next_tab)
+          ? `<button type="button" class="jumpBtn" data-jump="${esc(r.next_tab)}">Open ${esc(names[r.next_tab])}</button>`
+          : "",
+      ]
+        .filter(Boolean)
+        .join("");
+      const cmdHtml =
+        Array.isArray(r.commands) && r.commands.length
+          ? `<div class="cmdChips">${r.commands.map((c) => `<code class="cmdChip">${esc(c)}</code>`).join("")}</div>`
+          : "";
+      const actionsHtml =
+        actionButtons || cmdHtml
+          ? `<div class="msgActions">${actionButtons ? `<div class="row">${actionButtons}</div>` : ""}${cmdHtml}</div>`
+          : "";
+      return `<div class="msg${r.error ? " notice errorMsg" : ""}">${metaHtml}<p>${esc(r.content)}</p>${changesHtml}${proposalHtml}${actionsHtml}</div>`;
+    })
+    .join("");
+}
+function bindThreadActions(node, chat) {
+  if (!node) return;
+  node.querySelectorAll("[data-jump]").forEach((el) => {
+    el.onclick = () => go(el.dataset.jump);
+  });
+  node.querySelectorAll("[data-open-project]").forEach((el) => {
+    el.onclick = () => go("design", el.dataset.openProject);
+  });
+  node.querySelectorAll("[data-proposal]").forEach((el) => {
+    el.onclick = task(async () => {
+      const cp = chat[Number(el.dataset.proposal)]?.create_project;
+      if (!cp?.kind || !cp?.name) return;
+      const spec = { kind: cp.kind, name: cp.name };
+      for (const k of ["part", "fastener", "units", "family"]) {
+        if (cp[k]) spec[k] = cp[k];
+      }
+      const orig = el.innerHTML;
+      el.textContent = "Building…";
+      try {
+        const created = await api("new", spec);
+        await api("build", {}, created);
+        await refresh(created.name, "design", true);
+        toast(`Created and built ${created.name}.`);
+      } finally {
+        if (el.isConnected) el.innerHTML = orig;
+      }
+    });
+  });
+}
+function reviewAgentDialog(r, p) {
+  if (dialog.open) dialog.close();
+  const cs = r.context_summary || {};
+  const skillsList =
+    Array.isArray(cs.skills) && cs.skills.length ? cs.skills.join(", ") : "None";
+  const projectLabel = cs.project
+    ? `${cs.project}${cs.kind ? ` (${cs.kind})` : ""}`
+    : "Studio Home";
+  const bytesText = Number.isFinite(cs.prompt_bytes)
+    ? `${cs.prompt_bytes} bytes`
+    : "Preview";
+  dialog.innerHTML = `<div class="row">
+    <h2>Review AI request</h2>
+    <div class="grow"></div>
+    ${tiny("cancelAgentTop", "Close", "close")}
+  </div>
+  <p><strong>${esc(r.provider_name || r.provider)} · ${esc(r.model || "")}</strong></p>
+  <p>${
+    r.remote
+      ? "Sends one bounded request using your saved API key. May incur provider charges."
+      : "Runs one local request against 127.0.0.1:11434 with your installed Ollama model."
+  }</p>
+  ${facts({
+    Mode: label(cs.mode || (p ? "design" : "home")),
+    Context: projectLabel,
+    Skills: skillsList,
+    History: `${cs.history_turns ?? 0} turn${cs.history_turns === 1 ? "" : "s"}`,
+    "Prompt size": bytesText,
+  })}
+  <details class="promptDetails">
+    <summary>Prompt preview (${esc(bytesText)})</summary>
+    <pre class="editPrompt">${esc(r.prompt_preview || "")}</pre>
+  </details>
+  <label class="row rememberRow">
+    <input type="checkbox" id="rememberConsent">
+    <span>Allow for this session</span>
+  </label>
+  <div class="row dialogActions">
+    ${btn("cancelAgent", "Cancel")}
+    ${btn("sendAgent", `Send to ${esc(r.provider_name || r.provider)}`, "send", "primary")}
+  </div>`;
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (confirmed) => {
+      if (settled) return;
+      settled = true;
+      const remember = Boolean($("#rememberConsent")?.checked);
+      if (!confirmed) {
+        api("agent", { action: "cancel", challenge: r.challenge }, p).catch(() => {});
+      }
+      if (dialog.open) dialog.close();
+      resolve({ confirmed, remember });
+    };
+    dialog.addEventListener("close", () => finish(false), { once: true });
+    click("#cancelAgentTop", () => finish(false));
+    click("#cancelAgent", () => finish(false));
+    click("#sendAgent", () => finish(true));
+    dialog.showModal();
+  });
+}
+async function submitAgent({
+  p = null,
+  chat,
+  inputEl,
+  submitBtn,
+  providerEl,
+  modelEl,
+  ollamaEl,
+  reviewEl,
+  message,
+  renderThread,
+  onChanges,
+  ticket,
+}) {
+  const cleanMsg = message.trim();
+  if (!cleanMsg) return;
+  const provider = providerEl?.value || "offline";
+  const model =
+    provider === "offline"
+      ? null
+      : provider === "ollama"
+        ? (ollamaEl?.value || "").trim() || getProviderDefault("ollama")
+        : modelEl?.value || getProviderDefault(provider);
+  const review = Boolean(reviewEl?.checked);
+  const history = chat
+    .filter(
+      (row) =>
+        !row.local &&
+        !row.error &&
+        (row.role === "user" || row.role === "assistant"),
+    )
+    .slice(-8)
+    .map((x) => ({
+      role: x.role,
+      content: String(x.content || "").slice(0, 4000),
+    }));
+
+  if (inputEl) {
+    inputEl.disabled = true;
+    inputEl.value = "";
+  }
+  if (submitBtn) submitBtn.disabled = true;
+
+  const question = { role: "user", content: cleanMsg };
+  chat.push(question);
+  renderThread();
+
+  const applyResult = (r) => {
+    if (r.local) question.local = true;
+    chat.push({
+      role: "assistant",
+      content: r.reply ?? r.text ?? "",
+      local: Boolean(r.local),
+      provider: r.provider,
+      providerName: r.provider_name,
+      model: r.model,
+      changes: r.changes,
+      create_project: r.create_project,
+      next_tab: r.next_tab,
+      commands: r.commands,
+    });
+    if (ticket === generation && r.changes && onChanges) {
+      onChanges(r.changes);
+    }
+  };
+
+  const pushError = (err) => {
+    question.local = true;
+    const msg = err?.message || "Assistant request failed.";
+    chat.push({
+      role: "assistant",
+      content: msg,
+      local: true,
+      error: true,
+      keyHint: isKeyError(msg),
+    });
+  };
+
+  try {
+    const r = await api(
+      "agent",
+      {
+        action: "prepare",
+        provider,
+        model,
+        message: cleanMsg,
+        history,
+        skills: active,
+        review,
+      },
+      p,
+    );
+    if (ticket !== generation) return;
+    if (!r.challenge) {
+      applyResult(r);
+      return;
+    }
+
+    const choice = await reviewAgentDialog(r, p);
+    if (ticket !== generation) return;
+    if (!choice.confirmed) {
+      if (chat[chat.length - 1] === question) chat.pop();
+      if (inputEl && !inputEl.value) inputEl.value = cleanMsg;
+      return;
+    }
+
+    const pending = {
+      role: "assistant",
+      content: `Waiting for ${r.provider_name || provider}…`,
+      local: true,
+      pending: true,
+    };
+    chat.push(pending);
+    renderThread();
+
+    try {
+      const confirmed = await api(
+        "agent",
+        {
+          action: "confirm",
+          challenge: r.challenge,
+          remember: choice.remember,
+        },
+        p,
+      );
+      if (chat[chat.length - 1] === pending) chat.pop();
+      if (ticket !== generation) return;
+      if (choice.remember && agentState) {
+        const list = (agentState.consented_providers ??= []);
+        if (!list.includes(r.provider)) list.push(r.provider);
+      }
+      applyResult(confirmed);
+    } catch (err) {
+      if (chat[chat.length - 1] === pending) chat.pop();
+      if (ticket === generation) pushError(err);
+    }
+  } catch (err) {
+    if (ticket === generation) pushError(err);
+  } finally {
+    if (inputEl) inputEl.disabled = false;
+    if (submitBtn) submitBtn.disabled = false;
+    if (ticket === generation) {
+      renderThread();
+      inputEl?.focus();
+    }
+  }
+}
+function renderCapStrip() {
+  const el = $("#capStrip");
+  if (!el) return;
+  const profile = stationProfile || fallbackStationProfile();
+  const byId = new Map((profile.workflows || []).map((w) => [w.id, w]));
+  const chips = HOME_WORKFLOW_IDS.map((id) => byId.get(id)).filter(Boolean);
+  el.innerHTML = `<div class="row capHead">
+    <div><h2>This computer</h2><p class="capSummary">${esc(stationProfile ? profile.summary_text || "Station profile ready" : "Checking station capabilities…")}</p></div>
+    <div class="grow"></div>
+    ${btn("inspectCapabilities", "Inspect capabilities", "fleet")}
+  </div>
+  <div class="capGrid">${chips
+    .map((wf) => {
+      const st = ["ready", "adapted", "optional", "check"].includes(wf.status)
+        ? wf.status
+        : "adapted";
+      return `<div class="capChip status-${st}" data-workflow="${esc(wf.id)}" title="${esc(wf.summary)}${wf.command ? " · " + esc(wf.command) : ""}">
+        <div class="row capChipTop"><span class="capTitle">${esc(wf.title)}</span><span class="capBadge status-${st}">${esc(WORKFLOW_LABELS[st] || label(st))}</span></div>
+        <small class="capMode">${esc(wf.mode)}</small>
+      </div>`;
+    })
+    .join("")}</div>
+  ${profile.limits?.length ? `<details class="capLimits"><summary>${profile.limits.length} station note${profile.limits.length === 1 ? "" : "s"}</summary><ul>${profile.limits.map((l) => `<li>${esc(l)}</li>`).join("")}</ul></details>` : ""}`;
+  const inspectBtn = $("#inspectCapabilities");
+  if (inspectBtn) inspectBtn.onclick = () => go("fleet");
+}
+function renderAdaptBanner(area) {
+  const container = $("#adaptBanner");
+  if (!container) return;
+  const profile = stationProfile || fallbackStationProfile();
+  const wf = (profile.workflows || []).find((w) => w.id === area);
+  if (!wf) {
+    container.innerHTML = "";
+    return;
+  }
+  const st = ["ready", "adapted", "optional", "check"].includes(wf.status)
+    ? wf.status
+    : "adapted";
+  container.innerHTML = `<section class="panel adaptBanner">
+    <div class="row">
+      <span class="capBadge status-${st}">${esc(WORKFLOW_LABELS[st] || label(st))}</span>
+      <strong>${esc(wf.title)} · ${esc(wf.mode)}</strong>
+      <div class="grow"></div>
+      <button type="button" id="adaptFleetBtn" class="tinyLink">${icon("fleet")}Fleet</button>
+    </div>
+    <p>${esc(wf.summary)}</p>
+    <div class="adaptHints">
+      ${wf.command ? `<span>Command: <code>${esc(wf.command)}</code></span>` : ""}
+      ${wf.optional_install ? `<span>Optional upgrade: <code>${esc(wf.optional_install)}</code></span>` : ""}
+    </div>
+  </section>`;
+  const btnEl = $("#adaptFleetBtn");
+  if (btnEl) btnEl.onclick = () => go("fleet");
+}
 function home() {
+  const ticket = generation;
   screen.innerHTML =
     title(
       "Projects",
@@ -447,9 +1145,59 @@ function home() {
         ? "Temporary designs and sample stock. Changes are cleared when the server stops."
         : "Your local designs, sorted by recent activity.",
     ) +
+    `<div class="studioHero">
+      <section id="capStrip" class="panel capStrip"></section>
+      <section id="homeAgentBar" class="panel agentBar">
+        <div class="row agentHead"><h2>${icon("assistant")} Build something new</h2></div>
+        ${agentControlsHtml("home")}
+        <div class="chips" id="homeChips">${HOME_CHIPS.map((c) => `<button type="button" class="chipBtn" data-chip="${esc(c)}">${esc(c)}</button>`).join("")}</div>
+        <div id="homeThread" aria-live="polite"></div>
+        <form id="homeAsk"><input id="homeQuestion" aria-label="Ask the Studio agent" autocomplete="off" required maxlength="2000" placeholder="Describe a part, workbench, floor plan, or ask about this computer…"><button class="primary" aria-label="Send">${icon("send")}</button></form>
+      </section>
+    </div>` +
     `<div class="filters"><label class="search">${icon("search")}<input type="search" id="filter" aria-label="Search projects" placeholder="Search projects"></label>
  ${select("kind", ["All types", ...new Set(db.projects.map((p) => p.kind))])}<span class="grow"></span><span id="count"></span></div>
  <section id="cards"></section>`;
+  renderCapStrip();
+  const renderHomeThread = () => {
+    const node = $("#homeThread");
+    if (!node) return;
+    node.innerHTML = renderThreadHtml(
+      homeChat,
+      `<p>Try a starter prompt above or ask <b>help</b> to see vetted templates and local capabilities.</p>`,
+    );
+    bindThreadActions(node, homeChat);
+    node.scrollTop = node.scrollHeight;
+  };
+  bindAgentControls("home", {
+    onClear: () => {
+      homeChat = [];
+      renderHomeThread();
+    },
+  });
+  renderHomeThread();
+  const runHomeAsk = (message) =>
+    submitAgent({
+      p: null,
+      chat: homeChat,
+      inputEl: $("#homeQuestion"),
+      submitBtn: $("#homeAsk button"),
+      providerEl: $("#homeProvider"),
+      modelEl: $("#homeModel"),
+      ollamaEl: $("#homeOllama"),
+      reviewEl: $("#homeReview"),
+      message,
+      renderThread: renderHomeThread,
+      ticket,
+    });
+  $("#homeAsk").onsubmit = task(async (e) => {
+    e.preventDefault();
+    const message = $("#homeQuestion").value;
+    await runHomeAsk(message);
+  });
+  all("#homeChips [data-chip]").forEach((el) => {
+    el.onclick = task(() => runHomeAsk(el.dataset.chip));
+  });
   const render = () => {
     cleanup();
     const ps = db.projects.filter(
@@ -885,7 +1633,9 @@ async function design(p, ticket) {
     `<div class="workbench"><div class="stage panel">
  <div class="viewport grid">${!plan ? viewTools() : ""}<div id="object">Generating view…</div>
  <div class="caption"><span id="size">${size(p)}</span>${p.kind === "building" ? btn("frame", "Show framing") : ""}</div></div>
- <div class="chat"><div class="row"><h3>${icon("assistant")} Workshop assistant</h3><span class="grow"></span><small>${db.model ? esc(db.model) : "Local commands"}</small></div>
+ <div class="chat" id="designAgentBar"><div class="row chatHead"><h3>${icon("assistant")} Workshop assistant</h3><span class="grow"></span></div>
+ ${agentControlsHtml("design")}
+ <div class="chips" id="designChips">${DESIGN_CHIPS.map((c) => `<button type="button" class="chipBtn" data-chip="${esc(c)}">${esc(c)}</button>`).join("")}</div>
  <div id="thread" aria-live="polite"></div>
  <form id="ask"><input id="question" aria-label="Ask the assistant" autocomplete="off" required maxlength="2000" placeholder="Ask about dimensions or preview a change…"><button class="primary" aria-label="Send">${icon("send")}</button></form>
  </div></div>
@@ -1064,42 +1814,52 @@ async function design(p, ticket) {
   const chat = (conversations[p.name + p.revision + p.digest] ??= []);
   const thread = () => {
     const node = $("#thread");
-    node.innerHTML =
-      chat.map((r) => `<p class="${r.role}">${esc(r.content)}</p>`).join("") ||
-      `<p>Ask about this build or try <b>${fields.length ? "set " + esc(fields.find(([k]) => k.includes("width"))?.[0] || fields[0][0]) + " to …" : "help"}</b></p>`;
+    if (!node) return;
+    node.innerHTML = renderThreadHtml(
+      chat,
+      `<p>Ask about this build or try <b>${fields.length ? "set " + esc(fields.find(([k]) => k.includes("width"))?.[0] || fields[0][0]) + " to …" : "help"}</b></p>`,
+    );
+    bindThreadActions(node, chat);
     node.scrollTop = node.scrollHeight;
   };
+  bindAgentControls("design", {
+    onClear: () => {
+      chat.length = 0;
+      thread();
+    },
+  });
   thread();
+  const runDesignAsk = (message) =>
+    submitAgent({
+      p,
+      chat,
+      inputEl: $("#question"),
+      submitBtn: $("#ask button"),
+      providerEl: $("#designProvider"),
+      modelEl: $("#designModel"),
+      ollamaEl: $("#designOllama"),
+      reviewEl: $("#designReview"),
+      message,
+      renderThread: thread,
+      onChanges: (changesMap) => {
+        let matched = false;
+        for (const i of inputs) {
+          if (Object.hasOwn(changesMap, i.dataset.key)) {
+            i.value = changesMap[i.dataset.key];
+            matched = true;
+          }
+        }
+        if (matched) change();
+      },
+      ticket,
+    });
   $("#ask").onsubmit = task(async (e) => {
     e.preventDefault();
-    const el = $("#question"),
-      message = el.value.trim();
-    if (!message) return;
-    el.disabled = true;
-    el.value = "";
-    const history = chat
-      .filter((row) => !row.local)
-      .slice(-8)
-      .map((x) => ({ ...x, content: x.content.slice(0, 4000) }));
-    const question = { role: "user", content: message };
-    chat.push(question);
-    thread();
-    try {
-      const r = await api("chat", { message, history, skills: active }, p);
-      if (r.local) question.local = true;
-      chat.push({ role: "assistant", content: r.text, local: r.local });
-      if (ticket === generation && r.changes) {
-        for (const i of inputs)
-          if (i.dataset.key in r.changes) i.value = r.changes[i.dataset.key];
-        change();
-      }
-    } finally {
-      el.disabled = false;
-      if (ticket === generation) {
-        el.focus();
-        thread();
-      }
-    }
+    const message = $("#question").value;
+    await runDesignAsk(message);
+  });
+  all("#designChips [data-chip]").forEach((el) => {
+    el.onclick = task(() => runDesignAsk(el.dataset.chip));
   });
   await original(seq);
 }
@@ -1359,12 +2119,13 @@ async function work(p, ticket, which) {
         : "Prepare and check local files. No machine controls.",
       eng ? btn("validate", "Validate", "check", "primary") : "",
     ) +
-    `<div id="validation"></div>${eng ? `<section class="panel pad"><h2>Saved measurements</h2>${warnings(p.findings)}${facts(p.metrics)}${details("Assumptions", p.assumptions)}</section>` : ""}
+    `<div id="adaptBanner"></div><div id="validation"></div>${eng ? `<section class="panel pad"><h2>Saved measurements</h2>${warnings(p.findings)}${facts(p.metrics)}${details("Assumptions", p.assumptions)}</section>` : ""}
  ${eng ? `<section class="panel pad"><div class="row"><h2>Independent design review</h2><div class="grow"></div>${btn("inspectReview", "Inspect review", "search")}</div>
  <p>Read saved observations and check provider readiness. Cloud execution is disabled. Verify findings against the CAD measurements before changing the design.</p>
  <div id="independentReview" role="status"></div></section>` : ""}
  <section class="panel pad" id="jobs">Loading workflows…</section>
  ${!eng ? `<section class="panel pad"><h2>Saved exports</h2>${downloads(p)}</section>` : ""}`;
+  renderAdaptBanner(area);
   bindValidation(p);
   bindExports(p);
   click("#inspectReview", async () => {
