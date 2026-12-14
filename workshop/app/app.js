@@ -189,7 +189,9 @@ function cleanup() {
 async function geo(p, framing = false) {
   const key = p.name + ":" + p.revision + ":" + p.digest + ":" + framing;
   if (meshes.has(key)) return meshes.get(key);
-  const { mesh } = await api("mesh", { framing }, p);
+  const { mesh } = p.kind === "assembly"
+    ? await api("assembly-mesh", {}, p)
+    : await api("mesh", { framing }, p);
   if (meshes.size >= 12) meshes.delete(meshes.keys().next().value);
   meshes.set(key, mesh);
   return mesh;
@@ -212,7 +214,7 @@ async function picture(el, p) {
     } else {
       const models = await geo(p);
       el.innerHTML = '<canvas aria-label="Isometric preview"></canvas>';
-      showMesh(el.firstChild, models, p.kind, false);
+      showMesh(el.firstChild, p.kind === "assembly" ? placeParts(p, models, "Assembled") : models, p.kind, false);
     }
   } catch (e) {
     el.textContent = e.message;
@@ -295,6 +297,12 @@ async function go(dest, name) {
     if (tab === "keys") return await apiKeys(ticket);
     if (tab === "benchmarks") return await benchmarks(ticket);
     if (tab === "materials") return await materials(p, ticket);
+    if (p?.kind === "assembly") {
+      if (tab === "design") return await assemblyDesign(p, ticket);
+      screen.innerHTML = title(esc(p.title), "Assembly views, validation and exports are available in Design.", btn("backToDesign", "Open design", "design", "primary"));
+      click("#backToDesign", () => go("design"));
+      return;
+    }
     if (!p?.digest) {
       screen.innerHTML =
         title(
@@ -448,7 +456,7 @@ function home() {
           (
             p,
           ) => `<button class="card" data-name="${esc(p.name)}"><div class="thumb grid"><div class="image">Loading…</div>${tag(p)}</div>
-    <div class="cardtext"><small>${label(p.kind)} <span>·</span> ${dateOf(p)}</small><h2>${label(p.name)}${icon("arrow")}</h2><p>${size(p)}</p></div></button>`,
+    <div class="cardtext"><small>${label(p.kind)} <span>·</span> ${dateOf(p)}</small><h2>${p.kind === "assembly" ? esc(p.title) : label(p.name)}${icon("arrow")}</h2><p>${size(p)}</p></div></button>`,
         )
         .join("") ||
       `<div class="empty">${icon("folder")}<h2>${db.projects.length ? "No matching projects" : "Start your first project"}</h2><p>${db.projects.length ? "Try another name or type." : "Choose a template to generate a working CAD model."}</p>${btn("first", "New project", "plus", "primary")}</div>`;
@@ -533,12 +541,105 @@ function bindExports(p) {
     (el) =>
       (el.onclick = task(async () => {
         const file = el.dataset.export;
-        download(p.name + "-" + file, await api("file", { file }, p));
+        download(p.name + "-" + file, await api(p.kind === "assembly" ? "assembly-file" : "file", { file }, p));
       })),
   );
 }
 function viewTools() {
   return `<div class="tools">${["Iso", "Top", "Front", "Right", "Edges"].map((k) => btn(k.toLowerCase(), k)).join("")}${tiny("out", "Zoom out", "minus")}${tiny("in", "Zoom in", "plus")}</div>`;
+}
+// All print meshes stay in their original print orientations. Only the
+// assembled and exploded views apply the source's rigid-body placements.
+function placeParts(p, models, mode) {
+  if (typeof mode === "number") return [models[mode]];
+  return models.flatMap((body, i) => {
+    const part = p.parts[i];
+    if (part.role === "coupon" || (mode === "Lids off" && part.role === "lid"))
+      return [];
+    const translation = part.offset.map(
+      (x, j) => x + (mode === "Exploded" ? part.explode[j] : 0),
+    );
+    const points = body.points.map((point) =>
+      part.axes.map((axis, j) => Math.sign(axis) * point[Math.abs(axis) - 1] + translation[j]),
+    );
+    return [{ ...body, points }];
+  });
+}
+async function assemblyDesign(p, ticket) {
+  const ready = p.status === "Current";
+  const splits = p.parts.reduce((n, part) => n + (part.straight_edge_splits || 0), 0);
+  const modes = ["Assembled", "Lids off", "Exploded"];
+  const parts = p.parts.map((part, i) => {
+    const dims = part.size_mm ? fmt(part.size_mm) + " mm" : label(part.role);
+    return `<button class="component" data-part="${i}" ${ready ? "" : "disabled"}>
+      <span class="swatch ${esc(part.role)}"></span><span>${esc(part.label)}<small>${dims}</small></span></button>`;
+  });
+  screen.innerHTML = title(
+    esc(p.title),
+    `${tag(p)} <span class="minor">Mesh assembly · Source ${esc(p.revision.slice(0, 8))}</span>`,
+    ready ? btn("files", "Exports", "download") + btn("validate", "Validate", "check", "primary") : btn("build", "Build assembly", "design", "primary"),
+  ) + `<div class="workbench">
+    <section class="panel stage">
+    ${ready ? `<div class="row assemblyViews">${modes.map((mode,i) => btn("mode"+i,mode)).join("")}</div>
+      <div class="viewport grid">${viewTools()}<div id="object">Loading parts…</div>
+      <div class="caption"><span id="size">${size(p)}</span></div></div>`
+      : `<div class="empty grid">${icon("design")}<h2>${size(p)}</h2>
+        <p>Expected assembled size</p><p>Choose <strong>Build assembly</strong> to check the meshes, position the parts and save a multi-object 3MF.</p></div>`}
+    <div class="pad"><h2 id="assemblyTitle">${ready ? "Assembled" : "Source parts"}</h2>
+    <p id="assemblyCheck" role="status">${ready ? "Drag to rotate or choose a part to see its print orientation. Validate reopens the saved build." : "The build uses local STL files. It never executes project scripts."}</p>
+    ${splits ? `<p>${splits} zero-area faces corrected by splitting adjacent faces at existing vertices. Source files preserved.</p>` : ""}
+    <p>Use the individual STL files for slicing. The assembled 3MF is for inspection.</p></div></section>
+    <section class="panel inspector"><h2>Parts</h2><p>Usable print area · ${fmt(p.bed_mm)} mm</p>
+    <div class="components">${parts.join("")}</div><p class="minor">Check physical fit before printing the full set.</p></section>
+    </div>`;
+  const status = $("#assemblyCheck");
+  if (!ready) {
+    click("#build", async () => {
+      status.textContent = "Checking the individual meshes and building the assembly…";
+      try {
+        await api("assembly-build", {}, p);
+        if (ticket === generation) await refresh(p.name, "design", true);
+      } catch (e) {
+        status.textContent = e.message;
+      }
+    });
+    return;
+  }
+  click("#validate", async () => {
+    status.textContent = "Reopening the assembly and checking the source parts…";
+    try {
+      await api("assembly-validate", {}, p);
+      status.textContent = "Validation passed. Source meshes, print bounds and assembled 3MF checked.";
+    } catch (e) {
+      status.textContent = "Validation failed. " + e.message;
+    }
+  });
+  click("#files", () => {
+    dialog.innerHTML = `<div class="row"><h2>Assembly exports</h2><div class="grow"></div>${tiny("cancel", "Close", "close")}</div><p>Inspect the assembled 3MF. Select individual print files for slicing.</p>${downloads(p)}`;
+    bindExports(p);
+    click("#cancel", () => dialog.close());
+    dialog.showModal();
+  });
+  const models = await geo(p);
+  if (ticket !== generation) return;
+  let viewer;
+  function display(mode) {
+    const part = p.parts[mode];
+    const caption = part ? part.label + " · Print orientation" : mode;
+    $("#assemblyTitle").textContent = caption;
+    $("#size").textContent = part ? part.size_mm.join(" × ") + " mm" : "Assembled · " + p.metrics.size_mm.join(" × ") + " mm";
+    viewer?.dispose();
+    views = views.filter((v) => v !== viewer);
+    $("#object").innerHTML = '<canvas aria-label="3D assembly view"></canvas>';
+    viewer = showMesh($("#object canvas"), placeParts(p, models, mode), "assembly", true);
+    modes.forEach((m,i) => $("#mode"+i).setAttribute("aria-pressed", String(mode === m)));
+    all("[data-part]").forEach((b,i) => b.setAttribute("aria-pressed", String(mode === i)));
+  }
+  for (const key of ["iso", "top", "front", "right", "edges", "in", "out"])
+    click("#" + key, () => viewer?.act(key));
+  modes.forEach((m,i) => click("#mode"+i, () => display(m)));
+  all("[data-part]").forEach((b,i) => b.onclick = () => display(i));
+  display(modes[0]);
 }
 function requirementPanel(report) {
   if (!report) return btn("addIntent", "Record requirements", "plus");

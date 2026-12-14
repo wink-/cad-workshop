@@ -484,6 +484,52 @@ canvas {
   gap: 20px;
   align-items: start;
 }
+.assemblyViews {
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--line);
+}
+.components {
+  display: grid;
+  margin: 12px 0;
+  gap: 5px;
+}
+.component {
+  justify-content: flex-start;
+  text-align: left;
+  overflow-wrap: anywhere;
+  border-color: transparent;
+  gap: 12px;
+}
+.component small {
+  display: block;
+}
+.component:disabled {
+  opacity: 1;
+}
+.assemblyViews [aria-pressed=true],
+.component[aria-pressed=true] {
+  border-color: #87cabb;
+  color: #06604f;
+  background: #e7f6f1;
+}
+.swatch {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+  background: #404e5e;
+}
+.swatch.lid {
+  background: #5a697d;
+}
+.swatch.panel,
+.swatch.coupon {
+  background: #ed6827;
+}
+.component .swatch.panel {
+  margin: 0;
+  border: 0;
+}
 .viewport {
   position: relative;
   height: clamp(355px, 49vh, 740px);

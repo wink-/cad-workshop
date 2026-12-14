@@ -37,6 +37,7 @@ With the machine skill enabled, type `machine recommend render` in the Workshop 
 | Area | What you can do |
 |---|---|
 | Projects | Search by name, filter by type and see recent activity. Start a part, custom solid, profile, plan, building, architecture, cabinet or wood project. A stale or unbuilt design must be rebuilt before inspection. |
+| Mesh assemblies | Open a [prepared set of STL parts](#build-a-mesh-assembly) from Projects. Build the assembly, inspect the fit coupon and save individual print files. |
 | Design | Inspect nominal CAD meshes or a 2D plan, preview parameter edits and discuss the saved revision. Appearance colors are illustrative. |
 | Drawings | Switch from the review drawing to any generated PDF, move between sheets and zoom. Download the original PDF to print at actual size and check the scale bar. Screen pixels do not establish printed scale. |
 | History | Compare an earlier build against the latest. Review the exact volume comparison for supported mechanical designs and changed features or door routes where available. |
@@ -49,6 +50,27 @@ With the machine skill enabled, type `machine recommend render` in the Workshop 
 | API keys | In a personal session, [manage local credentials](#manage-api-keys) and check access to one provider at a time. |
 
 The [manufacturing](manufacturing.md), [engineering](simulation.md) and [catalog](catalog-project.md) guides describe the data required for a real project. Verify physical fit, material properties, stock, loading, machine setup and professional requirements independently.
+
+## Build a mesh assembly
+
+For a prepared local set, open **Projects → the assembly card → Build assembly**. If the status already reads **Current**, choose **Validate**. The app reopens the saved 3MF, checks the transforms and compares it with the source meshes. **Lids off** hides lids and **Exploded** separates components for inspection. Click an entry in **Parts** to see the original print orientation. The **Assembled** button returns to the complete model.
+
+**Exports** provides the multi-object 3MF for inspection, the print-oriented STLs for slicing and a JSON check report. Fit coupons remain separate from the assembled model. Check clearances, printer settings and physical fit before committing to a full print. Validation covers mesh integrity, individual bed bounds and overall dimensions. It cannot establish interference clearance or physical performance.
+
+### Prepare local inputs
+
+Use a separate `projects/NAME/src/` folder containing a data-only `assembly.json` and the listed millimeter binary STLs. Leave `design.toml` absent. Refresh the workspace after preparing inputs. The Custom template creates a different single-solid design. This workflow is available in the app only. Preserve the whole project folder for backup, including editable design sources and the source license. Editing a parametric master requires regenerating the input STLs in the original modeling tool and updating the manifest.
+
+The manifest contains the project `name`, display `title`, source commit `revision` (40 lowercase hex digits), two usable bed dimensions `bed_mm`, three assembled dimensions `size_mm` and a `parts` array. Use a combined minimum corner at the origin. Supply 1–32 parts with at most 150,000 triangles in total. Each part needs the following fields.
+
+| Field | Meaning |
+|---|---|
+| `file`, `label`, `sha256` | Unique local filename ending in `.stl`, a unique display name and the lowercase SHA-256 of the original file |
+| `role` | `base`, `panel`, `lid` or `coupon` |
+| `axes` | Three signed source axes in output XYZ order. Use `[1,2,3]` for identity. Rotations only. |
+| `offset`, `explode` | XYZ translations in mm after rotation. The second vector applies only to the exploded preview. |
+
+Each build creates a new timestamped directory under `out/`. The app can retriangulate a straight edge by splitting an adjacent face at an existing collinear vertex. It records the split count and both file hashes in `checks.json`. Source files stay unchanged. Project scripts never run.
 
 ## Manage API keys
 

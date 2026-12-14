@@ -93,7 +93,12 @@ def projects(root):
         except ValueError:
             continue
         try:
-            result.append(describe(folder_at(root, entry.name)))
+            if is_assembly(entry):
+                from . import mesh_assembly
+
+                result.append(mesh_assembly.describe(entry))
+            else:
+                result.append(describe(folder_at(root, entry.name)))
         except (ValueError, KeyError, OSError, TypeError, IndexError):
             result.append(
                 {
@@ -106,6 +111,49 @@ def projects(root):
                 }
             )
     return sorted(result, key=lambda item: item["updated"], reverse=True)
+
+
+def is_assembly(folder):
+    records.regular(folder, True)
+    source = folder / "src"
+    return (
+        not (folder / "design.toml").exists()
+        and source.is_dir()
+        and (records.regular(source, True) / "assembly.json").is_file()
+    )
+
+
+def assembly_action(root, request):
+    """Only assemble known local mesh assets. Never accept client paths or transforms."""
+    from . import mesh_assembly
+
+    name = request.get("name")
+    require(isinstance(name, str), "Select an assembly.")
+    core.valid_name(name)
+    folder = records.regular(root, True) / name
+    require(is_assembly(folder), "Select an assembly project.")
+    op = request["op"]
+    fields = {"op", "name", "sha", "digest", "revision"}
+    if op == "assembly-file":
+        fields.add("file")
+    require(request.keys() == fields, "Unexpected assembly options.")
+    info = mesh_assembly.describe(folder)
+    require(
+        all(request[k] == info[k] for k in ("sha", "digest", "revision")),
+        "Assembly changed. Refresh the workspace first.",
+    )
+    if op == "assembly-build":
+        return mesh_assembly.build(folder)
+    require(info["status"] == "Current", "Build the assembly first.")
+    if op == "assembly-mesh":
+        return {"mesh": mesh_assembly.mesh(folder)}
+    if op == "assembly-validate":
+        return mesh_assembly.validate(folder)
+    require(
+        op == "assembly-file" and request["file"] in info["files"],
+        "Select a listed assembly export.",
+    )
+    return mesh_assembly.export(folder, request["file"])
 
 
 def guard(folder, request):

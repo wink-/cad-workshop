@@ -110,6 +110,13 @@ class Session:
 
         op = q["op"]
         self.guard_workspace()
+        if op in (
+            "assembly-build",
+            "assembly-validate",
+            "assembly-mesh",
+            "assembly-file",
+        ):
+            return p.assembly_action(self.projects, q)
         if op == "api-keys":
             from ..intelligence import keys
 

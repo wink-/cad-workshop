@@ -1,6 +1,10 @@
 // Orthographic CPU renderer. A depth buffer handles overlapping panels and holes
 // even on laptops without WebGL. All coordinates come from the native CAD mesh.
 const palette = {
+  base: [64, 78, 94],
+  lid: [90, 105, 125],
+  panel: [237, 104, 39],
+  coupon: [231, 116, 44],
   part: [104, 160, 176],
   profile: [169, 184, 192],
   custom: [98, 163, 173],
