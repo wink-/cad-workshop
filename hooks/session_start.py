@@ -62,10 +62,11 @@ def main() -> int:
     )
     context = (
         f"CAD Workshop plugin active; runtime {runtime_status}. "
-        "Entrypoints: `./cad status --json` (capabilities), `./cad start` (Web Studio), "
-        "and `./cad mcp --studio` (read-only MCP). Edit `design.toml` or `src/*.toml`, "
-        "never `out/` or `.cad/catalog.sqlite3`, and verify edits with "
-        "`./cad build <name> --json && ./cad validate <name> --json`."
+        "Run CLI commands from the CAD Workshop checkout (`./cad` on Linux/macOS, "
+        "`.\\cad.cmd` on Windows): `./cad status --json` (capabilities), "
+        "`./cad start` (Web Studio), and `./cad mcp --studio` (read-only MCP). "
+        "Edit `design.toml` or `src/*.toml`, never `out/` or `.cad/catalog.sqlite3`, "
+        "and verify edits with `./cad build <name> --json && ./cad validate <name> --json`."
     )
     if _is_antigravity(payload):
         output = {

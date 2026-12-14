@@ -249,19 +249,26 @@ class StudioToolsTests(TestCase):
         empty = unpack(self.server.call("list_projects", {}))
         self.assertEqual(empty, {"projects": [], "total": 0})
 
-        projects_dir = self.ws / "projects"
-        projects_dir.mkdir()
-        fixtures.copy_built(projects_dir, "part", "mount-plate", part="plate")
-        core.new_project("plan", "draft-plan", base=projects_dir, units="mm")
+        with patch(
+            "workshop.workspace.home",
+            side_effect=PermissionError("host workspace blocked"),
+        ):
+            self.assertEqual(
+                catalog.profile_directory("local"), self.ws / "profiles" / "local"
+            )
+            projects_dir = self.ws / "projects"
+            projects_dir.mkdir()
+            fixtures.copy_built(projects_dir, "part", "mount-plate", part="plate")
+            core.new_project("plan", "draft-plan", base=projects_dir, units="mm")
 
-        # Create a broken project to confirm error strings with paths never leak.
-        broken = projects_dir / "broken-part"
-        broken.mkdir()
-        (broken / "design.toml").write_text('name = "broken-part"\nkind = "part"\n', encoding="utf8")
-        (broken / "out").mkdir()
-        (broken / "out" / "build-20260101-000000-000000Z").mkdir()
+            # Create a broken project to confirm error strings with paths never leak.
+            broken = projects_dir / "broken-part"
+            broken.mkdir()
+            (broken / "design.toml").write_text('name = "broken-part"\nkind = "part"\n', encoding="utf8")
+            (broken / "out").mkdir()
+            (broken / "out" / "build-20260101-000000-000000Z").mkdir()
 
-        data = unpack(self.server.call("list_projects", {}))
+            data = unpack(self.server.call("list_projects", {}))
         self.assertEqual(data["total"], 3)
         by_name = {row["name"]: row for row in data["projects"]}
         self.assertEqual(set(by_name), {"mount-plate", "draft-plan", "broken-part"})
@@ -446,12 +453,31 @@ class StudioToolsTests(TestCase):
         self.assertTrue(reply["isError"])
         self.assertIn("Workspace changed", str(reply))
 
-        # Broken workspace during init/call fails safely.
-        with patch.object(core, "data_root", side_effect=ValueError(fake_home_path("bad-ws"))):
+        # Broken workspace during init/call fails only list_projects; workspace-independent tools succeed.
+        with patch.object(
+            core, "data_root", side_effect=PermissionError(fake_home_path("locked-ws"))
+        ):
             broken_srv = server.Server(studio=True)
             reply = broken_srv.call("list_projects", {})
-        self.assertTrue(reply["isError"])
-        self.assertNotIn("alice", str(reply))
+            self.assertTrue(reply["isError"])
+            self.assertIn("Workspace unavailable", str(reply))
+            self.assertNotIn("alice", str(reply))
+
+            for tool, args in (
+                ("list_skills", {}),
+                ("get_skill", {"name": "start"}),
+                ("list_templates", {}),
+                ("station_profile", {}),
+            ):
+                ok_reply = broken_srv.call(tool, args)
+                self.assertFalse(ok_reply["isError"], (tool, ok_reply))
+                self.assertNotIn("alice", str(ok_reply))
+
+        # Once a valid workspace appears after an invalid init, calls require an MCP restart.
+        for tool, args in (("list_projects", {}), ("list_skills", {})):
+            changed = broken_srv.call(tool, args)
+            self.assertTrue(changed["isError"], tool)
+            self.assertIn("Workspace changed", str(changed))
 
     def test_stdio_protocol_outside_checkout(self):
         cfg = server.config(studio=True)["mcpServers"]["cad-workshop"]

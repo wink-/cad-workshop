@@ -154,6 +154,10 @@ class Profile:
 def profile_directory(folder):
     if folder == "print":
         return PROFILES / folder
+    if PROFILES.parent == ROOT:
+        from .. import core
+
+        return core.data_root() / PROFILES.name / folder
     from ..workspace import home
 
     return home(PROFILES.parent) / PROFILES.name / folder

@@ -20,6 +20,7 @@ WRITE_TOOLS = {
 
 _PATH_KEYS = (
     "TargetFile",
+    "Path",
     "file_path",
     "path",
     "filePath",
@@ -158,18 +159,19 @@ def is_protected_path(raw: str) -> bool:
 
 def main() -> int:
     payload = _read_payload()
+    is_agy = _is_antigravity(payload)
     name = _tool_name(payload)
     if name.lower() not in WRITE_TOOLS:
-        sys.stdout.write("{}\n")
+        sys.stdout.write(json.dumps({"decision": "allow"}) + "\n" if is_agy else "{}\n")
         return 0
 
     args = _tool_args(payload)
     paths = extract_paths(args)
     if not any(is_protected_path(path) for path in paths):
-        sys.stdout.write("{}\n")
+        sys.stdout.write(json.dumps({"decision": "allow"}) + "\n" if is_agy else "{}\n")
         return 0
 
-    if _is_antigravity(payload):
+    if is_agy:
         output = {
             "decision": "deny",
             "reason": BLOCK_REASON,

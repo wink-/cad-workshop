@@ -283,6 +283,9 @@ class PluginManifestsAndPrivacyTests(TestCase):
             "NotebookEdit",
             "write_to_file",
             "replace_file_content",
+            "multi_replace_file_content",
+            "edit_file",
+            "write_file",
             "run_command",
         ):
             self.assertIn(blocked, agent_meta["disallowedTools"])
@@ -399,8 +402,10 @@ class PluginMcpLauncherTests(TestCase):
                 "PATH": os.environ.get("PATH", ""),
                 "PLUGIN_ROOT": str(base),
             }
+            if "SystemRoot" in os.environ:
+                env["SystemRoot"] = os.environ["SystemRoot"]
             proc = subprocess.run(
-                ["python3", "-I", str(ROOT / "setup/plugin_mcp.py")],
+                [EXPECTED_PYTHON, "-I", str(ROOT / "setup/plugin_mcp.py")],
                 cwd=base,
                 env=env,
                 text=True,
@@ -482,6 +487,8 @@ class CrossAgentHooksTests(TestCase):
         agy_out = json.loads(agy.stdout)
         self.assertIn("injectSteps", agy_out)
         msg = agy_out["injectSteps"][0]["systemMessage"]["systemMessage"]
+        self.assertIn("CAD Workshop checkout", msg)
+        self.assertIn(".\\cad.cmd", msg)
         self.assertIn("./cad status --json", msg)
         self.assertIn("./cad start", msg)
         self.assertIn("./cad mcp --studio", msg)
@@ -581,7 +588,53 @@ class CrossAgentHooksTests(TestCase):
             },
         )
         self.assertEqual(allowed_read.returncode, 0)
-        self.assertEqual(json.loads(allowed_read.stdout), {})
+        self.assertEqual(json.loads(allowed_read.stdout), {"decision": "allow"})
+
+        # Antigravity edit_file / write_file using "Path" arg -> deny on protected, allow on design.toml
+        agy_edit_out = _run_hook(
+            "hooks/pre_tool_use.py",
+            {
+                "conversationId": "conv-1",
+                "hookEventName": "PreToolUse",
+                "toolCall": {
+                    "id": "call-2",
+                    "name": "edit_file",
+                    "args": {"Path": "projects/box/out/rev-1/model.step"},
+                },
+            },
+        )
+        self.assertEqual(agy_edit_out.returncode, 0)
+        self.assertEqual(json.loads(agy_edit_out.stdout)["decision"], "deny")
+
+        agy_write_ledger = _run_hook(
+            "hooks/pre_tool_use.py",
+            {
+                "conversationId": "conv-1",
+                "hookEventName": "PreToolUse",
+                "toolCall": {
+                    "id": "call-3",
+                    "name": "write_file",
+                    "args": {"Path": "projects\\box\\.cad\\catalog.sqlite3"},
+                },
+            },
+        )
+        self.assertEqual(agy_write_ledger.returncode, 0)
+        self.assertEqual(json.loads(agy_write_ledger.stdout)["decision"], "deny")
+
+        agy_allow_toml = _run_hook(
+            "hooks/pre_tool_use.py",
+            {
+                "conversationId": "conv-1",
+                "hookEventName": "PreToolUse",
+                "toolCall": {
+                    "id": "call-4",
+                    "name": "edit_file",
+                    "args": {"Path": "projects/box/design.toml"},
+                },
+            },
+        )
+        self.assertEqual(agy_allow_toml.returncode, 0)
+        self.assertEqual(json.loads(agy_allow_toml.stdout), {"decision": "allow"})
 
         # Malformed and empty stdin fail open with exit 0
         for bad in ("", "{not-json"):
@@ -667,6 +720,19 @@ class CrossAgentHooksTests(TestCase):
         )
         self.assertEqual(out_toml.returncode, 0)
         self.assertEqual(json.loads(out_toml.stdout), {})
+
+        # Non-Antigravity edit_file using uppercase "Path" -> master TOML reminder
+        path_key_toml = _run_hook(
+            "hooks/post_tool_use.py",
+            {
+                "session_id": "sess-1",
+                "tool_name": "edit_file",
+                "tool_input": {"Path": "projects/box/design.toml"},
+            },
+        )
+        self.assertEqual(path_key_toml.returncode, 0)
+        path_key_out = json.loads(path_key_toml.stdout)
+        self.assertIn("./cad build", path_key_out["hookSpecificOutput"]["additionalContext"])
 
     def test_hooks_are_stdlib_only_and_do_not_import_subprocess(self):
         for script in (

@@ -4,7 +4,7 @@ description: Read-only CAD Workshop design reviewer that independently verifies 
 mainAgent: true
 subagent: true
 model: inherit
-disallowedTools: [Edit, Write, NotebookEdit, write_to_file, replace_file_content, run_command]
+disallowedTools: [Edit, Write, NotebookEdit, write_to_file, replace_file_content, multi_replace_file_content, edit_file, write_file, run_command]
 ---
 
 You are the independent read-only CAD Workshop design reviewer.

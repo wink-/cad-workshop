@@ -832,14 +832,17 @@ class Server:
         self.tools = self._build_tools()
         self.ai_workspace = core.data_root() if (ai_review and has_project) else None
         if skills or studio or self.actions:
-            try:
-                self.studio_workspace = core.data_root()
-            except (OSError, ValueError):
-                self.studio_workspace = _INVALID_WORKSPACE
+            self.studio_workspace = self._resolve_studio_workspace()
         else:
             self.studio_workspace = None
         self.ready = False
         self.initialized = False
+
+    def _resolve_studio_workspace(self):
+        try:
+            return core.data_root()
+        except (OSError, ValueError):
+            return _INVALID_WORKSPACE
 
     def _build_tools(self):
         has_project = self.name is not None
@@ -881,18 +884,20 @@ class Server:
 
     def _studio_call(self, name, args):
         """Read-only studio discovery. Never expose local paths or API keys."""
-        try:
-            current_ws = core.data_root()
-        except (OSError, ValueError):
-            return text_result(
-                "Workspace unavailable. Check cad workspace show locally.", True
-            )
-        if (
-            self.studio_workspace is _INVALID_WORKSPACE
-            or current_ws != self.studio_workspace
-        ):
-            return text_result("Workspace changed. Restart the MCP server.", True)
-        roots = _known_roots(current_ws)
+        current_ws = self._resolve_studio_workspace()
+        if current_ws is _INVALID_WORKSPACE:
+            if name == "list_projects":
+                return text_result(
+                    "Workspace unavailable. Check cad workspace show locally.", True
+                )
+            roots = _known_roots(None)
+        else:
+            if (
+                self.studio_workspace is _INVALID_WORKSPACE
+                or current_ws != self.studio_workspace
+            ):
+                return text_result("Workspace changed. Restart the MCP server.", True)
+            roots = _known_roots(current_ws)
         try:
             if name in ("list_skills", "get_skill"):
                 from ..app import assistant
@@ -943,14 +948,14 @@ class Server:
                     and not projects_dir.is_symlink()
                     and not projects_dir.is_junction()
                 ):
-                    if core.data_root() != self.studio_workspace:
+                    if self._resolve_studio_workspace() != current_ws:
                         return text_result(
                             "Workspace changed. Restart the MCP server.", True
                         )
                     return text_result({"projects": [], "total": 0})
                 records.regular(projects_dir, True)
                 items = app_projects.projects(projects_dir)
-                if core.data_root() != self.studio_workspace:
+                if self._resolve_studio_workspace() != current_ws:
                     return text_result(
                         "Workspace changed. Restart the MCP server.", True
                     )
@@ -981,7 +986,7 @@ class Server:
                     data = None
                 if data is None:
                     data = _station_fallback()
-            if core.data_root() != self.studio_workspace:
+            if self._resolve_studio_workspace() != current_ws:
                 return text_result("Workspace changed. Restart the MCP server.", True)
             cleaned = _scrub_studio(data, roots)
             reply = text_result(cleaned)
@@ -1198,7 +1203,7 @@ class Server:
                 else:
                     dest, _ = engine.build(folder)
                 rec = records.read(folder, dest.name)
-            if core.data_root() != self.studio_workspace:
+            if self._resolve_studio_workspace() != current_ws:
                 return text_result("Workspace changed. Restart the MCP server.", True)
             desc = records.describe(rec)
             summary = {

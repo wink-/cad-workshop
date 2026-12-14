@@ -20,6 +20,7 @@ WRITE_TOOLS = {
 
 _PATH_KEYS = (
     "TargetFile",
+    "Path",
     "file_path",
     "path",
     "filePath",
