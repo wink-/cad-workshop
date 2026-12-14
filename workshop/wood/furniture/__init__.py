@@ -4,9 +4,10 @@ from pathlib import Path
 
 from ... import core
 from ...parts.catalog import number, require, schema
-from ..types import Job
+from .. import solids
+from ..types import Hardware, Job, Op, Piece, Wing
 from .cases import cabinet, feet
-from .frame import frame
+from .frame import caster_blocks, frame
 from .stock import PRICES, Builder
 
 FRAMED = ("workbench", "bench", "desk", "table")
@@ -63,12 +64,340 @@ def material(value):
     core.valid_name(value)
 
 
+def _vec(value, label, length, low=-10000, high=10000):
+    require(
+        isinstance(value, list) and len(value) == length,
+        f"{label} must be a list of {length} numbers",
+    )
+    return tuple(float(number(v, label, low, high)) for v in value)
+
+
+def _parse_pieces(raw, stock, default_role, label):
+    require(
+        isinstance(raw, list) and len(raw) <= 100,
+        f"Expected at most 100 {label} entries",
+    )
+    allowed = {"id", "material", "origin_mm", "size_mm", "grain", "role", "axes"}
+    required = {"id", "material", "origin_mm", "size_mm"}
+    items = []
+    for entry in raw:
+        require(isinstance(entry, dict), f"Each {label} entry must be a table")
+        require(
+            required <= entry.keys() <= allowed,
+            f"Missing or unknown {label} fields",
+        )
+        material(entry["id"])
+        material(entry["material"])
+        origin = _vec(entry["origin_mm"], f"{label} origin_mm", 3, -10000, 10000)
+        size = _vec(entry["size_mm"], f"{label} size_mm", 3, 0.001, 10000)
+        grain = entry.get("grain", "width")
+        require(
+            grain in ("width", "height", "none"),
+            f"Invalid grain on {entry['id']}",
+        )
+        role = entry.get("role", default_role)
+        require(
+            isinstance(role, str)
+            and 1 <= len(role.strip()) <= 40
+            and role.isprintable(),
+            f"Invalid role on {entry['id']}",
+        )
+        if "axes" in entry:
+            axes = entry["axes"]
+            require(
+                isinstance(axes, list)
+                and len(axes) == 3
+                and all(type(a) is int for a in axes)
+                and sorted(axes) == [0, 1, 2],
+                f"Invalid axes on {entry['id']}",
+            )
+            axes = tuple(axes)
+        elif stock == "board":
+            order = sorted(range(3), key=lambda i: (size[i], i))
+            axes = (order[2], order[0], order[1])
+        else:
+            normal = min(range(3), key=lambda i: (size[i], i != 2, i))
+            axes = ((1, 2, 0), (0, 2, 1), (0, 1, 2))[normal]
+        items.append(
+            Piece(
+                entry["id"],
+                origin,
+                size,
+                entry["material"],
+                stock,
+                axes,
+                grain,
+                role.strip(),
+            )
+        )
+    return items
+
+
+def _parse_extra_hardware(raw, prices):
+    require(
+        isinstance(raw, list) and len(raw) <= 200,
+        "Expected at most 200 extra_hardware entries",
+    )
+    allowed = {"id", "kind", "piece", "at_mm", "origin_mm", "unit_cost"}
+    required = {"id", "kind", "piece"}
+    items = []
+    for entry in raw:
+        require(isinstance(entry, dict), "Each extra_hardware entry must be a table")
+        require(
+            required <= entry.keys() <= allowed,
+            "Missing or unknown extra_hardware fields",
+        )
+        require(
+            ("at_mm" in entry) ^ ("origin_mm" in entry),
+            "Specify at_mm for each extra_hardware item",
+        )
+        material(entry["id"])
+        material(entry["kind"])
+        material(entry["piece"])
+        pos = _vec(
+            entry.get("at_mm", entry.get("origin_mm")),
+            "extra_hardware at_mm",
+            3,
+            -10000,
+            10000,
+        )
+        cost = (
+            float(number(entry["unit_cost"], "extra_hardware unit_cost", 0, 100000))
+            if "unit_cost" in entry
+            else float(prices.get(entry["kind"], 0.0))
+        )
+        items.append(
+            {
+                "id": entry["id"],
+                "kind": entry["kind"],
+                "piece": entry["piece"],
+                "at": pos,
+                "unit_cost": cost,
+            }
+        )
+    return items
+
+
+def _parse_casters(raw, data, prices):
+    if raw is None:
+        return None
+    require(isinstance(raw, dict), "Expected a casters table")
+    allowed = {
+        "count",
+        "mounted_height_mm",
+        "plate_mm",
+        "load_rating_kg",
+        "block_material",
+        "block_thickness_mm",
+        "unit_cost",
+        "payload_kg",
+        "payload_cg_z_mm",
+    }
+    required = {"mounted_height_mm", "plate_mm", "load_rating_kg"}
+    require(
+        required <= raw.keys() <= allowed,
+        "Missing or unknown casters fields",
+    )
+    qty = raw.get("count", 4)
+    require(type(qty) is int and qty in (4, 6, 8), "Caster count must be 4, 6 or 8")
+    mounted = float(number(raw["mounted_height_mm"], "caster mounted_height_mm", 25, 250))
+    plate = _vec(raw["plate_mm"], "caster plate_mm", 2, 30, 200)
+    rating = float(number(raw["load_rating_kg"], "caster load_rating_kg", 10, 2000))
+    block_mat = raw.get("block_material", data["material"])
+    material(block_mat)
+    block_t = float(
+        number(
+            raw.get("block_thickness_mm", data["thickness_mm"]),
+            "caster block_thickness_mm",
+            15,
+            50,
+        )
+    )
+    cost = float(
+        number(
+            raw.get("unit_cost", prices.get("caster", 15.0)),
+            "caster unit_cost",
+            0,
+            100000,
+        )
+    )
+    payload_kg = float(number(raw.get("payload_kg", 0.0), "caster payload_kg", 0, 5000))
+    payload_cg_z = float(
+        number(
+            raw.get("payload_cg_z_mm", data["height_mm"] + 150),
+            "caster payload_cg_z_mm",
+            0.001,
+            10000,
+        )
+    )
+    return {
+        "count": qty,
+        "mounted_height_mm": mounted,
+        "plate_mm": list(plate),
+        "load_rating_kg": rating,
+        "block_material": block_mat,
+        "block_thickness_mm": block_t,
+        "unit_cost": cost,
+        "payload_kg": payload_kg,
+        "payload_cg_z_mm": payload_cg_z,
+    }
+
+
+def _parse_wings(raw, prices):
+    require(
+        isinstance(raw, list) and len(raw) <= 8,
+        "Expected at most 8 wings entries",
+    )
+    allowed = {
+        "id",
+        "material",
+        "size_mm",
+        "hinge_edge",
+        "hinge_origin_mm",
+        "fold_deg",
+        "bracket_clearance_mm",
+        "grain",
+        "cleat_material",
+        "cleat_size_mm",
+        "bracket_kind",
+        "bracket_count",
+        "bracket_unit_cost",
+    }
+    required = {"id", "material", "size_mm", "hinge_edge", "hinge_origin_mm"}
+    items = []
+    for entry in raw:
+        require(isinstance(entry, dict), "Each wings entry must be a table")
+        require(required <= entry.keys() <= allowed, "Missing or unknown wings fields")
+        material(entry["id"])
+        material(entry["material"])
+        size = _vec(entry["size_mm"], "wings size_mm", 3, 0.001, 10000)
+        edge = entry["hinge_edge"]
+        require(
+            edge in ("x-", "x+", "y-", "y+"),
+            "hinge_edge must be one of x-, x+, y-, y+",
+        )
+        hinge = _vec(entry["hinge_origin_mm"], "wings hinge_origin_mm", 3, -10000, 10000)
+        fold_deg = float(number(entry.get("fold_deg", -90.0), "fold_deg", -179, 179))
+        require(fold_deg != 0, "fold_deg must be non-zero")
+        clearance = float(
+            number(
+                entry.get("bracket_clearance_mm", 0.0),
+                "bracket_clearance_mm",
+                0,
+                200,
+            )
+        )
+        grain = entry.get("grain", "width")
+        require(
+            grain in ("width", "height", "none"),
+            f"Invalid grain on {entry['id']}",
+        )
+        cleat_size = None
+        cleat_mat = entry.get("cleat_material", entry["material"])
+        if "cleat_size_mm" in entry:
+            material(cleat_mat)
+            cleat_size = _vec(entry["cleat_size_mm"], "cleat_size_mm", 3, 0.001, 10000)
+        bracket_kind = entry.get("bracket_kind", "folding-bracket")
+        material(bracket_kind)
+        bracket_count = entry.get("bracket_count", 2)
+        count(bracket_count, "bracket_count", 6, 0)
+        bracket_cost = float(
+            number(
+                entry.get("bracket_unit_cost", prices.get(bracket_kind, 0.0)),
+                "bracket_unit_cost",
+                0,
+                100000,
+            )
+        )
+        items.append(
+            {
+                "id": entry["id"],
+                "material": entry["material"],
+                "size": size,
+                "hinge_edge": edge,
+                "hinge_origin": hinge,
+                "fold_deg": fold_deg,
+                "bracket_clearance_mm": clearance,
+                "grain": grain,
+                "cleat_material": cleat_mat,
+                "cleat_size": cleat_size,
+                "bracket_kind": bracket_kind,
+                "bracket_count": bracket_count,
+                "bracket_unit_cost": bracket_cost,
+            }
+        )
+    return items
+
+
+def _parse_cuts(raw, *, is_groove, label):
+    require(
+        isinstance(raw, list) and len(raw) <= 100,
+        f"Expected at most 100 {label} entries",
+    )
+    allowed = {"id", "piece", "uv_mm", "size_mm", "depth_mm", "face"}
+    required = {"id", "piece", "uv_mm", "size_mm"}
+    if is_groove:
+        allowed |= {"kind"}
+        required |= {"depth_mm"}
+    items = []
+    for entry in raw:
+        require(isinstance(entry, dict), f"Each {label} entry must be a table")
+        require(
+            required <= entry.keys() <= allowed,
+            f"Missing or unknown {label} fields",
+        )
+        material(entry["id"])
+        material(entry["piece"])
+        uv = _vec(entry["uv_mm"], f"{label} uv_mm", 2, 0, 10000)
+        size = _vec(entry["size_mm"], f"{label} size_mm", 2, 0.001, 10000)
+        depth = (
+            float(number(entry["depth_mm"], f"{label} depth_mm", 0.001, 10000))
+            if "depth_mm" in entry
+            else None
+        )
+        face = entry.get("face")
+        if face is not None:
+            require(
+                face in ("x-", "x+", "y-", "y+", "z-", "z+"),
+                f"Invalid face on {entry['id']}",
+            )
+        kind = entry.get("kind", "groove" if is_groove else "notch")
+        if is_groove:
+            require(
+                kind in ("groove", "dado", "rabbet"),
+                f"Invalid groove kind on {entry['id']}",
+            )
+        items.append(
+            {
+                "id": entry["id"],
+                "piece": entry["piece"],
+                "uv": uv,
+                "size": size,
+                "depth": depth,
+                "face": face,
+                "kind": kind,
+            }
+        )
+    return items
+
+
 def settings(data):
     require(
         isinstance(data, dict) and data.get("family") in FAMILIES, "Unknown wood family"
     )
     framed = data["family"] in FRAMED
-    defaults = {"case": {}, "hardware": {}, "prices": {}}
+    defaults = {
+        "case": {},
+        "hardware": {},
+        "prices": {},
+        "extra_boards": [],
+        "extra_panels": [],
+        "extra_hardware": [],
+        "notches": [],
+        "grooves": [],
+        "wings": [],
+        "casters": None,
+    }
     data = defaults | data
     keys = [
         "name",
@@ -167,10 +496,150 @@ def settings(data):
         ("slide_clearance_mm", 5, 30),
     ]:
         number(fittings[key], key, lo, hi)
-    prices = table(data, "prices", PRICES)
+    user_prices = data.get("prices", {})
+    require(isinstance(user_prices, dict), "Expected a prices table")
+    extra_boards = _parse_pieces(
+        data["extra_boards"], "board", "custom-board", "extra_boards"
+    )
+    extra_panels = _parse_pieces(
+        data["extra_panels"], "sheet", "custom-panel", "extra_panels"
+    )
+    extra_hardware_raw = data["extra_hardware"]
+    wings_raw = data["wings"]
+    extra_price_keys = set()
+    if data["casters"] is not None:
+        extra_price_keys.add("caster")
+    for entry in extra_hardware_raw if isinstance(extra_hardware_raw, list) else ():
+        if isinstance(entry, dict) and isinstance(entry.get("kind"), str):
+            extra_price_keys.add(entry["kind"])
+    for entry in wings_raw if isinstance(wings_raw, list) else ():
+        if isinstance(entry, dict):
+            extra_price_keys.add(entry.get("bracket_kind", "folding-bracket"))
+    price_defaults = PRICES | {k: user_prices.get(k, 0.0) for k in extra_price_keys}
+    prices = table(data, "prices", price_defaults)
     for key, v in prices.items():
         number(v, key, 0, 100000)
-    return data | {"case": case, "hardware": fittings, "prices": prices}
+    extra_hardware = _parse_extra_hardware(extra_hardware_raw, prices)
+    casters = _parse_casters(data["casters"], data, prices)
+    wings = _parse_wings(wings_raw, prices)
+    notches = _parse_cuts(data["notches"], is_groove=False, label="notches")
+    grooves = _parse_cuts(data["grooves"], is_groove=True, label="grooves")
+    return data | {
+        "case": case,
+        "hardware": fittings,
+        "prices": prices,
+        "extra_boards": extra_boards,
+        "extra_panels": extra_panels,
+        "extra_hardware": extra_hardware,
+        "casters": casters,
+        "wings": wings,
+        "notches": notches,
+        "grooves": grooves,
+    }
+
+
+def _apply_extras(b, data):
+    for piece in (*data["extra_boards"], *data["extra_panels"]):
+        b.add(piece)
+    for w in data["wings"]:
+        dx, dy, dz = w["size"]
+        hx, hy, hz = w["hinge_origin"]
+        edge = w["hinge_edge"]
+        if edge == "x-":
+            origin = (hx, hy, hz)
+        elif edge == "x+":
+            origin = (hx - dx, hy, hz)
+        elif edge == "y-":
+            origin = (hx, hy, hz)
+        else:
+            origin = (hx, hy - dy, hz)
+        panel = b.sheet(
+            w["id"],
+            "wing",
+            origin,
+            (dx, dy, dz),
+            normal=2,
+            material=w["material"],
+            grain=w["grain"],
+        )
+        cleat_id = None
+        if w["cleat_size"] is not None:
+            cdx, cdy, cdz = w["cleat_size"]
+            clr = w["bracket_clearance_mm"]
+            if edge == "x-":
+                co = (hx + clr, hy + (dy - cdy) / 2, hz - cdz)
+            elif edge == "x+":
+                co = (hx - clr - cdx, hy + (dy - cdy) / 2, hz - cdz)
+            elif edge == "y-":
+                co = (hx + (dx - cdx) / 2, hy + clr, hz - cdz)
+            else:
+                co = (hx + (dx - cdx) / 2, hy - clr - cdy, hz - cdz)
+            require(
+                origin[0] - 1e-6 <= co[0]
+                and co[0] + cdx <= origin[0] + dx + 1e-6
+                and origin[1] - 1e-6 <= co[1]
+                and co[1] + cdy <= origin[1] + dy + 1e-6,
+                f"Wing cleat for {w['id']} extends outside wing footprint",
+            )
+            cleat_id = f"{w['id']}-cleat"
+            b.add(
+                Piece(
+                    cleat_id,
+                    co,
+                    (cdx, cdy, cdz),
+                    w["cleat_material"],
+                    "sheet",
+                    (0, 1, 2),
+                    w["grain"],
+                    "wing-cleat",
+                )
+            )
+        b.wing(
+            Wing(
+                w["id"],
+                panel.id,
+                cleat_id,
+                edge,
+                w["hinge_origin"],
+                w["fold_deg"],
+                w["bracket_clearance_mm"],
+            )
+        )
+        for i in range(w["bracket_count"]):
+            frac = (i + 1) / (w["bracket_count"] + 1)
+            if edge in ("x-", "x+"):
+                at = (hx, hy + dy * frac, hz)
+            else:
+                at = (hx + dx * frac, hy, hz)
+            b.job.hardware.append(
+                Hardware(
+                    f"{w['id']}-bracket-{i + 1:02}",
+                    w["bracket_kind"],
+                    panel.id,
+                    at,
+                    w["bracket_unit_cost"],
+                )
+            )
+    by_id = {p.id: p for p in b.job.pieces}
+    for hw in data["extra_hardware"]:
+        require(hw["piece"] in by_id, f"Unknown piece {hw['piece']} for {hw['id']}")
+        b.job.hardware.append(
+            Hardware(hw["id"], hw["kind"], hw["piece"], hw["at"], hw["unit_cost"])
+        )
+    for cut in (*data["notches"], *data["grooves"]):
+        piece = by_id.get(cut["piece"])
+        require(piece is not None, f"Unknown piece {cut['piece']} for {cut['id']}")
+        face = cut["face"] or ("xyz"[piece.axes[2]] + "+")
+        axis = "xyz".index(face[0])
+        depth = piece.size[axis] if cut["depth"] is None else cut["depth"]
+        if cut["kind"] != "notch":
+            require(
+                depth < piece.size[axis] - 1e-6,
+                f"Groove {cut['id']} depth must be less than {piece.id} thickness",
+            )
+        op = Op(cut["id"], piece.id, face, cut["uv"], cut["size"], depth, cut["kind"])
+        solids.local(piece, op)
+        b.job.operations.append(op)
 
 
 def parse(data: dict) -> Job:
@@ -187,14 +656,32 @@ def parse(data: dict) -> Job:
         styles = data["frame"]["bays"]
     else:
         w, d, h = (data[k + "_mm"] for k in ("width", "depth", "height"))
+        casters = data.get("casters")
+        z0 = 0
+        if casters:
+            bt = casters["block_thickness_mm"]
+            px, py = casters["plate_mm"]
+            bx = px + 20
+            by = py + 20
+            require(
+                2 * by < d and (casters["count"] // 2) * bx < w,
+                "Caster backing blocks do not fit within the footprint",
+            )
+            z0 = caster_blocks(b, w, d, 0, px, py, casters)
         z = data["case"]["plinth_mm"]
-        feet(b, w, d)
-        if z:
+        require(h - z0 - z >= 150, "Case height is too short above base blocks/plinth")
+        feet(b, w, d, z0)
+        if z or z0:
             b.job.steps.append(
-                "Square and secure the recessed plinth before adding the case."
+                "Square and secure the caster backing blocks and recessed base before adding the case."
+                if (z and z0)
+                else "Square and secure the flat face-grain caster backing blocks before adding the case."
+                if z0
+                else "Square and secure the recessed plinth before adding the case."
             )
         styles = [data["case"]["fronts"]]
-        cabinet(b, "case", styles[0], (0, 0, z), (w, d, h - z))
+        cabinet(b, "case", styles[0], (0, 0, z0 + z), (w, d, h - z0 - z))
+    _apply_extras(b, data)
     steps = b.job.steps
     if any(s in STYLES for s in styles):
         steps.append(
@@ -215,6 +702,14 @@ def parse(data: dict) -> Job:
     if "frame" in data:
         steps.append(
             "Check the rail pilots before fastening the replaceable top from above. Set heads flush to suit the chosen fastener."
+        )
+    if data["extra_boards"] or data["extra_panels"]:
+        steps.append(
+            "Fit and secure custom fixture boards and panels. Check alignment and clearances before tightening fasteners."
+        )
+    if data["wings"]:
+        steps.append(
+            "Install folding brackets and hinged wings. Verify level alignment when deployed and full clearance when folded."
         )
     steps.append(
         "Review load capacity, joints, stability and restraints before use. Fit anchorage appropriate to the site."

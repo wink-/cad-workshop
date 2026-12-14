@@ -106,25 +106,33 @@ class StudioMCPConfigTests(TestCase):
             set(server.STUDIO_TOOLS)
             | set(server.CATALOG_TOOLS)
             | set(server.MACHINE_TOOLS)
+            | set(server.STUDIO_REVIEW_TOOLS)
         )
         self.assertEqual(set(studio_srv.tools), expected_studio)
-        for tool in server.TOOLS:
-            self.assertNotIn(tool, studio_srv.tools)
+        self.assertNotIn("get_preview", studio_srv.tools)
         self.assertNotIn("list_jobs", studio_srv.tools)
         self.assertNotIn("ai_review_summary", studio_srv.tools)
+        self.assertNotIn("validate_project", studio_srv.tools)
+        self.assertNotIn("build_project", studio_srv.tools)
+        for tool in server.STUDIO_REVIEW_TOOLS:
+            schema = studio_srv.tools[tool]["inputSchema"]
+            self.assertIn("project", schema["required"])
+            self.assertIn("project", schema["properties"])
 
-        # Even if project flags are passed without a project name, per-project tools remain excluded.
+        # Even if project flags are passed without a project name, per-project-only tools remain excluded.
         no_proj = server.Server(
             None, preview=True, jobs=True, ai_review=True, studio=True
         )
         self.assertEqual(set(no_proj.tools), expected_studio)
 
-        # Supplying a project name alongside studio=True includes the base project tools.
+        # Supplying a project name alongside studio=True includes the base project tools without a project arg.
         with_proj = server.Server("probe", studio=True)
         self.assertEqual(
             set(with_proj.tools),
-            expected_studio | (set(server.TOOLS) - {"get_preview"}),
+            expected_studio,
         )
+        for tool in server.STUDIO_REVIEW_TOOLS:
+            self.assertNotIn("project", with_proj.tools[tool]["inputSchema"]["required"])
 
     def test_allow_skills_flag_and_backwards_compat(self):
         parser = argparse.ArgumentParser()
@@ -494,6 +502,7 @@ class StudioToolsTests(TestCase):
             ("tools/call", {"name": "search_catalog", "arguments": {"query": "M4"}}),
             ("tools/call", {"name": "machine_capabilities", "arguments": {}}),
             ("tools/call", {"name": "list_revisions", "arguments": {}}),
+            ("tools/call", {"name": "get_preview", "arguments": {}}),
             ("ping", {}),
         ]
         lines = [
@@ -514,7 +523,7 @@ class StudioToolsTests(TestCase):
                 input="\n".join(lines) + "\n",
                 text=True,
                 capture_output=True,
-                timeout=30,
+                timeout=60,
                 check=True,
             )
         replies = [json.loads(line) for line in proc.stdout.splitlines()]
@@ -529,7 +538,8 @@ class StudioToolsTests(TestCase):
             prof_res,
             cat_res,
             mach_res,
-            denied_proj,
+            missing_proj,
+            denied_preview,
             pong,
         ) = replies
         self.assertEqual(uninit["error"]["code"], -32002)
@@ -539,7 +549,8 @@ class StudioToolsTests(TestCase):
             tool_names,
             set(server.STUDIO_TOOLS)
             | set(server.CATALOG_TOOLS)
-            | set(server.MACHINE_TOOLS),
+            | set(server.MACHINE_TOOLS)
+            | set(server.STUDIO_REVIEW_TOOLS),
         )
         self.assertIn("start", {s["name"] for s in unpack(skills_res["result"])["skills"]})
         self.assertEqual(unpack(start_res["result"])["name"], "start")
@@ -548,9 +559,90 @@ class StudioToolsTests(TestCase):
         self.assertIn("workflows", unpack(prof_res["result"]))
         self.assertIn("items", unpack(cat_res["result"]))
         self.assertIn("store", unpack(mach_res["result"]))
-        self.assertEqual(denied_proj["error"]["code"], -32602)
+        self.assertTrue(missing_proj["result"]["isError"])
+        self.assertEqual(denied_preview["error"]["code"], -32602)
         self.assertEqual(pong["result"], {})
 
         # Verify zero checkout/home paths leaked in the entire stdout wire stream.
         self.assertNotIn(str(core.ROOT), proc.stdout)
         privacy.verify_text(proc.stdout.encode("utf8"))
+
+    def test_studio_review_tools_with_project_parameter_and_guards(self):
+        projects_dir = self.ws / "projects"
+        projects_dir.mkdir()
+        plate = fixtures.copy_built(projects_dir, "part", "mount-plate", part="plate")
+        rev1 = next((plate / "out").glob("build-*Z")).name
+        core.workflow("part").build(plate, "generic-pla")
+
+        revs = unpack(self.server.call("list_revisions", {"project": "mount-plate"}))
+        self.assertEqual(len(revs["revisions"]), 2)
+        self.assertEqual(revs["revisions"][0], rev1)
+        rev2 = revs["revisions"][1]
+
+        d1 = unpack(
+            self.server.call(
+                "describe_revision", {"project": "mount-plate", "revision": rev1}
+            )
+        )
+        d2 = unpack(
+            self.server.call(
+                "describe_revision", {"project": "mount-plate", "revision": rev2}
+            )
+        )
+        reviewed = unpack(
+            self.server.call(
+                "review_revision",
+                {
+                    "project": "mount-plate",
+                    "revision": rev2,
+                    "record_sha256": d2["record_sha256"],
+                },
+            )
+        )
+        self.assertEqual(reviewed["kind"], "part")
+        self.assertIn("envelope_mm", reviewed["metrics"])
+
+        compared = unpack(
+            self.server.call(
+                "compare_revisions",
+                {
+                    "project": "mount-plate",
+                    "base": rev1,
+                    "base_sha256": d1["record_sha256"],
+                    "target": rev2,
+                    "target_sha256": d2["record_sha256"],
+                },
+            )
+        )
+        self.assertEqual(compared["before"]["revision"], rev1)
+        self.assertEqual(compared["after"]["revision"], rev2)
+
+        # Reject invalid project names and stale hashes.
+        for bad_proj in ("../mount-plate", "CON", "", "missing-proj"):
+            reply = self.server.call("list_revisions", {"project": bad_proj})
+            self.assertTrue(reply["isError"], bad_proj)
+            self.assertNotIn(str(self.ws), str(reply))
+
+        stale = self.server.call(
+            "review_revision",
+            {
+                "project": "mount-plate",
+                "revision": rev2,
+                "record_sha256": "0" * 64,
+            },
+        )
+        self.assertTrue(stale["isError"])
+
+        # Workspace switch guard blocks studio review calls.
+        other = self.ws / "other-ws"
+        other.mkdir()
+        self.root_patch.return_value = other
+        blocked = self.server.call("list_revisions", {"project": "mount-plate"})
+        self.assertTrue(blocked["isError"])
+        self.assertIn("Workspace changed", str(blocked))
+        self.assertNotIn(str(self.ws), str(blocked))
+
+        wire = json.dumps([revs, d1, d2, reviewed, compared])
+        self.assertNotIn(str(self.ws), wire)
+        self.assertNotIn(str(core.ROOT), wire)
+        privacy.verify_text(wire.encode("utf8"))

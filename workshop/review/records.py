@@ -230,6 +230,36 @@ def describe(r):
             "geometry": "Stock and operation coordinates in mm. Verify local face orientations.",
             "unresolved": rep["status"],
         }
+        mobility = rep.get("mobility")
+        if isinstance(mobility, dict):
+            tip = mobility.get("static_tipping_screening", {})
+            metrics["finished_elevation_mm"] = mobility["finished_elevation_mm"]
+            metrics["caster_count"] = mobility["caster_count"]
+            metrics["caster_mounted_height_mm"] = mobility["mounted_height_mm"]
+            metrics["rated_total_capacity_kg"] = mobility["rated_total_capacity_kg"]
+            metrics["tipping_horizontal_force_kgf"] = tip["tipping_horizontal_force_kgf"]
+            metrics["tipping_horizontal_force_n"] = tip["tipping_horizontal_force_n"]
+            if "wing_edge_vertical_tip_load_kg" in tip:
+                metrics["wing_edge_vertical_tip_load_kg"] = tip[
+                    "wing_edge_vertical_tip_load_kg"
+                ]
+            result["assumptions"]["mobility"] = tip["disclaimer"]
+            if (
+                tip["effective_half_track_mm"] <= 0
+                or tip["tipping_horizontal_force_kgf"] < 10
+                or (
+                    "wing_edge_vertical_tip_load_kg" in tip
+                    and tip["wing_edge_vertical_tip_load_kg"] < 15
+                )
+            ):
+                warnings.append(
+                    finding(
+                        "TIPPING_RISK",
+                        "casters",
+                        tip,
+                        "Increase caster stance width, lower center of gravity, or shorten cantilevered wings.",
+                    )
+                )
     elif r.kind == "cabinet":
         metrics = {
             key: rep[key]

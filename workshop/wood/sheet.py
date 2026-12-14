@@ -5,6 +5,10 @@ from html import escape
 
 def sheet(job, d):
     w, depth, h = [d[k + "_mm"] for k in ("width", "depth", "height")]
+    base = [w, depth, h]
+    lo = [min(0.0, *(p.origin[i] for p in job.pieces)) for i in range(3)]
+    hi = [max(base[i], *(p.origin[i] + p.size[i] for p in job.pieces)) for i in range(3)]
+    spans = [hi[i] - lo[i] for i in range(3)]
     ink = "#153b40"
     page = [
         '<svg xmlns="http://www.w3.org/2000/svg" width="1320" height="900" viewBox="0 0 1320 900">',
@@ -30,7 +34,6 @@ def sheet(job, d):
         x, y, xmax, ymax = box
         text(x, y + 18, label, "head")
         line(x, y + 31, xmax, y + 31)
-        spans = [w, depth, h]
         dx, dy = spans[a], spans[b]
         width = xmax - x - 88
         height = ymax - y - 94
@@ -42,12 +45,15 @@ def sheet(job, d):
         for p in sorted(
             job.pieces, key=lambda p: p.origin[c] + p.size[c] / 2, reverse=reverse
         ):
-            u = x0 + p.origin[a] * scale
-            v = y0 - (p.origin[b] + p.size[b]) * scale
+            u = x0 + (p.origin[a] - lo[a]) * scale
+            v = y0 - (p.origin[b] - lo[b] + p.size[b]) * scale
             color = "#dfb889" if p.stock == "board" else "#e8d9bb"
-            if any(k in p.id for k in ("door", "drawer", "face")):
+            if any(k in p.id for k in ("door", "drawer", "face")) or p.role in (
+                "wing",
+                "wing-cleat",
+            ):
                 color = "#b2d4cb"
-            if "back" in p.id:
+            if "back" in p.id or p.role == "caster-block":
                 color = "#d0dcdf"
             page.append(
                 f'<rect x="{u:g}" y="{v:g}" width="{p.size[a] * scale:g}" height="{p.size[b] * scale:g}" fill="{color}" stroke="{ink}" stroke-width="1.1"/>'
@@ -57,7 +63,7 @@ def sheet(job, d):
                 if op.piece != p.id or op.face != face:
                     continue
                 sx = u + op.uv[0] * scale
-                sy = y0 - (p.origin[b] + op.uv[1]) * scale
+                sy = y0 - (p.origin[b] - lo[b] + op.uv[1]) * scale
                 if len(op.size) == 1:
                     page.append(
                         f'<circle cx="{sx}" cy="{sy}" r="{max(0.9, op.size[0] * scale / 2)}" fill="#8c411b"/>'

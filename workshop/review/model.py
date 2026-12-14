@@ -26,25 +26,28 @@ def bodies(rec, assembled=False, framing=False):
             assembly.Item(p.id, solids.solid(p), p.role) for p in model.elements
         ], rec.identity()
     if rec.kind == "wood":
-        from ..wood import parse
+        from ..wood import parse, solids
 
         require(not framing, "Framing requires a building project")
         # Match verified geometry by placement, independent of STEP entity order.
-        solids = step_solids(rec.files["model.step"])
-        boxes = [s.bounding_box() for s in solids]
+        job = parse(rec.data)
+        op_groups = solids.features(job)
+        step_list = step_solids(rec.files["model.step"])
+        boxes = [s.bounding_box() for s in step_list]
         items = []
-        for piece in parse(rec.data).pieces:
+        for piece in job.pieces:
+            exp_origin, exp_size = solids.expected_bounds(piece, op_groups[piece.id])
             hits = [
                 i
                 for i, box in enumerate(boxes)
-                if dist(box.min, piece.origin) < 0.001
-                and dist(box.size, piece.size) < 0.001
+                if dist(box.min, exp_origin) < 0.001
+                and dist(box.size, exp_size) < 0.001
             ]
             require(len(hits) == 1, f"Cannot identify STEP piece {piece.id}")
             index = hits[0]
             boxes.pop(index)
-            items.append(assembly.Item(piece.id, solids.pop(index), piece.role))
-        require(not solids, "Unexpected stock in STEP assembly")
+            items.append(assembly.Item(piece.id, step_list.pop(index), piece.role))
+        require(not step_list, "Unexpected stock in STEP assembly")
         return items, rec.identity()
     if rec.kind == "cabinet":
         require(not framing, "Framing requires a building project")

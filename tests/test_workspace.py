@@ -218,3 +218,39 @@ class PersonalWorkspaceTest(TestCase):
             workspace.init(self.root, self.base / "second")
         self.assertEqual(self.selector.read_bytes(), current)
         self.assertEqual(list(self.selector.parent.iterdir()), [self.selector])
+
+    def test_permission_error_surfaces_actionable_remediation_on_cli_only(self):
+        from workshop import __main__ as cli_main
+        from workshop.review import server
+
+        workspace.init(self.root)
+        with patch.object(
+            Path, "lstat", side_effect=PermissionError(13, "Access is denied")
+        ):
+            with self.assertRaises(PermissionError) as ctx:
+                workspace.show(self.root)
+            msg = str(ctx.exception)
+            self.assertIn("cad workspace use PATH", msg)
+            self.assertIn("ownership/ACLs", msg)
+
+            srv = server.Server(studio=True)
+            mcp_reply = srv.call("list_projects", {})
+            self.assertTrue(mcp_reply["isError"])
+            self.assertIn("Workspace unavailable", mcp_reply["content"][0]["text"])
+            self.assertNotIn("Access is denied", mcp_reply["content"][0]["text"])
+            self.assertNotIn(str(self.base), mcp_reply["content"][0]["text"])
+
+        with patch(
+            "workshop.workspace._discover",
+            side_effect=PermissionError(13, "Access is denied"),
+        ):
+            report = core.doctor([], "generic-pla")
+            self.assertFalse(report["ok"])
+            self.assertTrue(
+                any("cad workspace use PATH" in row["detail"] for row in report["checks"])
+            )
+            with patch("sys.argv", ["cad", "status"]), self.assertRaises(
+                PermissionError
+            ) as status_ctx:
+                cli_main.main()
+            self.assertIn("cad workspace use PATH", str(status_ctx.exception))

@@ -1,6 +1,6 @@
 """Shared millimetre workpiece and machining specifications. XYZ is right, back, up."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 
 @dataclass(frozen=True)
@@ -37,9 +37,22 @@ class Hardware:
     unit_cost: float
 
 
+@dataclass(frozen=True)
+class Wing:
+    id: str
+    piece: str
+    cleat: str | None
+    hinge_edge: str
+    hinge_origin: tuple
+    fold_deg: float = -90.0
+    bracket_clearance_mm: float = 0.0
+
+
 @dataclass
 class Job:
     pieces: list[Piece]
     operations: list[Op]
     hardware: list[Hardware]
     steps: list[str]
+    wings: list[Wing] = field(default_factory=list)
+    casters: dict | None = None

@@ -54,7 +54,8 @@ def options(folder, overrides, *, kind=None):
         path = records.regular(src, True) / "cutting.toml"
         if path.exists() or path.is_symlink():
             user = tomllib.loads(records.regular(path).read_text(encoding="utf-8-sig"))
-            require(not (user.keys() - cfg.keys()), "Unexpected cutting settings")
+            allowed = set(cfg.keys()) | {"sheet_sizes_mm"}
+            require(not (user.keys() - allowed), "Unexpected cutting settings")
             # Custom base rates must not inherit sample per-group prices.
             cfg["prices"] = {}
             cfg.update(user)
@@ -83,7 +84,27 @@ def options(folder, overrides, *, kind=None):
     for n in sizes + lengths:
         require(type(n) in (int, float), "Stock dimensions must be numbers")
         ticks(n)
+    if "sheet_sizes_mm" in cfg:
+        extra = cfg["sheet_sizes_mm"]
+        require(
+            isinstance(extra, list) and 1 <= len(extra) <= 16,
+            "Provide 1 to 16 sheet_sizes_mm entries",
+        )
+        for pair in extra:
+            require(
+                isinstance(pair, list) and len(pair) == 2,
+                "Expected each sheet_sizes_mm entry as [grain length, cross length]",
+            )
+            for n in pair:
+                require(type(n) in (int, float), "Stock dimensions must be numbers")
+                ticks(n)
     return cfg
+
+
+def _sheet_sizes(cfg):
+    if "sheet_sizes_mm" in cfg:
+        return [tuple(map(ticks, pair)) for pair in cfg["sheet_sizes_mm"]]
+    return [tuple(map(ticks, cfg["sheet_size_mm"]))]
 
 
 def schedule(rec, cfg, *, sheet=None):
@@ -210,16 +231,20 @@ def _plan(rec, cfg, sheet):
     items, groups, rates = schedule(rec, cfg, sheet=sheet)
     trim = ticks(cfg["trim_mm"], zero=True)
     kerf = ticks(cfg["kerf_mm"], zero=True)
+    sheet_candidates = _sheet_sizes(cfg)
+    ref_sheet = tuple(map(ticks, cfg["sheet_size_mm"]))
+    ref_area = ref_sheet[0] * ref_sheet[1]
     stock = []
     for _, parts in sorted(groups.items()):
         if sheet:
             result = packing.sheets(
                 parts,
-                tuple(map(ticks, cfg["sheet_size_mm"])),
+                ref_sheet,
                 trim,
                 kerf,
                 cfg["rotate"],
                 search=rec.kind == "wood",
+                sizes=sheet_candidates,
             )
         else:
             lengths = sorted(set(map(ticks, cfg["board_lengths_mm"])))
@@ -309,9 +334,17 @@ def _plan(rec, cfg, sheet):
         for rem in s.offcuts:
             remnants.append({"stock": label, "group": s.group, **dims(rem)})
         rate = rates[s.group]
-        cost = (rate if sheet else rate * s.w / (1000 * TICKS)).quantize(
-            Decimal(".01"), rounding=ROUND_HALF_UP
-        )
+        if sheet:
+            sheet_cost = (
+                rate
+                if s.w * s.h == ref_area
+                else rate * Decimal(s.w * s.h) / Decimal(ref_area)
+            )
+            cost = sheet_cost.quantize(Decimal(".01"), rounding=ROUND_HALF_UP)
+        else:
+            cost = (rate * s.w / (1000 * TICKS)).quantize(
+                Decimal(".01"), rounding=ROUND_HALF_UP
+            )
         total += cost
         scheduled = (
             s.used

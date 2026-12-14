@@ -137,6 +137,19 @@ class CatalogProtocol(TestCase):
         self.assertEqual(denied["error"]["code"], -32602)
         self.assertEqual(pong["result"], {})
 
+    def test_shop_fixture_catalog_search_and_lookup(self):
+        srv = server.Server(studio=True)
+        for query, expected_id in (
+            ("folding bracket", "folding-bracket-16"),
+            ("caster", "caster-swivel-lock-4in"),
+            ("paddle switch", "paddle-switch-15a-dual"),
+        ):
+            res = unpack(srv.call("search_catalog", {"query": query}))
+            ids = {row["id"] for row in res["items"]}
+            self.assertIn(expected_id, ids)
+            item_res = unpack(srv.call("get_catalog_item", {"id": expected_id}))
+            self.assertIn("hole pattern", item_res["notes"].lower())
+
 
 class BuiltinOnly(TestCase):
     def setUp(self):

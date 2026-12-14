@@ -255,9 +255,9 @@ class MCPAppsProtocolTests(TestCase):
 
     def test_antigravity_ui_extension_and_file_viewer_tool(self):
         # Test both project mode and studio-only mode.
-        for srv, expect_preview in (
-            (server.Server("mount-plate"), True),
-            (server.Server(studio=True), False),
+        for srv, expect_project_arg in (
+            (server.Server("mount-plate"), False),
+            (server.Server(studio=True), True),
         ):
             init = _init_and_ready(
                 srv,
@@ -276,7 +276,11 @@ class MCPAppsProtocolTests(TestCase):
                     {"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}}
                 )["result"]["tools"]
             }
-            self.assertEqual("get_3d_preview" in tools, expect_preview)
+            self.assertIn("get_3d_preview", tools)
+            self.assertEqual(
+                "project" in tools["get_3d_preview"]["inputSchema"]["required"],
+                expect_project_arg,
+            )
             self.assertIn("view_cad_file", tools)
             vcf = tools["view_cad_file"]
             self.assertEqual(
@@ -297,9 +301,9 @@ class MCPAppsProtocolTests(TestCase):
                     },
                 },
             )
-            if expect_preview:
+            for ui_tool in ("review_revision", "get_3d_preview"):
                 self.assertEqual(
-                    tools["review_revision"]["_meta"]["com.google.antigravity/ui"],
+                    tools[ui_tool]["_meta"]["com.google.antigravity/ui"],
                     {
                         "entrypoints": [
                             {"type": "aux_pane", "title": "CAD Workshop 3D Viewer"}
@@ -314,6 +318,62 @@ class MCPAppsProtocolTests(TestCase):
             self.assertFalse(res["isError"])
             self.assertNotIn("alice", res["content"][0]["text"])
             self.assertEqual(_unpack(res)["name"], "model.glb")
+
+    def test_studio_mode_get_3d_preview_and_review_structured_content(self):
+        plate = fixtures.copy_built(self.projects_dir, "part", "mount-plate", part="plate")
+        rec = records.read(plate)
+        srv = server.Server(studio=True)
+        _init_and_ready(srv, extensions={"io.modelcontextprotocol/ui": {}})
+
+        rev_res = srv.call(
+            "review_revision",
+            {
+                "project": "mount-plate",
+                "revision": rec.directory.name,
+                "record_sha256": rec.digest,
+            },
+        )
+        self.assertFalse(rev_res["isError"])
+        self.assertIn("structuredContent", rev_res)
+
+        preview = srv.call(
+            "get_3d_preview",
+            {
+                "project": "mount-plate",
+                "revision": rec.directory.name,
+                "record_sha256": rec.digest,
+            },
+        )
+        self.assertFalse(preview["isError"])
+        sc = preview["structuredContent"]
+        self.assertEqual(sc["kind"], "part")
+        self.assertTrue(sc["bodies"])
+        self.assertLess(len(preview["content"][0]["text"]), server.MAX_3D_PREVIEW_BYTES)
+
+        for bad_args in (
+            {"revision": rec.directory.name, "record_sha256": rec.digest},
+            {"project": "../mount-plate", "revision": rec.directory.name, "record_sha256": rec.digest},
+            {"project": "mount-plate", "revision": rec.directory.name, "record_sha256": "0" * 64},
+        ):
+            self.assertTrue(srv.call("get_3d_preview", bad_args)["isError"])
+
+        other = self.ws / "other-ws"
+        other.mkdir()
+        self.root_patch.return_value = other
+        blocked = srv.call(
+            "get_3d_preview",
+            {
+                "project": "mount-plate",
+                "revision": rec.directory.name,
+                "record_sha256": rec.digest,
+            },
+        )
+        self.assertTrue(blocked["isError"])
+        self.assertIn("Workspace changed", blocked["content"][0]["text"])
+        wire = json.dumps([rev_res, preview, blocked])
+        self.assertNotIn(str(self.ws), wire)
+        self.assertNotIn(str(core.ROOT), wire)
+        privacy.verify_text(wire.encode("utf-8"))
 
     def test_allow_actions_config_opt_in_and_execution(self):
         # Config omits --allow-actions by default and when studio-only.

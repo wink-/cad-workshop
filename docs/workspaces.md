@@ -29,7 +29,7 @@ Project paths in other guides are relative to the active data location. Run comm
 
 ## How selection works
 
-An explicit selection is recorded in the checkout's ignored `.cad/workspace.json`. If the selected folder disappears or is invalid, repair the selection with `workspace use PATH`. Commands requiring personal data fail instead of opening another database. Personal folders must be real directories, separate from the application. Avoid symlinks and directory junctions.
+An explicit selection is recorded in the checkout's ignored `.cad/workspace.json`. If the selected folder disappears or is invalid, repair the selection with `workspace use PATH`. Commands requiring personal data fail instead of opening another database. If a CLI command (`cad workspace show`, `cad status`, `cad doctor`) hits a filesystem permission error (such as Windows `WinError 5`), it reports the folder ownership/ACL check and `cad workspace use PATH` remediation while MCP responses stay path-free. Personal folders must be real directories, separate from the application. Avoid symlinks and directory junctions.
 
 Without a selection, an initialized sibling named `cad-workshop-personal` is discovered when there are no existing project folders, printer overrides or local ledger to hide. Otherwise the original ignored checkout-local paths remain active. Use `workspace show` before and after switching. Selecting a different folder never merges, moves or deletes your old files. Keep the workspace on storage you control. A folder name and Git ignore rules do not encrypt data.
 

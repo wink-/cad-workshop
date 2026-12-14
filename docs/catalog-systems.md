@@ -1,6 +1,6 @@
 # System components and mounting interfaces
 
-[systems.toml](../library/catalog/systems.toml) contains 48 offline references in six categories. Each quantity counts one piece. The rows describe nominal interfaces for early layout. Keep the selected drawing revision, measured sample dimensions, tolerance stack and clearances in the project brief. A value absent from a row is unknown.
+[systems.toml](../library/catalog/systems.toml) contains 49 offline references in six categories. Each quantity counts one piece. The rows describe nominal interfaces for early layout. Keep the selected drawing revision, measured sample dimensions, tolerance stack and clearances in the project brief. A value absent from a row is unknown.
 
 ## Choose a record
 
@@ -29,7 +29,7 @@ The six ASME B16.9 butt-weld fitting references use a **different sizing system*
 
 The five US metal box records use NFPA 70 Table 314.16(A) trade designations as layout references. Width and height describe the nominal front face. Depth extends behind that face. The octagonal box uses a bounding square. Account for external clamps, mounting brackets, the chosen cover, plaster ring and wall finish. Check the actual entry holes, connector clearances, cable bends and device screw pattern. Use the box markings and applicable code for box fill and installation review. The trade envelope cannot establish usable volume.
 
-The IEC 60715 TH 35 rail records give the transverse width and stand-off height. Confirm material, clip engagement, lip dimensions and the rail's hole pattern. The five Adafruit switch and jack listings distinguish panel holes, plug sizes and body dimensions. The 2.1 mm jack value describes a mating plug interface. Determine its panel opening separately. Check rear terminals, gaskets, washers and actuation clearance before releasing a panel.
+The IEC 60715 TH 35 rail records give the transverse width and stand-off height. Confirm material, clip engagement, lip dimensions and the rail's hole pattern. The five Adafruit switch and jack listings distinguish panel holes, plug sizes and body dimensions, while `paddle-switch-15a-dual` provides a nominal envelope and cord clearance for an external 15A dual-outlet paddle safety switch. The 2.1 mm jack value describes a mating plug interface. Determine its panel opening separately. Check rear terminals, gaskets, washers, manufacturer hole patterns and actuation clearance before drilling or releasing a panel.
 
 ### Motors, servos and boards
 
@@ -39,4 +39,4 @@ The IEC 60715 TH 35 rail records give the transverse width and stand-off height.
 
 ## Provenance and limits
 
-Each of the 27 product rows links to its supplier listing and carries the supplier's item code. The remaining 21 rows are generic dimensional references. Product availability, prices and revisions can change. Standards references identify the dimension family and do not establish conformance. These records contain selected facts and workshop notes without supplier drawings or models. No physical sample was measured.
+Each of the 27 product rows links to its supplier listing and carries the supplier's item code. The remaining 22 rows are generic dimensional references. Product availability, prices and revisions can change. Standards references identify the dimension family and do not establish conformance. These records contain selected facts and workshop notes without supplier drawings or models. No physical sample was measured.

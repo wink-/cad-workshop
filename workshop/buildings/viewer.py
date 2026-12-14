@@ -51,10 +51,13 @@ def write(folder, b):
     )
 
 
-def page(data, title, description):
+def page(data, title, description, *, tabs=("Envelope", "Framing"), hide_roof=False):
     template = Path(__file__).with_name("viewer.html").read_text(encoding="utf8")
     return (
         template.replace("@MODEL@", data.replace("<", r"\u003c"))
         .replace("@INFO@", html.escape(description))
         .replace("@TITLE@", html.escape(title))
+        .replace("@TAB0@", html.escape(tabs[0]))
+        .replace("@TAB1@", html.escape(tabs[1]))
+        .replace("@HIDE_ROOF@", "true" if hide_roof else "false")
     )

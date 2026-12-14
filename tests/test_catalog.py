@@ -263,3 +263,23 @@ class Catalog(unittest.TestCase):
         items["bearing-608"]["dimensions"]["bore_mm"] = 12
         with self.assertRaisesRegex(ValueError, "changed"):
             ledger.load(self.db, items)
+
+    def test_shop_fixture_hardware_entries_present_and_annotated(self):
+        found = records.builtin()
+        expected = (
+            "folding-bracket-16",
+            "folding-bracket-20",
+            "folding-bracket-24",
+            "caster-swivel-lock-3in",
+            "caster-swivel-lock-4in",
+            "paddle-switch-15a-dual",
+        )
+        for uid in expected:
+            self.assertIn(uid, found)
+            notes = found[uid]["notes"].lower()
+            self.assertIn("verify", notes)
+            self.assertIn("hole pattern", notes)
+        self.assertEqual(found["caster-swivel-lock-3in"]["dimensions"]["mounted_height_mm"], 101.6)
+        self.assertEqual(found["caster-swivel-lock-4in"]["dimensions"]["mounted_height_mm"], 127)
+        self.assertEqual(found["folding-bracket-20"]["dimensions"]["arm_length_mm"], 508)
+        self.assertEqual(found["paddle-switch-15a-dual"]["properties"]["rated_current_a"], 15)

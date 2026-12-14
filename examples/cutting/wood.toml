@@ -4,6 +4,8 @@ kerf_mm = 3.2
 trim_mm = 5
 board_lengths_mm = [2438.4, 3048, 3657.6, 4267.2]
 sheet_size_mm = [2438.4, 1219.2]
+# Optional multi-size panel stock (e.g. 4x8, 4x4, 2x4 ft) to reduce small-panel waste:
+# sheet_sizes_mm = [[2438.4, 1219.2], [1219.2, 1219.2], [1219.2, 609.6]]
 rotate = true
 currency = "USD"
 

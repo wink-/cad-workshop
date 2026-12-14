@@ -255,7 +255,10 @@ def main():
         ):
             project_count = 0
         else:
-            project_count = len(app_projects.projects(projects_dir))
+            try:
+                project_count = len(app_projects.projects(projects_dir))
+            except PermissionError as exc:
+                raise PermissionError(workspace.permission_hint(exc)) from exc
         skill_count = len(assistant.skills())
         profile = capabilities.adapt.profile()
         if args.json:
