@@ -23,12 +23,15 @@ def shelves(b, name, sides, with_doors):
     count = bay["shelves"]
     if not count:
         return
+    imperial = bool(getattr(b, "imperial", False))
     left, right = sides
     x, y, z = left.origin
     _, d, h = left.size
     width = right.origin[0] - x - t
     pitch = b.fittings["pin_pitch_mm"]
-    setback = 80 if with_doors else 5
+    setback = (76.2 if with_doors else 6.35) if imperial else (80 if with_doors else 5)
+    side_gap = 1.5875 if imperial else 1
+    back_gap = 6.35 if imperial else 5
     rows = (setback + 32, d - 37)
     require(d - setback >= 100, "Shelf depth too small for two support rows")
     step = (h - t) / (count + 1)
@@ -47,8 +50,8 @@ def shelves(b, name, sides, with_doors):
         b.sheet(
             f"{name}-{label}",
             "shelf",
-            (x + t + 1, y + setback, z + level),
-            (width - 2, d - setback - 5, t),
+            (x + t + side_gap, y + setback, z + level),
+            (width - 2 * side_gap, d - setback - back_gap, t),
         )
         for panel, face in ((left, "x+"), (right, "x-")):
             for end, u in zip(("front", "rear"), rows):
@@ -140,8 +143,9 @@ def drawers(b, name, sides, front):
     clearance = b.fittings["slide_clearance_mm"]
     pitch = b.fittings["pull_centers_mm"]
     ratios = b.case["drawer_ratios"] or [1] * count
+    imperial = bool(getattr(b, "imperial", False))
     unit_height = (h - gap * (count + 1)) / sum(ratios)
-    margin = t + 4
+    margin = t + (3.175 if imperial else 4)
     # Full overlay fronts fasten directly to each drawer box.
     box_w = w - 2 * (t + clearance)
     box_x = x + t + clearance

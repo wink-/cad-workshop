@@ -27,6 +27,7 @@ EXTRAS = {
 LINKS = {
     "model.html": "Explore 3D",
     "templates.pdf": "Templates",
+    "assembly.html": "Assembly HTML",
     "assembly.pdf": "Instructions",
     "drawings.pdf": "Drawing set",
     "plan.pdf": "Floor plan",
@@ -263,6 +264,8 @@ def card(row, stage, previews):
         )
     if kind == "wood":
         buttons.insert(1, f'<a href="{files["assembly.pdf"]}">Instructions</a>')
+        if "assembly.html" in files:
+            buttons.insert(1, f'<a href="{files["assembly.html"]}">Assembly HTML</a>')
     alerts = "".join(f'<p class="warn">{escape(s)}</p>' for s in row["warnings"])
     return (
         top

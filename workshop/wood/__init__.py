@@ -5,7 +5,7 @@ import io
 
 from .. import revisions
 from ..parts.catalog import require
-from . import furniture, joints
+from . import furniture, joints, params
 from .types import Job
 
 FAMILIES = furniture.FAMILIES + joints.FAMILIES
@@ -15,12 +15,14 @@ FILES = (
     "review.svg",
     "model.html",
     "assembly.pdf",
+    "assembly.html",
     "machining.dxf",
     "panels.csv",
     "cut-list.csv",
     "operations.csv",
     "hardware.csv",
 )
+OPTIONAL_FILES = ("assembly.html",)
 
 
 def engine(family):
@@ -36,6 +38,7 @@ def starter(name, family="workbench"):
 
 
 def parse(data) -> Job:
+    data = params.normalize(data)
     job = engine(data.get("family")).parse(data)
     ids = {p.id for p in job.pieces}
     require(
@@ -113,11 +116,12 @@ def tables(job):
 
 def inputs(folder, paper, scale):
     raw, d = revisions.source(folder)
+    d = params.normalize(d)
     return raw, parse(d), d
 
 
 def draw(folder, job, d):
-    from . import solids, drawing, instructions
+    from . import drawing, instructions, instructions_html, solids
     from .sheet import sheet
 
     for name, blob in tables(job).items():
@@ -125,6 +129,7 @@ def draw(folder, job, d):
     solids.write(folder, job, d)
     drawing.write(folder / "machining.dxf", job)
     instructions.write(folder / "assembly.pdf", job, d)
+    instructions_html.write(folder / "assembly.html", job, d)
     (folder / "review.svg").write_bytes(sheet(job, d))
 
 
@@ -215,7 +220,7 @@ def _mobility_report(job, d, net_wood_mm3):
 
 
 def report(folder, job, d):
-    from . import solids, drawing, instructions
+    from . import drawing, instructions, instructions_html, solids
     from .sheet import sheet
 
     for name, blob in tables(job).items():
@@ -227,6 +232,7 @@ def report(folder, job, d):
     checks = solids.verify(folder / "model.step", job, d)
     checks.update(drawing.verify(folder / "machining.dxf", job))
     checks.update(instructions.verify(folder / "assembly.pdf", job, d))
+    checks.update(instructions_html.verify(folder / "assembly.html", job, d))
     result = dict(
         kind="wood",
         family=d["family"],

@@ -7,7 +7,7 @@ from pathlib import Path
 
 from .. import core
 from ..catalog import records as catalog_records
-from . import index, intake, schema, store
+from . import index, intake, measure, schema, store
 
 
 def _read_structured_file(path: Path) -> dict:
@@ -98,6 +98,49 @@ def register(sub):
     p.add_argument("--pack", type=int)
     p.add_argument("--note")
 
+    p = cmd(
+        "measure",
+        "generate a measurement worksheet or record physical mm/inch measurements",
+        "id",
+    )
+    p.add_argument(
+        "--template",
+        action="store_true",
+        help="generate a ready-to-fill TOML measurement worksheet for this item",
+    )
+    p.add_argument(
+        "--write",
+        dest="write_path",
+        help="optional file path to write the --template worksheet",
+    )
+    p.add_argument(
+        "--set",
+        dest="pairs",
+        action="append",
+        default=[],
+        metavar="KEY=VAL",
+        help="measurement pair (e.g. base_hole_spacing_in=5/8 or overall_length_mm=80.2)",
+    )
+    p.add_argument(
+        "--from",
+        dest="spec_file",
+        help="JSON or TOML file with measured dimensions, mount, properties, evidence, or clear_missing",
+    )
+    p.add_argument(
+        "--evidence",
+        help="measurement source note (defaults to timestamped physical measurement note)",
+    )
+    p.add_argument(
+        "--promote",
+        action="store_true",
+        help="upgrade verification tier to 'measured' when category rubric is satisfied",
+    )
+    p.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="validate and preview measurement updates without writing to the workspace",
+    )
+
 
 def check_workspace(root: Path) -> dict:
     hardware, patterns = store.load_workspace(root)
@@ -182,6 +225,43 @@ def execute(args, root: Path) -> dict:
         )
         idx = index.refresh(root)
         return {"item": updated, "index": idx}
+    if op == "measure":
+        if getattr(args, "template", False):
+            schema.require(
+                not (
+                    getattr(args, "pairs", None)
+                    or getattr(args, "spec_file", None)
+                    or getattr(args, "promote", False)
+                    or getattr(args, "evidence", None)
+                    or getattr(args, "dry_run", False)
+                ),
+                "Cannot combine --template with --set, --from, --evidence, --promote, or --dry-run",
+            )
+            tpl = measure.measurement_template(root, args.id)
+            write_path = getattr(args, "write_path", None)
+            if write_path:
+                dest = Path(write_path)
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                dest.write_text(tpl["worksheet_toml"], encoding="utf-8")
+                tpl["written_to"] = str(dest)
+            return {"mode": "template", **tpl}
+        schema.require(
+            not getattr(args, "write_path", None),
+            "--write can only be used together with --template",
+        )
+        spec_file = getattr(args, "spec_file", None)
+        return {
+            "mode": "apply",
+            **measure.apply_measurements(
+                root,
+                args.id,
+                pairs=getattr(args, "pairs", ()) or (),
+                spec_file=Path(spec_file) if spec_file else None,
+                evidence=getattr(args, "evidence", None),
+                promote=bool(getattr(args, "promote", False)),
+                dry_run=bool(getattr(args, "dry_run", False)),
+            ),
+        }
     raise ValueError(f"Unknown arsenal operation {op!r}")
 
 
@@ -202,6 +282,32 @@ def run(args) -> int:
             if specs:
                 print(f"  specs:  {specs}")
         print(f"{result['returned']} of {result['count']} matches")
+        return 0
+    if op == "measure":
+        if result.get("mode") == "template":
+            if result.get("written_to"):
+                print(f"Wrote measurement worksheet for {result['id']} to {result['written_to']}")
+                print(f"Suggested command: {result['suggested_command']}")
+            else:
+                print(result["worksheet_toml"], end="")
+            return 0
+        prefix = "[dry-run] " if result.get("dry_run") else ""
+        print(
+            f"{prefix}{result['id']} ({result['previous_verification']} -> {result['verification']})"
+        )
+        for key, mm_val in (result.get("added_or_updated_mm") or {}).items():
+            imp = (result.get("added_or_updated_in") or {}).get(key) or measure.format_imperial_16th(mm_val)
+            print(f"  {key}: {mm_val:g} mm ({imp})")
+        if result.get("cleared_missing"):
+            print(f"  cleared missing_for_cad: {', '.join(result['cleared_missing'])}")
+        if result.get("remaining_missing"):
+            print(f"  remaining missing_for_cad: {', '.join(result['remaining_missing'])}")
+        else:
+            print("  remaining missing_for_cad: none")
+        for msg in result.get("warnings", []):
+            print(f"  warning: {msg}")
+        if not result.get("dry_run") and result.get("index"):
+            print(f"  index refreshed: {result['index']['indexed_docs']} docs")
         return 0
     print(json.dumps(result, indent=2, ensure_ascii=False))
     return 0

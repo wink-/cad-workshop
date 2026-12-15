@@ -54,7 +54,7 @@ CAD Workshop runs Core Python CAD everywhere and adapts cleanly when optional de
 | **Mechanical Hardware Parts** | `new part` (`spacer`, `standoff`, `plate`, `flange`, `coupon`) | [workshop-parts](.agents/skills/workshop-parts/SKILL.md) · [Mechanical guide](docs/mechanical.md) |
 | **Custom Solids & Enclosures** | `new custom`, `new profile` | [workshop-fabrication](.agents/skills/workshop-fabrication/SKILL.md) · [Custom solids](docs/custom.md) |
 | **Electronics, PCBs & Circuits** | `electronics inspect\|enclosure\|trace`, `example electronics`, `simulate --study circuit` | [workshop-electronics](.agents/skills/workshop-electronics/SKILL.md) · [Electronics guide](docs/electronics.md) |
-| **Woodworking & Cabinetry** | `new cabinet`, `new wood` (`workbench`, `desk`, `shelves`, joinery) | [workshop-fabrication](.agents/skills/workshop-fabrication/SKILL.md) · [Woodworking](docs/wood.md) |
+| **Woodworking & Cabinetry** | `new cabinet`, `new wood` (`units = "in\|mm"`, `[params]`, `stock_preset`), `cad view NAME` | [workshop-fabrication](.agents/skills/workshop-fabrication/SKILL.md) · [Woodworking](docs/wood.md) |
 | **2D Floor Plans** | `new plan` (`--units in\|mm`) | [workshop-plans](.agents/skills/workshop-plans/SKILL.md) · [Drafting guide](docs/drafting.md) |
 | **Sheds, Buildings & BIM** | `new building`, `new architecture` | [workshop-buildings](.agents/skills/workshop-buildings/SKILL.md) · [Architecture](docs/architecture.md) |
 | **Simulation & Thermal FEA** | `simulate --study structural\|solid_thermal\|circuit\|...` | [workshop-simulation](.agents/skills/workshop-simulation/SKILL.md) · [3D thermal guide](docs/simulation-solid-thermal.md) |
@@ -176,9 +176,9 @@ Run `./cad example architecture` or `.\cad.cmd example architecture` to inspect 
 
 ## Phase 9 · Woodworking and cabinetry
 
-Run `./cad example wood` or `.\cad.cmd example wood` to build a local portfolio with all 12 designs. Try `./cad new wood garage-bench --family workbench` for the editable 12 ft garage workbench. Its package includes an exploded model, illustrated instructions, a shopping list, 4 × 8 sheet layouts, lumber cuts and full-size drilling patterns.
+Run `./cad example wood` or `.\cad.cmd example wood` to build a local portfolio with all 12 designs. Try `./cad new wood garage-bench --family workbench` for the editable 12 ft garage workbench. Wood projects support safe `[params]` formulas, native `units = "in"` (`25.4 mm/in`), actual sheet `stock_preset` profiles (`us-ply-23-32`, `baltic-birch-18`), and `[[keepouts]]` tool clearance checks. Inspect everything with `./cad view garage-bench`—serving a live-reloading HTML shop packet (`1/16"` Imperial/Metric toggle, inline `review.svg`, 3D hardware + saw silhouettes + gap **Measure** ruler, **Measurements → Save & Rebuild** drawer, `assembly.html` checklists & fastener callouts, native Imperial `cutting.html` / `labels.html`, and unified **Print Shop Packet**), alongside `./cad arsenal measure <id>` to record verified tool dimensions.
 
-[Start a wood project](docs/wood.md) · [Furniture](docs/furniture.md) · [Joinery](docs/joinery.md) · [Cut planning and costs](docs/wood-cutting.md) · [Templates](docs/templates.md)
+[Start a wood project](docs/wood.md) · [Furniture](docs/furniture.md) · [Joinery](docs/joinery.md) · [Cut planning and costs](docs/wood-cutting.md) · [Templates](docs/templates.md) · [Hardware arsenal](docs/arsenal.md)
 
 ## Phase 8 · Reverse engineering
 

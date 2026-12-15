@@ -1,0 +1,1476 @@
+"""Unified HTML build packet generator and loopback viewer server (`cad view`)."""
+
+import csv
+import io
+import json
+import re
+import secrets
+import threading
+import webbrowser
+from datetime import UTC, datetime
+from html import escape
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from . import core, packet_params
+from .parts.catalog import require
+from .review import records
+
+MIME_TYPES = {
+    ".html": "text/html; charset=utf-8",
+    ".svg": "image/svg+xml; charset=utf-8",
+    ".csv": "text/csv; charset=utf-8",
+    ".json": "application/json; charset=utf-8",
+    ".toml": "text/plain; charset=utf-8",
+    ".pdf": "application/pdf",
+    ".step": "application/step",
+    ".stp": "application/step",
+    ".dxf": "application/dxf",
+    ".3mf": "model/3mf",
+    ".stl": "model/stl",
+    ".glb": "model/gltf-binary",
+}
+
+_PACKET_CSS = """
+:root{--bg:#f4f7f6;--panel:#ffffff;--ink:#163036;--muted:#526a73;--line:#d1dde0;--teal:#006e63;--amber:#b54708;--pale:#eef4f2;--warn:#fef3c7}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:14px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+#app{display:grid;grid-template-rows:auto 1fr;grid-template-columns:minmax(0,1fr);min-height:100vh}
+header{position:sticky;top:0;z-index:30;background:var(--ink);color:#fff;border-bottom:3px solid var(--teal);padding:10px 18px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px}
+.brand{display:flex;flex-direction:column;gap:2px}
+.brand-top{display:flex;align-items:center;gap:8px;font-weight:700;letter-spacing:.03em;font-size:16px}
+.pill{font-size:10px;text-transform:uppercase;letter-spacing:.1em;padding:2px 7px;border-radius:4px;background:var(--teal);color:#fff;font-weight:700}
+.meta{font-size:12px;color:#c7d8dc;font-family:ui-monospace,SFMono-Regular,Consolas,monospace}
+.tabs{display:flex;flex-wrap:wrap;gap:6px}
+.tabs button,.unit-btn{display:inline-flex;align-items:center;gap:5px;text-decoration:none;background:rgba(255,255,255,.11);color:#fff;border:1px solid rgba(255,255,255,.22);border-radius:6px;padding:6px 12px;font:600 13px inherit;cursor:pointer}
+.tabs button:hover,.unit-btn:hover{background:rgba(255,255,255,.22)}
+.tabs button[aria-selected="true"]{background:var(--teal);border-color:var(--teal)}
+.unit-btn[aria-pressed="true"]{background:var(--amber);border-color:var(--amber)}
+.unit-btn[aria-expanded="true"]{background:var(--teal);border-color:var(--teal)}
+.header-right{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.drawer{background:var(--panel);border-bottom:2px solid var(--teal);padding:14px 18px;box-shadow:0 4px 14px rgba(22,48,54,.08)}
+.drawer[hidden]{display:none}
+.drawer-inner{max-width:1420px;margin:0 auto;display:flex;flex-direction:column;gap:12px}
+.drawer-head{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+.drawer-head h2{margin:0;font-size:15px;color:var(--teal);text-transform:uppercase;letter-spacing:.05em}
+.drawer-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:10px}
+.param-field{display:flex;flex-direction:column;gap:4px;font-size:12px}
+.param-field span{font-weight:600;color:var(--muted);font-family:ui-monospace,SFMono-Regular,Consolas,monospace}
+.param-field input,.drawer select{padding:6px 9px;border:1px solid var(--line);border-radius:6px;font:inherit;background:#fff;color:var(--ink)}
+.drawer-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.btn-primary{background:var(--teal);color:#fff;border:1px solid var(--teal);border-radius:6px;padding:7px 14px;font:600 13px inherit;cursor:pointer}
+.btn-primary:hover{opacity:.92}
+.btn-primary:disabled{opacity:.55;cursor:wait}
+.derived-list{display:flex;flex-wrap:wrap;gap:8px;font-size:12px;color:var(--muted)}
+.derived-chip{background:var(--pale);border:1px solid var(--line);border-radius:6px;padding:3px 8px;font-family:ui-monospace,SFMono-Regular,Consolas,monospace}
+.chk-counter{font-size:11.5px;font-weight:700;padding:2px 8px;border-radius:999px;background:#e2f1ed;color:var(--teal)}
+.chk-col{width:28px;text-align:center}
+.chk-cell{text-align:center;vertical-align:middle}
+.shop-chk{accent-color:var(--teal);width:15px;height:15px;cursor:pointer}
+tr.row-done td:not(.chk-cell){opacity:.62;text-decoration:line-through}
+@media print{.chk-col,.chk-cell,.chk-counter,.drawer,.header-right,.no-print{display:none !important}}
+main{padding:16px;max-width:1420px;width:100%;margin:0 auto;min-width:0}
+.tab-panel{min-width:0}
+.tab-panel[hidden]{display:none}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px;margin-bottom:16px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:9px;padding:12px 14px}
+.card small{display:block;font-size:11px;text-transform:uppercase;letter-spacing:.07em;color:var(--muted);margin-bottom:4px}
+.card strong{font-size:18px;font-variant-numeric:tabular-nums}
+.card span{display:block;font-size:12px;color:var(--muted);margin-top:2px}
+.split{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(320px,1fr);gap:16px;align-items:start}
+@media (max-width:980px){.split{grid-template-columns:1fr}}
+.box{background:var(--panel);border:1px solid var(--line);border-radius:10px;overflow:hidden;margin-bottom:16px}
+.box-head{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:10px 14px;background:#fafcfb;border-bottom:1px solid var(--line)}
+.box-head h2{margin:0;font-size:14px;text-transform:uppercase;letter-spacing:.06em;color:var(--teal)}
+.box-body{padding:14px}
+.btn-link{display:inline-flex;align-items:center;gap:5px;text-decoration:none;font:600 12px inherit;color:var(--teal);border:1px solid var(--line);background:#fff;padding:4px 10px;border-radius:6px;cursor:pointer}
+.btn-link:hover{background:var(--pale)}
+.svg-wrap img,.svg-wrap svg{display:block;width:100%;height:auto;border-radius:6px}
+.frame-wrap{background:var(--panel);border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.frame-bar{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;padding:8px 14px;background:#fafcfb;border-bottom:1px solid var(--line);font-size:12.5px;color:var(--muted)}
+.frame-bar .actions{display:flex;gap:8px;flex-wrap:wrap}
+iframe.viewer-frame{display:block;width:100%;height:calc(100vh - 180px);min-height:560px;border:0;background:#fff}
+.md h1,.md h2,.md h3{margin:14px 0 6px;color:var(--ink)}
+.md h1{font-size:18px}.md h2{font-size:15px;border-bottom:1px solid var(--line);padding-bottom:3px}.md h3{font-size:13.5px}
+.md p{margin:6px 0}.md ul,.md ol{margin:6px 0;padding-left:20px}.md li{margin:3px 0}
+.md blockquote{margin:8px 0;padding:8px 12px;background:var(--warn);border-left:3px solid var(--amber);border-radius:4px;font-size:13px}
+.md code{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:12px;background:var(--pale);padding:1px 4px;border-radius:4px}
+.table-wrap{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:12.5px}
+th{text-align:left;font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);border-bottom:1px solid var(--line);padding:6px 8px;white-space:nowrap}
+td{padding:6px 8px;border-bottom:1px solid #e9f0ef;vertical-align:top}
+.search-bar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:12px}
+.search-bar input{flex:1;min-width:220px;padding:7px 10px;border:1px solid var(--line);border-radius:6px;font:inherit}
+.exports-grid{display:flex;flex-wrap:wrap;gap:8px}
+.alert{padding:10px 14px;border-radius:8px;border:1px solid #f2cf8d;background:var(--warn);font-size:13px;margin-bottom:14px}
+"""
+
+_UNIT_HELPERS_JS = r"""
+  function gcd(a, b) { return b ? gcd(b, a % b) : a; }
+  function fmtIn(mm, withQuote) {
+    const inches = mm / 25.4;
+    const neg = inches < 0 ? '-' : '';
+    const absIn = Math.abs(inches);
+    const sixteenths = Math.round(absIn * 16);
+    const exact = Math.abs(absIn - sixteenths / 16) < 0.004;
+    const whole = Math.floor(sixteenths / 16);
+    const rem = sixteenths % 16;
+    let text;
+    if (rem === 0) {
+      text = `${neg}${whole}`;
+    } else {
+      const g = gcd(rem, 16);
+      const frac = `${rem / g}/${16 / g}`;
+      text = whole > 0 ? `${neg}${whole}-${frac}` : `${neg}${frac}`;
+    }
+    if (!exact) text = `~${text}`;
+    return withQuote ? `${text}"` : text;
+  }
+  function fmtHint(mm) {
+    return `${mm} mm (${(mm / 25.4).toFixed(3)}")`;
+  }
+  function convertDimExpr(text) {
+    return text.replace(/-?\d+(?:\.\d+)?(?!°|\d)/g, m => fmtIn(Number(m), true));
+  }
+  function syncCuttingDoc(doc, imp) {
+    if (!doc) return;
+    doc.querySelectorAll('header > small, section > small, section > p').forEach(el => {
+      if (!el.dataset.origHtml) el.dataset.origHtml = el.innerHTML;
+      if (!imp) { el.innerHTML = el.dataset.origHtml; return; }
+      let s = el.dataset.origHtml;
+      s = s.replace(/Dimensions in millimetres/g, 'Dimensions in inches');
+      s = s.replace(/(\d+(?:\.\d+)?)\s*m²/g, (_, n) => `${(Number(n) / 0.09290304).toFixed(2)} ft²`);
+      s = s.replace(/(\d+(?:\.\d+)?)\s*m(?=\s|[·.,<]|$)/g, (_, n) => `${(Number(n) / 0.3048).toFixed(2)} ft`);
+      s = s.replace(/(\d+(?:\.\d+)?(?:\s*×\s*\d+(?:\.\d+)?)*)\s*mm(?=\s|[·.,<]|$)/g, (_, nums) =>
+        nums.split(/\s*×\s*/).map(v => fmtIn(Number(v), true)).join(' × ')
+      );
+      el.innerHTML = s;
+    });
+    doc.querySelectorAll('table').forEach(tbl => {
+      const ths = [...tbl.querySelectorAll('thead th')];
+      const dimCols = new Set();
+      ths.forEach((th, idx) => {
+        if (!th.dataset.origText) th.dataset.origText = th.textContent;
+        const orig = th.dataset.origText.trim();
+        if (/^(Size \(mm\)|X, Y|Placed size|X|Blank length)$/.test(orig)) {
+          dimCols.add(idx);
+          th.textContent = imp ? orig.replace('(mm)', '(in)') : orig;
+        }
+      });
+      tbl.querySelectorAll('tbody tr').forEach(tr => {
+        [...tr.children].forEach((td, idx) => {
+          if (!dimCols.has(idx)) return;
+          if (!td.dataset.origText) td.dataset.origText = td.textContent;
+          const orig = td.dataset.origText.trim();
+          if (!imp) { td.textContent = td.dataset.origText; td.title = ''; return; }
+          if (!orig || orig === '—') return;
+          td.textContent = convertDimExpr(orig);
+          td.title = orig + ' mm';
+        });
+      });
+    });
+  }
+"""
+
+_PACKET_JS = r"""
+(() => {
+  const tabs = [...document.querySelectorAll('[role="tab"]')];
+  const panels = [...document.querySelectorAll('.tab-panel')];
+  function activate(id) {
+    tabs.forEach(t => {
+      const on = t.dataset.tab === id;
+      t.setAttribute('aria-selected', on ? 'true' : 'false');
+    });
+    panels.forEach(p => {
+      p.hidden = p.id !== 'tab-' + id;
+    });
+    if (location.hash !== '#' + id) {
+      history.replaceState(null, '', '#' + id);
+    }
+  }
+  tabs.forEach(t => t.addEventListener('click', () => activate(t.dataset.tab)));
+  const init = location.hash.replace('#', '');
+  if (init && document.getElementById('tab-' + init)) activate(init);
+  const filter = document.getElementById('schedule-filter');
+  if (filter) {
+    filter.addEventListener('input', () => {
+      const q = filter.value.trim().toLowerCase();
+      document.querySelectorAll('#tab-schedules tbody tr').forEach(tr => {
+        tr.hidden = q && !tr.textContent.toLowerCase().includes(q);
+      });
+    });
+  }
+""" + _UNIT_HELPERS_JS + r"""
+  let currentUnits = 'in';
+  try {
+    if (localStorage.getItem('cad_workshop_units') === 'mm') currentUnits = 'mm';
+  } catch (_) {}
+  const unitBtn = document.getElementById('unit-toggle');
+
+  function syncFrames() {
+    for (const sel of ['iframe[src="assembly.html"]', 'iframe[src="model.html"]', 'iframe[src="cutting.html"]']) {
+      const fr = document.querySelector(sel);
+      if (fr && fr.contentWindow) {
+        try { fr.contentWindow.postMessage({ type: 'cad-units', units: currentUnits }, location.origin); } catch (_) {}
+      }
+    }
+    const cut = document.querySelector('iframe[src="cutting.html"]');
+    if (cut && cut.contentDocument && !cut.contentDocument.querySelector('[data-mm-val], [data-mm-size]')) {
+      try { syncCuttingDoc(cut.contentDocument, currentUnits === 'in'); } catch (_) {}
+    }
+  }
+
+  function applyUnits(units) {
+    currentUnits = units === 'mm' ? 'mm' : 'in';
+    const imp = currentUnits === 'in';
+    if (unitBtn) {
+      unitBtn.setAttribute('aria-pressed', imp ? 'true' : 'false');
+      unitBtn.textContent = imp ? 'Units: Imperial (in)' : 'Units: Metric (mm)';
+    }
+    const getAttr = (el, k) => el.getAttribute(k);
+    const setAttr = (el, k, v) => el.setAttribute(k, v);
+    document.querySelectorAll('[data-unit-label]').forEach(el => {
+      let orig = getAttr(el, 'data-orig-text');
+      if (orig === null) { orig = el.textContent; setAttr(el, 'data-orig-text', orig); }
+      el.textContent = imp ? orig.replace(/\bMM\b/, 'IN').replace(/\bmm\b/, 'in') : orig;
+    });
+    document.querySelectorAll('[data-mm-size]').forEach(el => {
+      let orig = getAttr(el, 'data-orig-text');
+      if (orig === null) { orig = el.textContent; setAttr(el, 'data-orig-text', orig); }
+      const nums = getAttr(el, 'data-mm-size').split(',').map(Number);
+      if (imp) {
+        el.textContent = nums.map(n => fmtIn(n, false)).join(' × ') + ' in';
+        if ('title' in el) el.title = nums.map(fmtHint).join(' × ');
+      } else {
+        el.textContent = orig;
+        if ('title' in el) el.title = '';
+      }
+    });
+    document.querySelectorAll('[data-col-mm]').forEach(th => {
+      const orig = getAttr(th, 'data-col-mm');
+      th.textContent = imp ? orig.replace(/_mm$/, ' (in)') : orig;
+    });
+    document.querySelectorAll('[data-mm-val]').forEach(el => {
+      let orig = getAttr(el, 'data-orig-text');
+      if (orig === null) { orig = el.textContent; setAttr(el, 'data-orig-text', orig); }
+      const n = Number(getAttr(el, 'data-mm-val'));
+      if (imp) {
+        const suffix = getAttr(el, 'data-mm-unit') === 'in' ? ' in' : '';
+        el.textContent = fmtIn(n, !suffix) + suffix;
+        if ('title' in el) el.title = fmtHint(n);
+      } else {
+        el.textContent = orig;
+        if ('title' in el) el.title = '';
+      }
+    });
+    document.querySelectorAll('[data-kgf-val]').forEach(el => {
+      let orig = getAttr(el, 'data-orig-text');
+      if (orig === null) { orig = el.textContent; setAttr(el, 'data-orig-text', orig); }
+      const n = Number(getAttr(el, 'data-kgf-val'));
+      el.textContent = imp ? `${(n * 2.2046226).toFixed(1)} lbf` : orig;
+    });
+    document.querySelectorAll('[data-m-val]').forEach(el => {
+      let orig = getAttr(el, 'data-orig-text');
+      if (orig === null) { orig = el.textContent; setAttr(el, 'data-orig-text', orig); }
+      const n = Number(getAttr(el, 'data-m-val'));
+      el.textContent = imp ? `${(n / 0.3048).toFixed(2)} ft` : orig;
+    });
+    document.querySelectorAll('[data-m2-val]').forEach(el => {
+      let orig = getAttr(el, 'data-orig-text');
+      if (orig === null) { orig = el.textContent; setAttr(el, 'data-orig-text', orig); }
+      const n = Number(getAttr(el, 'data-m2-val'));
+      el.textContent = imp ? `${(n / 0.09290304).toFixed(2)} ft²` : orig;
+    });
+    syncFrames();
+  }
+
+  if (unitBtn) {
+    unitBtn.addEventListener('click', () => {
+      const next = currentUnits === 'in' ? 'mm' : 'in';
+      try { localStorage.setItem('cad_workshop_units', next); } catch (_) {}
+      applyUnits(next);
+    });
+  }
+  document.querySelectorAll('iframe.viewer-frame').forEach(f => {
+    f.addEventListener('load', syncFrames);
+  });
+  document.querySelectorAll('[data-print-frame]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const frame = btn.closest('.frame-wrap')?.querySelector('iframe');
+      if (frame && frame.contentWindow) {
+        frame.contentWindow.focus();
+        frame.contentWindow.print();
+      } else {
+        window.print();
+      }
+    });
+  });
+  applyUnits(currentUnits);
+
+  const appEl = document.getElementById('app');
+  const shopKey = appEl && appEl.dataset.shopKey ? 'cad_shop_checks_' + appEl.dataset.shopKey : null;
+  let savedShopChecks = {};
+  if (shopKey) {
+    try {
+      const raw = localStorage.getItem(shopKey);
+      if (raw) savedShopChecks = JSON.parse(raw) || {};
+    } catch (_) {}
+  }
+  function updateShopCounters() {
+    document.querySelectorAll('.chk-counter[data-chk-group]').forEach(badge => {
+      const box = badge.closest('.box');
+      if (!box) return;
+      const chks = [...box.querySelectorAll('.shop-chk')];
+      const done = chks.filter(c => c.checked).length;
+      badge.textContent = `${done} / ${chks.length} checked`;
+    });
+  }
+  function syncShopRow(chk) {
+    const tr = chk.closest('tr');
+    if (tr) tr.classList.toggle('row-done', chk.checked);
+  }
+  document.querySelectorAll('.shop-chk').forEach(chk => {
+    const id = chk.dataset.chkId;
+    if (id && savedShopChecks[id]) chk.checked = true;
+    syncShopRow(chk);
+    chk.addEventListener('change', () => {
+      if (id) {
+        if (chk.checked) savedShopChecks[id] = true;
+        else delete savedShopChecks[id];
+        if (shopKey) {
+          try { localStorage.setItem(shopKey, JSON.stringify(savedShopChecks)); } catch (_) {}
+        }
+        document.querySelectorAll('.shop-chk').forEach(other => {
+          if (other.dataset.chkId === id) {
+            other.checked = chk.checked;
+            syncShopRow(other);
+          }
+        });
+      } else {
+        syncShopRow(chk);
+      }
+      updateShopCounters();
+    });
+  });
+  updateShopCounters();
+
+  const measBtn = document.getElementById('measurements-btn');
+  const measDrawer = document.getElementById('measurements-drawer');
+  if (measBtn && measDrawer) {
+    measBtn.addEventListener('click', () => {
+      const open = measDrawer.hidden;
+      measDrawer.hidden = !open;
+      measBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    });
+  }
+  const rebuildBtn = document.getElementById('rebuild-btn');
+  const rebuildStatus = document.getElementById('rebuild-status');
+  if (rebuildBtn && measDrawer) {
+    rebuildBtn.addEventListener('click', async () => {
+      const token = measDrawer.dataset.csrf || '';
+      const updates = {};
+      measDrawer.querySelectorAll('.param-input[data-param-key]').forEach(inp => {
+        updates[inp.dataset.paramKey] = inp.value;
+      });
+      const presetEl = document.getElementById('stock-preset-select');
+      const body = { updates };
+      if (presetEl) body.stock_preset = presetEl.value;
+      rebuildBtn.disabled = true;
+      if (rebuildStatus) rebuildStatus.textContent = 'Rebuilding project…';
+      try {
+        const res = await fetch('/api/rebuild', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-CAD-Token': token,
+          },
+          body: JSON.stringify(body),
+        });
+        const payload = await res.json().catch(() => ({}));
+        if (!res.ok || !payload.ok) {
+          if (rebuildStatus) rebuildStatus.textContent = 'Error: ' + (payload.error || res.statusText);
+          rebuildBtn.disabled = false;
+          return;
+        }
+        if (rebuildStatus) rebuildStatus.textContent = 'Rebuilt ' + (payload.revision || '') + '. Reloading…';
+        location.reload();
+      } catch (err) {
+        if (rebuildStatus) rebuildStatus.textContent = 'Error: ' + (err && err.message ? err.message : 'Request failed');
+        rebuildBtn.disabled = false;
+      }
+    });
+  }
+
+  if (location.protocol === 'http:') {
+    let lastRev = null;
+    setInterval(async () => {
+      try {
+        const res = await fetch('/api/revision', { cache: 'no-store' });
+        if (!res.ok) return;
+        const info = await res.json();
+        const key = `${info.revision || ''}|${info.cutting || ''}`;
+        if (lastRev === null) lastRev = key;
+        else if (key !== lastRev) location.reload();
+      } catch (_) {}
+    }, 2000);
+  }
+})();
+"""
+
+
+def _inline_md(escaped_text):
+    text = re.sub(r"`([^`]+)`", r"<code>\1</code>", escaped_text)
+    text = re.sub(r"\*\*([^*]+)\*\*", r"<strong>\1</strong>", text)
+    return text
+
+
+def _render_brief(md_text):
+    """Safely render Markdown brief text after escaping all raw HTML."""
+    lines = escape(md_text).splitlines()
+    out = []
+    i = 0
+    while i < len(lines):
+        line = lines[i]
+        stripped = line.strip()
+        if not stripped:
+            i += 1
+            continue
+        if stripped.startswith("### "):
+            out.append(f"<h3>{_inline_md(stripped[4:])}</h3>")
+            i += 1
+        elif stripped.startswith("## "):
+            out.append(f"<h2>{_inline_md(stripped[3:])}</h2>")
+            i += 1
+        elif stripped.startswith("# "):
+            out.append(f"<h1>{_inline_md(stripped[2:])}</h1>")
+            i += 1
+        elif stripped.startswith("&gt; "):
+            quotes = []
+            while i < len(lines) and lines[i].strip().startswith("&gt; "):
+                quotes.append(_inline_md(lines[i].strip()[5:]))
+                i += 1
+            out.append(f"<blockquote>{'<br>'.join(quotes)}</blockquote>")
+        elif "|" in stripped and i + 1 < len(lines) and re.fullmatch(r"\|?[\s:\-|]+\|?", lines[i + 1].strip()):
+            headers = [c.strip() for c in stripped.strip("|").split("|")]
+            i += 2
+            rows = []
+            while i < len(lines) and "|" in lines[i]:
+                cells = [c.strip() for c in lines[i].strip().strip("|").split("|")]
+                rows.append(cells)
+                i += 1
+            ths = "".join(f"<th>{_inline_md(h)}</th>" for h in headers)
+            trs = "".join(
+                "<tr>" + "".join(f"<td>{_inline_md(c)}</td>" for c in r) + "</tr>"
+                for r in rows
+            )
+            out.append(
+                f"<div class='table-wrap'><table><thead><tr>{ths}</tr></thead><tbody>{trs}</tbody></table></div>"
+            )
+        elif stripped.startswith("- "):
+            items = []
+            while i < len(lines) and lines[i].lstrip().startswith("- "):
+                items.append(f"<li>{_inline_md(lines[i].lstrip()[2:])}</li>")
+                i += 1
+            out.append(f"<ul>{''.join(items)}</ul>")
+        elif re.match(r"^\d+\.\s+", stripped):
+            items = []
+            while i < len(lines) and re.match(r"^\d+\.\s+", lines[i].strip()):
+                items.append(
+                    f"<li>{_inline_md(re.sub(r'^\d+\.\s+', '', lines[i].strip()))}</li>"
+                )
+                i += 1
+            out.append(f"<ol>{''.join(items)}</ol>")
+        else:
+            para = []
+            while (
+                i < len(lines)
+                and lines[i].strip()
+                and not lines[i].strip().startswith(("#", "- ", "&gt; "))
+                and not re.match(r"^\d+\.\s+", lines[i].strip())
+            ):
+                para.append(_inline_md(lines[i].strip()))
+                i += 1
+            out.append(f"<p>{' '.join(para)}</p>")
+    return "".join(out)
+
+
+def _latest_cutting(folder, rec):
+    out = records.regular(folder / "out", True) if (folder / "out").exists() else None
+    if out is None:
+        return None
+    dirs = sorted(
+        (
+            p
+            for p in out.iterdir()
+            if p.is_dir() and re.fullmatch(r"cutting-\d{8}-\d{6}-\d{6}Z", p.name)
+        ),
+        key=lambda p: p.name,
+        reverse=True,
+    )
+    identity = rec.identity()
+    for d in dirs:
+        try:
+            dir_reg = records.regular(d, True)
+            raw = records.regular(dir_reg / "checks.json").read_bytes()
+            report = json.loads(raw)
+            origin = report.get("source", report)
+            if not all(origin.get(k) == v for k, v in identity.items()):
+                continue
+            hashes = report.get("sha256")
+            if not isinstance(hashes, dict):
+                continue
+            files = {}
+            for key, digest in hashes.items():
+                path = records.regular(dir_reg / key)
+                if records.sha(path.read_bytes()) != digest:
+                    raise ValueError(f"Modified cutting file {key}")
+                files[key] = path
+            return {"directory": dir_reg, "report": report, "files": files}
+        except (OSError, ValueError, KeyError, TypeError):
+            continue
+    return None
+
+
+def collect(folder, revision=None):
+    """Gather hash-verified exports, optional matching cut plan, and optional brief.md."""
+    folder = records.regular(folder, True)
+    rec = records.read(folder, revision)
+    info = records.describe(rec)
+    allowed = {}
+    for name in rec.report["sha256"]:
+        allowed[name] = records.regular(rec.directory / name)
+    allowed["checks.json"] = records.regular(rec.directory / "checks.json")
+    cutting = _latest_cutting(folder, rec)
+    if cutting:
+        for name, path in cutting["files"].items():
+            if name not in allowed:
+                allowed[name] = path
+    brief_md = None
+    brief_path = folder / "brief.md"
+    if brief_path.exists() or brief_path.is_symlink():
+        brief_md = records.regular(brief_path).read_text(encoding="utf-8-sig")
+    return {
+        "project": folder.name,
+        "rec": rec,
+        "info": info,
+        "cutting": cutting,
+        "brief_md": brief_md,
+        "allowed_files": allowed,
+    }
+
+
+def _is_number(val):
+    if not val:
+        return False
+    try:
+        float(val)
+        return True
+    except ValueError:
+        return False
+
+
+def _csv_table(title, raw_bytes, *, checklist_key=None):
+    rows = list(csv.reader(io.StringIO(raw_bytes.decode("utf-8-sig"))))
+    if not rows:
+        return ""
+    header, body = rows[0], rows[1:]
+    mm_cols = {i for i, h in enumerate(header) if h.endswith("_mm")}
+    chk_th = '<th class="chk-col" aria-label="Done">✓</th>' if checklist_key else ""
+    ths = chk_th + "".join(
+        f'<th data-col-mm="{escape(h)}">{escape(h)}</th>' if i in mm_cols else f"<th>{escape(h)}</th>"
+        for i, h in enumerate(header)
+    )
+    trs = []
+    for row_idx, r in enumerate(body, 1):
+        cells = []
+        if checklist_key:
+            row_id = r[0].strip() if r else ""
+            chk_id = f"{checklist_key}:{row_idx}:{row_id}"
+            cells.append(
+                f'<td class="chk-cell"><input type="checkbox" class="shop-chk" '
+                f'data-chk-id="{escape(chk_id)}" aria-label="Check {escape(row_id or str(row_idx))}"></td>'
+            )
+        for i, c in enumerate(r):
+            stripped = c.strip()
+            if i in mm_cols and _is_number(stripped):
+                cells.append(f'<td data-mm-val="{escape(stripped)}">{escape(c)}</td>')
+            else:
+                cells.append(f"<td>{escape(c)}</td>")
+        trs.append("<tr>" + "".join(cells) + "</tr>")
+    counter = (
+        f'<span class="chk-counter" data-chk-group="{escape(checklist_key)}">0 / {len(body)} checked</span>'
+        if checklist_key
+        else ""
+    )
+    return (
+        f'<div class="box"><div class="box-head"><h2>{escape(title)} ({len(body)})</h2>{counter}</div>'
+        f'<div class="box-body table-wrap"><table><thead><tr>{ths}</tr></thead><tbody>{"".join(trs)}</tbody></table></div></div>'
+    )
+
+
+def _overview_parts(bundle):
+    rec = bundle["rec"]
+    info = bundle["info"]
+    allowed = bundle["allowed_files"]
+    cutting = bundle["cutting"]
+    metrics = info["metrics"]
+    findings = info["findings"]
+
+    dims = metrics.get("size_mm") or metrics.get("envelope_mm") or []
+    dims_attr = ",".join(f"{float(v):g}" for v in dims)
+    dims_str = " × ".join(f"{float(v):g}" for v in dims) + (" mm" if dims else "")
+    cards = []
+    if dims_str:
+        cards.append(
+            (
+                "Envelope",
+                f'<strong data-mm-size="{dims_attr}">{escape(dims_str)}</strong>',
+                escape(f"{rec.kind} · {metrics.get('family', rec.kind)}"),
+            )
+        )
+    if "pieces" in metrics:
+        cards.append(
+            (
+                "Wood & Operations",
+                f"<strong>{metrics['pieces']} pieces</strong>",
+                escape(
+                    f"{metrics.get('panels', 0)} panels · {metrics.get('boards', 0)} boards · {metrics.get('operations', 0)} ops"
+                ),
+            )
+        )
+    if "hardware_count" in metrics:
+        cards.append(
+            (
+                "Hardware",
+                f"<strong>{metrics['hardware_count']} items</strong>",
+                escape(str(metrics.get("currency", ""))),
+            )
+        )
+    if "finished_elevation_mm" in metrics:
+        elev = metrics["finished_elevation_mm"]
+        tip_kgf = metrics.get("tipping_horizontal_force_kgf", 0)
+        cards.append(
+            (
+                "Mobility & Elevation",
+                f'<strong data-mm-val="{elev:g}" data-mm-unit="in">{elev:g} mm</strong>',
+                f"{metrics.get('caster_count', 4)} casters · tip horiz <span data-kgf-val=\"{tip_kgf:g}\">{tip_kgf:g} kgf</span>",
+            )
+        )
+    if cutting:
+        cr = cutting["report"]
+        cards.append(
+            (
+                "Cut Plan Estimate",
+                f"<strong>{escape(cr['currency'])} {cr['estimated_cost']:.2f}</strong>",
+                f"{cr['stock_count']} stock · <span data-mm-val=\"{cr['kerf_mm']:g}\" data-mm-unit=\"in\">{cr['kerf_mm']} mm</span> kerf",
+            )
+        )
+    cards.append(
+        (
+            "Validation & Review",
+            "<strong>0 findings</strong>" if not findings else f"<strong>{len(findings)} findings</strong>",
+            escape(rec.directory.name),
+        )
+    )
+    cards_html = "".join(
+        f'<div class="card"><small>{escape(k)}</small>{val_html}<span>{sub_html}</span></div>'
+        for k, val_html, sub_html in cards
+    )
+
+    alerts = ""
+    if findings:
+        items = "".join(
+            f"<li><strong>{escape(f.get('location', ''))}</strong>: {escape(f.get('action', ''))}</li>"
+            for f in findings
+        )
+        alerts = f'<div class="alert"><strong>Review Findings</strong><ul>{items}</ul></div>'
+
+    svg_box = ""
+    if "review.svg" in allowed:
+        inline_svg = re.sub(
+            r"^\s*(?:<\?[^?]*\?>\s*|<!DOCTYPE[^>]*>\s*)+",
+            "",
+            allowed["review.svg"].read_bytes().decode("utf-8-sig"),
+            flags=re.IGNORECASE,
+        )
+        svg_box = (
+            '<div class="box"><div class="box-head"><h2>Orthographic Review</h2>'
+            '<a class="btn-link no-print" href="review.svg" target="_blank" rel="noopener">Open SVG</a></div>'
+            f'<div class="box-body svg-wrap">{inline_svg}</div></div>'
+        )
+    brief_box = ""
+    if bundle["brief_md"]:
+        brief_box = (
+            '<div class="box"><div class="box-head"><h2>Project Brief &amp; Pre-Cut Checks</h2></div>'
+            f'<div class="box-body md">{_render_brief(bundle["brief_md"])}</div></div>'
+        )
+    return dims_attr, dims_str, cards_html, alerts, svg_box, brief_box
+
+
+def _render_measurements_drawer(csrf_token, editable_params):
+    if not (csrf_token and editable_params and editable_params.get("editable")):
+        return ""
+    units = editable_params.get("units", "mm")
+    warnings = editable_params.get("warnings") or []
+    warn_html = ""
+    if warnings:
+        items = "".join(f"<li>{escape(w)}</li>" for w in warnings)
+        warn_html = f'<div class="alert"><strong>Stock Advisories</strong><ul>{items}</ul></div>'
+
+    preset_html = ""
+    presets = editable_params.get("stock_presets") or []
+    current_preset = editable_params.get("stock_preset") or ""
+    if presets:
+        opts = ['<option value="">Custom / none</option>']
+        for p in presets:
+            sel = " selected" if p["id"] == current_preset else ""
+            opts.append(
+                f'<option value="{escape(p["id"])}"{sel}>{escape(p["label"])}</option>'
+            )
+        preset_html = (
+            '<label class="param-field"><span>stock_preset</span>'
+            f'<select id="stock-preset-select">{"".join(opts)}</select></label>'
+        )
+
+    base_inputs = []
+    for p in editable_params.get("base_params") or []:
+        base_inputs.append(
+            f'<label class="param-field"><span>{escape(p["key"])} ({escape(units)})</span>'
+            f'<input type="text" class="param-input" data-param-key="{escape(p["key"])}" '
+            f'value="{escape(str(p["raw"]))}"></label>'
+        )
+    grid_inner = preset_html + "".join(base_inputs)
+    if not grid_inner:
+        grid_inner = '<p style="margin:0;color:var(--muted)">No scalar [params] defined in design.toml.</p>'
+
+    derived = editable_params.get("derived_params") or []
+    derived_html = ""
+    if derived:
+        chips = "".join(
+            f'<span class="derived-chip">{escape(d["key"])} = {d["value"]:g} '
+            f'<small>({escape(str(d["formula"]))})</small></span>'
+            if d.get("value") is not None
+            else f'<span class="derived-chip">{escape(d["key"])} ({escape(str(d["formula"]))})</span>'
+            for d in derived
+        )
+        derived_html = f'<div class="derived-list"><strong>Derived:</strong>{chips}</div>'
+
+    return (
+        f'<section id="measurements-drawer" class="drawer" hidden data-csrf="{escape(csrf_token)}">'
+        '<div class="drawer-inner">'
+        f'<div class="drawer-head"><h2>Measurements &amp; Stock Preset ({escape(units)})</h2>'
+        '<span style="font-size:12px;color:var(--muted)">Enter decimals or fractions (e.g. 13-3/16, 23/32)</span></div>'
+        f'{warn_html}<div class="drawer-grid">{grid_inner}</div>{derived_html}'
+        '<div class="drawer-actions"><button type="button" id="rebuild-btn" class="btn-primary">Save &amp; Rebuild</button>'
+        '<span id="rebuild-status" role="status" aria-live="polite" style="font-size:12.5px;color:var(--muted)"></span></div>'
+        '</div></section>'
+    )
+
+
+def render_index(bundle, *, csrf_token=None, editable_params=None):
+    """Render a self-contained HTML5 build packet page referencing verified local filenames."""
+    rec = bundle["rec"]
+    allowed = bundle["allowed_files"]
+    cutting = bundle["cutting"]
+    dims_attr, dims_str, cards_html, alerts, svg_box, brief_box = _overview_parts(bundle)
+    overview_inner = (
+        f'{alerts}<div class="cards">{cards_html}</div>'
+        + (f'<div class="split">{svg_box}{brief_box}</div>' if (svg_box and brief_box) else svg_box + brief_box)
+    )
+
+    tabs = [("overview", "Overview", overview_inner)]
+
+    if "model.html" in allowed:
+        tabs.append(
+            (
+                "model3d",
+                "3D Model",
+                '<div class="frame-wrap"><div class="frame-bar"><span>Interactive 3D assembly &amp; exploded view</span>'
+                '<div class="actions"><a class="btn-link" href="model.html" target="_blank" rel="noopener">Open standalone</a>'
+                + ('<a class="btn-link" href="model.step">Download STEP</a>' if "model.step" in allowed else "")
+                + '</div></div><iframe class="viewer-frame" src="model.html" title="Interactive 3D Model"></iframe></div>',
+            )
+        )
+
+    if "assembly.html" in allowed:
+        pdf_btn = '<a class="btn-link" href="assembly.pdf" target="_blank" rel="noopener">Saved PDF</a>' if "assembly.pdf" in allowed else ""
+        tabs.append(
+            (
+                "assembly",
+                "Assembly Guide",
+                '<div class="frame-wrap"><div class="frame-bar"><span>Step-by-step vector SVG assembly plates</span>'
+                f'<div class="actions"><button type="button" class="btn-link" data-print-frame="assembly">Print / Save PDF</button><a class="btn-link" href="assembly.html" target="_blank" rel="noopener">Open standalone</a>{pdf_btn}</div></div>'
+                '<iframe class="viewer-frame" src="assembly.html" title="Assembly Guide"></iframe></div>',
+            )
+        )
+
+    if cutting and "cutting.html" in allowed:
+        cr = cutting["report"]
+        cut_cards = []
+        if "boards" in cr:
+            b = cr["boards"]
+            cut_cards.append(
+                (
+                    "Lumber",
+                    f"{b['stock_count']} boards",
+                    f'<span data-m-val="{b["gross"]:.6f}">{b["gross"]:.3f} {escape(b["unit"])}</span> gross · {b["utilization_percent"]:.1f}% used · {escape(cr["currency"])} {b["estimated_cost"]:.2f}',
+                )
+            )
+        if "sheets" in cr:
+            s = cr["sheets"]
+            cut_cards.append(
+                (
+                    "Sheet Goods",
+                    f"{s['stock_count']} sheets",
+                    f'<span data-m2-val="{s["gross"]:.6f}">{s["gross"]:.3f} {escape(s["unit"])}</span> gross · {s["utilization_percent"]:.1f}% used · {escape(cr["currency"])} {s["estimated_cost"]:.2f}',
+                )
+            )
+        cut_summary = "".join(
+            f'<div class="card"><small>{escape(k)}</small><strong>{escape(v)}</strong><span>{sub_html}</span></div>'
+            for k, v, sub_html in cut_cards
+        )
+        labels_btn = '<a class="btn-link" href="labels.html" target="_blank" rel="noopener">Part Labels</a>' if "labels.html" in allowed else ""
+        shop_tbl = (
+            _csv_table("Shopping List", allowed["shopping.csv"].read_bytes(), checklist_key="shopping")
+            if "shopping.csv" in allowed
+            else ""
+        )
+        cut_inner = (
+            (f'<div class="cards">{cut_summary}</div>' if cut_summary else "")
+            + '<div class="frame-wrap" style="margin-bottom:16px"><div class="frame-bar"><span>Cut layout maps</span>'
+            f'<div class="actions"><button type="button" class="btn-link" data-print-frame="cutting">Print / Save PDF</button><a class="btn-link" href="cutting.html" target="_blank" rel="noopener">Open standalone</a>{labels_btn}</div></div>'
+            '<iframe class="viewer-frame" src="cutting.html" title="Cut Plan"></iframe></div>'
+            + shop_tbl
+        )
+        tabs.append(("cutting", "Cut Plan & Shopping", cut_inner))
+
+    csv_tables = []
+    for key, label, chk_key in (
+        ("panels.csv", "Panels Schedule", "panels"),
+        ("cut-list.csv", "Lumber Cut List", "cut-list"),
+        ("hardware.csv", "Hardware Schedule", "hardware"),
+        ("operations.csv", "Machining Operations", None),
+        ("shopping.csv", "Shopping List", "shopping"),
+        ("shop.csv", "Cut Slots", None),
+    ):
+        if key in allowed:
+            csv_tables.append(_csv_table(label, allowed[key].read_bytes(), checklist_key=chk_key))
+    export_links = "".join(
+        f'<a class="btn-link" href="{escape(name)}" target="_blank" rel="noopener">{escape(name)}</a>'
+        for name in sorted(allowed)
+    )
+    schedules_inner = (
+        '<div class="box"><div class="box-head"><h2>Verified Revision Exports</h2></div>'
+        f'<div class="box-body exports-grid">{export_links}</div></div>'
+        '<div class="search-bar"><input id="schedule-filter" type="search" placeholder="Filter schedules by part ID, material, or operation…"></div>'
+        + "".join(csv_tables)
+    )
+    tabs.append(("schedules", "Schedules & Exports", schedules_inner))
+
+    tab_btns = "".join(
+        f'<button type="button" role="tab" data-tab="{tid}" aria-selected="{"true" if i == 0 else "false"}">{escape(label)}</button>'
+        for i, (tid, label, _) in enumerate(tabs)
+    )
+    tab_panels = "".join(
+        f'<section class="tab-panel" id="tab-{tid}" role="tabpanel" {"" if i == 0 else "hidden"}>{body}</section>'
+        for i, (tid, _, body) in enumerate(tabs)
+    )
+    drawer_html = _render_measurements_drawer(csrf_token, editable_params)
+    meas_btn = (
+        '<button type="button" id="measurements-btn" class="unit-btn" aria-expanded="false" aria-controls="measurements-drawer">Measurements</button>'
+        if drawer_html
+        else ""
+    )
+    print_link = '<a class="unit-btn" href="shop-packet.html" target="_blank" rel="noopener">Print Shop Packet</a>'
+    shop_key = f"{bundle['project']}_{rec.directory.name}"
+    return (
+        "<!doctype html><html lang='en'><head><meta charset='utf-8'>"
+        "<meta name='viewport' content='width=device-width,initial-scale=1'>"
+        f"<title>{escape(bundle['project'])} · CAD Workshop Packet</title>"
+        f"<style>{_PACKET_CSS}</style></head><body>"
+        f"<div id='app' data-shop-key='{escape(shop_key)}'><header>"
+        f"<div class='brand'><div class='brand-top'><span class='pill'>CAD Packet</span><span>{escape(bundle['project'])}</span></div>"
+        f"<div class='meta'>{escape(rec.directory.name)} · <span data-mm-size='{dims_attr}'>{escape(dims_str)}</span></div></div>"
+        f"<div class='header-right'><nav class='tabs' role='tablist' aria-label='Build packet sections'>{tab_btns}</nav>"
+        f"{meas_btn}{print_link}"
+        '<button type="button" id="unit-toggle" class="unit-btn" aria-pressed="true">Units: Imperial (in)</button></div>'
+        f"</header>{drawer_html}<main>{tab_panels}</main></div>"
+        f"<script>{_PACKET_JS}</script></body></html>"
+    )
+
+
+_SHOP_PACKET_EXTRA_CSS = """
+.cut-sections section{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px;margin-bottom:16px}
+.cut-sections section h2{margin:0 0 6px;font-size:15px;color:var(--teal)}
+.cut-sections svg{display:block;width:100%;height:auto;margin:12px 0}
+.plate{background:var(--panel);border:1px solid var(--line);border-radius:10px;margin-bottom:18px;overflow:hidden}
+.plate-head{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-end;gap:10px;padding:14px 18px;border-bottom:1px solid var(--line);background:#fbfdfc}
+.plate-head h2{margin:0;font-size:18px}
+.plate-sub{color:var(--muted);font-size:13px;margin-top:2px}
+.plate-meta{text-align:right;font-size:12px;color:var(--muted)}
+.plate-meta strong{display:block;color:var(--teal);font-size:15px}
+.plate-grid{display:grid;grid-template-columns:minmax(0,1.45fr) minmax(300px,1fr);gap:16px;padding:16px}
+@media (max-width:960px){.plate-grid{grid-template-columns:1fr}}
+.diagram-box{background:var(--pale);border:1px solid var(--line);border-radius:8px;padding:8px;display:flex;flex-direction:column;gap:6px}
+.diagram-box svg{width:100%;height:auto;display:block}
+.diagram-note{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:11.5px;color:var(--muted);padding:0 4px}
+.side{display:flex;flex-direction:column;gap:12px;min-width:0}
+.side h3{margin:0 0 6px;font-size:12px;text-transform:uppercase;letter-spacing:.08em;color:var(--teal)}
+.badge{display:inline-flex;align-items:center;justify-content:center;min-width:22px;height:22px;padding:0 5px;border-radius:999px;background:var(--ink);color:#fff;font-weight:700;font-size:11px}
+.mono{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:12px}
+.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.steps-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
+.steps-list li{display:flex;gap:10px;align-items:flex-start;padding:8px 10px;background:var(--pale);border-radius:6px;border:1px solid #e2ecea}
+.step-label{display:flex;gap:10px;align-items:flex-start;cursor:pointer;width:100%}
+.step-chk,.part-chk{accent-color:var(--teal);width:15px;height:15px;margin-top:2px;cursor:pointer;flex:none}
+.steps-list li.done .step-text{text-decoration:line-through;opacity:.65}
+tr.part-row.done td:not(.chk-cell){opacity:.65}
+.progress-pill{display:inline-block;margin-left:6px;padding:1px 8px;border-radius:999px;background:#e2f1ed;color:var(--teal);font-size:11px;font-weight:700;text-transform:none;letter-spacing:0;vertical-align:middle}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{background:var(--pale);border:1px solid var(--line);border-radius:6px;padding:4px 8px;font-size:12px}
+.locator{background:var(--pale);border:1px solid var(--line);border-radius:8px;padding:8px}
+.locator svg{width:100%;height:auto;display:block}
+.banner{margin:0 16px 16px;padding:10px 14px;border-radius:7px;background:#e2f1ed;border:1px solid #b5dcd2;display:flex;gap:10px;align-items:center;font-size:13px}
+.banner.warn{background:var(--warn);border-color:#efd2a2}
+.banner strong{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--teal);white-space:nowrap}
+.banner.warn strong{color:var(--amber)}
+.callout-joinery{background:#f8fbfa;border:1px solid var(--line);border-left:4px solid var(--amber);border-radius:7px;padding:10px 12px}
+.callout-joinery h3{color:var(--amber);margin:0 0 6px}
+.callout-joinery ul{margin:0;padding-left:18px;font-size:12.5px;display:flex;flex-direction:column;gap:4px}
+.section-heading{margin:18px 0 10px;font-size:16px;color:var(--ink);border-bottom:2px solid var(--teal);padding-bottom:4px}
+@media print{
+  body{background:#fff}
+  header,.step-chk,.part-chk,.progress-pill{display:none !important}
+  .box,.cut-sections section,.plate{break-inside:avoid;page-break-inside:avoid;box-shadow:none}
+  .print-break{break-before:page;page-break-before:always}
+}
+"""
+
+_SHOP_PACKET_JS = r"""
+(() => {
+""" + _UNIT_HELPERS_JS + r"""
+  let currentUnits = 'in';
+  try { if (localStorage.getItem('cad_workshop_units') === 'mm') currentUnits = 'mm'; } catch (_) {}
+  const unitBtn = document.getElementById('unit-toggle');
+  const printBtn = document.getElementById('print-packet-btn');
+  if (printBtn) printBtn.addEventListener('click', () => window.print());
+
+  function applyUnits(units) {
+    currentUnits = units === 'mm' ? 'mm' : 'in';
+    const imp = currentUnits === 'in';
+    if (unitBtn) {
+      unitBtn.setAttribute('aria-pressed', imp ? 'true' : 'false');
+      unitBtn.textContent = imp ? 'Units: Imperial (in)' : 'Units: Metric (mm)';
+    }
+    const getAttr = (el, k) => el.getAttribute(k);
+    const setAttr = (el, k, v) => el.setAttribute(k, v);
+    document.querySelectorAll('[data-unit-label]').forEach(el => {
+      let orig = getAttr(el, 'data-orig-text');
+      if (orig === null) { orig = el.textContent; setAttr(el, 'data-orig-text', orig); }
+      if (orig === 'mm' || orig === 'in') el.textContent = imp ? 'in' : 'mm';
+      else el.textContent = imp ? orig.replace(/\bMM\b/, 'IN').replace(/\bmm\b/, 'in') : orig;
+    });
+    document.querySelectorAll('[data-mm-size]').forEach(el => {
+      let orig = getAttr(el, 'data-orig-text');
+      if (orig === null) { orig = el.textContent; setAttr(el, 'data-orig-text', orig); }
+      const nums = getAttr(el, 'data-mm-size').split(',').map(Number);
+      if (imp) {
+        if (el.closest('#shop-cutting') && getAttr(el, 'data-mm-unit') !== 'in') {
+          el.textContent = nums.map(n => fmtIn(n, true)).join(' × ');
+        } else {
+          el.textContent = nums.map(n => fmtIn(n, false)).join(' × ') + ' in';
+        }
+        if ('title' in el) el.title = nums.map(fmtHint).join(' × ');
+      } else { el.textContent = orig; if ('title' in el) el.title = ''; }
+    });
+    document.querySelectorAll('[data-mm-pos]').forEach(el => {
+      let orig = getAttr(el, 'data-orig-text');
+      if (orig === null) { orig = el.textContent; setAttr(el, 'data-orig-text', orig); }
+      const nums = getAttr(el, 'data-mm-pos').split(',').map(Number);
+      if (imp) {
+        el.textContent = nums.map(n => fmtIn(n, true)).join(', ');
+        if ('title' in el) el.title = nums.map(fmtHint).join(', ');
+      } else { el.textContent = orig; if ('title' in el) el.title = ''; }
+    });
+    document.querySelectorAll('[data-mm-vec]').forEach(el => {
+      let orig = getAttr(el, 'data-orig-text');
+      if (orig === null) { orig = el.textContent; setAttr(el, 'data-orig-text', orig); }
+      const nums = getAttr(el, 'data-mm-vec').split(',').map(Number);
+      if (imp) {
+        el.textContent = nums.map(n => fmtIn(n, true)).join(' × ');
+        if ('title' in el) el.title = nums.map(fmtHint).join(' × ');
+      } else { el.textContent = orig; if ('title' in el) el.title = ''; }
+    });
+    document.querySelectorAll('[data-col-mm]').forEach(th => {
+      const orig = getAttr(th, 'data-col-mm');
+      th.textContent = imp ? orig.replace(/_mm$/, ' (in)') : orig;
+    });
+    document.querySelectorAll('[data-mm-val]').forEach(el => {
+      let orig = getAttr(el, 'data-orig-text');
+      if (orig === null) { orig = el.textContent; setAttr(el, 'data-orig-text', orig); }
+      const n = Number(getAttr(el, 'data-mm-val'));
+      if (imp) {
+        const suffix = getAttr(el, 'data-mm-unit') === 'in' ? ' in' : '';
+        el.textContent = fmtIn(n, !suffix) + suffix;
+        if ('title' in el) el.title = fmtHint(n);
+      } else { el.textContent = orig; if ('title' in el) el.title = ''; }
+    });
+    document.querySelectorAll('[data-kgf-val]').forEach(el => {
+      let orig = getAttr(el, 'data-orig-text');
+      if (orig === null) { orig = el.textContent; setAttr(el, 'data-orig-text', orig); }
+      el.textContent = imp ? `${(Number(getAttr(el, 'data-kgf-val')) * 2.2046226).toFixed(1)} lbf` : orig;
+    });
+    document.querySelectorAll('[data-m-val]').forEach(el => {
+      let orig = getAttr(el, 'data-orig-text');
+      if (orig === null) { orig = el.textContent; setAttr(el, 'data-orig-text', orig); }
+      el.textContent = imp ? `${(Number(getAttr(el, 'data-m-val')) / 0.3048).toFixed(2)} ft` : orig;
+    });
+    document.querySelectorAll('[data-m2-val]').forEach(el => {
+      let orig = getAttr(el, 'data-orig-text');
+      if (orig === null) { orig = el.textContent; setAttr(el, 'data-orig-text', orig); }
+      el.textContent = imp ? `${(Number(getAttr(el, 'data-m2-val')) / 0.09290304).toFixed(2)} ft²` : orig;
+    });
+    const cutWrap = document.getElementById('shop-cutting');
+    if (cutWrap && !cutWrap.querySelector('[data-mm-val], [data-mm-size]')) syncCuttingDoc(cutWrap, imp);
+  }
+  if (unitBtn) {
+    unitBtn.addEventListener('click', () => {
+      const next = currentUnits === 'in' ? 'mm' : 'in';
+      try { localStorage.setItem('cad_workshop_units', next); } catch (_) {}
+      applyUnits(next);
+    });
+  }
+  applyUnits(currentUnits);
+
+  const appEl = document.getElementById('app');
+  const shopKey = appEl && appEl.dataset.shopKey ? 'cad_shop_checks_' + appEl.dataset.shopKey : null;
+  let savedShop = {};
+  if (shopKey) { try { savedShop = JSON.parse(localStorage.getItem(shopKey) || '{}') || {}; } catch (_) {} }
+  function updateShopCounters() {
+    document.querySelectorAll('.chk-counter[data-chk-group]').forEach(b => {
+      const box = b.closest('.box');
+      if (!box) return;
+      const chks = [...box.querySelectorAll('.shop-chk')];
+      b.textContent = `${chks.filter(c => c.checked).length} / ${chks.length} checked`;
+    });
+  }
+  document.querySelectorAll('.shop-chk').forEach(chk => {
+    const id = chk.dataset.chkId;
+    if (id && savedShop[id]) chk.checked = true;
+    const tr = chk.closest('tr');
+    if (tr) tr.classList.toggle('row-done', chk.checked);
+    chk.addEventListener('change', () => {
+      if (id) {
+        if (chk.checked) savedShop[id] = true; else delete savedShop[id];
+        if (shopKey) { try { localStorage.setItem(shopKey, JSON.stringify(savedShop)); } catch (_) {} }
+      }
+      if (tr) tr.classList.toggle('row-done', chk.checked);
+      updateShopCounters();
+    });
+  });
+  updateShopCounters();
+
+  const asmKey = appEl && appEl.dataset.asmProject ? 'cad_asm_checks_' + appEl.dataset.asmProject : null;
+  let savedAsm = {};
+  if (asmKey) { try { savedAsm = JSON.parse(localStorage.getItem(asmKey) || '{}') || {}; } catch (_) {} }
+  function updateAsmProgress() {
+    const stepChks = [...document.querySelectorAll('.step-chk')];
+    const stepProg = document.getElementById('steps-progress');
+    if (stepProg && stepChks.length) stepProg.textContent = `${stepChks.filter(c => c.checked).length} / ${stepChks.length} done`;
+    document.querySelectorAll('.plate-progress').forEach(b => {
+      const plate = b.closest('.plate');
+      if (!plate) return;
+      const chks = [...plate.querySelectorAll('.part-chk')];
+      b.textContent = `${chks.filter(c => c.checked).length} / ${chks.length} placed`;
+    });
+  }
+  document.querySelectorAll('.step-chk, .part-chk').forEach(chk => {
+    const id = chk.dataset.chkId;
+    if (id && savedAsm[id]) chk.checked = true;
+    const row = chk.closest('li, tr');
+    if (row) row.classList.toggle('done', chk.checked);
+    chk.addEventListener('change', () => {
+      if (id) {
+        if (chk.checked) savedAsm[id] = true; else delete savedAsm[id];
+        if (asmKey) { try { localStorage.setItem(asmKey, JSON.stringify(savedAsm)); } catch (_) {} }
+      }
+      if (row) row.classList.toggle('done', chk.checked);
+      updateAsmProgress();
+    });
+  });
+  updateAsmProgress();
+})();
+"""
+
+
+def render_shop_packet(bundle):
+    """Compile a single unified, printable shop packet combining overview, brief, shopping, cut maps, and assembly plates."""
+    rec = bundle["rec"]
+    allowed = bundle["allowed_files"]
+    cutting = bundle["cutting"]
+    dims_attr, dims_str, cards_html, alerts, svg_box, brief_box = _overview_parts(bundle)
+    overview_html = (
+        f'{alerts}<div class="cards">{cards_html}</div>'
+        + (f'<div class="split">{svg_box}{brief_box}</div>' if (svg_box and brief_box) else svg_box + brief_box)
+    )
+
+    shopping_html = ""
+    if "shopping.csv" in allowed:
+        shopping_html = _csv_table(
+            "Shopping List", allowed["shopping.csv"].read_bytes(), checklist_key="shopping"
+        )
+
+    cutting_html = ""
+    if cutting and "cutting.html" in allowed:
+        raw_cut = allowed["cutting.html"].read_bytes().decode("utf-8-sig")
+        sections = re.findall(r"<section\b[^>]*>.*?</section>", raw_cut, flags=re.DOTALL)
+        if sections:
+            cutting_html = (
+                '<div class="print-break"></div>'
+                '<h2 class="section-heading">Cut Plan Maps &amp; Material Balance</h2>'
+                f'<div class="cut-sections" id="shop-cutting">{"".join(sections)}</div>'
+            )
+
+    assembly_html = ""
+    if "assembly.html" in allowed:
+        raw_asm = allowed["assembly.html"].read_bytes().decode("utf-8-sig")
+        plates = re.findall(r'<section class="plate"[^>]*>.*?</section>', raw_asm, flags=re.DOTALL)
+        if plates:
+            assembly_html = (
+                '<div class="print-break"></div>'
+                '<h2 class="section-heading">Assembly Guide Plates</h2>'
+                f'<div class="asm-plates">{"".join(plates)}</div>'
+            )
+
+    shop_key = f"{bundle['project']}_{rec.directory.name}"
+    return (
+        "<!doctype html><html lang='en'><head><meta charset='utf-8'>"
+        "<meta name='viewport' content='width=device-width,initial-scale=1'>"
+        f"<title>{escape(bundle['project'])} · Full Shop Packet</title>"
+        f"<style>{_PACKET_CSS}{_SHOP_PACKET_EXTRA_CSS}</style></head><body>"
+        f"<div id='app' data-shop-key='{escape(shop_key)}' data-asm-project='{escape(bundle['project'])}'><header>"
+        f"<div class='brand'><div class='brand-top'><span class='pill'>Shop Packet</span><span>{escape(bundle['project'])}</span></div>"
+        f"<div class='meta'>{escape(rec.directory.name)} · <span data-mm-size='{dims_attr}'>{escape(dims_str)}</span></div></div>"
+        '<div class="header-right no-print">'
+        '<a class="unit-btn" href="index.html">Interactive Packet</a>'
+        '<button type="button" id="unit-toggle" class="unit-btn" aria-pressed="true">Units: Imperial (in)</button>'
+        '<button type="button" id="print-packet-btn" class="unit-btn">Print / Save PDF</button>'
+        "</div></header>"
+        f"<main>{overview_html}{shopping_html}{cutting_html}{assembly_html}</main></div>"
+        f"<script>{_SHOP_PACKET_JS}</script></body></html>"
+    )
+
+
+def write_packet(folder, revision=None):
+    """Write a self-contained viewable HTML packet under projects/<name>/out/view-...Z/."""
+    bundle = collect(folder, revision)
+    out = bundle["rec"].folder / "out"
+    out.mkdir(exist_ok=True)
+    dest = out / datetime.now(UTC).strftime("view-%Y%m%d-%H%M%S-%fZ")
+    with TemporaryDirectory(dir=out) as tmp:
+        stage = Path(tmp) / "packet"
+        stage.mkdir()
+        (stage / "index.html").write_text(render_index(bundle), encoding="utf8")
+        (stage / "shop-packet.html").write_text(
+            render_shop_packet(bundle), encoding="utf8"
+        )
+        for name, src in bundle["allowed_files"].items():
+            (stage / name).write_bytes(src.read_bytes())
+        stage.rename(dest)
+    return dest, {
+        "directory": str(dest),
+        "index": str(dest / "index.html"),
+        "project": bundle["project"],
+        "revision": bundle["rec"].directory.name,
+        "files": sorted(["index.html", "shop-packet.html", *bundle["allowed_files"]]),
+    }
+
+
+class _Handler(BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+    def setup(self):
+        super().setup()
+        self.connection.settimeout(15)
+
+    def _send(self, code, data, mime="text/plain; charset=utf-8"):
+        if isinstance(data, str):
+            data = data.encode("utf8")
+        self.send_response(code)
+        self.send_header("Content-Type", mime)
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("Cross-Origin-Resource-Policy", "same-origin")
+        self.send_header(
+            "Content-Security-Policy",
+            "default-src 'none'; connect-src 'self'; img-src 'self' data:; style-src 'unsafe-inline'; "
+            "script-src 'unsafe-inline'; frame-src 'self'; frame-ancestors 'self'",
+        )
+        self.end_headers()
+        self.wfile.write(data)
+
+    def do_GET(self):
+        if self.headers.get_all("Host") != [self.server.host]:
+            return self._send(404, "Not found")
+        path = self.path.split("?", 1)[0].split("#", 1)[0]
+        bundle = self.server.current_bundle()
+        if path == "/api/revision":
+            cutting = bundle["cutting"]
+            cut_name = (
+                cutting["rec"].directory.name
+                if cutting and "rec" in cutting
+                else cutting["directory"].name
+                if cutting
+                else None
+            )
+            payload = {
+                "project": bundle["project"],
+                "revision": bundle["rec"].directory.name,
+                "cutting": cut_name,
+            }
+            return self._send(200, json.dumps(payload), "application/json; charset=utf-8")
+        if path == "/api/params":
+            if self.server.folder is None:
+                payload = {"editable": False}
+            else:
+                try:
+                    payload = packet_params.read_editable_params(self.server.folder)
+                except (OSError, ValueError) as exc:
+                    return self._send(
+                        400,
+                        json.dumps({"editable": False, "error": str(exc)}),
+                        "application/json; charset=utf-8",
+                    )
+            return self._send(200, json.dumps(payload), "application/json; charset=utf-8")
+        if path in ("/", "/index.html"):
+            csrf_token = None
+            editable_params = None
+            if self.server.folder is not None:
+                csrf_token = self.server.csrf_token
+                try:
+                    editable_params = packet_params.read_editable_params(self.server.folder)
+                except (OSError, ValueError):
+                    editable_params = None
+            return self._send(
+                200,
+                render_index(
+                    bundle, csrf_token=csrf_token, editable_params=editable_params
+                ),
+                "text/html; charset=utf-8",
+            )
+        if path == "/shop-packet.html":
+            return self._send(
+                200, render_shop_packet(bundle), "text/html; charset=utf-8"
+            )
+        name = path.lstrip("/")
+        if "/" in name or name not in bundle["allowed_files"]:
+            return self._send(404, "Not found")
+        src = bundle["allowed_files"][name]
+        mime = MIME_TYPES.get(src.suffix.lower(), "application/octet-stream")
+        return self._send(200, src.read_bytes(), mime)
+
+    def do_POST(self):
+        if self.headers.get_all("Host") != [self.server.host]:
+            return self._send(403, "Forbidden")
+        if self.headers.get_all("Origin") != [f"http://{self.server.host}"]:
+            return self._send(403, "Forbidden")
+        if self.headers.get_all("X-CAD-Token") != [self.server.csrf_token]:
+            return self._send(403, "Forbidden")
+        if self.server.folder is None:
+            return self._send(403, "Forbidden")
+        raw_len = self.headers.get("Content-Length")
+        try:
+            content_len = int(raw_len) if raw_len is not None else -1
+        except ValueError:
+            content_len = -1
+        if content_len < 0 or content_len > 65536:
+            return self._send(403, "Forbidden")
+
+        path = self.path.split("?", 1)[0].split("#", 1)[0]
+        if path != "/api/rebuild":
+            return self._send(404, "Not found")
+
+        try:
+            raw_body = self.rfile.read(content_len)
+            payload = json.loads(raw_body.decode("utf-8"))
+            if not isinstance(payload, dict):
+                raise ValueError("JSON request body must be an object")
+            updates = payload.get("updates", {})
+            stock_preset = payload.get("stock_preset")
+            with self.server._build_lock:
+                packet_params.update_design_params(
+                    self.server.folder, updates, stock_preset=stock_preset
+                )
+                result = packet_params.rebuild_project(self.server.folder)
+                with self.server._lock:
+                    self.server._bundle = collect(
+                        self.server.folder, self.server.revision
+                    )
+                    self.server._sig = self.server._state_signature()
+            return self._send(
+                200,
+                json.dumps({"ok": True, **result}),
+                "application/json; charset=utf-8",
+            )
+        except (ValueError, KeyError, TypeError, OSError) as exc:
+            return self._send(
+                400,
+                json.dumps({"ok": False, "error": str(exc)}),
+                "application/json; charset=utf-8",
+            )
+
+
+_REV_DIR_RE = re.compile(
+    r"(?:"
+    + "|".join(re.escape(p) for p in records.PREFIX.values())
+    + r")-\d{8}-\d{6}-\d{6}Z"
+)
+_CUT_DIR_RE = re.compile(r"cutting-\d{8}-\d{6}-\d{6}Z")
+
+
+class Server(ThreadingHTTPServer):
+    daemon_threads = True
+
+    def __init__(self, target, port=0, *, revision=None):
+        super().__init__(("127.0.0.1", port), _Handler)
+        self.host = f"127.0.0.1:{self.server_port}"
+        self.csrf_token = secrets.token_urlsafe(24)
+        self._build_lock = threading.Lock()
+        if isinstance(target, dict):
+            self._static_bundle = target
+            self.folder = None
+            self.revision = None
+            self._lock = None
+            self._sig = None
+            self._bundle = target
+        else:
+            self._static_bundle = None
+            self.folder = Path(target)
+            self.revision = revision
+            self._lock = threading.Lock()
+            self._sig = self._state_signature()
+            self._bundle = collect(self.folder, self.revision)
+
+    @property
+    def bundle(self):
+        return self.current_bundle()
+
+    def _state_signature(self):
+        out = self.folder / "out"
+        rev_sig = None
+        cut_sig = None
+        if out.is_dir():
+            revs = []
+            cuts = []
+            for p in out.iterdir():
+                if not p.is_dir():
+                    continue
+                if _CUT_DIR_RE.fullmatch(p.name):
+                    cuts.append(p)
+                elif _REV_DIR_RE.fullmatch(p.name):
+                    revs.append(p)
+            if revs:
+                latest = max(revs, key=lambda p: p.name)
+                chk = latest / "checks.json"
+                rev_sig = (
+                    latest.name,
+                    latest.stat().st_mtime_ns,
+                    chk.stat().st_mtime_ns if chk.exists() else None,
+                )
+            if cuts:
+                latest_c = max(cuts, key=lambda p: p.name)
+                chk_c = latest_c / "checks.json"
+                cut_sig = (
+                    latest_c.name,
+                    latest_c.stat().st_mtime_ns,
+                    chk_c.stat().st_mtime_ns if chk_c.exists() else None,
+                )
+        brief = self.folder / "brief.md"
+        brief_sig = None
+        if brief.exists():
+            st = brief.stat()
+            brief_sig = (st.st_mtime_ns, st.st_size)
+        design = self.folder / "design.toml"
+        design_sig = None
+        if design.exists():
+            st = design.stat()
+            design_sig = (st.st_mtime_ns, st.st_size)
+        return (rev_sig, cut_sig, brief_sig, design_sig)
+
+    def current_bundle(self):
+        if self._static_bundle is not None:
+            return self._static_bundle
+        with self._lock:
+            sig = self._state_signature()
+            if sig != self._sig or self._bundle is None:
+                try:
+                    self._bundle = collect(self.folder, self.revision)
+                    self._sig = sig
+                except (OSError, ValueError):
+                    if self._bundle is None:
+                        raise
+            return self._bundle
+
+
+def register(sub):
+    p = sub.add_parser(
+        "view", help="serve or write a unified HTML build packet for browser inspection"
+    )
+    p.add_argument("name", help="local project name")
+    p.add_argument("--revision", help="checked revision ID (default latest)")
+    p.add_argument("--port", type=int, default=0, help="loopback port, default automatic")
+    p.add_argument(
+        "--no-open",
+        action="store_true",
+        help="print the local URL without opening the default desktop browser",
+    )
+    p.add_argument(
+        "--write",
+        action="store_true",
+        help="write a static HTML packet directory under out/view-... and exit",
+    )
+    p.add_argument("--json", action="store_true", help="print machine-readable JSON")
+
+
+def run(args):
+    folder = core.project(args.name)
+    if args.write:
+        dest, summary = write_packet(folder, args.revision)
+        if args.json:
+            print(json.dumps(summary, indent=2))
+        else:
+            print(dest / "index.html")
+        return 0
+    require(0 <= args.port <= 65535, "Choose a port between 0 and 65535.")
+    initial = collect(folder, args.revision)
+    with Server(folder, args.port, revision=args.revision) as server:
+        url = f"http://{server.host}/"
+        if args.json:
+            print(
+                json.dumps(
+                    {
+                        "url": url,
+                        "project": initial["project"],
+                        "revision": initial["rec"].directory.name,
+                    }
+                ),
+                flush=True,
+            )
+        else:
+            print(
+                "CAD Workshop · Viewable build packet · Ctrl+C to stop",
+                url,
+                sep="\n",
+                flush=True,
+            )
+        if not args.no_open:
+            webbrowser.open(url)
+        try:
+            server.serve_forever()
+        except KeyboardInterrupt:
+            pass
+    return 0

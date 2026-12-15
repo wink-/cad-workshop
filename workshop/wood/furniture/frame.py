@@ -7,11 +7,12 @@ from ..types import Hardware, Piece
 from .cases import cabinet
 
 
-def caster_blocks(b, w, d, inset, wide, narrow, casters):
+def caster_blocks(b, w, d, inset, wide, narrow, casters, *, imperial=False):
     bt = casters["block_thickness_mm"]
     px, py = casters["plate_mm"]
-    bx = max(wide, px + 20)
-    by = max(narrow, py + 20)
+    margin = 19.05 if imperial else 20
+    bx = max(wide, px + margin)
+    by = max(narrow, py + margin)
     per_row = casters["count"] // 2
     require(
         2 * by < d - 2 * inset and per_row * bx < w - 2 * inset,
@@ -74,6 +75,7 @@ def frame(b, data):
     require(min(clear) >= 150, "Frame bays too narrow for legs and cross rails")
     length = w - 2 * inset
     rail_z = h - b.t - wide
+    imperial = bool(data.get("_imperial_clearances", False))
     casters = data.get("casters")
     leg_z0 = 0
     if casters:
@@ -86,7 +88,9 @@ def frame(b, data):
             rail_z - bt >= 150,
             "Frame is too short above caster backing blocks for the upper rails",
         )
-        leg_z0 = caster_blocks(b, w, d, inset, wide, narrow, casters)
+        leg_z0 = caster_blocks(
+            b, w, d, inset, wide, narrow, casters, imperial=imperial
+        )
     else:
         require(rail_z >= 150, "Frame is too short for the upper rails")
     rows = (("front", inset), ("rear", d - inset - narrow))
@@ -147,8 +151,13 @@ def frame(b, data):
                 (0, 1, 2),
             )
         z = sill + wide
+        clr = 1.5875 if imperial else 2
         cabinet(
-            b, name, style, (x + 2, inset, z), (span - 4, d - 2 * inset, rail_z - z - 4)
+            b,
+            name,
+            style,
+            (x + clr, inset, z),
+            (span - 2 * clr, d - 2 * inset, rail_z - z - 2 * clr),
         )
 
     # Top sheets can be removed independently. The pilot bores stop in each rail.

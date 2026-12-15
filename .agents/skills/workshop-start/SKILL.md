@@ -39,7 +39,7 @@ Once a design is built, pair it with the cross-cutting engineering skills as nee
 
 - **Requirements & locked specs**: `workshop-intent` (`intent.json` targets and bounded parameter proposals)
 - **Hardware, materials & stock planning**: `workshop-catalog` (`./cad hardware`, `./cad catalog`, cut/stock estimates)
-- **Curated hardware arsenal & patterns**: `workshop-arsenal` (`./cad arsenal search`, `./cad arsenal ingest`)
+- **Curated hardware arsenal & patterns**: `workshop-arsenal` (`./cad arsenal search`, `./cad arsenal ingest`, `./cad arsenal measure`)
 - **Engineering screening & native FEA**: `workshop-simulation` (`./cad simulate`, including 3D `solid_thermal` and linear MNA `circuit`)
 - **Print, CNC, laser, sheet metal & router handoff**: `workshop-manufacturing` (`./cad manufacture`)
 - **Revision diffs & pre-handoff audit**: `workshop-review` (`./cad review`, `./cad compare --lock ...`)
@@ -56,7 +56,10 @@ Choose the workflow that fits how the user wants to work:
      - `./cad build <name> --json`
      - `./cad validate <name> --json`
      - `./cad review <name> --json` (and `./cad compare <name>` after revisions)
-   - Present a visual preview immediately after building: call `open_3d_viewer` (or `get_3d_preview`) over MCP when available, or embed an inline `generative_ui` 3D preview artifact from the verified build outputs alongside `./cad start --project <name>`.
+   - Present a visual preview immediately after building: call `open_3d_viewer` (or `get_3d_preview`) over MCP when available, or embed an inline `generative_ui` 3D preview artifact from the verified build outputs, and pick the right inspection tool:
+     - `./cad view <name>` — live-reloading HTML shop packet (best for wood/mixed builds: inline `review.svg`, 3D hardware + saw silhouettes + gap **Measure** ruler, Imperial/Metric sync, live **Measurements** drawer, `assembly.html`, and unified **Print Shop Packet**). Use `./cad view <name> --write` for a static offline shop packet.
+     - `./cad start --project <name>` — full Web Studio with interactive parameter forms, revision diffs, OpenSCAD enclosure editing, simulation, and built-in AI assistant.
+     - `./cad inspect <name> --glb` — standalone binary `.glb` mesh export.
 2. **Interactive Web Studio & built-in AI agent**:
    - Run `./cad start` for the active workspace, or `./cad start --demo` for disposable sample designs.
    - The Studio provides the live 3D viewer, scaled PDF/SVG sheet viewer, parameter editor, revision comparison and built-in AI assistant supporting user-supplied API keys (**System → API keys** for OpenAI, Google Gemini, Anthropic, OpenRouter), **Local Ollama**, or **Offline** command mode.
@@ -67,5 +70,6 @@ Choose the workflow that fits how the user wants to work:
 
 - **Keep private data out of Git**: `projects/`, local printer profiles, ledgers, credentials and absolute machine paths stay in the active [personal workspace](../../../docs/workspaces.md). Never commit them or echo local paths/keys in shared outputs.
 - **Never fabricate physical fit or safety claims**: digital geometry, mesh checks and analytical studies do not verify physical part fit, material strength, printer calibration, structural loads, foundations, egress or building code. Report measured CAD results, active printer/stock assumptions and physical checks still required.
+- **Close the measurement loop safely and keep master edits in TOML**: never run `cad arsenal measure ... --promote` with web specs or guesses—only use physical tape/caliper readings supplied by the user (`--template` and `--dry-run` before measuring). When workspace files are writable, edit `design.toml` directly and run CLI `build` / `validate` / `review` (letting `cad view` auto-reload), reserving the browser `POST /api/rebuild` drawer for interactive user adjustments without exposing CSRF tokens or forwarding ports off `127.0.0.1`.
 - **Verify external specs and model overall tool keep-outs**: cross-check web-sourced tool/hardware dimensions against manufacturer manuals and physical sanity checks (rejecting packaged or guard heights masquerading as working surface heights), record unpublished dimensions in `missing_for_cad`, and include the full overall keep-out envelope (roll cage, fence rails, controls, dust ports) rather than only the tabletop when designing stands or enclosures.
 - **Preserve uncommitted work and master history**: inspect `git status` and existing project files before editing, and leave machine operation, slicing parameters and purchasing decisions with the user.

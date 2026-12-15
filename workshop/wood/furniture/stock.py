@@ -1,7 +1,7 @@
 """Dimensional stock and simple face-local drilling for furniture assemblies."""
 
 from ...parts.catalog import require
-from ..types import Hardware, Job, Op, Piece, Wing
+from ..types import Hardware, Job, Keepout, Op, Piece, Wing
 
 # Billed per item, including mounting screws for each fitting.
 PRICES = {
@@ -16,7 +16,8 @@ PRICES = {
 
 class Builder:
     def __init__(self, data):
-        self.job = Job([], [], [], [], [], data.get("casters"))
+        self.job = Job([], [], [], [], [], data.get("casters"), [])
+        self.imperial = bool(data.get("_imperial_clearances", False))
         self.material = data["material"]
         self.t = data["thickness_mm"]
         self.case = data["case"]
@@ -69,3 +70,7 @@ class Builder:
     def wing(self, wing):
         self.job.wings.append(wing)
         return wing
+
+    def keepout(self, keepout: Keepout):
+        self.job.keepouts.append(keepout)
+        return keepout

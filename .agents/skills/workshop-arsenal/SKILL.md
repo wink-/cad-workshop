@@ -30,3 +30,9 @@ Whenever the user shares a YouTube video, product link, datasheet, or hardware i
    - When a YouTube video demonstrates a clever build technique, also draft a `[[patterns]]` entry linking `uses = [...]` and the timestamped inspiration URL.
 3. **Run the deterministic intake gate**: Write a temporary draft TOML/JSON and run `cad arsenal ingest <draft> --dry-run --json` to surface validation errors, missing-key warnings, and duplicate/pack-variant alerts.
 4. **Confirm with the user before committing**: Present the Review Card summary (verification tier, extracted specs, duplicates, and `missing_for_cad`) and commit with `cad arsenal ingest <draft> --json` (or `cad arsenal link` for a new pack/retailer listing) only after confirmation.
+
+## 3. Close the measurement loop (`cad arsenal measure`)
+
+- Generate a worksheet pre-filled with `missing_for_cad` keys using `cad arsenal measure <id> --template` (or `--write file.toml`).
+- Record physical tape/caliper readings via `--set KEY=VALUE` (accepts fractional inches like `13-1/4"`, `3/4 in`, or metric `336.5mm`, under `_in` or `_mm` keys) or `--from`, verify the diff with `--dry-run`, and pass `--promote --evidence "..."` to clear resolved keys and upgrade `verification = "measured"`.
+- **Do not promote on guesses**: never run `cad arsenal measure ... --promote` using web specs, retailer listings, or inferred dimensions—only promote using confirmed physical measurements supplied by the user.

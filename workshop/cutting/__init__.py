@@ -41,24 +41,80 @@ def price(value):
     return Decimal(str(value))
 
 
+_CUTTING_IN_KEYS = {
+    "kerf_in": "kerf_mm",
+    "trim_in": "trim_mm",
+    "sheet_size_in": "sheet_size_mm",
+    "sheet_sizes_in": "sheet_sizes_mm",
+    "board_lengths_in": "board_lengths_mm",
+}
+
+
+def _scale_cutting_in(val, *, nested=False):
+    if nested:
+        require(
+            isinstance(val, list),
+            "Expected each sheet_sizes_in entry as [grain length, cross length]",
+        )
+        return [_scale_cutting_in(item) for item in val]
+    require(
+        type(val) in (int, float) and math.isfinite(val),
+        "Stock dimensions must be numbers",
+    )
+    return round(val * 25.4, 6)
+
+
+def _convert_cutting_in(key, val):
+    if key in ("kerf_in", "trim_in"):
+        require(
+            type(val) in (int, float) and math.isfinite(val),
+            f"{key} must be a number",
+        )
+        return round(val * 25.4, 6)
+    require(isinstance(val, list), f"Expected {key} list")
+    return [_scale_cutting_in(item, nested=(key == "sheet_sizes_in")) for item in val]
+
+
 def options(folder, overrides, *, kind=None):
     design = folder / "design.toml"
-    if kind is None and design.is_file():
-        kind = tomllib.loads(
+    design_units = None
+    if design.is_file():
+        design_data = tomllib.loads(
             records.regular(design).read_text(encoding="utf-8-sig")
-        ).get("kind")
+        )
+        if kind is None:
+            kind = design_data.get("kind")
+        design_units = design_data.get("units")
     defaults = DEFAULTS.with_name("wood.toml") if kind == "wood" else DEFAULTS
     cfg = tomllib.loads(defaults.read_text(encoding="utf8"))
+    if kind == "wood" and design_units == "in":
+        cfg.update(
+            kerf_mm=3.175,
+            trim_mm=6.35,
+            sheet_size_mm=[2438.4, 1219.2],
+            board_lengths_mm=[2438.4, 3048.0, 3657.6],
+        )
     src = folder / "src"
     if src.exists() or src.is_symlink():
         path = records.regular(src, True) / "cutting.toml"
         if path.exists() or path.is_symlink():
             user = tomllib.loads(records.regular(path).read_text(encoding="utf-8-sig"))
-            allowed = set(cfg.keys()) | {"sheet_sizes_mm"}
+            allowed = set(cfg.keys()) | {"sheet_sizes_mm"} | set(_CUTTING_IN_KEYS)
             require(not (user.keys() - allowed), "Unexpected cutting settings")
+            converted = {}
+            for key, val in user.items():
+                if key in _CUTTING_IN_KEYS:
+                    mm_key = _CUTTING_IN_KEYS[key]
+                    require(
+                        mm_key not in user,
+                        f"Specify either {key} or {mm_key}, not both",
+                    )
+                    converted[mm_key] = _convert_cutting_in(key, val)
+                else:
+                    converted[key] = val
             # Custom base rates must not inherit sample per-group prices.
             cfg["prices"] = {}
-            cfg.update(user)
+            cfg.update(converted)
     cfg.update(overrides)
     require(type(cfg["rotate"]) is bool, "rotate must be true or false")
     require(

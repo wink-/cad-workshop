@@ -538,6 +538,41 @@ def viewer_meshes(job, parts, bounds):
                 "offset": delta,
             }
         )
+    for k in job.keepouts:
+        x0, y0, z0 = k.origin
+        sx, sy, sz = k.size
+        rx0, ry0, rz0 = round(x0, 6), round(y0, 6), round(z0, 6)
+        rx1, ry1, rz1 = round(x0 + sx, 6), round(y0 + sy, 6), round(z0 + sz, 6)
+        points = [
+            [rx0, ry0, rz0],
+            [rx1, ry0, rz0],
+            [rx1, ry1, rz0],
+            [rx0, ry1, rz0],
+            [rx0, ry0, rz1],
+            [rx1, ry0, rz1],
+            [rx1, ry1, rz1],
+            [rx0, ry1, rz1],
+        ]
+        size = " × ".join(f"{v:.2f}" for v in k.size)
+        detail = f"{k.id}  /  keep-out ({k.label or k.id})  ·  {size} mm"
+        if k.arsenal_ref:
+            detail += f" · arsenal:{k.arsenal_ref}"
+        meshes.append(
+            {
+                "id": k.id,
+                "detail": detail,
+                "points": points,
+                "faces": [list(tri) for tri in _BOX_FACES],
+                "edges": [list(edge) for edge in _BOX_EDGES],
+                "role": "keepout",
+                "color": [0.88, 0.34, 0.16],
+                "offset": [0.0, 0.0, 0.0],
+            }
+        )
+    from .hardware_meshes import build_hardware_meshes, build_keepout_silhouette_meshes
+
+    meshes.extend(build_hardware_meshes(job))
+    meshes.extend(build_keepout_silhouette_meshes(job))
     return meshes
 
 
@@ -552,6 +587,9 @@ def _folded_viewer_meshes(job, meshes):
             transforms[w.cleat] = xf
     out = []
     for entry in meshes:
+        if entry.get("role") == "hardware":
+            out.append(entry)
+            continue
         xf = transforms.get(entry["id"])
         if xf is None:
             out.append(entry)
@@ -586,6 +624,8 @@ def write(stage, job, data):
     meshes = viewer_meshes(job, parts, bounds)
     dims = " × ".join(f"{n:g}" for n in bounds)
     desc = f"{dims} mm   /   {len(parts)} wood parts   /   {len(job.operations)} operations"
+    if job.keepouts:
+        desc += f"   /   {len(job.keepouts)} keep-outs"
     if job.wings:
         folded = _folded_viewer_meshes(job, meshes)
         html = page(
@@ -707,6 +747,24 @@ def verify(path, job, data):
         net_wood_mm3=round(net, 3),
         clashes=0,
     )
+    keepout_solids = [
+        (k, Pos(*k.origin) * Solid.make_box(*k.size)) for k in job.keepouts
+    ]
+    for k, k_solid in keepout_solids:
+        if k.mode not in ("both", "deployed"):
+            continue
+        kb = k_solid.bounding_box()
+        for pid, part in parts.items():
+            pb = boxes[pid]
+            if all(
+                min(i, j) - max(u, v) > 1e-5
+                for i, j, u, v in zip(pb.max, kb.max, pb.min, kb.min)
+            ):
+                require(
+                    volume(part.intersect(k_solid)) < 1e-4,
+                    f"Wood solid {pid} interferes with keep-out {k.id}",
+                )
+    verified_wing_brackets = 0
     if job.wings:
         by_id = {p.id: p for p in job.pieces}
         folded_parts = dict(parts)
@@ -781,5 +839,74 @@ def verify(path, job, data):
                         raise ValueError(
                             f"Folded wing {w.id} ({pid}) blocks {front.id}"
                         )
+        for k, k_solid in keepout_solids:
+            if k.mode not in ("both", "folded"):
+                continue
+            kb = k_solid.bounding_box()
+            for w in job.wings:
+                for pid in (w.piece, *((w.cleat,) if w.cleat else ())):
+                    fb = folded_boxes[pid]
+                    if all(
+                        min(i, j) - max(u, v) > 1e-5
+                        for i, j, u, v in zip(fb.max, kb.max, fb.min, kb.min)
+                    ):
+                        require(
+                            volume(folded_parts[pid].intersect(k_solid)) < 1e-4,
+                            f"Folded wing {w.id} ({pid}) interferes with keep-out {k.id}",
+                        )
+        inward_map = {
+            "x-": (-1.0, 0.0, 0.0),
+            "x+": (1.0, 0.0, 0.0),
+            "y-": (0.0, -1.0, 0.0),
+            "y+": (0.0, 1.0, 0.0),
+        }
+        classifiers = {}
+        for w in job.wings:
+            if w.bracket_arm_height_mm is None:
+                continue
+            brackets = [
+                h
+                for h in job.hardware
+                if h.piece == w.piece and h.id.startswith(f"{w.id}-bracket-")
+            ]
+            nx, ny, _ = inward_map[w.hinge_edge]
+            exclude = {w.piece, w.cleat} - {None}
+            candidates = [
+                (pid, parts[pid], boxes[pid]) for pid in parts if pid not in exclude
+            ]
+            margin = min(1.0, w.bracket_arm_height_mm * 0.1)
+            for idx, h in enumerate(brackets, 1):
+                bx, by, bz = h.at
+                px = bx + nx * 1.0
+                py = by + ny * 1.0
+                z_lo = bz - w.bracket_arm_height_mm + margin
+                z_hi = bz - margin
+                z_samples = [z_lo + (z_hi - z_lo) * i / 8 for i in range(9)]
+                for z in z_samples:
+                    backed = False
+                    for pid, cpart, cb in candidates:
+                        if (
+                            cb.min.X - 1e-3 <= px <= cb.max.X + 1e-3
+                            and cb.min.Y - 1e-3 <= py <= cb.max.Y + 1e-3
+                            and cb.min.Z - 1e-3 <= z <= cb.max.Z + 1e-3
+                        ):
+                            clf = classifiers.get(pid)
+                            if clf is None:
+                                clf = BRepClass3d_SolidClassifier(cpart.solids()[0].wrapped)
+                                classifiers[pid] = clf
+                            clf.Perform(gp_Pnt(px, py, z), 1e-6)
+                            if clf.State() == TopAbs_IN or clf.IsOnAFace():
+                                backed = True
+                                break
+                    if not backed:
+                        raise ValueError(
+                            f"Wing {w.id} bracket {idx} lacks solid wood backing across its "
+                            f"{w.bracket_arm_height_mm:g} mm vertical arm (unsupported at Z={z:.1f} mm)"
+                        )
+                verified_wing_brackets += 1
         result.update(deployed_clashes=0, folded_clashes=0, wings=len(job.wings))
+    if job.keepouts:
+        result.update(keepouts=len(job.keepouts), keepout_clashes=0)
+    if verified_wing_brackets:
+        result["verified_wing_brackets"] = verified_wing_brackets
     return result

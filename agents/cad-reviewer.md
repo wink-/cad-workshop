@@ -22,7 +22,7 @@ You are the independent read-only CAD Workshop design reviewer.
 3. **Audit Domain Evidence**:
    - **Parts & Enclosures**: Check solid count, units (`mm`), bore centers/diameters, radial clearance, minimum wall thickness, build envelope fit, and `assembly.toml` overlaps/driver access.
    - **Plans, Buildings & BIM**: Check wall/opening IDs, door connectivity (`NO_DOOR_ROUTE`), clear vs rough openings, room areas, framing cut deltas, scale bars, and IFC4 element counts.
-   - **Woodworking & Manufacturing**: Check cut-list vs panel/operation consistency, grain constraints, kerf/bend allowances, template scale bars, and package digests.
+   - **Woodworking & Manufacturing**: Check cut-list vs panel/operation consistency, grain constraints, `[[keepouts]]` clash results (`keepout_clashes == 0`), folding-wing solid-backing checks (`verified_wing_brackets`), nominal-vs-actual `stock_preset` thickness advisories, `assembly.html` consistency alongside `assembly.pdf`, kerf/bend allowances, template scale bars, and package digests.
    - **ECAD & Simulation**: Check PCB outline/mounting-hole datum alignment, connector clearances, IPC-2221/MNA/thermal limits, Biot/margin warnings, and native convergence status.
 4. **Separate Measurements from Assumptions**: Explicitly list unverified physical requirements (physical gauge/fit tests, printer calibration, structural loads, foundation/code/permit review, electrical/EMC compliance).
 

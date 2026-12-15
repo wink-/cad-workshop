@@ -1,11 +1,12 @@
 """Configurable furniture with sheet casework, lumber frames and hardware stations."""
 
+import inspect
 from pathlib import Path
 
 from ... import core
 from ...parts.catalog import number, require, schema
-from .. import solids
-from ..types import Hardware, Job, Op, Piece, Wing
+from .. import params, solids
+from ..types import Hardware, Job, Keepout, Op, Piece, Wing
 from .cases import cabinet, feet
 from .frame import caster_blocks, frame
 from .stock import PRICES, Builder
@@ -262,6 +263,8 @@ def _parse_wings(raw, prices):
         "bracket_kind",
         "bracket_count",
         "bracket_unit_cost",
+        "bracket_positions_mm",
+        "bracket_arm_height_mm",
     }
     required = {"id", "material", "size_mm", "hinge_edge", "hinge_origin_mm"}
     items = []
@@ -299,8 +302,50 @@ def _parse_wings(raw, prices):
             cleat_size = _vec(entry["cleat_size_mm"], "cleat_size_mm", 3, 0.001, 10000)
         bracket_kind = entry.get("bracket_kind", "folding-bracket")
         material(bracket_kind)
-        bracket_count = entry.get("bracket_count", 2)
-        count(bracket_count, "bracket_count", 6, 0)
+        span = size[1] if edge in ("x-", "x+") else size[0]
+        bracket_positions = ()
+        if "bracket_positions_mm" in entry:
+            raw_positions = entry["bracket_positions_mm"]
+            require(
+                isinstance(raw_positions, list) and 1 <= len(raw_positions) <= 6,
+                f"bracket_positions_mm on {entry['id']} must be a list of 1 to 6 numbers",
+            )
+            positions = sorted(
+                float(number(v, "bracket_positions_mm", 0, span)) for v in raw_positions
+            )
+            require(
+                all(0 < pos < span for pos in positions),
+                f"bracket_positions_mm on {entry['id']} must be strictly inside (0, {span:g})",
+            )
+            require(
+                all(b - a > 1e-3 for a, b in zip(positions, positions[1:])),
+                f"bracket_positions_mm on {entry['id']} must be separated by more than 1e-3 mm",
+            )
+            bracket_positions = tuple(positions)
+            if "bracket_count" in entry:
+                bracket_count = entry["bracket_count"]
+                count(bracket_count, "bracket_count", 6, 0)
+                require(
+                    len(bracket_positions) == bracket_count,
+                    f"bracket_count on {entry['id']} must match bracket_positions_mm length",
+                )
+            else:
+                bracket_count = len(bracket_positions)
+        else:
+            bracket_count = entry.get("bracket_count", 2)
+            count(bracket_count, "bracket_count", 6, 0)
+        arm_height = (
+            float(
+                number(
+                    entry["bracket_arm_height_mm"],
+                    "bracket_arm_height_mm",
+                    0.001,
+                    1000,
+                )
+            )
+            if "bracket_arm_height_mm" in entry
+            else None
+        )
         bracket_cost = float(
             number(
                 entry.get("bracket_unit_cost", prices.get(bracket_kind, 0.0)),
@@ -323,8 +368,85 @@ def _parse_wings(raw, prices):
                 "cleat_size": cleat_size,
                 "bracket_kind": bracket_kind,
                 "bracket_count": bracket_count,
+                "bracket_positions": bracket_positions,
+                "bracket_arm_height_mm": arm_height,
                 "bracket_unit_cost": bracket_cost,
             }
+        )
+    return items
+
+
+def _parse_keepouts(raw):
+    require(
+        isinstance(raw, list) and len(raw) <= 32,
+        "Expected at most 32 keepouts entries",
+    )
+    allowed = {"id", "label", "origin_mm", "size_mm", "arsenal_ref", "mode"}
+    required = {"id", "origin_mm"}
+    items = []
+    seen = set()
+    for entry in raw:
+        require(isinstance(entry, dict), "Each keepouts entry must be a table")
+        require(
+            required <= entry.keys() <= allowed,
+            "Missing or unknown keepouts fields",
+        )
+        material(entry["id"])
+        require(entry["id"] not in seen, f"Duplicate keepout id {entry['id']}")
+        seen.add(entry["id"])
+        require(
+            "size_mm" in entry or "arsenal_ref" in entry,
+            f"Keepout {entry['id']} must specify size_mm or arsenal_ref",
+        )
+        label = entry.get("label", "")
+        require(
+            isinstance(label, str) and len(label) <= 120,
+            f"Invalid keepouts label on {entry['id']}",
+        )
+        mode = entry.get("mode", "both")
+        require(
+            mode in ("both", "deployed", "folded"),
+            f"Invalid keepouts mode on {entry['id']}",
+        )
+        origin = _vec(entry["origin_mm"], "keepouts origin_mm", 3, -10000, 10000)
+        arsenal_ref = entry.get("arsenal_ref")
+        if "arsenal_ref" in entry:
+            material(arsenal_ref)
+        if "size_mm" in entry:
+            size = _vec(entry["size_mm"], "keepouts size_mm", 3, 0.001, 10000)
+        else:
+            from ...arsenal import index as arsenal_index
+
+            root = (
+                core.workspace_root()
+                if hasattr(core, "workspace_root")
+                else core.data_root()
+            )
+            item = arsenal_index.get_item(root, arsenal_ref)
+            dims = item.get("dimensions")
+            if not isinstance(dims, dict):
+                dims = (item.get("record") or {}).get("dimensions") or {}
+            w = dims.get("overall_width_mm", dims.get("width_mm"))
+            d = dims.get("overall_depth_mm", dims.get("depth_mm"))
+            h = dims.get("overall_height_mm", dims.get("height_mm"))
+            require(
+                w is not None and d is not None and h is not None,
+                f"Arsenal item {arsenal_ref!r} is missing width/depth/height dimensions for keepout {entry['id']}",
+            )
+            size = (
+                float(number(w, "keepouts arsenal width_mm", 0.001, 10000)),
+                float(number(d, "keepouts arsenal depth_mm", 0.001, 10000)),
+                float(number(h, "keepouts arsenal height_mm", 0.001, 10000)),
+            )
+        items.append(
+            Keepout(
+                id=entry["id"],
+                origin=origin,
+                size=size,
+                label=label,
+                arsenal_ref=arsenal_ref,
+                mode=mode,
+            )
         )
     return items
 
@@ -382,10 +504,13 @@ def _parse_cuts(raw, *, is_groove, label):
 
 
 def settings(data):
+    data = params.normalize(data)
     require(
         isinstance(data, dict) and data.get("family") in FAMILIES, "Unknown wood family"
     )
-    framed = data["family"] in FRAMED
+    imperial = bool(data.get("_imperial_clearances", False))
+    clean = {k: v for k, v in data.items() if k != "_imperial_clearances"}
+    framed = clean["family"] in FRAMED
     defaults = {
         "case": {},
         "hardware": {},
@@ -396,9 +521,10 @@ def settings(data):
         "notches": [],
         "grooves": [],
         "wings": [],
+        "keepouts": [],
         "casters": None,
     }
-    data = defaults | data
+    data = defaults | clean
     keys = [
         "name",
         "kind",
@@ -522,6 +648,7 @@ def settings(data):
     extra_hardware = _parse_extra_hardware(extra_hardware_raw, prices)
     casters = _parse_casters(data["casters"], data, prices)
     wings = _parse_wings(wings_raw, prices)
+    keepouts = _parse_keepouts(data["keepouts"])
     notches = _parse_cuts(data["notches"], is_groove=False, label="notches")
     grooves = _parse_cuts(data["grooves"], is_groove=True, label="grooves")
     return data | {
@@ -533,14 +660,18 @@ def settings(data):
         "extra_hardware": extra_hardware,
         "casters": casters,
         "wings": wings,
+        "keepouts": keepouts,
         "notches": notches,
         "grooves": grooves,
+        "_imperial_clearances": imperial,
     }
 
 
 def _apply_extras(b, data):
     for piece in (*data["extra_boards"], *data["extra_panels"]):
         b.add(piece)
+    for k in data["keepouts"]:
+        b.keepout(k)
     for w in data["wings"]:
         dx, dy, dz = w["size"]
         hx, hy, hz = w["hinge_origin"]
@@ -603,14 +734,16 @@ def _apply_extras(b, data):
                 w["hinge_origin"],
                 w["fold_deg"],
                 w["bracket_clearance_mm"],
+                tuple(w["bracket_positions"]),
+                w["bracket_arm_height_mm"],
             )
         )
-        for i in range(w["bracket_count"]):
-            frac = (i + 1) / (w["bracket_count"] + 1)
-            if edge in ("x-", "x+"):
-                at = (hx, hy + dy * frac, hz)
-            else:
-                at = (hx + dx * frac, hy, hz)
+        positions = w["bracket_positions"] or [
+            (dy if edge in ("x-", "x+") else dx) * ((i + 1) / (w["bracket_count"] + 1))
+            for i in range(w["bracket_count"])
+        ]
+        for i, pos in enumerate(positions):
+            at = (hx, hy + pos, hz) if edge in ("x-", "x+") else (hx + pos, hy, hz)
             b.job.hardware.append(
                 Hardware(
                     f"{w['id']}-bracket-{i + 1:02}",
@@ -661,13 +794,19 @@ def parse(data: dict) -> Job:
         if casters:
             bt = casters["block_thickness_mm"]
             px, py = casters["plate_mm"]
-            bx = px + 20
-            by = py + 20
+            margin = 19.05 if data.get("_imperial_clearances") else 20
+            bx = px + margin
+            by = py + margin
             require(
                 2 * by < d and (casters["count"] // 2) * bx < w,
                 "Caster backing blocks do not fit within the footprint",
             )
-            z0 = caster_blocks(b, w, d, 0, px, py, casters)
+            cb_kwargs = (
+                {"imperial": bool(data.get("_imperial_clearances"))}
+                if "imperial" in inspect.signature(caster_blocks).parameters
+                else {}
+            )
+            z0 = caster_blocks(b, w, d, 0, px, py, casters, **cb_kwargs)
         z = data["case"]["plinth_mm"]
         require(h - z0 - z >= 150, "Case height is too short above base blocks/plinth")
         feet(b, w, d, z0)

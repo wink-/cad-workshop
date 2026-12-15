@@ -46,6 +46,18 @@ class Wing:
     hinge_origin: tuple
     fold_deg: float = -90.0
     bracket_clearance_mm: float = 0.0
+    bracket_positions: tuple[float, ...] = ()
+    bracket_arm_height_mm: float | None = None
+
+
+@dataclass(frozen=True)
+class Keepout:
+    id: str
+    origin: tuple
+    size: tuple
+    label: str = ""
+    arsenal_ref: str | None = None
+    mode: str = "both"
 
 
 @dataclass
@@ -56,3 +68,4 @@ class Job:
     steps: list[str]
     wings: list[Wing] = field(default_factory=list)
     casters: dict | None = None
+    keepouts: list[Keepout] = field(default_factory=list)

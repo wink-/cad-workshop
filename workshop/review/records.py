@@ -98,15 +98,19 @@ def read(folder, revision=None):
     dest = regular(folder / "out" / revision, True)
     raw = regular(dest / "checks.json").read_bytes()
     report = json.loads(raw)
-    FILES = core.workflow(kind).FILES
+    workflow = core.workflow(kind)
+    FILES = workflow.FILES
+    optional = set(getattr(workflow, "OPTIONAL_FILES", ()))
     require(
         isinstance(report, dict)
         and isinstance(report.get("sha256"), dict)
-        and set(report["sha256"]) == set(FILES),
+        and (set(FILES) - optional) <= set(report["sha256"]) <= set(FILES),
         "Incomplete revision manifest",
     )
     files = {}
     for name in FILES:
+        if name not in report["sha256"]:
+            continue
         path = regular(dest / name)
         if name.endswith((".csv", ".toml", ".svg")) or name == "model.step":
             files[name] = path.read_bytes()
@@ -214,7 +218,10 @@ def describe(r):
                 "currency",
             )
         }
-        metrics.update({k: d[k] for k in ("width_mm", "depth_mm", "height_mm")})
+        from ..wood import params as wood_params
+
+        d_norm = wood_params.normalize(d)
+        metrics.update({k: d_norm[k] for k in ("width_mm", "depth_mm", "height_mm")})
         metrics["net_wood_mm3"] = rep["checks"]["net_wood_mm3"]
         result["features"] = {
             prefix + "." + row["id"]: {k: v for k, v in row.items() if k != "id"}
