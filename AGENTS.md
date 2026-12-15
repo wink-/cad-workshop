@@ -21,6 +21,7 @@ Read [the start skill](.agents/skills/workshop-start/SKILL.md) first, then inspe
 | Orthogonal 2D floor plans and scaled PDFs | `plan` (`--units in\|mm`) | [workshop-plans](.agents/skills/workshop-plans/SKILL.md) |
 | Single-storey sheds and framed buildings | `building` (`--from-plan`) | [workshop-buildings](.agents/skills/workshop-buildings/SKILL.md) |
 | Multi-storey buildings, sites, utilities and IFC4 BIM | `architecture` | [workshop-buildings](.agents/skills/workshop-buildings/SKILL.md) |
+| Curated hardware finds, YouTube patterns & AI search | *(personal `cad arsenal`)* | [workshop-arsenal](.agents/skills/workshop-arsenal/SKILL.md) |
 | Requirements, catalog, FEA/thermal/circuit, manufacturing, review | *(any checked revision)* | [intent](.agents/skills/workshop-intent/SKILL.md), [catalog](.agents/skills/workshop-catalog/SKILL.md), [simulation](.agents/skills/workshop-simulation/SKILL.md), [manufacturing](.agents/skills/workshop-manufacturing/SKILL.md), [review](.agents/skills/workshop-review/SKILL.md) |
 
 ## Start here

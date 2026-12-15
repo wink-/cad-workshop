@@ -11,6 +11,7 @@ from setup import release
 from . import (
     app,
     apps,
+    arsenal,
     backup,
     benchmark,
     bim,
@@ -92,6 +93,7 @@ def main():
         "hardware-info": hardware,
         "hardware-probe": hardware,
         "vet": vet,
+        "arsenal": arsenal,
         "catalog": catalog,
         "manufacture": manufacturing,
         "verify-manufacturing": manufacturing,
