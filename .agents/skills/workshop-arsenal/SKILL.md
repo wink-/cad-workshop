@@ -21,6 +21,8 @@ Whenever the user shares a YouTube video, product link, datasheet, or hardware i
 
 1. **Inspect rubrics & existing catalog**: Run `cad arsenal rubrics <category> --json` (or `get_arsenal_rubric`) and search existing items first so you use canonical keys and catch duplicates/pack variants.
 2. **Extract & normalize with evidence**:
+   - **Web-spec cross-check**: distinguish manufacturer-published specs from third-party/AI summaries, run a physical sanity check on conflicting web values (e.g., reject/flag overall shipping or blade-guard height masquerading as base-to-tabletop height), and place unpublished mating dimensions in `missing_for_cad` at `verification = "bookmark"`.
+   - **Overall keep-out envelope**: for tools and machines, capture both the working surface (`table_length_mm`, `table_width_mm`) and the overall physical footprint/keep-out envelope (`overall_length_mm`, `overall_width_mm`, roll cage, fence rails, handles, dust ports).
    - Strip tracking/playlist URL clutter.
    - Convert dimensions to `mm` (`25.4 mm/in`) and normalize ratings to **1 unit** (`load_rating_per_unit_kg`), never pack totals.
    - Populate `solves`, `tags`, `requires`, `best_for`, `not_for`, `mount` (`kind` + `datum`), and `caveats` so future searches filter accurately.

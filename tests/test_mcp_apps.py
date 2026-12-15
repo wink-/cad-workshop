@@ -68,6 +68,8 @@ class MCPAppsViewerHTMLTests(TestCase):
         self.assertIn('DecompressionStream("deflate-raw")', html)
         self.assertIn("0x46546C67", html)
         self.assertIn("cad_workshop_units", html)
+        self.assertIn("open_3d_viewer", html)
+        self.assertIn("proj-select", html)
 
         privacy.verify_text(encoded)
 
@@ -301,7 +303,7 @@ class MCPAppsProtocolTests(TestCase):
                     },
                 },
             )
-            for ui_tool in ("review_revision", "get_3d_preview"):
+            for ui_tool in ("review_revision", "get_3d_preview", "open_3d_viewer"):
                 self.assertEqual(
                     tools[ui_tool]["_meta"]["com.google.antigravity/ui"],
                     {
@@ -310,6 +312,7 @@ class MCPAppsProtocolTests(TestCase):
                         ]
                     },
                 )
+            self.assertEqual(tools["open_3d_viewer"]["inputSchema"]["required"], [])
             # Calling view_cad_file never leaks local path from uri/name.
             res = srv.call(
                 "view_cad_file",
@@ -335,6 +338,7 @@ class MCPAppsProtocolTests(TestCase):
         )
         self.assertFalse(rev_res["isError"])
         self.assertIn("structuredContent", rev_res)
+        self.assertEqual(rev_res["structuredContent"]["project"], "mount-plate")
 
         preview = srv.call(
             "get_3d_preview",
@@ -371,6 +375,43 @@ class MCPAppsProtocolTests(TestCase):
         self.assertTrue(blocked["isError"])
         self.assertIn("Workspace changed", blocked["content"][0]["text"])
         wire = json.dumps([rev_res, preview, blocked])
+        self.assertNotIn(str(self.ws), wire)
+        self.assertNotIn(str(core.ROOT), wire)
+        privacy.verify_text(wire.encode("utf-8"))
+
+    def test_open_3d_viewer_empty_and_default_latest_project(self):
+        # Empty workspace: open_3d_viewer({}) and get_3d_preview({}) return a clean non-error empty state.
+        empty_srv = server.Server(studio=True)
+        self.assertNotIn("open_3d_viewer", empty_srv.tools)
+        _init_and_ready(
+            empty_srv,
+            extensions={"io.modelcontextprotocol/ui": {}, "com.google.antigravity/ui": {}},
+        )
+        self.assertIn("open_3d_viewer", empty_srv.tools)
+        for tool in ("open_3d_viewer", "get_3d_preview"):
+            res = empty_srv.call(tool, {})
+            self.assertFalse(res["isError"])
+            self.assertEqual(res["structuredContent"]["bodies"], [])
+            self.assertEqual(res["structuredContent"]["available_projects"], [])
+            self.assertIn("No built projects", res["structuredContent"]["status"])
+
+        # Populated workspace: defaults to built project and supports explicit selection.
+        fixtures.copy_built(self.projects_dir, "part", "mount-plate", part="plate")
+        srv = server.Server(studio=True)
+        _init_and_ready(srv, extensions={"io.modelcontextprotocol/ui": {}})
+        default_res = srv.call("open_3d_viewer", {})
+        self.assertFalse(default_res["isError"])
+        sc = default_res["structuredContent"]
+        self.assertEqual(sc["project"], "mount-plate")
+        self.assertEqual(sc["available_projects"], ["mount-plate"])
+        self.assertTrue(sc["bodies"])
+
+        explicit_res = srv.call("open_3d_viewer", {"project": "mount-plate"})
+        self.assertFalse(explicit_res["isError"])
+        self.assertEqual(explicit_res["structuredContent"]["project"], "mount-plate")
+
+        self.assertTrue(srv.call("open_3d_viewer", {"project": "../bad"})["isError"])
+        wire = json.dumps([default_res, explicit_res])
         self.assertNotIn(str(self.ws), wire)
         self.assertNotIn(str(core.ROOT), wire)
         privacy.verify_text(wire.encode("utf-8"))

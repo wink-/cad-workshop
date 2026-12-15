@@ -387,6 +387,15 @@ def tools_for(
                 {k: {"type": "string"} for k in ("revision", "record_sha256")},
                 ["revision", "record_sha256"],
             )
+            schemas["open_3d_viewer"] = (
+                "Open the interactive 3D CAD viewer for this project (defaults to the latest checked revision).",
+                {
+                    "revision": _string(
+                        64, "Optional checked revision ID; defaults to the latest revision."
+                    )
+                },
+                [],
+            )
     elif studio:
         project_prop = _string(64, "Approved workspace project name from list_projects.")
         for name in STUDIO_REVIEW_TOOLS:
@@ -402,6 +411,19 @@ def tools_for(
                     "record_sha256": {"type": "string"},
                 },
                 ["project", "revision", "record_sha256"],
+            )
+            schemas["open_3d_viewer"] = (
+                "Open the interactive 3D CAD viewer (defaults to the most recently built project and latest revision).",
+                {
+                    "project": _string(
+                        64,
+                        "Optional workspace project name; defaults to the most recently built project.",
+                    ),
+                    "revision": _string(
+                        64, "Optional checked revision ID; defaults to the latest revision."
+                    ),
+                },
+                [],
             )
     if skills:
         schemas.update(STUDIO_TOOLS)
@@ -492,7 +514,7 @@ def tools_for(
             },
         }
     if ui:
-        for tool_name in ("review_revision", "get_3d_preview"):
+        for tool_name in ("review_revision", "get_3d_preview", "open_3d_viewer"):
             if tool_name in result:
                 meta = {"ui": {"resourceUri": UI_RESOURCE_URI}}
                 if agy_ui:
@@ -1119,7 +1141,234 @@ class Server:
             )
         return project_name, current_ws, _known_roots(current_ws), None
 
+    def _build_3d_preview_payload(
+        self, target_name, rec, current_ws, roots, available_projects=None
+    ):
+        from ..exchange import tessellate_shape
+        from . import model
+
+        desc = records.describe(rec)
+        if self.name is None and self._resolve_studio_workspace() != current_ws:
+            return text_result("Workspace changed. Restart the MCP server.", True)
+        if roots is None:
+            roots = _known_roots(core.data_root())
+        base = {
+            **rec.identity(),
+            "project": target_name,
+            "kind": rec.kind,
+            "metrics": desc.get("metrics"),
+            "findings": desc.get("findings"),
+        }
+        if available_projects is not None:
+            base["available_projects"] = list(available_projects)
+        if rec.kind == "plan":
+            payload = {**base, "bodies": []}
+            scrubbed = _scrub_studio(payload, roots)
+            text = json.dumps(
+                scrubbed, ensure_ascii=True, allow_nan=False, separators=(",", ":")
+            )
+            return {
+                "content": [{"type": "text", "text": text}],
+                "structuredContent": scrubbed,
+                "isError": False,
+            }
+
+        items, _ = model.bodies(rec)
+        # Try standard preview resolution first, then progressively coarser tessellations.
+        for linear, angular, relative, decimals, use_model_mesh in (
+            (0.04, 0.12, True, 3, True),
+            (0.5, 0.5, True, 2, False),
+            (2.0, 0.8, False, 2, False),
+            (5.0, 1.0, False, 1, False),
+        ):
+            bodies_out = []
+            for item in items:
+                if use_model_mesh:
+                    entry = model.mesh(item)
+                    pts = [
+                        [round(x, decimals), round(y, decimals), round(z, decimals)]
+                        for x, y, z in entry["points"]
+                    ]
+                    faces = entry["faces"]
+                    role = entry["role"]
+                    detail = entry["detail"]
+                else:
+                    raw_pts, raw_faces = tessellate_shape(
+                        item.body, linear, angular, relative=relative
+                    )
+                    pts = [
+                        [round(x, decimals), round(y, decimals), round(z, decimals)]
+                        for x, y, z in raw_pts
+                    ]
+                    faces = [list(f) for f in raw_faces]
+                    role = (
+                        item.source.split(":")[0].split("-")[0]
+                        if item.source.startswith(("bearing-", "washer-", "screw:"))
+                        else item.source
+                    )
+                    bounds = item.body.bounding_box()
+                    size = " x ".join(f"{s:.2f}" for s in bounds.size)
+                    detail = f"{item.name} / {item.source} - {size} mm"
+                bodies_out.append(
+                    {
+                        "id": item.name,
+                        "detail": detail,
+                        "role": role,
+                        "points": pts,
+                        "faces": faces,
+                    }
+                )
+            payload = _scrub_studio({**base, "bodies": bodies_out}, roots)
+            text = json.dumps(
+                payload, ensure_ascii=True, allow_nan=False, separators=(",", ":")
+            )
+            if len(text.encode("ascii")) <= MAX_3D_PREVIEW_BYTES:
+                return {
+                    "content": [{"type": "text", "text": text}],
+                    "structuredContent": payload,
+                    "isError": False,
+                }
+
+        # Final fallback: axis-aligned bounding boxes per body stay compact on huge models.
+        box_faces = [
+            [0, 3, 2],
+            [0, 2, 1],
+            [4, 5, 6],
+            [4, 6, 7],
+            [0, 1, 5],
+            [0, 5, 4],
+            [2, 3, 7],
+            [2, 7, 6],
+            [0, 4, 7],
+            [0, 7, 3],
+            [1, 2, 6],
+            [1, 6, 5],
+        ]
+        fallback_bodies = []
+        for item in items:
+            box = item.body.bounding_box()
+            x0, y0, z0 = [round(v, 2) for v in box.min]
+            x1, y1, z1 = [round(v, 2) for v in box.max]
+            pts = [
+                [x0, y0, z0],
+                [x1, y0, z0],
+                [x1, y1, z0],
+                [x0, y1, z0],
+                [x0, y0, z1],
+                [x1, y0, z1],
+                [x1, y1, z1],
+                [x0, y1, z1],
+            ]
+            role = (
+                item.source.split(":")[0].split("-")[0]
+                if item.source.startswith(("bearing-", "washer-", "screw:"))
+                else item.source
+            )
+            fallback_bodies.append(
+                {
+                    "id": item.name,
+                    "detail": item.name,
+                    "role": role,
+                    "points": pts,
+                    "faces": box_faces,
+                }
+            )
+        payload = _scrub_studio({**base, "bodies": fallback_bodies}, roots)
+        text = json.dumps(
+            payload, ensure_ascii=True, allow_nan=False, separators=(",", ":")
+        )
+        if len(text.encode("ascii")) > MAX_3D_PREVIEW_BYTES:
+            return text_result("3D preview too large. Review locally.", True)
+        return {
+            "content": [{"type": "text", "text": text}],
+            "structuredContent": payload,
+            "isError": False,
+        }
+
+    def _open_3d_viewer_call(self, args):
+        schema_def = self.tools.get("open_3d_viewer") or self.tools.get("get_3d_preview")
+        if schema_def and not _lookup_args(schema_def["inputSchema"], args):
+            return text_result(
+                "Invalid 3D viewer arguments. Check the tool schema.", True
+            )
+        if self.name is not None:
+            target_name, current_ws, roots = self.name, None, None
+            available_projects = [self.name]
+        else:
+            current_ws = self._resolve_studio_workspace()
+            if current_ws is _INVALID_WORKSPACE:
+                return text_result(
+                    "Workspace unavailable. Check cad workspace show locally.", True
+                )
+            if (
+                self.studio_workspace is _INVALID_WORKSPACE
+                or current_ws != self.studio_workspace
+            ):
+                return text_result("Workspace changed. Restart the MCP server.", True)
+            roots = _known_roots(current_ws)
+            from ..app import projects as app_projects
+
+            projects_dir = current_ws / "projects"
+            built = []
+            if (
+                projects_dir.exists()
+                and not projects_dir.is_symlink()
+                and not projects_dir.is_junction()
+            ):
+                for item in app_projects.projects(projects_dir):
+                    if item.get("revision") and isinstance(item.get("name"), str):
+                        built.append(item["name"])
+            available_projects = built
+            if "project" in args:
+                try:
+                    core.valid_name(args["project"])
+                except ValueError:
+                    return text_result(
+                        "Invalid project name. Check list_projects.", True
+                    )
+                target_name = args["project"]
+            elif built:
+                target_name = built[0]
+            else:
+                empty_payload = _scrub_studio(
+                    {
+                        "project": None,
+                        "revision": None,
+                        "kind": "part",
+                        "bodies": [],
+                        "metrics": {},
+                        "findings": [],
+                        "available_projects": [],
+                        "status": "No built projects yet. Run cad build <name> locally.",
+                    },
+                    roots,
+                )
+                text = json.dumps(
+                    empty_payload,
+                    ensure_ascii=True,
+                    allow_nan=False,
+                    separators=(",", ":"),
+                )
+                return {
+                    "content": [{"type": "text", "text": text}],
+                    "structuredContent": empty_payload,
+                    "isError": False,
+                }
+        try:
+            folder = records.project(target_name)
+            rec = records.read(folder, args.get("revision"))
+            return self._build_3d_preview_payload(
+                target_name, rec, current_ws, roots, available_projects
+            )
+        except Exception:  # noqa: BLE001 - contain native errors at the RPC boundary
+            return text_result(
+                "3D preview unavailable. Check project, IDs and hashes locally with cad inspect.",
+                True,
+            )
+
     def _preview_3d_call(self, args):
+        if args == {}:
+            return self._open_3d_viewer_call({})
         expected_keys = (
             {"revision", "record_sha256"}
             if self.name is not None
@@ -1137,149 +1386,11 @@ class Server:
         if err is not None:
             return err
         try:
-            from ..exchange import tessellate_shape
-            from . import model
-
             folder = records.project(target_name)
             rec = records.read(folder, args["revision"])
             if rec.digest != args["record_sha256"]:
                 return text_result("Stale revision. Refresh the record hash.", True)
-            desc = records.describe(rec)
-            if self.name is None and self._resolve_studio_workspace() != current_ws:
-                return text_result("Workspace changed. Restart the MCP server.", True)
-            if roots is None:
-                roots = _known_roots(core.data_root())
-            base = {
-                **rec.identity(),
-                "kind": rec.kind,
-                "metrics": desc.get("metrics"),
-                "findings": desc.get("findings"),
-            }
-            if rec.kind == "plan":
-                payload = {**base, "bodies": []}
-                scrubbed = _scrub_studio(payload, roots)
-                text = json.dumps(
-                    scrubbed, ensure_ascii=True, allow_nan=False, separators=(",", ":")
-                )
-                return {
-                    "content": [{"type": "text", "text": text}],
-                    "structuredContent": scrubbed,
-                    "isError": False,
-                }
-
-            items, _ = model.bodies(rec)
-            candidates = []
-            # Try standard preview resolution first, then progressively coarser tessellations.
-            for linear, angular, relative, decimals, use_model_mesh in (
-                (0.04, 0.12, True, 3, True),
-                (0.5, 0.5, True, 2, False),
-                (2.0, 0.8, False, 2, False),
-                (5.0, 1.0, False, 1, False),
-            ):
-                bodies_out = []
-                for item in items:
-                    if use_model_mesh:
-                        entry = model.mesh(item)
-                        pts = [
-                            [round(x, decimals), round(y, decimals), round(z, decimals)]
-                            for x, y, z in entry["points"]
-                        ]
-                        faces = entry["faces"]
-                        role = entry["role"]
-                        detail = entry["detail"]
-                    else:
-                        raw_pts, raw_faces = tessellate_shape(
-                            item.body, linear, angular, relative=relative
-                        )
-                        pts = [
-                            [round(x, decimals), round(y, decimals), round(z, decimals)]
-                            for x, y, z in raw_pts
-                        ]
-                        faces = [list(f) for f in raw_faces]
-                        role = (
-                            item.source.split(":")[0].split("-")[0]
-                            if item.source.startswith(("bearing-", "washer-", "screw:"))
-                            else item.source
-                        )
-                        bounds = item.body.bounding_box()
-                        size = " x ".join(f"{s:.2f}" for s in bounds.size)
-                        detail = f"{item.name} / {item.source} - {size} mm"
-                    bodies_out.append(
-                        {
-                            "id": item.name,
-                            "detail": detail,
-                            "role": role,
-                            "points": pts,
-                            "faces": faces,
-                        }
-                    )
-                payload = _scrub_studio({**base, "bodies": bodies_out}, roots)
-                text = json.dumps(
-                    payload, ensure_ascii=True, allow_nan=False, separators=(",", ":")
-                )
-                if len(text.encode("ascii")) <= MAX_3D_PREVIEW_BYTES:
-                    return {
-                        "content": [{"type": "text", "text": text}],
-                        "structuredContent": payload,
-                        "isError": False,
-                    }
-                candidates = payload
-
-            # Final fallback: axis-aligned bounding boxes per body stay compact on huge models.
-            box_faces = [
-                [0, 3, 2],
-                [0, 2, 1],
-                [4, 5, 6],
-                [4, 6, 7],
-                [0, 1, 5],
-                [0, 5, 4],
-                [2, 3, 7],
-                [2, 7, 6],
-                [0, 4, 7],
-                [0, 7, 3],
-                [1, 2, 6],
-                [1, 6, 5],
-            ]
-            fallback_bodies = []
-            for item in items:
-                box = item.body.bounding_box()
-                x0, y0, z0 = [round(v, 2) for v in box.min]
-                x1, y1, z1 = [round(v, 2) for v in box.max]
-                pts = [
-                    [x0, y0, z0],
-                    [x1, y0, z0],
-                    [x1, y1, z0],
-                    [x0, y1, z0],
-                    [x0, y0, z1],
-                    [x1, y0, z1],
-                    [x1, y1, z1],
-                    [x0, y1, z1],
-                ]
-                role = (
-                    item.source.split(":")[0].split("-")[0]
-                    if item.source.startswith(("bearing-", "washer-", "screw:"))
-                    else item.source
-                )
-                fallback_bodies.append(
-                    {
-                        "id": item.name,
-                        "detail": item.name,
-                        "role": role,
-                        "points": pts,
-                        "faces": box_faces,
-                    }
-                )
-            payload = _scrub_studio({**base, "bodies": fallback_bodies}, roots)
-            text = json.dumps(
-                payload, ensure_ascii=True, allow_nan=False, separators=(",", ":")
-            )
-            if len(text.encode("ascii")) > MAX_3D_PREVIEW_BYTES:
-                return text_result("3D preview too large. Review locally.", True)
-            return {
-                "content": [{"type": "text", "text": text}],
-                "structuredContent": payload,
-                "isError": False,
-            }
+            return self._build_3d_preview_payload(target_name, rec, current_ws, roots)
         except Exception:  # noqa: BLE001 - contain native errors at the RPC boundary
             return text_result(
                 "3D preview unavailable. Check project, IDs and hashes locally with cad inspect.",
@@ -1467,6 +1578,8 @@ class Server:
             return self._action_call(name, args)
         if name == "get_3d_preview":
             return self._preview_3d_call(args)
+        if name == "open_3d_viewer":
+            return self._open_3d_viewer_call(args)
         if name == "view_cad_file":
             if not isinstance(args, dict) or not set(args) <= {"file"}:
                 return text_result("Invalid file viewer arguments.", True)
@@ -1529,7 +1642,9 @@ class Server:
             if self.name is None and len(reply["content"][0]["text"]) > MAX_3D_PREVIEW_BYTES:
                 return text_result("Review response too large. Review locally.", True)
             if name == "review_revision" and self.ui_enabled:
-                reply["structuredContent"] = data
+                reply["structuredContent"] = (
+                    {**data, "project": target_name} if self.name is None else data
+                )
             return reply
         except Exception:  # noqa: BLE001 - contain native reader errors at the RPC boundary
             # Keep filesystem details, untrusted file contents and tracebacks off the wire.
