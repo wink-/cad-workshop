@@ -6,20 +6,35 @@ from html import escape
 def sheet(job, d):
     w, depth, h = [d[k + "_mm"] for k in ("width", "depth", "height")]
     base = [w, depth, h]
-    lo = [min(0.0, *(p.origin[i] for p in job.pieces)) for i in range(3)]
-    hi = [max(base[i], *(p.origin[i] + p.size[i] for p in job.pieces)) for i in range(3)]
+    keepouts = tuple(getattr(job, "keepouts", ()) or ())
+    casters = getattr(job, "casters", None)
+    wings = tuple(getattr(job, "wings", ()) or ())
+    mounted_h = float(casters["mounted_height_mm"]) if casters else 0.0
+    wood_lo = [min(0.0, *(p.origin[i] for p in job.pieces)) for i in range(3)]
+    wood_hi = [max(base[i], *(p.origin[i] + p.size[i] for p in job.pieces)) for i in range(3)]
+    wood_spans = [wood_hi[i] - wood_lo[i] for i in range(3)]
+    lo = list(wood_lo)
+    hi = list(wood_hi)
+    if keepouts:
+        lo = [min(lo[i], *(k.origin[i] for k in keepouts)) for i in range(3)]
+        hi = [max(hi[i], *(k.origin[i] + k.size[i] for k in keepouts)) for i in range(3)]
+    if casters:
+        lo[2] = min(lo[2], -mounted_h)
     spans = [hi[i] - lo[i] for i in range(3)]
     ink = "#153b40"
     page = [
         '<svg xmlns="http://www.w3.org/2000/svg" width="1320" height="900" viewBox="0 0 1320 900">',
         '<rect width="1320" height="900" fill="#fbfaf6"/>',
         '<rect width="1320" height="100" fill="#143b3f"/>',
-        "<style>text{font:17px Arial,sans-serif;fill:#173b41} .note{font-size:15px;fill:#527075}.light{fill:white}.head{font-weight:bold;letter-spacing:2px;font-size:15px}.value{font-weight:bold;font-size:23px}.dim{fill:#a14c24;font-weight:bold;font-size:16px}</style>",
+        "<style>text{font:17px Arial,sans-serif;fill:#173b41} .note{font-size:15px;fill:#527075}.light{fill:white}.head{font-weight:bold;letter-spacing:2px;font-size:15px}.value{font-weight:bold;font-size:23px}.dim{fill:#a14c24;font-weight:bold;font-size:16px}.subdim{fill:#0e6b64;font-weight:bold;font-size:14px;paint-order:stroke;stroke:#fbfaf6;stroke-width:4px}.clear-val{fill:#0e6b64;font-weight:bold;font-size:16px}</style>",
     ]
 
-    def text(x, y, s, cls="", align="start"):
+    def text(x, y, s, cls="", align="start", **attrs):
+        extra = "".join(
+            f' {k.replace("_", "-")}="{escape(str(v))}"' for k, v in attrs.items()
+        )
         page.append(
-            f'<text x="{x}" y="{y}" class="{cls}" text-anchor="{align}">{escape(str(s))}</text>'
+            f'<text x="{x}" y="{y}" class="{cls}" text-anchor="{align}"{extra}>{escape(str(s))}</text>'
         )
 
     def line(x, y, u, v, c="#c8d4cf"):
@@ -27,21 +42,31 @@ def sheet(job, d):
 
     text(32, 35, "CAD WORKSHOP   /   WOOD   /   " + d["family"].upper(), "light head")
     text(32, 76, d["name"], "light value")
-    text(1287, 36, "ASSEMBLY REVIEW    /    MM", "light head", "end")
-    text(1287, 76, f"{w:g} × {depth:g} × {h:g}", "light value", "end")
+    text(1287, 36, "ASSEMBLY REVIEW    /    MM", "light head", "end", data_unit_label="1")
+    text(
+        1287,
+        76,
+        f"{w:g} × {depth:g} × {h:g}",
+        "light value",
+        "end",
+        data_mm_size=f"{w:g},{depth:g},{h:g}",
+    )
 
     def view(label, a, b, c, reverse, box):
         x, y, xmax, ymax = box
         text(x, y + 18, label, "head")
         line(x, y + 31, xmax, y + 31)
         dx, dy = spans[a], spans[b]
+        wood_dx, wood_dy = wood_spans[a], wood_spans[b]
         width = xmax - x - 88
         height = ymax - y - 94
         scale = min(width / dx, height / dy)
         x0 = x + 53 + (width - dx * scale) / 2
         y0 = y + 50 + (height + dy * scale) / 2
-        x1 = x0 + dx * scale
-        y1 = y0 - dy * scale
+        wx0 = x0 + (wood_lo[a] - lo[a]) * scale
+        wx1 = x0 + (wood_hi[a] - lo[a]) * scale
+        wy0 = y0 - (wood_lo[b] - lo[b]) * scale
+        wy1 = y0 - (wood_hi[b] - lo[b]) * scale
         for p in sorted(
             job.pieces, key=lambda p: p.origin[c] + p.size[c] / 2, reverse=reverse
         ):
@@ -72,17 +97,63 @@ def sheet(job, d):
                     page.append(
                         f'<rect x="{sx}" y="{sy - op.size[1] * scale}" width="{op.size[0] * scale}" height="{op.size[1] * scale}" fill="#c48559" stroke="{ink}"/>'
                     )
+        for k in keepouts:
+            ku = x0 + (k.origin[a] - lo[a]) * scale
+            kv = y0 - (k.origin[b] - lo[b] + k.size[b]) * scale
+            page.append(
+                f'<rect x="{ku:g}" y="{kv:g}" width="{k.size[a] * scale:g}" height="{k.size[b] * scale:g}" fill="#d97706" fill-opacity="0.10" stroke="#b54708" stroke-width="1.3" stroke-dasharray="6,4"/>'
+            )
         edge = "#a14c24"
-        line(x0, y0 + 10, x1, y0 + 10, edge)
-        line(x0 - 12, y0, x0 - 12, y1, edge)
-        for xx in [x0, x1]:
+        line(wx0, y0 + 10, wx1, y0 + 10, edge)
+        line(x0 - 12, wy0, x0 - 12, wy1, edge)
+        for xx in [wx0, wx1]:
             line(xx, y0 + 5, xx, y0 + 15, edge)
-        for yy in [y0, y1]:
+        for yy in [wy0, wy1]:
             line(x0 - 17, yy, x0 - 7, yy, edge)
-        text((x0 + x1) / 2, y0 + 32, f"{dx:g}", "dim", "middle")
-        page.append(
-            f'<text class="dim" transform="translate({x0 - 23} {(y0 + y1) / 2}) rotate(-90)" text-anchor="middle">{dy:g}</text>'
+        text(
+            (wx0 + wx1) / 2,
+            y0 + 32,
+            f"{wood_dx:g}",
+            "dim",
+            "middle",
+            data_mm_val=f"{wood_dx:g}",
         )
+        page.append(
+            f'<text class="dim" transform="translate({x0 - 23} {(wy0 + wy1) / 2}) rotate(-90)" text-anchor="middle" data-mm-val="{wood_dy:g}">{wood_dy:g}</text>'
+        )
+        teal = "#0e6b64"
+        if a == 0 and b == 2 and wings and wood_dx > w + 1e-3:
+            core_x0 = x0 + (0.0 - lo[0]) * scale
+            core_x1 = x0 + (w - lo[0]) * scale
+            y_dim = wy1 - 12
+            line(core_x0, y_dim, core_x1, y_dim, teal)
+            for xx in (core_x0, core_x1):
+                line(xx, y_dim - 4, xx, y_dim + 4, teal)
+            text(
+                (core_x0 + core_x1) / 2,
+                y_dim + 4 if y_dim - 14 < y + 32 else y_dim - 5,
+                f"{w:g}",
+                "subdim",
+                "middle",
+                data_mm_val=f"{w:g}",
+            )
+        if b == 2 and casters:
+            floor_y = y0 - (-mounted_h - lo[2]) * scale
+            x_span_end = x0 + dx * scale
+            page.append(
+                f'<path d="M{x0 - 8:g},{floor_y:g} L{x_span_end + 8:g},{floor_y:g}" stroke="#527075" stroke-width="1.2" stroke-dasharray="6,4" fill="none"/>'
+            )
+            text(x0 + 2, floor_y - 4, "FLOOR", "note", style="font-size:11px")
+            if a == 1:
+                deck_h = round(h + mounted_h, 3)
+                deck_y = y0 - (h - lo[2]) * scale
+                rx = x_span_end + 12
+                line(rx, floor_y, rx, deck_y, teal)
+                for yy in (floor_y, deck_y):
+                    line(rx - 5, yy, rx + 5, yy, teal)
+                page.append(
+                    f'<text class="subdim" transform="translate({rx + 16:g} {(floor_y + deck_y) / 2:g}) rotate(-90)" text-anchor="middle" data-mm-val="{deck_h:g}">{deck_h:g}</text>'
+                )
 
     view("01   FRONT", 0, 2, 1, True, (32, 125, 856, 471))
     view("02   TOP", 0, 1, 2, False, (32, 485, 856, 813))
@@ -97,11 +168,71 @@ def sheet(job, d):
             ("Drilling and routing operations", len(job.operations)),
         ]
     ):
-        text(900, 552 + 45 * i, title)
-        text(1287, 552 + 45 * i, n, "value", "end")
-        line(900, 565 + 45 * i, 1287, 565 + 45 * i)
-    text(900, 751, "Use assembly.pdf for exploded views.", "note")
-    text(900, 778, "Verify drilling on the actual hardware.", "note")
+        ry = 540 + 32 * i
+        text(900, ry, title)
+        text(1287, ry, n, "value", "end", style="font-size:20px")
+        line(900, ry + 10, 1287, ry + 10)
+
+    clearances = []
+    if casters:
+        deck_h = round(h + mounted_h, 3)
+        clearances.append(("Deck above floor", f"{deck_h:g} mm", deck_h))
+    wing_pieces = [p for p in job.pieces if p.role == "wing"]
+    if wing_pieces:
+        wing_top = round(
+            max(p.origin[2] + p.size[2] for p in wing_pieces)
+            + (mounted_h if casters else 0.0),
+            3,
+        )
+        clearances.append(
+            (
+                "Wing top above floor" if casters else "Wing hinge Z",
+                f"{wing_top:g} mm",
+                wing_top,
+            )
+        )
+    left_risers = [
+        p for p in job.pieces if p.role == "riser-post" and p.origin[0] < w / 2
+    ]
+    right_risers = [
+        p for p in job.pieces if p.role == "riser-post" and p.origin[0] >= w / 2
+    ]
+    if left_risers and right_risers:
+        clear_x = round(
+            min(p.origin[0] for p in right_risers)
+            - max(p.origin[0] + p.size[0] for p in left_risers),
+            3,
+        )
+        if clear_x > 0:
+            clearances.append(("Riser clear X span", f"{clear_x:g} mm", clear_x))
+    if keepouts:
+        clearances.append(("Keep-outs cleared", f"{len(keepouts)} envelopes", None))
+
+    if clearances:
+        text(900, 672, "KEY CLEARANCES", "head")
+        line(900, 682, 1287, 682)
+        for j, (label, val_text, mm_val) in enumerate(clearances[:4]):
+            cy = 703 + 23 * j
+            text(900, cy, label, style="font-size:15px")
+            if mm_val is not None:
+                text(
+                    1287,
+                    cy,
+                    val_text,
+                    "clear-val",
+                    "end",
+                    data_mm_val=f"{mm_val:g}",
+                    data_mm_unit="in",
+                )
+            else:
+                text(1287, cy, val_text, "clear-val", "end")
+            line(900, cy + 7, 1287, cy + 7)
+        note_y = max(760, 703 + 23 * len(clearances[:4]) + 10)
+        text(900, min(note_y, 798), "Use assembly.pdf for exploded views.", "note")
+        text(900, min(note_y + 22, 820), "Verify drilling on the actual hardware.", "note")
+    else:
+        text(900, 682, "Use assembly.pdf for exploded views.", "note")
+        text(900, 709, "Verify drilling on the actual hardware.", "note")
     line(32, 832, 1287, 832)
     text(
         32,

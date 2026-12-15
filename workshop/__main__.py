@@ -33,6 +33,7 @@ from . import (
     manufacturing,
     miniature,
     native_bim,
+    packet,
     simulation,
     sync,
     variants,
@@ -56,6 +57,7 @@ ROOT_EPILOG = """Quick start:
 Common workflows:
   ./cad build <name> --json        Build exports and checks for a local project
   ./cad validate <name> --json     Validate geometry, drawings, and intent targets
+  ./cad view <name>                Serve a unified HTML build packet in the browser
   ./cad doctor                     Verify the runtime and CAD reference round trip
   ./cad ai keys list               Check configured provider API keys (personal session)"""
 
@@ -110,6 +112,7 @@ def main():
         "ifc": bim,
         "miniature": miniature,
         "dashboard": desk,
+        "view": packet,
         "variants": variants,
         "release": handoff,
         "verify-release": handoff,

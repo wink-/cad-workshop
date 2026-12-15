@@ -215,7 +215,7 @@ class Furniture(TestCase):
 
     def test_invalid_settings(self):
         for family, section, key, value in [
-            ("workbench", "", "units", "in"),
+            ("workbench", "", "units", "cm"),
             ("workbench", "", "material", "=bad"),
             ("workbench", "", "width_mm", float("inf")),
             ("workbench", "", "height_mm", 250),

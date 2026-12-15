@@ -7,7 +7,8 @@ Run `cad workspace show` to identify the active [personal workspace](docs/worksp
 Read [the start skill](.agents/skills/workshop-start/SKILL.md) first, then inspect this computer's verified capabilities before selecting workflows or optional tools:
 
 - `./cad status --json` (or `.\cad.cmd status --json` on Windows) — passive station capability profile (core CAD, optional FreeCAD/Blender/PrusaSlicer/KiCad/ngspice, AI options).
-- `./cad start` (or `./cad start --demo` for disposable trials) — open the local Web Studio with 3D/drawing viewers and built-in BYO-key / Ollama / offline AI assistant.
+- `./cad start` (or `./cad start --demo` for disposable trials) — open the local Web Studio with 3D/drawing viewers, OpenSCAD enclosure editing, and built-in BYO-key / Ollama / offline AI assistant.
+- `./cad view <name>` (`--port`, `--no-open`, `--write`) — serve a live-reloading HTML shop packet (or write a static offline packet with `--write`) featuring inline `review.svg`, 3D hardware + saw silhouettes + gap **Measure** ruler, `assembly.html` checklists & fastener callouts, Imperial/Metric toggling, live **Measurements → Save & Rebuild**, and unified **Print Shop Packet** (`/shop-packet.html`).
 - `./cad mcp --studio --config` — print the read-only stdio MCP server configuration (`list_skills`, `get_skill`, `list_templates`, `list_projects`, `station_profile`, built-in catalog, machine tools, and MCP Apps 3D viewer `get_3d_preview`/`view_cad_file`, without leaking paths or keys; see [the plugin guide](docs/plugins.md) for Antigravity, OpenAI Codex, and Claude Code packaging, hooks, and `cad-reviewer`).
 
 | User goal | Template (`./cad new ...`) | Skill |
@@ -21,7 +22,7 @@ Read [the start skill](.agents/skills/workshop-start/SKILL.md) first, then inspe
 | Orthogonal 2D floor plans and scaled PDFs | `plan` (`--units in\|mm`) | [workshop-plans](.agents/skills/workshop-plans/SKILL.md) |
 | Single-storey sheds and framed buildings | `building` (`--from-plan`) | [workshop-buildings](.agents/skills/workshop-buildings/SKILL.md) |
 | Multi-storey buildings, sites, utilities and IFC4 BIM | `architecture` | [workshop-buildings](.agents/skills/workshop-buildings/SKILL.md) |
-| Curated hardware finds, YouTube patterns & AI search | *(personal `cad arsenal`)* | [workshop-arsenal](.agents/skills/workshop-arsenal/SKILL.md) |
+| Curated hardware finds, YouTube patterns, measurements & AI search | *(personal `cad arsenal search\|ingest\|measure`)* | [workshop-arsenal](.agents/skills/workshop-arsenal/SKILL.md) |
 | Requirements, catalog, FEA/thermal/circuit, manufacturing, review | *(any checked revision)* | [intent](.agents/skills/workshop-intent/SKILL.md), [catalog](.agents/skills/workshop-catalog/SKILL.md), [simulation](.agents/skills/workshop-simulation/SKILL.md), [manufacturing](.agents/skills/workshop-manufacturing/SKILL.md), [review](.agents/skills/workshop-review/SKILL.md) |
 
 ## Start here
@@ -33,7 +34,7 @@ Read [the start skill](.agents/skills/workshop-start/SKILL.md) first, then inspe
 
 ## Local application
 
-Read [the application guide](docs/app.md) before using or changing the local UI. Use `cad app --demo` for disposable UI tests. Keep session URLs and project data private. Leave loopback binding, session authentication, workspace checks and explicit saves in place. Do not start model services, forward ports or send design context to an assistant without a request. Use only the registered engine workflows. Recheck revision identity before acting on a preview or comparison.
+Read [the application guide](docs/app.md) before using or changing the local UI. Use `cad app --demo` for disposable UI tests. Keep session URLs and project data private. Leave loopback binding, `Host`/`Origin` checks, per-session CSRF tokens, workspace checks and explicit saves in place (`cad view` obeys the same `127.0.0.1` loopback and CSRF/Origin boundaries; never echo tokens or expose ports off loopback). Agents with workspace access should edit `design.toml` directly and run CLI `build`/`validate`/`review` (allowing `cad view` to auto-reload), reserving the browser **Measurements** drawer (`POST /api/rebuild`) for interactive user edits. Do not start model services, forward ports or send design context to an assistant without a request. Use only the registered engine workflows. Recheck revision identity before acting on a preview or comparison.
 
 ## Agent benchmarking
 
@@ -120,7 +121,7 @@ Use [the building skill](.agents/skills/workshop-buildings/SKILL.md) and [archit
 
 ## Woodworking and cabinetry
 
-Use [the fabrication skill](.agents/skills/workshop-fabrication/SKILL.md) and [woodworking guide](docs/wood.md). Start a named wood family. Preserve existing cabinet projects. Confirm stock, grain, fittings, load assumptions and the datum for every machined face. Check the solid assembly, operation schedule, cut plan and both template scale bars. Report material costs separately from labor and installation. Document unresolved joints and anchorage.
+Use [the fabrication skill](.agents/skills/workshop-fabrication/SKILL.md) and [woodworking guide](docs/wood.md). Start a named wood family (`workbench`, `desk`, `table`, `bench`, `shelves`, `kitchen`, `garage`, `workshop`). Prefer `[params]` safe AST formulas, native `units = "in"` (`25.4 mm/in` boundary conversion with `1/16"` clearances) or `"mm"`, and explicit `stock_preset` profiles (`us-ply-nominal`, `us-ply-23-32`, `baltic-birch-18`, `metric-18`). Model rigid equipment envelopes with `[[keepouts]]` (`mode = "both"` for fixed frames/ports vs. `mode = "deployed"` for removable dust hoses or workpieces), and pair `bracket_positions` with `bracket_arm_height` on folding `[[wings]]` so `cad validate` verifies solid wood backing. Never call `cad arsenal measure ... --promote` using web estimates or guesses—only user-supplied tape/caliper readings (use `--template` and `--dry-run` before physical measurement). Preserve existing cabinet projects. Confirm stock, grain, fittings, load assumptions and the datum for every machined face. Inspect `cad view NAME` (including `assembly.html` `Fasteners & Joinery` callouts, `cutting.html`, `labels.html`, and `shop-packet.html`), the solid assembly, operation schedule, cut plan and both template scale bars. Report material costs separately from labor and installation. Document unresolved joints and anchorage.
 
 ## Reverse engineering
 

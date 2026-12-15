@@ -21,9 +21,174 @@ table{width:100%;font-size:.91em;border-collapse:collapse;text-align:left}
 td,th{border-bottom:1px solid #d2dedb;padding:5px 4px}
 th{color:#425d61;font-weight:600}td:last-child,th:last-child{text-align:right}
 footer{font-size:12px;overflow-wrap:anywhere}
+.cut-toolbar{grid-column:1/-1;display:flex;justify-content:flex-end;align-items:center;gap:8px;margin-bottom:10px}
+.cut-btn{background:#fff;color:#163843;border:1px solid #b8d3cc;border-radius:6px;padding:5px 10px;font:600 12px inherit;cursor:pointer}
+.cut-btn:hover{border-color:#19665b;background:#f0f6f5}
+.cut-btn[aria-pressed="true"]{background:#19665b;border-color:#19665b;color:#fff}
+.cut-chk{accent-color:#19665b;cursor:pointer;vertical-align:middle}
+tr.checked td,article.checked{text-decoration:line-through;opacity:.55}
 @media(max-width:540px){body{font-size:13px;padding:10px}header,section{padding:10px}td,th{padding:4px 2px}}
-@media print{body{font-size:11px;background:white;padding:0}section,header{break-inside:avoid}*{print-color-adjust:exact}}
+@media print{body{font-size:11px;background:white;padding:0}section,header{break-inside:avoid}.cut-toolbar,.cut-chk{display:none}*{print-color-adjust:exact}}
 </style><body>"""
+
+_CUT_JS = r"""
+(() => {
+  function gcd(a, b) { return b ? gcd(b, a % b) : a; }
+  function fmtIn(mm, withQuote) {
+    const inches = mm / 25.4;
+    const neg = inches < 0 ? '-' : '';
+    const absIn = Math.abs(inches);
+    const sixteenths = Math.round(absIn * 16);
+    const exact = Math.abs(absIn - sixteenths / 16) < 0.004;
+    const whole = Math.floor(sixteenths / 16);
+    const rem = sixteenths % 16;
+    let text;
+    if (rem === 0) {
+      text = `${neg}${whole}`;
+    } else {
+      const g = gcd(rem, 16);
+      const frac = `${rem / g}/${16 / g}`;
+      text = whole > 0 ? `${neg}${whole}-${frac}` : `${neg}${frac}`;
+    }
+    if (!exact) text = `~${text}`;
+    return withQuote ? `${text}"` : text;
+  }
+  function fmtHint(mm) {
+    return `${mm} mm (${(mm / 25.4).toFixed(3)}")`;
+  }
+
+  let currentUnits = 'in';
+  try {
+    if (localStorage.getItem('cad_workshop_units') === 'mm') currentUnits = 'mm';
+  } catch (_) {}
+
+  const unitBtn = document.getElementById('unit-toggle');
+  const printBtn = document.getElementById('print-btn');
+  if (printBtn) printBtn.addEventListener('click', () => window.print());
+
+  function applyUnits(units) {
+    currentUnits = units === 'mm' ? 'mm' : 'in';
+    const imp = currentUnits === 'in';
+    if (unitBtn) {
+      unitBtn.setAttribute('aria-pressed', imp ? 'true' : 'false');
+      unitBtn.textContent = imp ? 'Units: Imperial (in)' : 'Units: Metric (mm)';
+    }
+    document.querySelectorAll('[data-unit-note]').forEach(el => {
+      if (!el.dataset.origText) el.dataset.origText = el.textContent;
+      el.textContent = imp ? 'Dimensions in inches (1/16")' : el.dataset.origText;
+    });
+    document.querySelectorAll('[data-col-mm]').forEach(el => {
+      const orig = el.dataset.colMm;
+      el.textContent = imp ? orig.replace('(mm)', '(in)') : orig;
+    });
+    document.querySelectorAll('[data-mm-val]').forEach(el => {
+      if (!el.dataset.origText) el.dataset.origText = el.textContent;
+      const n = Number(el.dataset.mmVal);
+      if (imp) {
+        el.textContent = fmtIn(n, true);
+        el.title = fmtHint(n);
+      } else {
+        el.textContent = el.dataset.origText;
+        el.title = '';
+      }
+    });
+    document.querySelectorAll('[data-mm-size]').forEach(el => {
+      if (!el.dataset.origText) el.dataset.origText = el.textContent;
+      const nums = el.dataset.mmSize.split(',').map(Number);
+      if (imp) {
+        if (el.dataset.mmUnit === 'in') {
+          el.textContent = nums.map(n => fmtIn(n, false)).join(' × ') + ' in';
+        } else {
+          el.textContent = nums.map(n => fmtIn(n, true)).join(' × ');
+        }
+        el.title = nums.map(fmtHint).join(' × ');
+      } else {
+        el.textContent = el.dataset.origText;
+        el.title = '';
+      }
+    });
+    document.querySelectorAll('[data-mm-pos]').forEach(el => {
+      if (!el.dataset.origText) el.dataset.origText = el.textContent;
+      const nums = el.dataset.mmPos.split(',').map(Number);
+      if (imp) {
+        el.textContent = nums.map(n => fmtIn(n, true)).join(', ');
+        el.title = nums.map(fmtHint).join(', ');
+      } else {
+        el.textContent = el.dataset.origText;
+        el.title = '';
+      }
+    });
+    document.querySelectorAll('[data-m-val]').forEach(el => {
+      if (!el.dataset.origText) el.dataset.origText = el.textContent;
+      const n = Number(el.dataset.mVal);
+      if (imp) {
+        el.textContent = `${(n / 0.3048).toFixed(2)} ft`;
+        el.title = el.dataset.origText;
+      } else {
+        el.textContent = el.dataset.origText;
+        el.title = '';
+      }
+    });
+    document.querySelectorAll('[data-m2-val]').forEach(el => {
+      if (!el.dataset.origText) el.dataset.origText = el.textContent;
+      const n = Number(el.dataset.m2Val);
+      if (imp) {
+        el.textContent = `${(n / 0.09290304).toFixed(2)} ft²`;
+        el.title = el.dataset.origText;
+      } else {
+        el.textContent = el.dataset.origText;
+        el.title = '';
+      }
+    });
+  }
+
+  if (unitBtn) {
+    unitBtn.addEventListener('click', () => {
+      const next = currentUnits === 'in' ? 'mm' : 'in';
+      try { localStorage.setItem('cad_workshop_units', next); } catch (_) {}
+      applyUnits(next);
+    });
+  }
+  window.addEventListener('message', e => {
+    if (e.data && e.data.type === 'cad-units') applyUnits(e.data.units);
+  });
+  applyUnits(currentUnits);
+
+  const revEl = document.querySelector('[data-cut-rev]');
+  const chkKey = 'cad_cut_checks_' + (revEl && revEl.dataset.cutRev ? revEl.dataset.cutRev : 'default');
+  let checked = {};
+  try {
+    const raw = localStorage.getItem(chkKey);
+    if (raw) checked = JSON.parse(raw) || {};
+  } catch (_) {}
+  function syncCheck(chk) {
+    const host = chk.closest('tr,article');
+    if (host) host.classList.toggle('checked', chk.checked);
+  }
+  document.querySelectorAll('.cut-chk').forEach(chk => {
+    const id = chk.dataset.cutId;
+    if (id && checked[id]) chk.checked = true;
+    syncCheck(chk);
+    chk.addEventListener('change', () => {
+      if (id) {
+        if (chk.checked) checked[id] = 1;
+        else delete checked[id];
+        try { localStorage.setItem(chkKey, JSON.stringify(checked)); } catch (_) {}
+      }
+      syncCheck(chk);
+    });
+  });
+})();
+"""
+
+
+def _toolbar(print_label, revision):
+    return (
+        f'<div class="cut-toolbar" data-cut-rev="{escape(str(revision), quote=True)}">'
+        '<button type="button" id="unit-toggle" class="cut-btn" aria-pressed="true">Units: Imperial (in)</button>'
+        f'<button type="button" id="print-btn" class="cut-btn">{escape(print_label)}</button>'
+        "</div>"
+    )
 
 
 def dim(n):
@@ -65,18 +230,20 @@ def _diagram(stock, label, sheet):
 def render(name, report, stocks, rows, items):
     sheet = report["format"] == "sheet"
     unit = "m²" if sheet else "m"
+    m_attr = "data-m2-val" if sheet else "data-m-val"
     code = report["currency"]
     bits = [
         HEAD,
+        _toolbar("Print", report.get("revision", "")),
         f"""<header><b>CAD Workshop &nbsp; / &nbsp; Cut plan</b><h1>{escape(name)}</h1>
-    <small>{escape(report["revision"])} · Dimensions in millimetres · Diagrams for reference</small>
+    <small>{escape(report["revision"])} · <span data-unit-note="1">Dimensions in millimetres</span> · Diagrams for reference</small>
     <aside><span>Pieces<strong>{report["pieces"]}</strong></span>
     <span>{"Sheets" if sheet else "Boards"}<strong>{len(stocks)}</strong></span>
     <span>Utilization<strong>{report["utilization_percent"]:.2f}%</strong></span>
     <span>Estimated stock cost<strong>{code} {report["estimated_cost"]:,.2f}</strong></span></aside>
-    <p>Of {report["gross"]:.3f} {unit} purchased, {report["used"]:.3f} {unit} goes into parts and {report["offcuts"]:.3f} {unit} remains as offcuts.
-    Trim consumes {report["trim_loss"]:.3f} {unit} and kerf consumes {report["kerf_loss"]:.3f} {unit}.</p>
-    <p>{report["trim_mm"]} mm trim per edge · {report["kerf_mm"]} mm kerf · Hatching shows offcuts.</p>""",
+    <p>Of <span {m_attr}="{report["gross"]:.6f}">{report["gross"]:.3f} {unit}</span> purchased, <span {m_attr}="{report["used"]:.6f}">{report["used"]:.3f} {unit}</span> goes into parts and <span {m_attr}="{report["offcuts"]:.6f}">{report["offcuts"]:.3f} {unit}</span> remains as offcuts.
+    Trim consumes <span {m_attr}="{report["trim_loss"]:.6f}">{report["trim_loss"]:.3f} {unit}</span> and kerf consumes <span {m_attr}="{report["kerf_loss"]:.6f}">{report["kerf_loss"]:.3f} {unit}</span>.</p>
+    <p><span data-mm-val="{report["trim_mm"]}">{report["trim_mm"]} mm</span> trim per edge · <span data-mm-val="{report["kerf_mm"]}">{report["kerf_mm"]} mm</span> kerf · Hatching shows offcuts.</p>""",
     ]
     if sheet:
         bits.append(
@@ -84,7 +251,7 @@ def render(name, report, stocks, rows, items):
         )
     else:
         bits.append(
-            f"<p>Read X from the untrimmed left end. Square blanks include an extra {report['plumb_allowance']:.3f} m for rafter plumb cuts. See shop.csv for finished lengths. Review bevels, joints and structural requirements separately.</p>"
+            f'<p>Read X from the untrimmed left end. Square blanks include an extra <span data-m-val="{report["plumb_allowance"]:.6f}">{report["plumb_allowance"]:.3f} m</span> for rafter plumb cuts. See shop.csv for finished lengths. Review bevels, joints and structural requirements separately.</p>'
         )
     bits.append(
         f"<small>{report['assumptions']} Match slot numbers with shop.csv. See stock.csv for rates and offcuts.csv for remnants. <a href='labels.html'>Print piece labels</a>.</small></header>"
@@ -93,12 +260,13 @@ def render(name, report, stocks, rows, items):
         (s.group, s.w, s.h, r["cost"]) for s, r in zip(stocks, rows, strict=True)
     )
     bits.append(
-        f"<section><h2>Stock to buy</h2><table><thead><tr><th>Material</th><th>Size (mm)</th><th>Qty</th><th>Each</th><th>Total ({code})</th></tr></thead><tbody>"
+        f'<section><h2>Stock to buy</h2><table><thead><tr><th>Material</th><th data-col-mm="Size (mm)">Size (mm)</th><th>Qty</th><th>Each</th><th>Total ({code})</th></tr></thead><tbody>'
     )
     for (group, w, h, cost), qty in sorted(counts.items()):
         size = dim(w) + (f" × {dim(h)}" if sheet else "")
+        size_attr = dim(w) + (f",{dim(h)}" if sheet else "")
         bits.append(
-            f"<tr><td>{escape(group)}</td><td>{size}</td><td>{qty}</td><td>{cost:.2f}</td><td>{cost * qty:.2f}</td></tr>"
+            f'<tr><td>{escape(group)}</td><td><span data-mm-size="{size_attr}">{size}</span></td><td>{qty}</td><td>{cost:.2f}</td><td>{cost * qty:.2f}</td></tr>'
         )
     bits.append("</tbody></table></section>")
     bits.extend(_diagrams(report, stocks, rows, items))
@@ -112,17 +280,18 @@ def _diagrams(report, stocks, rows, items):
         sheet = row["unit"] == "m2"
         label = row["stock"]
         size = dim(stock.w) + (f" × {dim(stock.h)}" if sheet else "")
+        size_attr = dim(stock.w) + (f",{dim(stock.h)}" if sheet else "")
         anchor = f' id="{label}"' if report["format"] == "mixed" else ""
         bits.extend(
             [
                 f"<section{anchor}><h2>{label} &nbsp; {escape(stock.group)}</h2>",
-                f"<small>{size} mm &nbsp; · &nbsp; {code} {row['cost']:.2f}</small>",
+                f'<small><span data-mm-size="{size_attr}" data-mm-unit="in">{size} mm</span> &nbsp; · &nbsp; {code} {row["cost"]:.2f}</small>',
                 _diagram(stock, label, sheet),
-                "<table><thead><tr><th>Slot</th><th>Piece</th>",
+                "<table><thead><tr><th>Done</th><th>Slot</th><th>Piece</th>",
                 "<th>Grain</th>" if sheet else "<th>Role</th>",
-                "<th>X, Y</th><th>Placed size</th></tr></thead><tbody>"
+                '<th data-col-mm="X, Y">X, Y</th><th data-col-mm="Placed size">Placed size</th></tr></thead><tbody>'
                 if sheet
-                else "<th>X</th><th>Blank length</th></tr></thead><tbody>",
+                else '<th data-col-mm="X">X</th><th data-col-mm="Blank length">Blank length</th></tr></thead><tbody>',
             ]
         )
         for i, (uid, r, turn) in enumerate(stock.layouts, 1):
@@ -134,12 +303,21 @@ def _diagrams(report, stocks, rows, items):
             )
             size = dim(r.w) + (f" × {dim(r.h)}" if sheet else "")
             pos = dim(r.x) + (f", {dim(r.y)}" if sheet else "")
+            pos_attr = dim(r.x) + (f",{dim(r.y)}" if sheet else "")
+            if sheet:
+                size_html = f'<span data-mm-size="{dim(r.w)},{dim(r.h)}">{size}</span>'
+            else:
+                size_html = f'<span data-mm-val="{dim(r.w)}">{size}</span>'
+            chk_id = escape(f"{label}:{i}:{uid}", quote=True)
             bits.append(
-                f"<tr><td>{i}</td><td>{escape(uid)}</td><td>{escape(desc)}</td><td>{pos}</td><td>{'90° · ' if turn else ''}{size}</td></tr>"
+                f'<tr><td><input type="checkbox" class="cut-chk" data-cut-id="{chk_id}" aria-label="Mark slot {i} {escape(uid, quote=True)} done"></td>'
+                f"<td>{i}</td><td>{escape(uid)}</td><td>{escape(desc)}</td>"
+                f'<td><span data-mm-pos="{pos_attr}">{pos}</span></td>'
+                f"<td>{'90° · ' if turn else ''}{size_html}</td></tr>"
             )
         bits.append("</tbody></table></section>")
     bits.append(
-        f"<footer>Source SHA-256 &nbsp; {report['source_sha256']}</footer></body></html>"
+        f"<footer>Source SHA-256 &nbsp; {report['source_sha256']}</footer><script>{_CUT_JS}</script></body></html>"
     )
     return bits
 
@@ -152,30 +330,44 @@ def labels(name, report, stocks, rows, items):
     body{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,77mm),1fr));gap:6px}
     article{overflow-wrap:anywhere;break-inside:avoid;min-height:40mm;border:1px dashed #67888c;
     padding:3mm;font-size:10pt;background:#fff}article strong{font-size:14pt}article span{float:right;font-weight:bold}
+    article span[data-mm-size],article span[data-mm-val]{float:none;font-weight:inherit}
     @media print{body{grid-template-columns:repeat(2,1fr)}}
     </style>""",
+        _toolbar("Print labels", report.get("revision", "")),
     ]
     for s, row in zip(stocks, rows, strict=True):
         for i, (uid, r, turn) in enumerate(s.layouts, 1):
             src = items[uid]
             if row["unit"] == "m2":
-                spec = f"{escape(src['width_mm'])} × {escape(src['height_mm'])} mm · grain {escape(src['grain'])}"
+                w_mm = escape(str(src["width_mm"]))
+                h_mm = escape(str(src["height_mm"]))
+                spec = (
+                    f'<span data-mm-size="{w_mm},{h_mm}" data-mm-unit="in">{w_mm} × {h_mm} mm</span>'
+                    f" · grain {escape(src['grain'])}"
+                )
                 detail = "Rotate 90° on sheet" if turn else "As drawn on sheet"
             elif report["kind"] == "wood":
-                spec = f"{dim(r.w)} mm long · square ends"
+                w_mm = dim(r.w)
+                spec = f'<span data-mm-val="{w_mm}">{w_mm} mm</span> long · square ends'
                 detail = escape(src["role"])
             else:
-                spec = f"{dim(r.w)} mm blank · {escape(src['long_mm'])} mm long"
+                w_mm = dim(r.w)
+                long_mm = escape(str(src["long_mm"]))
+                spec = (
+                    f'<span data-mm-val="{w_mm}">{w_mm} mm</span> blank · '
+                    f'<span data-mm-val="{long_mm}">{long_mm} mm</span> long'
+                )
                 angle = f"{src['start_off_square_deg']}° / {src['end_off_square_deg']}°"
                 detail = escape(
                     " · ".join(filter(None, [src["host"], src["opening"], angle]))
                 )
+            chk_id = escape(f"{row['stock']}:{i}:{uid}", quote=True)
             bits.append(
-                f"<article><span>{row['stock']} / {i}</span><strong>{escape(uid)}</strong><br>"
+                f'<article><span><input type="checkbox" class="cut-chk" data-cut-id="{chk_id}" aria-label="Mark {escape(uid, quote=True)} done"> {row["stock"]} / {i}</span><strong>{escape(uid)}</strong><br>'
                 f"{escape(s.group)}<br>{spec}<br>{detail}<br>"
                 f"<small>{escape(name)} · {report['source_sha256'][:12]}</small></article>"
             )
-    return "\n".join(bits) + "</body></html>"
+    return "\n".join(bits) + f"<script>{_CUT_JS}</script></body></html>"
 
 
 def render_mixed(name, report, stocks, rows, items, shopping):
@@ -189,8 +381,9 @@ def render_mixed(name, report, stocks, rows, items, shopping):
         section:target{outline:2px solid #19665b}section{scroll-margin-top:16px}
         @media print{nav{display:none}a{color:inherit;text-decoration:none}}
         </style>""",
+        _toolbar("Print", report.get("revision", "")),
         f"""<header><b>CAD Workshop &nbsp; / &nbsp; Woodworking</b><h1>{escape(name)}</h1>
-    <small>{escape(report["revision"])} · Dimensions in millimetres · Diagrams for reference</small>
+    <small>{escape(report["revision"])} · <span data-unit-note="1">Dimensions in millimetres</span> · Diagrams for reference</small>
     <aside><span>Estimated total<strong>{code} {report["estimated_cost"]:,.2f}</strong></span>""",
     ]
     for key, title, qty in (
@@ -204,13 +397,19 @@ def render_mixed(name, report, stocks, rows, items, shopping):
     bits.append(f"""</aside><p>{report["assumptions"]}</p>
     <nav><a href="shopping.csv">Shopping list</a><a href="labels.html">Print {report["pieces"]} labels</a>
     <a href="shop.csv">Cut schedule</a><a href="stock.csv">Stock rates</a><a href="offcuts.csv">Offcuts</a></nav>
-    </header><section><h2>What to buy</h2><table><thead><tr><th>Item</th><th>Size (mm)</th>
+    </header><section><h2>What to buy</h2><table><thead><tr><th>Item</th><th data-col-mm="Size (mm)">Size (mm)</th>
     <th>Qty</th><th>Each</th><th>Total ({code})</th></tr></thead><tbody>""")
     for row in shopping:
-        size = " × ".join(
+        dims_mm = [
             f"{row[key]:.5f}".rstrip("0").rstrip(".")
             for key in ("x_mm", "y_mm")
             if row[key]
+        ]
+        size = " × ".join(dims_mm)
+        size_cell = (
+            f'<span data-mm-size="{",".join(dims_mm)}">{size}</span>'
+            if dims_mm
+            else "—"
         )
         rate = row["unit_cost"]
         displayed = f"{rate:.2f}" if rate == round(rate, 2) else str(rate)
@@ -223,16 +422,17 @@ def render_mixed(name, report, stocks, rows, items, shopping):
             )
         bits.append(
             f"<tr><td>{escape(row['group'])}<br><small>{caption}</small></td>"
-            f"<td>{size or '—'}</td><td>{row['quantity']}</td><td>{displayed}</td><td>{row['cost']:.2f}</td></tr>"
+            f"<td>{size_cell}</td><td>{row['quantity']}</td><td>{displayed}</td><td>{row['cost']:.2f}</td></tr>"
         )
     bits.append(f"""</tbody></table></section><section><h2>Material balance</h2>
-    <small>{report["trim_mm"]} mm trim per edge or end · {report["kerf_mm"]} mm kerf · Hatching shows offcuts.</small>""")
+    <small><span data-mm-val="{report["trim_mm"]}">{report["trim_mm"]} mm</span> trim per edge or end · <span data-mm-val="{report["kerf_mm"]}">{report["kerf_mm"]} mm</span> kerf · Hatching shows offcuts.</small>""")
     for key, unit in (("boards", "m"), ("sheets", "m²")):
         part = report[key]
         if part["pieces"]:
+            m_attr = "data-m2-val" if key == "sheets" else "data-m-val"
             bits.append(f"""<p><b>{key.title()} · {part["pieces"]} pieces · {part["utilization_percent"]:.2f}% utilization</b><br>
-            {part["gross"]:.3f} {unit} purchased · {part["used"]:.3f} {unit} used · {part["trim_loss"]:.3f} {unit} trim ·
-            {part["kerf_loss"]:.3f} {unit} kerf · {part["offcuts"]:.3f} {unit} offcuts</p>""")
+            <span {m_attr}="{part["gross"]:.6f}">{part["gross"]:.3f} {unit}</span> purchased · <span {m_attr}="{part["used"]:.6f}">{part["used"]:.3f} {unit}</span> used · <span {m_attr}="{part["trim_loss"]:.6f}">{part["trim_loss"]:.3f} {unit}</span> trim ·
+            <span {m_attr}="{part["kerf_loss"]:.6f}">{part["kerf_loss"]:.3f} {unit}</span> kerf · <span {m_attr}="{part["offcuts"]:.6f}">{part["offcuts"]:.3f} {unit}</span> offcuts</p>""")
     note = "Use the original left edge for X. "
     if report["sheets"]["pieces"]:
         note += "Use the top edge for Y. Grain runs left to right on sheets. Blue panels turn 90°. "

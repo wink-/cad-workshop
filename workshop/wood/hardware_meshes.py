@@ -1,0 +1,620 @@
+"""Pure-Python 3D hardware primitives and tool silhouette meshes for model.html."""
+
+from math import cos, hypot, isfinite, pi, sin
+
+_BOX_FACES = (
+    (0, 3, 2),
+    (0, 2, 1),
+    (4, 5, 6),
+    (4, 6, 7),
+    (0, 1, 5),
+    (0, 5, 4),
+    (2, 3, 7),
+    (2, 7, 6),
+    (0, 4, 7),
+    (0, 7, 3),
+    (1, 2, 6),
+    (1, 6, 5),
+)
+_BOX_EDGES = (
+    (0, 1),
+    (1, 2),
+    (2, 3),
+    (3, 0),
+    (4, 5),
+    (5, 6),
+    (6, 7),
+    (7, 4),
+    (0, 4),
+    (1, 5),
+    (2, 6),
+    (3, 7),
+)
+
+_STEEL_COLOR = [0.42, 0.48, 0.54]
+_PAD_ORANGE = [0.90, 0.44, 0.14]
+_STAINLESS_COLOR = [0.72, 0.76, 0.80]
+_HANDLE_COLOR = [0.35, 0.40, 0.45]
+_SLIDE_COLOR = [0.55, 0.60, 0.65]
+_SWITCH_BODY_COLOR = [0.16, 0.18, 0.21]
+_SWITCH_PADDLE_COLOR = [0.85, 0.16, 0.14]
+_BOLT_COLOR = [0.50, 0.54, 0.58]
+
+_SILHOUETTE_TABLE_COLOR = [0.72, 0.76, 0.79]
+_SILHOUETTE_THROAT_COLOR = [0.82, 0.25, 0.15]
+_SILHOUETTE_BLADE_COLOR = [0.65, 0.68, 0.72]
+_SILHOUETTE_FENCE_COLOR = [0.20, 0.24, 0.28]
+_SILHOUETTE_CAGE_COLOR = [0.18, 0.42, 0.62]
+
+_INWARD_NORMALS = {
+    "x-": (-1.0, 0.0),
+    "x+": (1.0, 0.0),
+    "y-": (0.0, -1.0),
+    "y+": (0.0, 1.0),
+}
+
+
+def _r(value: float) -> float:
+    out = round(float(value), 4)
+    if not isfinite(out):
+        raise ValueError(f"Non-finite coordinate: {value!r}")
+    return 0.0 if out == 0.0 else out
+
+
+def _pt(x: float, y: float, z: float) -> list[float]:
+    return [_r(x), _r(y), _r(z)]
+
+
+def _fmt_detail(item_id: str, category: str, sx: float, sy: float, sz: float) -> str:
+    return f"{item_id}  /  {category}  ·  {sx:.1f} × {sy:.1f} × {sz:.1f} mm"
+
+
+def _bounds_size(points: list[list[float]]) -> tuple[float, float, float]:
+    xs = [p[0] for p in points]
+    ys = [p[1] for p in points]
+    zs = [p[2] for p in points]
+    return (max(xs) - min(xs), max(ys) - min(ys), max(zs) - min(zs))
+
+
+def box_mesh(
+    mesh_id: str,
+    detail: str,
+    origin: tuple[float, float, float] | list[float],
+    size: tuple[float, float, float] | list[float],
+    *,
+    role: str = "hardware",
+    color: list[float] | tuple[float, float, float] = _STEEL_COLOR,
+    offset: list[float] | tuple[float, float, float] = (0.0, 0.0, 0.0),
+) -> dict:
+    """Build an axis-aligned box mesh dict compatible with viewer.html."""
+    x0, y0, z0 = origin
+    sx, sy, sz = size
+    x1, y1, z1 = x0 + sx, y0 + sy, z0 + sz
+    points = [
+        _pt(x0, y0, z0),
+        _pt(x1, y0, z0),
+        _pt(x1, y1, z0),
+        _pt(x0, y1, z0),
+        _pt(x0, y0, z1),
+        _pt(x1, y0, z1),
+        _pt(x1, y1, z1),
+        _pt(x0, y1, z1),
+    ]
+    return {
+        "id": mesh_id,
+        "detail": detail,
+        "points": points,
+        "faces": [list(tri) for tri in _BOX_FACES],
+        "edges": [list(edge) for edge in _BOX_EDGES],
+        "role": role,
+        "color": [float(c) for c in color],
+        "offset": [float(v) for v in offset],
+    }
+
+
+def cylinder_mesh(
+    mesh_id: str,
+    detail: str,
+    center: tuple[float, float, float] | list[float],
+    radius: float,
+    height: float,
+    *,
+    axis: int = 2,
+    sides: int = 8,
+    role: str = "hardware",
+    color: list[float] | tuple[float, float, float] = _STEEL_COLOR,
+    offset: list[float] | tuple[float, float, float] = (0.0, 0.0, 0.0),
+) -> dict:
+    """Build an extruded polygonal cylinder mesh dict compatible with viewer.html."""
+    n = max(3, int(sides))
+    u_ax, v_ax = (i for i in range(3) if i != axis)
+    half_h = float(height) / 2.0
+    points: list[list[float]] = []
+    for sign in (-1.0, 1.0):
+        for i in range(n):
+            theta = 2.0 * pi * i / n
+            coord = [0.0, 0.0, 0.0]
+            coord[axis] = center[axis] + sign * half_h
+            coord[u_ax] = center[u_ax] + radius * cos(theta)
+            coord[v_ax] = center[v_ax] + radius * sin(theta)
+            points.append(_pt(coord[0], coord[1], coord[2]))
+
+    faces: list[list[int]] = []
+    edges: list[list[int]] = []
+    for i in range(n):
+        j = (i + 1) % n
+        faces.append([i, j, n + j])
+        faces.append([i, n + j, n + i])
+        edges.append([i, j])
+        edges.append([n + i, n + j])
+        edges.append([i, n + i])
+    for i in range(1, n - 1):
+        faces.append([0, i + 1, i])
+        faces.append([n, n + i, n + i + 1])
+
+    return {
+        "id": mesh_id,
+        "detail": detail,
+        "points": points,
+        "faces": faces,
+        "edges": edges,
+        "role": role,
+        "color": [float(c) for c in color],
+        "offset": [float(v) for v in offset],
+    }
+
+
+def combine_meshes(
+    mesh_id: str,
+    detail: str,
+    parts: list[dict],
+    *,
+    role: str = "hardware",
+    color: list[float] | tuple[float, float, float] = _STEEL_COLOR,
+    offset: list[float] | tuple[float, float, float] = (0.0, 0.0, 0.0),
+) -> dict:
+    """Merge multiple mesh dicts into a single mesh entry with shifted indices."""
+    points: list[list[float]] = []
+    faces: list[list[int]] = []
+    edges: list[list[int]] = []
+    for part in parts:
+        base = len(points)
+        points.extend(part["points"])
+        faces.extend([base + i for i in tri] for tri in part["faces"])
+        edges.extend([base + i for i in edge] for edge in part["edges"])
+    return {
+        "id": mesh_id,
+        "detail": detail,
+        "points": points,
+        "faces": faces,
+        "edges": edges,
+        "role": role,
+        "color": [float(c) for c in color],
+        "offset": [float(v) for v in offset],
+    }
+
+
+def _hexahedron_mesh(
+    mesh_id: str,
+    detail: str,
+    corners: list[list[float]],
+    *,
+    role: str = "hardware",
+    color: list[float] | tuple[float, float, float] = _STEEL_COLOR,
+) -> dict:
+    return {
+        "id": mesh_id,
+        "detail": detail,
+        "points": corners,
+        "faces": [list(tri) for tri in _BOX_FACES],
+        "edges": [list(edge) for edge in _BOX_EDGES],
+        "role": role,
+        "color": [float(c) for c in color],
+        "offset": [0.0, 0.0, 0.0],
+    }
+
+
+def _caster_meshes(h, casters: dict) -> list[dict]:
+    cx, cy, cz = h.at
+    h_c = float(casters["mounted_height_mm"])
+    px, py = (float(v) for v in casters["plate_mm"])
+    plate_t = min(5.0, max(2.0, h_c * 0.15))
+    r = min(28.0, h_c * 0.34)
+    wheel_w = min(24.0, max(10.0, min(px, py) * 0.36))
+    wheel_cz = cz - h_c + r
+
+    # Steel mounting plate + swivel housing + octagonal caster wheel.
+    plate = box_mesh(
+        "plate",
+        "",
+        (cx - px / 2.0, cy - py / 2.0, cz - plate_t),
+        (px, py, plate_t),
+    )
+    collar_w = min(px, py) * 0.56
+    collar_z0 = max(wheel_cz + r * 0.35, cz - plate_t - max(8.0, (h_c - plate_t - r) * 0.45))
+    collar_h = max(4.0, (cz - plate_t) - collar_z0)
+    collar = box_mesh(
+        "collar",
+        "",
+        (cx - collar_w / 2.0, cy - collar_w / 2.0, collar_z0),
+        (collar_w, collar_w, collar_h),
+    )
+    fork_t = max(3.5, min(6.0, px * 0.07))
+    fork_d = max(14.0, r * 0.9)
+    fork_z0 = max(cz - h_c + 4.0, wheel_cz - fork_t)
+    fork_h = max(6.0, collar_z0 - fork_z0)
+    fork_l = box_mesh(
+        "fork-l",
+        "",
+        (cx - wheel_w / 2.0 - fork_t, cy - fork_d / 2.0, fork_z0),
+        (fork_t, fork_d, fork_h),
+    )
+    fork_r = box_mesh(
+        "fork-r",
+        "",
+        (cx + wheel_w / 2.0, cy - fork_d / 2.0, fork_z0),
+        (fork_t, fork_d, fork_h),
+    )
+    wheel = cylinder_mesh(
+        "wheel",
+        "",
+        (cx, cy, wheel_cz),
+        r,
+        wheel_w,
+        axis=0,
+        sides=8,
+    )
+    steel_parts = [plate, collar, fork_l, fork_r, wheel]
+    steel_detail = _fmt_detail(h.id, f"hardware ({h.kind})", px, py, h_c)
+    steel_entry = combine_meshes(
+        h.id,
+        steel_detail,
+        steel_parts,
+        role="hardware",
+        color=_STEEL_COLOR,
+        offset=(0.0, 0.0, 0.0),
+    )
+
+    # Orange leveling foot pad clearly visible beside the wheel.
+    pad_r = min(13.0, max(6.0, min(px, py) * 0.2))
+    pad_h = min(10.0, max(4.0, h_c * 0.12))
+    pad_x = cx + min(px * 0.30, wheel_w / 2.0 + fork_t + pad_r + 2.0)
+    pad_cz = cz - h_c + pad_h / 2.0 + 2.0
+    pad_detail = _fmt_detail(
+        f"{h.id}-pad",
+        f"hardware ({h.kind} leveling pad)",
+        2.0 * pad_r,
+        2.0 * pad_r,
+        pad_h,
+    )
+    pad_entry = cylinder_mesh(
+        f"{h.id}-pad",
+        pad_detail,
+        (pad_x, cy, pad_cz),
+        pad_r,
+        pad_h,
+        axis=2,
+        sides=8,
+        role="hardware",
+        color=_PAD_ORANGE,
+        offset=(0.0, 0.0, 0.0),
+    )
+    return [steel_entry, pad_entry]
+
+
+def _bracket_mesh(h, job, by_id: dict) -> dict:
+    wing = next(
+        (
+            w
+            for w in job.wings
+            if w.piece == h.piece or h.id.startswith(f"{w.id}-") or h.id == w.id
+        ),
+        None,
+    )
+    hx, hy, hz = h.at
+    if wing is None:
+        nx, ny = 1.0, 0.0
+        arm_h = 150.0
+        h_arm = 150.0
+        tx, ty = 0.0, 1.0
+    else:
+        nx, ny = _INWARD_NORMALS[wing.hinge_edge]
+        wp = by_id.get(wing.piece)
+        if wp is not None:
+            wing_span = wp.size[0] if wing.hinge_edge.startswith("x") else wp.size[1]
+        else:
+            wing_span = 300.0
+        arm_h = float(wing.bracket_arm_height_mm or 150.0)
+        h_arm = min(float(wing_span) * 0.85, 360.0)
+        tx, ty = abs(ny), abs(nx)
+
+    ox, oy = -nx, -ny
+    bt = 14.0
+    bw = 24.0
+
+    def _span_box(o0: float, o1: float, t0: float, t1: float, z0: float, z1: float) -> dict:
+        if tx == 0.0:
+            bx0, bx1 = min(hx + ox * o0, hx + ox * o1), max(hx + ox * o0, hx + ox * o1)
+            by0, by1 = hy + t0, hy + t1
+        else:
+            bx0, bx1 = hx + t0, hx + t1
+            by0, by1 = min(hy + oy * o0, hy + oy * o1), max(hy + oy * o0, hy + oy * o1)
+        return box_mesh(
+            "part",
+            "",
+            (bx0, by0, z0),
+            (bx1 - bx0, by1 - by0, z1 - z0),
+        )
+
+    parts = [
+        _span_box(0.0, bt, -bw / 2.0, bw / 2.0, hz - arm_h, hz),
+        _span_box(0.0, h_arm, -bw / 2.0, bw / 2.0, hz - bt, hz),
+    ]
+
+    du_o = h_arm * 0.72 - bt * 0.5
+    du_z = arm_h * 0.82 - bt * 0.5
+    strut_len = hypot(du_o, du_z)
+    if strut_len > 1e-3:
+        uo, uz = du_o / strut_len, du_z / strut_len
+        no, nz = -uz, uo
+        ht = 5.5
+        hw = bw * 0.35
+        low = (hx + ox * bt * 0.5, hy + oy * bt * 0.5, hz - arm_h * 0.82)
+        high = (hx + ox * h_arm * 0.72, hy + oy * h_arm * 0.72, hz - bt * 0.5)
+        corners = []
+        for bx, by, bz in (low, high):
+            for s_n, s_t in ((-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)):
+                corners.append(
+                    _pt(
+                        bx + ox * no * ht * s_n + tx * hw * s_t,
+                        by + oy * no * ht * s_n + ty * hw * s_t,
+                        bz + nz * ht * s_n,
+                    )
+                )
+        parts.append(_hexahedron_mesh("strut", "", corners))
+
+    combined = combine_meshes(
+        h.id,
+        "",
+        parts,
+        role="hardware",
+        color=_STEEL_COLOR,
+        offset=(0.0, 0.0, 0.0),
+    )
+    sx, sy, sz = _bounds_size(combined["points"])
+    combined["detail"] = _fmt_detail(h.id, f"hardware ({h.kind})", sx, sy, sz)
+    return combined
+
+
+def _latch_mesh(h) -> dict:
+    cx, cy, cz = h.at
+    body = box_mesh("body", "", (cx - 32.0, cy - 16.0, cz - 8.0), (42.0, 32.0, 16.0))
+    catch = box_mesh("catch", "", (cx + 14.0, cy - 12.0, cz - 7.0), (18.0, 24.0, 14.0))
+    bail = box_mesh("bail", "", (cx + 6.0, cy - 10.0, cz + 4.0), (16.0, 20.0, 4.0))
+    return combine_meshes(
+        h.id,
+        _fmt_detail(h.id, f"hardware ({h.kind})", 64.0, 32.0, 16.0),
+        [body, catch, bail],
+        role="hardware",
+        color=_STAINLESS_COLOR,
+        offset=(0.0, 0.0, 0.0),
+    )
+
+
+def _handle_mesh(h) -> dict:
+    cx, cy, cz = h.at
+    post_l = box_mesh("post-l", "", (cx - 50.0, cy - 20.0, cz - 6.0), (10.0, 20.0, 12.0))
+    post_r = box_mesh("post-r", "", (cx + 40.0, cy - 20.0, cz - 6.0), (10.0, 20.0, 12.0))
+    bar = box_mesh("bar", "", (cx - 50.0, cy - 28.0, cz - 6.0), (100.0, 8.0, 12.0))
+    return combine_meshes(
+        h.id,
+        _fmt_detail(h.id, f"hardware ({h.kind})", 100.0, 28.0, 12.0),
+        [post_l, post_r, bar],
+        role="hardware",
+        color=_HANDLE_COLOR,
+        offset=(0.0, 0.0, 0.0),
+    )
+
+
+def _slide_mesh(h, by_id: dict) -> dict:
+    hx, hy, hz = h.at
+    piece = by_id.get(h.piece)
+    piece_d = float(piece.size[1]) if piece is not None else 450.0
+    slide_len = min(380.0, piece_d * 0.8)
+    if piece is not None and abs(hx - (piece.origin[0] + piece.size[0])) < 1e-3:
+        x0 = hx
+    elif piece is not None and abs(hx - piece.origin[0]) < 1e-3:
+        x0 = hx - 10.0
+    else:
+        x0 = hx - 5.0
+    return box_mesh(
+        h.id,
+        _fmt_detail(h.id, f"hardware ({h.kind})", 10.0, slide_len, 36.0),
+        (x0, hy - slide_len / 2.0, hz - 18.0),
+        (10.0, slide_len, 36.0),
+        role="hardware",
+        color=_SLIDE_COLOR,
+        offset=(0.0, 0.0, 0.0),
+    )
+
+
+def _switch_meshes(h) -> list[dict]:
+    hx, hy, hz = h.at
+    housing = box_mesh(
+        h.id,
+        _fmt_detail(h.id, f"hardware ({h.kind})", 60.0, 55.0, 90.0),
+        (hx - 60.0, hy - 27.5, hz - 45.0),
+        (60.0, 55.0, 90.0),
+        role="hardware",
+        color=_SWITCH_BODY_COLOR,
+        offset=(0.0, 0.0, 0.0),
+    )
+    paddle = box_mesh(
+        f"{h.id}-paddle",
+        _fmt_detail(f"{h.id}-paddle", f"hardware ({h.kind} safety paddle)", 55.0, 14.0, 110.0),
+        (hx - 57.5, hy - 41.5, hz - 70.0),
+        (55.0, 14.0, 110.0),
+        role="hardware",
+        color=_SWITCH_PADDLE_COLOR,
+        offset=(0.0, 0.0, 0.0),
+    )
+    return [housing, paddle]
+
+
+def _bolt_mesh(h) -> dict:
+    hx, hy, hz = h.at
+    washer = cylinder_mesh("washer", "", (hx, hy, hz - 3.5), 9.0, 3.0, axis=2, sides=8)
+    head = cylinder_mesh("head", "", (hx, hy, hz + 1.5), 6.5, 7.0, axis=2, sides=6)
+    return combine_meshes(
+        h.id,
+        _fmt_detail(h.id, f"hardware ({h.kind})", 18.0, 18.0, 10.0),
+        [washer, head],
+        role="hardware",
+        color=_BOLT_COLOR,
+        offset=(0.0, 0.0, 0.0),
+    )
+
+
+def build_hardware_meshes(job) -> list[dict]:
+    """Build pure-Python hardware meshes for viewer_meshes (never touches STEP/verify)."""
+    by_id = {p.id: p for p in job.pieces}
+    meshes: list[dict] = []
+    for h in job.hardware:
+        kind = h.kind.lower()
+        if kind == "caster" and job.casters:
+            meshes.extend(_caster_meshes(h, job.casters))
+        elif "bracket" in kind:
+            meshes.append(_bracket_mesh(h, job, by_id))
+        elif "latch" in kind:
+            meshes.append(_latch_mesh(h))
+        elif kind == "handle":
+            meshes.append(_handle_mesh(h))
+        elif kind == "slide":
+            meshes.append(_slide_mesh(h, by_id))
+        elif "switch" in kind:
+            meshes.extend(_switch_meshes(h))
+        elif "bolt" in kind:
+            meshes.append(_bolt_mesh(h))
+    return meshes
+
+
+def build_keepout_silhouette_meshes(job) -> list[dict]:
+    """Build recognizable internal tool silhouettes for saw/roll-cage keepouts."""
+    meshes: list[dict] = []
+    for k in job.keepouts:
+        haystack = f"{k.id} {k.label} {k.arsenal_ref or ''}".lower()
+        if "saw" not in haystack and "roll-cage" not in haystack:
+            continue
+        x0, y0, z0 = (float(v) for v in k.origin)
+        sx, sy, sz = (float(v) for v in k.size)
+        x1, y1, z1 = x0 + sx, y0 + sy, z0 + sz
+        cx, cy = x0 + sx / 2.0, y0 + sy / 2.0
+
+        # 1. Aluminum tabletop slab near z1.
+        ix = 25.0 if (sx > 500.0 and sy > 500.0) else min(25.0, sx * 0.08)
+        iy = 60.0 if (sx > 500.0 and sy > 500.0) else min(60.0, sy * 0.12)
+        table_h = min(24.0, sz * 0.4)
+        table_sx = max(10.0, sx - 2.0 * ix)
+        table_sy = max(10.0, sy - 2.0 * iy)
+        meshes.append(
+            box_mesh(
+                f"{k.id}-table",
+                _fmt_detail(f"{k.id}-table", "keep-out tool tabletop", table_sx, table_sy, table_h),
+                (x0 + ix, y0 + iy, z1 - table_h),
+                (table_sx, table_sy, table_h),
+                role="keepout",
+                color=_SILHOUETTE_TABLE_COLOR,
+                offset=(0.0, 0.0, 0.0),
+            )
+        )
+
+        # 2. Red throat plate insert flush at z1 - 2 .. z1 + 1.
+        tp_sx = min(100.0, sx * 0.3)
+        tp_sy = min(340.0, sy * 0.7)
+        meshes.append(
+            box_mesh(
+                f"{k.id}-throat-plate",
+                _fmt_detail(f"{k.id}-throat-plate", "keep-out throat plate", tp_sx, tp_sy, 3.0),
+                (cx - tp_sx / 2.0, cy - tp_sy / 2.0, z1 - 2.0),
+                (tp_sx, tp_sy, 3.0),
+                role="keepout",
+                color=_SILHOUETTE_THROAT_COLOR,
+                offset=(0.0, 0.0, 0.0),
+            )
+        )
+
+        # 3. Vertical 10" octagonal saw blade protruding 45 mm above z1.
+        blade_r = min(127.0, max(20.0, sy * 0.45))
+        protrude = min(45.0, blade_r * 0.8)
+        meshes.append(
+            cylinder_mesh(
+                f"{k.id}-blade",
+                _fmt_detail(
+                    f"{k.id}-blade",
+                    "keep-out 10-in saw blade",
+                    4.0,
+                    2.0 * blade_r,
+                    2.0 * blade_r,
+                ),
+                (cx, cy, z1 + protrude - blade_r),
+                blade_r,
+                4.0,
+                axis=0,
+                sides=8,
+                role="keepout",
+                color=_SILHOUETTE_BLADE_COLOR,
+                offset=(0.0, 0.0, 0.0),
+            )
+        )
+
+        # 4. Rip fence rail + fence bar along X near -Y / center.
+        rail_y = y0 + min(30.0, sy * 0.06)
+        rail_h = min(26.0, sz * 0.3)
+        rail = box_mesh(
+            "rail",
+            "",
+            (x0, rail_y, z1 - rail_h - 2.0),
+            (sx, min(22.0, sy * 0.08), rail_h),
+        )
+        fence_x = min(x1 - 45.0, cx + min(110.0, sx * 0.22))
+        fence_len = max(20.0, sy - 2.0 * min(30.0, sy * 0.06))
+        fence_bar = box_mesh(
+            "fence",
+            "",
+            (fence_x, rail_y, z1 + 1.0),
+            (min(38.0, sx * 0.1), fence_len, 44.0),
+        )
+        fence_combined = combine_meshes(
+            f"{k.id}-fence",
+            "",
+            [rail, fence_bar],
+            role="keepout",
+            color=_SILHOUETTE_FENCE_COLOR,
+            offset=(0.0, 0.0, 0.0),
+        )
+        fsx, fsy, fsz = _bounds_size(fence_combined["points"])
+        fence_combined["detail"] = _fmt_detail(
+            f"{k.id}-fence", "keep-out rip fence", fsx, fsy, fsz
+        )
+        meshes.append(fence_combined)
+
+        # 5. Roll-cage base perimeter tubes at z0.
+        tube = min(25.0, sx * 0.08, sy * 0.08, sz * 0.25)
+        side_y_len = max(4.0, sy - 2.0 * tube)
+        cage_parts = [
+            box_mesh("tube-f", "", (x0, y0, z0), (sx, tube, tube)),
+            box_mesh("tube-r", "", (x0, y1 - tube, z0), (sx, tube, tube)),
+            box_mesh("tube-l", "", (x0, y0 + tube, z0), (tube, side_y_len, tube)),
+            box_mesh("tube-right", "", (x1 - tube, y0 + tube, z0), (tube, side_y_len, tube)),
+        ]
+        meshes.append(
+            combine_meshes(
+                f"{k.id}-roll-cage",
+                _fmt_detail(f"{k.id}-roll-cage", "keep-out roll-cage base", sx, sy, tube),
+                cage_parts,
+                role="keepout",
+                color=_SILHOUETTE_CAGE_COLOR,
+                offset=(0.0, 0.0, 0.0),
+            )
+        )
+    return meshes

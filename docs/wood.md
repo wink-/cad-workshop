@@ -20,18 +20,29 @@ Choose a new project name. These commands use the [starter](../examples/wood/wor
 ./cad review garage-bench
 ./cad cut garage-bench
 ./cad cut garage-bench --check
+./cad view garage-bench
 ./cad templates garage-bench --piece bay-01-left --paper letter
 ./cad dashboard garage-bench --portable
 ```
 
-The last command prints a local index that includes the selected project and its checked exports. Keep it private unless you intend to share that design. After a design edit, repeat from the build step. Use `cad compare garage-bench` to inspect two revisions. The older [cabinet](cabinet.md) workflow remains available for existing projects.
+The `./cad view` command launches a loopback HTML shop packet (`--port`, `--no-open`, or `--write` for a static directory) for live browser inspection. The last command prints a local index that includes the selected project and its checked exports. Keep it private unless you intend to share that design. After a design edit, repeat from the build step (or use the live **Measurements** drawer in `cad view`). Use `cad compare garage-bench` to inspect two revisions. The older [cabinet](cabinet.md) workflow remains available for existing projects.
+
+## Viewable HTML shop packet (`cad view`)
+
+Run `./cad view NAME` (or `.\cad.cmd view NAME` on Windows) to inspect a checked wood build in any desktop or in-app browser without hunting through dated `out/` folders:
+
+- **Five-tab workspace & auto-reload**: serves **Overview**, **3D Model**, **Assembly Guide**, **Cut Plan & Shopping**, and **Schedules & Exports** (`GET /api/revision` automatically refreshes when you rebuild, re-cut, or edit `brief.md`).
+- **Imperial / Metric toggle (default Imperial)**: formats lengths in `1/16"` tape-measure fractions (`in`, `ft`, `ft²`, `lbf`) or millimetres (`mm`, `m`, `m²`, `kgf`) consistently across inline `review.svg`, `model.html`, `assembly.html`, `cutting.html`, `labels.html`, and CSV schedule tables.
+- **Interactive Measurements → Save & Rebuild drawer**: in live loopback sessions (`cad view NAME`, excluded from static `--write` exports), click **Measurements** in the header to edit scalar `[params]` values (accepting mixed fractions like `13-3/16` or `23/32`) or switch `stock_preset`. Submitting `POST /api/rebuild` enforces `Host`, `Origin`, and a per-session CSRF token, validates `wood.parse()` in memory before atomically updating `design.toml`, and rebuilds CAD + cut plans in place.
+- **Unified Print Shop Packet (`/shop-packet.html`)**: opens a single consolidated print view combining Overview metrics, `brief.md`, inline `review.svg`, Shopping List, Cut Plan maps, and Assembly Plates with `@media print` page breaks (also emitted alongside static files by `cad view NAME --write`).
+- **Shop-floor checklists**: Shopping List, Schedule tables, `assembly.html`, and `cutting.html` include interactive checkboxes persisted in `localStorage` for shop tablet/browser tracking (hidden automatically when printing).
 
 ## Read the job
 
 The starter is **3657.6 × 762 × 914.4 mm** in the closed position. All project measurements use millimetres. The origin is the lower front left, with X increasing to the right, Y to the back and Z upward. Keep the same part ID from the stock label through assembly.
 
-1. Open **review.svg** to check the envelope. Rotate **model.html**, select a part, and use the explode and cutaway controls to check the arrangement. Read **assembly.pdf** for the illustrated sequence and keyed parts. Small holes are enlarged for visibility. Use the operation schedule for machining.
-2. Check **model.step** against **panels.csv** and **cut-list.csv**. The starter has 33 sheet parts and 27 pieces of lumber. Each STEP solid includes its planned material removals. The build reopens it and checks names, placement, volume, cut centers and solid intersections. **hardware.csv** locates 52 individual fittings and fasteners in assembly coordinates. The parts shown in STEP are wood. Check moving clearances and supplier drilling patterns separately.
+1. Open **review.svg** (or view it inline in `cad view`) to check overall spans, optional `FLOOR` datum lines, core-frame sub-dimensions on winged designs, and **KEY CLEARANCES**. Rotate **model.html**, toggle **Hardware on/off** (3D casters, L-shaped brackets, latches, pulls, slides, switches, bolts) or **Keep-outs on/off** (translucent clearance envelopes plus saw silhouettes), and use **Measure** to click any two parts for live part-to-part clearances alongside explode and cutaway controls. Read **assembly.html** (interactive vector plates with **Fasteners & Joinery** callouts and step/part checklists) or **assembly.pdf** for the illustrated sequence and keyed parts. Small holes are enlarged for visibility. Use the operation schedule for machining.
+2. Check **model.step** against **panels.csv** and **cut-list.csv**. The starter has 33 sheet parts and 27 pieces of lumber. Each STEP solid includes its planned material removals. The build reopens it and checks names, placement, volume, cut centers, keep-out intersections (`keepout_clashes`), and solid wood backing along explicit wing bracket arms. **hardware.csv** locates 52 individual fittings and fasteners in assembly coordinates. The parts shown in STEP are wood; 3D hardware primitives in `model.html` are viewer-only. Check moving clearances and supplier drilling patterns separately.
 3. Cross-check **operations.csv** with **machining.dxf**. The starter has 136 operations across 74 stock views, including plain faces. DXF layers separate stock, bores, pockets, labels and schedules. Coordinates U and V increase from the stock minimum on the two axes remaining after dropping the face normal. For an X face this means Y and Z. Use the center for bores and the low corner for pockets. Depth always goes into the piece.
 4. Use **templates.pdf** with the printed side toward you. Paper patterns reverse U on X−, Y+ and Z− faces so they can be placed directly on the designated surface. Check the datum, print a test tile at 100%, measure both 100 mm bars and align the 12 mm overlaps before transferring marks.
 5. Start with **cutting.html** and **shopping.csv**. At the example rates, nine 4 × 8 ft sheets cost USD 683.00, seven boards cost USD 55.04 and hardware costs USD 71.68. The USD 809.72 total excludes labor, tax, delivery and unscheduled supplies. Confirm stock, supplier prices and currency before budgeting. The planner searches practical layouts and makes no guarantee of global optimality.

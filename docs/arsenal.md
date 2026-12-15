@@ -21,6 +21,13 @@ Run `cad workspace show` to inspect your active [personal workspace](workspaces.
 4. **Never fabricate dimensions**: Leave unverified measurements out of `dimensions`/`mount` and list them explicitly in `missing_for_cad`.
 5. **Cross-check web specs & capture overall keep-outs**: Separate manufacturer-published specs from third-party estimates, sanity-check conflicting dimensions (like blade-guard or carton height vs. base-to-tabletop height), and record full physical footprints alongside working surfaces.
 
+## Close the measurement loop (`cad arsenal measure`)
+
+Once you have a physical tool or hardware item in hand, record tape or caliper readings for `missing_for_cad` fields and promote the record from `bookmark` or `datasheet` to `measured`:
+
+- **Generate a worksheet**: `cad arsenal measure <id> --template` (add `--write file.toml` to save) prints a pre-filled TOML worksheet listing every `missing_for_cad` key in both `_mm` and `_in` syntax alongside current dimensions and a copy-ready command.
+- **Record fractional inch or metric readings**: pass repeatable `--set KEY=VALUE` flags (accepting `13-1/4"`, `13 1/4 in`, `3/4`, `336.5mm`) or `--from readings.toml`, preview cleanly with `--dry-run`, and add `--promote` with `--evidence "..."` to clear resolved keys from `missing_for_cad`, upgrade `verification = "measured"`, and refresh the FTS5 index.
+
 ## CLI quick reference
 
 ```sh
@@ -30,6 +37,9 @@ Run `cad workspace show` to inspect your active [personal workspace](workspaces.
 ./cad arsenal search "retractable workbench wheel" --where "load_kg>=100"
 ./cad arsenal search "modular bench wings" --kind pattern
 ./cad arsenal show vevor-gd-60fd-leveling-caster --json
+./cad arsenal measure <id> --template
+./cad arsenal measure <id> --set base_to_table_height_in=13-1/4 --dry-run
+./cad arsenal measure <id> --set base_to_table_height_in=13-1/4 --evidence "Tape check" --promote --json
 ./cad arsenal promote yuepin-4001-toggle-latch-ss --verification datasheet --from measured.json
 ./cad arsenal link kreg-sml-c125-100 --retailer Amazon --url "https://www.amazon.com/dp/B01E1E8AJ8" --sku SML-C125-250 --pack 250
 ./cad arsenal check --json
