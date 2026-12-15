@@ -29,6 +29,7 @@ profiles/local/
 
 # Personal workspaces, databases, archives and exported designs
 cad-workshop-personal/
+/arsenal/
 private/
 personal/
 backups/

@@ -154,6 +154,51 @@ CATALOG_TOOLS = {
     ),
 }
 
+ARSENAL_TOOLS = {
+    "search_arsenal": (
+        "Search curated personal hardware & design patterns alongside built-in catalog via offline ranked FTS5, returning compact AI decision cards.",
+        {
+            "query": _string(128, "Problem, mechanism, or keyword search, e.g. retractable workbench wheel."),
+            "kind": {
+                "type": "string",
+                "enum": ["all", "hardware", "pattern"],
+                "description": "Filter by hardware item, design pattern, or all.",
+            },
+            "scope": {
+                "type": "string",
+                "enum": ["all", "arsenal", "builtin"],
+                "description": "Search personal arsenal, built-in references, or both.",
+            },
+            "category": _string(48, "Hardware category, e.g. caster, hinge, latch, fastener."),
+            "verification": {
+                "type": "string",
+                "enum": ["bookmark", "datasheet", "measured", "pattern"],
+                "description": "Verification tier filter.",
+            },
+            "cad_ready": {
+                "type": "boolean",
+                "description": "When true, return only datasheet or measured CAD-ready hardware.",
+            },
+            "filter": _string(
+                96,
+                "Numeric comparison with alias support, e.g. load_kg>=100 or height_mm<=95.",
+            ),
+            "limit": {"type": "integer", "minimum": 1, "maximum": 50},
+        },
+        [],
+    ),
+    "get_arsenal_item": (
+        "Read a full hardware or pattern record by exact ID, including mount interface, missing_for_cad, links, and used_in_patterns.",
+        {"id": _string(96, "Exact ID from search_arsenal.")},
+        ["id"],
+    ),
+    "get_arsenal_rubric": (
+        "Read standardized hardware categories, mount kinds, intake rules, and category rubric before drafting an arsenal intake.",
+        {"category": _string(48, "Optional category or 'pattern'; omit for all rubrics.")},
+        [],
+    ),
+}
+
 STUDIO_TOOLS = {
     "list_skills": (
         "List vetted CAD Workshop skills with names and short descriptions.",
@@ -238,6 +283,11 @@ def register(sub):
         help="also allow project-scoped build and validate actions",
     )
     p.add_argument(
+        "--allow-arsenal",
+        action="store_true",
+        help="also allow read-only search over the personal hardware arsenal",
+    )
+    p.add_argument(
         "--config", action="store_true", help="print a client configuration and exit"
     )
     p.set_defaults(_mcp_parser=p)
@@ -253,6 +303,7 @@ def config(
     skills=False,
     studio=False,
     actions=False,
+    arsenal=False,
 ):
     if name is not None:
         core.valid_name(name)
@@ -283,6 +334,8 @@ def config(
         args.append("--allow-skills")
     if actions and has_project:
         args.append("--allow-actions")
+    if arsenal:
+        args.append("--allow-arsenal")
     return {
         "mcpServers": {
             server_name: {
@@ -311,6 +364,7 @@ def tools_for(
     actions=False,
     ui=False,
     agy_ui=False,
+    arsenal=False,
 ):
     if project is None:
         project = not studio
@@ -353,6 +407,8 @@ def tools_for(
         schemas.update(STUDIO_TOOLS)
     if catalog:
         schemas.update(CATALOG_TOOLS)
+    if arsenal:
+        schemas.update(ARSENAL_TOOLS)
     if project and jobs:
         schemas["list_jobs"] = (
             "Read the latest 50 local job outcomes for the selected project.",
@@ -502,6 +558,9 @@ def _lookup_args(schema, args):
                 type(value) is not int
                 or not field["minimum"] <= value <= field["maximum"]
             ):
+                return False
+        elif field["type"] == "boolean":
+            if type(value) is not bool:
                 return False
         elif "enum" in field:
             if not isinstance(value, str) or value not in field["enum"]:
@@ -834,6 +893,7 @@ class Server:
         skills=False,
         studio=False,
         actions=False,
+        arsenal=False,
     ):
         if name is not None:
             core.valid_name(name)
@@ -849,11 +909,12 @@ class Server:
         self._allow_ai_review = bool(ai_review) if has_project else False
         self._skills = bool(skills)
         self.actions = bool(actions) and has_project
+        self._arsenal = bool(arsenal)
         self.ui_enabled = False
         self.agy_ui_enabled = False
         self.tools = self._build_tools()
         self.ai_workspace = core.data_root() if (ai_review and has_project) else None
-        if skills or studio or self.actions:
+        if skills or studio or self.actions or self._arsenal:
             self.studio_workspace = self._resolve_studio_workspace()
         else:
             self.studio_workspace = None
@@ -880,6 +941,7 @@ class Server:
             actions=self.actions,
             ui=self.ui_enabled,
             agy_ui=self.agy_ui_enabled,
+            arsenal=self._arsenal,
         )
 
     def _ai_review(self):
@@ -1295,6 +1357,55 @@ class Server:
                 True,
             )
 
+    def _arsenal_call(self, name, args):
+        """Read-only curated hardware arsenal search. Never expose local filesystem paths."""
+        if not self._arsenal:
+            return text_result("Arsenal access is disabled.", True)
+        try:
+            current_ws = core.data_root()
+        except (OSError, ValueError):
+            return text_result(
+                "Workspace unavailable. Check cad workspace show locally.", True
+            )
+        if (
+            self.studio_workspace is _INVALID_WORKSPACE
+            or current_ws != self.studio_workspace
+        ):
+            return text_result("Workspace changed. Restart the MCP server.", True)
+        roots = _known_roots(current_ws)
+        try:
+            from ..arsenal import index as arsenal_index
+            from ..arsenal import intake as arsenal_intake
+
+            if name == "get_arsenal_rubric":
+                data = arsenal_intake.template_for(args.get("category"))
+            elif name == "get_arsenal_item":
+                data = arsenal_index.get_item(current_ws, args["id"])
+            else:
+                data = arsenal_index.search(
+                    current_ws,
+                    query=args.get("query", ""),
+                    kind=args.get("kind", "all"),
+                    scope=args.get("scope", "all"),
+                    category=args.get("category"),
+                    verification=args.get("verification"),
+                    cad_ready=bool(args.get("cad_ready", False)),
+                    where=(args["filter"],) if "filter" in args else (),
+                    limit=args.get("limit", 20),
+                )
+            if self._resolve_studio_workspace() != current_ws:
+                return text_result("Workspace changed. Restart the MCP server.", True)
+            cleaned = _scrub_studio(data, roots)
+            reply = text_result(cleaned)
+            if len(reply["content"][0]["text"]) > MAX_CATALOG_BYTES:
+                return text_result("Arsenal response too large. Review locally.", True)
+            return reply
+        except Exception:  # noqa: BLE001 - contain local paths and parser diagnostics
+            return text_result(
+                "Arsenal lookup failed. Check query and personal workspace locally.",
+                True,
+            )
+
     def call(self, name, args):
         if name not in self.tools:
             return text_result("Unknown tool", True)
@@ -1346,6 +1457,12 @@ class Server:
             if name in MACHINE_TOOLS:
                 return _machine_call(name, args)
             return _catalog_call(name, args)
+        if name in ARSENAL_TOOLS:
+            if not _lookup_args(self.tools[name]["inputSchema"], args):
+                return text_result(
+                    "Invalid arsenal arguments. Check the tool schema.", True
+                )
+            return self._arsenal_call(name, args)
         if name in ACTION_TOOLS:
             return self._action_call(name, args)
         if name == "get_3d_preview":
@@ -1573,6 +1690,7 @@ def run(args):
         bool(getattr(args, "allow_skills", False)),
         studio,
         bool(getattr(args, "allow_actions", False)),
+        bool(getattr(args, "allow_arsenal", False)),
     )
     if args.config:
         print(json.dumps(config(name, *flags), indent=2))
