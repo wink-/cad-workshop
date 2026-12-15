@@ -47,6 +47,7 @@ header{display:flex;align-items:center;justify-content:space-between;gap:8px;fle
 #subtitle{font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .controls{display:flex;align-items:center;gap:4px;flex-wrap:wrap}
 button{font:600 12px inherit;background:#fff;color:var(--ink);border:1px solid var(--line);border-radius:6px;padding:4px 9px;cursor:pointer;line-height:1.3}
+select{font:600 12px inherit;background:#fff;color:var(--ink);border:1px solid var(--line);border-radius:6px;padding:3px 7px;max-width:180px}
 button:hover{background:#eef5f3;border-color:#94b7b2}
 button[aria-pressed="true"]{background:var(--accent);color:#fff;border-color:var(--accent)}
 .sep{width:1px;height:18px;background:var(--line);margin:0 2px}
@@ -82,6 +83,7 @@ footer{display:flex;align-items:center;justify-content:space-between;gap:8px;pad
   <header>
     <div class="brand">
       <span class="badge">CAD 3D</span>
+      <select id="proj-select" aria-label="Select CAD project" hidden></select>
       <span id="title">CAD Workshop Viewer</span>
       <span id="subtitle"></span>
     </div>
@@ -129,6 +131,7 @@ _HTML_TAIL = r"""
   const PROTOCOL_VERSION = "2026-01-26";
   const canvas = document.getElementById("canvas");
   const titleEl = document.getElementById("title");
+  const projSelect = document.getElementById("proj-select");
   const subEl = document.getElementById("subtitle");
   const emptyEl = document.getElementById("empty");
   const emptyMsgEl = document.getElementById("empty-msg");
@@ -315,9 +318,11 @@ _HTML_TAIL = r"""
     }
     if (!bodies.length) {
       emptyEl.hidden = false;
-      emptyMsgEl.textContent = payload.kind === "plan"
-        ? "2D floor plan selected (metrics & findings loaded; no 3D solid mesh)."
-        : "No 3D geometry bodies in payload.";
+      emptyMsgEl.textContent = payload.status
+        ? String(payload.status)
+        : (payload.kind === "plan"
+          ? "2D floor plan selected (metrics & findings loaded; no 3D solid mesh)."
+          : "No 3D geometry bodies in payload.");
       countsEl.textContent = "";
       return;
     }
@@ -713,15 +718,31 @@ _HTML_TAIL = r"""
     }
   }
 
+  function updateProjectPicker(parsed) {
+    if (!projSelect || !Array.isArray(parsed.available_projects)) return;
+    while (projSelect.firstChild) projSelect.removeChild(projSelect.firstChild);
+    for (const name of parsed.available_projects) {
+      const opt = document.createElement("option");
+      opt.value = String(name);
+      opt.textContent = String(name);
+      if (parsed.project && name === parsed.project) opt.selected = true;
+      projSelect.appendChild(opt);
+    }
+    projSelect.hidden = parsed.available_projects.length === 0;
+  }
+
   async function handleParsedPayload(parsed) {
     if (!parsed || typeof parsed !== "object") return false;
+    updateProjectPicker(parsed);
     if (Array.isArray(parsed.bodies) || Array.isArray(parsed.objects)) {
-      showModel(normalizeJsonModel(parsed));
+      const normalized = normalizeJsonModel(parsed);
+      if (!normalized.name && parsed.project) normalized.name = parsed.project;
+      showModel(normalized);
       return true;
     }
     if (parsed.metrics || parsed.findings || parsed.revision) {
       showModel({
-        name: parsed.revision || "Revision",
+        name: parsed.project || parsed.revision || "Revision",
         revision: parsed.revision,
         kind: parsed.kind || "part",
         metrics: parsed.metrics,
@@ -730,9 +751,11 @@ _HTML_TAIL = r"""
       });
       if (parsed.kind !== "plan" && parsed.revision && parsed.record_sha256) {
         try {
+          const reqArgs = { revision: parsed.revision, record_sha256: parsed.record_sha256 };
+          if (parsed.project) reqArgs.project = parsed.project;
           const res3d = await rpcRequest("tools/call", {
             name: "get_3d_preview",
-            arguments: { revision: parsed.revision, record_sha256: parsed.record_sha256 },
+            arguments: reqArgs,
           });
           if (res3d && !res3d.isError) {
             await handleToolResult(res3d);
@@ -843,6 +866,21 @@ _HTML_TAIL = r"""
     btnFindings.setAttribute("aria-pressed", "false");
     drawerEl.hidden = true;
   };
+  if (projSelect) {
+    projSelect.onchange = async () => {
+      if (!projSelect.value) return;
+      setStatus("Loading " + projSelect.value + "...");
+      try {
+        const res = await rpcRequest("tools/call", {
+          name: "open_3d_viewer",
+          arguments: { project: projSelect.value },
+        });
+        await handleToolResult(res);
+      } catch (err) {
+        setStatus("Project load failed: " + err.message);
+      }
+    };
+  }
 
   if (window.parent === window) {
     openBtn.hidden = false;

@@ -39,6 +39,7 @@ Once a design is built, pair it with the cross-cutting engineering skills as nee
 
 - **Requirements & locked specs**: `workshop-intent` (`intent.json` targets and bounded parameter proposals)
 - **Hardware, materials & stock planning**: `workshop-catalog` (`./cad hardware`, `./cad catalog`, cut/stock estimates)
+- **Curated hardware arsenal & patterns**: `workshop-arsenal` (`./cad arsenal search`, `./cad arsenal ingest`)
 - **Engineering screening & native FEA**: `workshop-simulation` (`./cad simulate`, including 3D `solid_thermal` and linear MNA `circuit`)
 - **Print, CNC, laser, sheet metal & router handoff**: `workshop-manufacturing` (`./cad manufacture`)
 - **Revision diffs & pre-handoff audit**: `workshop-review` (`./cad review`, `./cad compare --lock ...`)
@@ -55,14 +56,16 @@ Choose the workflow that fits how the user wants to work:
      - `./cad build <name> --json`
      - `./cad validate <name> --json`
      - `./cad review <name> --json` (and `./cad compare <name>` after revisions)
+   - Present a visual preview immediately after building: call `open_3d_viewer` (or `get_3d_preview`) over MCP when available, or embed an inline `generative_ui` 3D preview artifact from the verified build outputs alongside `./cad start --project <name>`.
 2. **Interactive Web Studio & built-in AI agent**:
    - Run `./cad start` for the active workspace, or `./cad start --demo` for disposable sample designs.
    - The Studio provides the live 3D viewer, scaled PDF/SVG sheet viewer, parameter editor, revision comparison and built-in AI assistant supporting user-supplied API keys (**System → API keys** for OpenAI, Google Gemini, Anthropic, OpenRouter), **Local Ollama**, or **Offline** command mode.
 3. **Cross-agent plugins & MCP Apps 3D viewport**:
-   - Generate client configuration with `./cad mcp --studio --config` (or use the checked-in manifests described in [docs/plugins.md](../../../docs/plugins.md) for Antigravity, OpenAI Codex, and Claude Code) exposing discovery tools plus MCP Apps `get_3d_preview` / `view_cad_file` without leaking filesystem paths or API keys. Pass `--allow-actions` explicitly alongside a project name only when authorized to validate or build that single project; use `cad-reviewer` for read-only pre-handoff checks.
+   - Generate client configuration with `./cad mcp --studio --config` (or use the checked-in manifests described in [docs/plugins.md](../../../docs/plugins.md) for Antigravity, OpenAI Codex, and Claude Code) exposing discovery tools plus MCP Apps `open_3d_viewer` / `get_3d_preview` / `view_cad_file` without leaking filesystem paths or API keys. Pass `--allow-actions` explicitly alongside a project name only when authorized to validate or build that single project; use `cad-reviewer` for read-only pre-handoff checks.
 
 ## 4. Safety, verification and privacy rules
 
 - **Keep private data out of Git**: `projects/`, local printer profiles, ledgers, credentials and absolute machine paths stay in the active [personal workspace](../../../docs/workspaces.md). Never commit them or echo local paths/keys in shared outputs.
 - **Never fabricate physical fit or safety claims**: digital geometry, mesh checks and analytical studies do not verify physical part fit, material strength, printer calibration, structural loads, foundations, egress or building code. Report measured CAD results, active printer/stock assumptions and physical checks still required.
+- **Verify external specs and model overall tool keep-outs**: cross-check web-sourced tool/hardware dimensions against manufacturer manuals and physical sanity checks (rejecting packaged or guard heights masquerading as working surface heights), record unpublished dimensions in `missing_for_cad`, and include the full overall keep-out envelope (roll cage, fence rails, controls, dust ports) rather than only the tabletop when designing stands or enclosures.
 - **Preserve uncommitted work and master history**: inspect `git status` and existing project files before editing, and leave machine operation, slicing parameters and purchasing decisions with the user.

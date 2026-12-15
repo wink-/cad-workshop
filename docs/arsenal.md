@@ -19,6 +19,7 @@ Run `cad workspace show` to inspect your active [personal workspace](workspaces.
 2. **Deduplicate first**: Check built-in catalog items and existing personal items before adding a new ID. Pack-size variants (e.g., 250-pack vs. 100-pack screws) attach via `cad arsenal link` or `relates_to` instead of duplicating the physical part.
 3. **Normalize units & per-unit ratings**: Convert all dimensions to millimeters (`25.4 mm/in`). Store `load_rating_per_unit_kg` for 1 unit—never a 4-pack headline total.
 4. **Never fabricate dimensions**: Leave unverified measurements out of `dimensions`/`mount` and list them explicitly in `missing_for_cad`.
+5. **Cross-check web specs & capture overall keep-outs**: Separate manufacturer-published specs from third-party estimates, sanity-check conflicting dimensions (like blade-guard or carton height vs. base-to-tabletop height), and record full physical footprints alongside working surfaces.
 
 ## CLI quick reference
 
