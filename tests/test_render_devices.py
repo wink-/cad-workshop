@@ -51,6 +51,45 @@ class ProofTests(TestCase):
         receipt["warm"]["device"] = "CPU"
         self.assertFalse(stock.device_proof(receipt, "HIP", log))
 
+    def test_blender_5_optix_cuda_identifier_distinction(self):
+        optix_receipt = {
+            view: {"selected": ["Tesla T4"], "device": "OPTIX", "samples": station.SAMPLES}
+            for view in stock.VIEWS
+        }
+        optix_log = "".join(
+            f"STEP {view}_render\n"
+            "   | Path tracing on: Tesla T4 (OptiX) [CUDA_Tesla T4_0000:00:04_OptiX]\n"
+            f"   | Rendered {station.SAMPLES} samples in 0.14 seconds\n"
+            for view in stock.VIEWS
+        )
+        self.assertTrue(stock.device_proof(optix_receipt, "OPTIX", optix_log))
+        self.assertFalse(
+            stock.device_proof(
+                {k: {**v, "device": "CUDA"} for k, v in optix_receipt.items()},
+                "CUDA",
+                optix_log,
+            )
+        )
+        self.assertFalse(
+            stock.device_proof(
+                {k: {"selected": [], "device": "CPU", "samples": station.SAMPLES} for k in stock.VIEWS},
+                "CPU",
+                optix_log,
+            )
+        )
+        cuda_only_log = optix_log.replace(
+            "(OptiX) [CUDA_Tesla T4_0000:00:04_OptiX]",
+            "(CUDA) [CUDA_Tesla T4_0000:00:04]",
+        )
+        self.assertFalse(stock.device_proof(optix_receipt, "OPTIX", cuda_only_log))
+        self.assertTrue(
+            stock.device_proof(
+                {k: {**v, "device": "CUDA"} for k, v in optix_receipt.items()},
+                "CUDA",
+                cuda_only_log,
+            )
+        )
+
     def test_telemetry_is_independent(self):
         sample = dict(samples=1, busy_pct=25, used_mib=1200, source="windows-pdh-pid")
         rows = {view + "_render": sample.copy() for view in stock.VIEWS}

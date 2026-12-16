@@ -3,7 +3,7 @@
 import json
 import sqlite3
 
-from .. import simulation
+from .. import cloud_gpu, simulation
 from . import cloud, queue
 
 
@@ -20,6 +20,7 @@ def register(sub):
     )
     actions = cli.add_subparsers(dest="action", required=True)
     cloud.register(actions)
+    cloud_gpu.register(actions)
     for action, description in (
         ("add", "capture a project and queue one job"),
         ("list", "inspect recent jobs in this workspace"),
@@ -65,6 +66,8 @@ def register(sub):
 def run(args):
     if args.action == "cloud":
         return cloud.run(args)
+    if args.action == "cloud-gpu":
+        return cloud_gpu.run(args)
     code = 0
     try:
         if args.action == "add":

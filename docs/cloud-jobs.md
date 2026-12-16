@@ -45,3 +45,97 @@ The checkout and study run with a clean environment in disposable Linux x86-64 s
 ## Read the evidence
 
 Require successful completion, the pinned commit, `synthetic: true`, `native: false` and all checks true. Read the method, units and warnings alongside each value. The rectangular estimate omits holes, local stress concentrations and shear deformation. It provides no engineering approval, local device qualification or performance comparison. Missing output, a timeout or a failed check leaves the result unverified. No cloud result is imported into the workstation.
+
+---
+
+## Google AI Ultra Cloud GPU Workflows
+
+CAD Workshop also supports opt-in cloud GPU offloading for **Google AI Ultra** subscribers across both included compute pools — natively on Windows, macOS, and Linux (**no WSL required**):
+
+1. **Colab Compute Units (`colab`)** — via `google-colab-cli` (`uv tool install google-colab-cli`) or staged `.ipynb` notebooks for Colab UI / Colab MCP (`T4`, `L4`, `G4`, `A100`, `H100`).
+2. **Google Cloud Credits (`gcp-batch`)** — via staged GPU/CPU `batch.json` kits reviewed and submitted by the operator with `gcloud batch`.
+
+### Workload routing
+
+- **Blender Cycles Studio Rendering (`gpu_high_impact`)**: Offload checked `studio.blend` scenes to NVIDIA `OPTIX` or `CUDA` cloud GPUs, including higher-resolution/sample renders (`--size 1280x800 --samples 64`).
+- **Capture / AI 3D Reconstruction (`gpu_high_impact`)**: Heavy photogrammetry or AI mesh generation runs on cloud GPUs and lands as reference inputs under `references/capture/`.
+- **Core B-Rep CAD (`cpu_only`)**: `build123d` / OpenCASCADE / FreeCAD geometry stays local because B-Rep kernels are CPU-only.
+- **Native Simulation (`cpu_primary`)**: Stock `Gmsh`, `CalculiX`, `OpenFOAM`, `Elmer`, and `EnergyPlus` solvers run primarily on multi-core CPU; `cad jobs cloud-gpu sim` stages CPU-primary bundles and warns when a GPU machine profile is selected.
+
+### Verification and isolation guarantees
+
+- **One editable master**: `design.toml` and `intent.json` stay local and authoritative.
+- **No silent cloud uploads**: Nothing is uploaded or submitted unless explicitly requested. `gcp-batch` stages offline (`submitted: false`) by default, and uploads/submits only when all four `--gcp-*` flags are supplied to `cad jobs cloud-gpu run`.
+- **Automatic Colab teardown**: Ephemeral `colab` runs call `colab stop -s <session>` inside a `finally` block even if execution fails or times out (and retry transient Windows `WinError 5` / `sessions.json.lock` database locks).
+- **Local cryptographic & log verification**: Downloaded `cad_result.zip` studio archives are checked for path safety, matching `live_sha256` against the current checked project, Cycles `Path tracing on:` log proof (rejecting CPU fallback), `nvidia-smi` GPU utilization/VRAM telemetry, geometry bounds, and image checks before publishing to `projects/<name>/out/`. Downloaded `cad_sim_result.zip` simulation archives are verified against `sim_manifest.json`, `design.toml`, `src/<study>.toml`, and member digests before publishing `cloud_meta.json` and `results.json`. Failed verification archives are saved under `.cad/cloud_failed/` (pruned to the 5 newest `.zip` files). Local `.cad/render.json` and `.cad/capabilities.sqlite3` remain untouched.
+
+### Example commands
+
+Check local readiness (completely offline, no WSL needed), or query your Colab compute unit balance on demand:
+
+```powershell
+.\cad.cmd lab cloud-status --json
+.\cad.cmd jobs cloud-gpu status --json
+.\cad.cmd jobs cloud-gpu usage --json
+```
+
+Run an ephemeral Colab GPU studio render (requires `uv tool install google-colab-cli`):
+
+```powershell
+.\cad.cmd lab studio my_part --cloud colab --gpu L4 --device OPTIX --size 1280x800 --samples 64 --json
+```
+
+Stage a Colab or Cloud Batch kit without any CLI installed, then verify & import the downloaded archive:
+
+```powershell
+.\cad.cmd lab studio my_part --cloud colab --gpu L4 --stage-only --output "..\staged-colab" --json
+.\cad.cmd lab studio my_part --import-cloud "..\cad_result.zip" --json
+
+.\cad.cmd lab studio my_part --cloud gcp-batch --gpu L4 --spot --output "..\staged-batch" --json
+.\cad.cmd jobs cloud-gpu sim my_part --study structural --provider gcp-batch --compute CPU --output "..\staged-sim" --json
+.\cad.cmd jobs cloud-gpu import-sim my_part --study structural --archive "..\cad_sim_result.zip" --json
+```
+
+### Human verification queue (CLI)
+
+Cloud GPU jobs proposed by either an operator or an AI assistant go through an approval-gated ledger stored locally in `.cad/cloud_jobs.sqlite3`:
+
+- `.\cad.cmd jobs cloud-gpu usage [--auth oauth2|adc] [--json]` — Queries Colab compute unit balance (`balance_cu`, `usage_rate_per_hr`, `active_assignments`) on demand via `colab usage`. Never invoked by `status`.
+- `.\cad.cmd jobs cloud-gpu propose NAME [--task studio_render|simulation] [--provider colab|gcp-batch] [--gpu T4|L4|G4|A100|H100] [--study STUDY] [--compute CPU|T4|L4|G4|A100|H100] [--native] [--expected-s N] [--json]` — Creates a `pending_approval` job with a single-use `approval_code`, captured project/scene/study digests (`source_sha256`, `record_sha256`, `live_sha256` or `study_sha256`), and computed watchdog thresholds. No cloud request is sent.
+- `.\cad.cmd jobs cloud-gpu list [--project NAME] [--include-alerts] [--json]` — Lists jobs in the active workspace with `approval_code` stripped.
+- `.\cad.cmd jobs cloud-gpu show JOB_ID [--json]` — Inspects a single job, its input digests, and its alerts.
+- `.\cad.cmd jobs cloud-gpu approve JOB_ID --code CODE [--by human-cli] [--json]` — Validates `CODE` in constant time, rejects `ai` as approver, and re-verifies that `design.toml`, `intent.json`, and scene/study inputs have not changed since proposal.
+- `.\cad.cmd jobs cloud-gpu reject JOB_ID [--reason TEXT] [--json]` — Rejects a pending or unstarted approved job without spending credits.
+- `.\cad.cmd jobs cloud-gpu run JOB_ID [--stage-only] [--output DIR] [--gcp-project PROJECT --gcp-region REGION --gcp-bucket BUCKET --gcp-service-account SA] [--json]` — Strictly refuses `pending_approval`, `rejected`, or `cancelled` jobs. For `colab` (`studio_render` or `simulation`), executes live under the heartbeat watchdog (`execute_colab_studio_monitored` / `execute_colab_simulation_monitored`), verifies and publishes outputs to `projects/<name>/out/`, and always calls `colab stop -s <session>` in `finally`. For `gcp-batch`, stages offline (`status="staged"`) by default; supplying all four `--gcp-*` flags (partial flags are rejected) uploads the bundle via `gcloud storage cp` and submits via `gcloud batch jobs submit`, transitioning the job to `status="submitted"` with `batch_job_id`, `gcs_output_uri`, `status_cmd`, and `download_cmd` in its receipt.
+- `.\cad.cmd jobs cloud-gpu import-sim NAME --study STUDY --archive ZIP [--native] [--provider colab|gcp-batch] [--compute CPU|T4|L4|G4|A100|H100] [--output DIR] [--json]` — Cryptographically verifies a downloaded `cad_sim_result.zip` simulation archive (`sim_manifest.json`, `design_sha256`, `study_sha256`, member digests, and `results.json`) and publishes `cloud_meta.json` plus simulation outputs to `projects/<name>/out/sim-cloud-<study>-...Z`.
+- `.\cad.cmd jobs cloud-gpu kill JOB_ID [--reason TEXT] [--json]` — Cancels the job, stops any active Colab session, and records a `killed` alert.
+- `.\cad.cmd jobs cloud-gpu alerts [--unacked] [--job JOB_ID] [--ack ALERT_ID | --ack-all] [--json]` — Lists or acknowledges watchdog alerts.
+- `.\cad.cmd jobs cloud-gpu sweep [--json]` — Detects stale running jobs or lingering active Colab sessions and stops them.
+
+### Adaptive overrun watchdog, heartbeats, and sweep
+
+Expected durations default to **180s (3m)** for a standard `640x400@24` `L4` `studio_render` and **900s (15m)** for a `native` simulation (`180s` otherwise), scaling by resolution, samples, and GPU tier (`T4`, `L4`, `G4`, `A100`, `H100`). Overrun and kill thresholds adapt to `expected_s`:
+
+- `notice_s = max(int(expected_s * 1.5), expected_s + 120)` (`notify=False`)
+- `warn_s = expected_s + min(max(300, int(expected_s * 0.6)), 600)` (`notify=True`)
+- `critical_s = expected_s + min(max(480, int(expected_s * 0.9)), 900)` (`notify=True`)
+- `hard_timeout_s = min(expected_s + min(max(720, int(expected_s * 1.25)), 1500), 7200)` (`notify=True`)
+- `heartbeat_timeout_s = min(max(180, min(expected_s // 2, 360)), hard_timeout_s)`
+
+| Expected runtime | Notice | Warning | Critical | Hard kill | Heartbeat silence kill | Example |
+| --- | --- | --- | --- | --- | --- | --- |
+| **3m (`180s`)** | `300s` (5m) | `480s` (8m) | `660s` (11m) | `900s` (15m) | `180s` (3m) | At **6m (`360s`)** -> `notice` (`notify=False`) |
+| **15m (`900s`)** | `1350s` (22.5m) | `1440s` (24m) | `1710s` (28.5m) | `2025s` (33.75m) | `360s` (6m) | At **30m (`1800s`)** -> `critical` (`notify=True`) |
+
+During live Colab execution, the remote runner emits flushed `CAD-HEARTBEAT {"stage": ..., "ts": ..., "gpu_busy_pct": ..., "vram_mib": ...}` lines on stage transitions and every 15 seconds. If no output or heartbeat arrives for `heartbeat_timeout_s`, the watchdog terminates the subprocess (`hung_killed`), stops the Colab runtime, records a critical alert, and sends a generic Windows desktop notification (set `CAD_DISABLE_DESKTOP_NOTIFY=1` to suppress desktop toasts). Run `.\cad.cmd jobs cloud-gpu sweep --json` at any time to clean up stale running jobs or lingering Colab sessions after an interruption.
+
+### Opt-in AI MCP and Web Studio confirmation workflow
+
+- **Opt-in MCP (`--allow-cloud-gpu`)**: Default `cad mcp --studio` and project-scoped MCP servers exclude cloud GPU tools. Enable opt-in cloud GPU proposal and status tools with:
+
+```powershell
+.\cad.cmd mcp --studio --allow-cloud-gpu --config
+```
+
+  This exposes only `cloud_gpu_status`, `list_cloud_jobs` (strips `approval_code`), `cloud_job_alerts`, and `propose_cloud_job` (`requested_by="ai"`). `approve`, `reject`, `run`, `kill`, and `sweep` are **never** exposed over MCP, so an AI client can propose jobs and monitor alerts but cannot authorize cloud spend or start runtimes.
+- **Web Studio Fleet UI**: Start `.\cad.cmd start` in a personal workspace (`--demo` keeps Cloud GPU read-only/empty and blocks all mutations) and open **Fleet -> Cloud GPU Compute**. The panel shows CLI readiness, an on-demand **Check CU Balance** button and pill (displays `<balance> CU · <rate>/hr · <n> active` without polling on page load), **Refresh** and **Sweep Lingering** actions, unacknowledged **Alerts** (**Acknowledge** / **Acknowledge All**), **Pending Human Verification** cards (`Requested by AI` vs `Requested by Human`), a **Propose Cloud GPU Job** form (supporting both `studio_render` and `simulation`), and the **Active & Recent Cloud Jobs** table (including `submitted` Cloud Batch jobs with `Batch: <batch_job_id>` badges). Clicking **Verify & Approve** opens a modal showing GPU tier, spec, revision SHA, watchdog limits, and the verification code; the operator must enter the exact `approval_code` and check the confirmation box before **Approve Cloud Job** enables **Run Approved** (or **Kill & Stop GPU** while active). Completed `studio_render` rows expose **Preview renders** to inspect `hero.png` and `detail.png` alongside GPU model, Cycles backend, render timings, peak VRAM, and check badges; `failed`, `cancelled`, `rejected`, `timed_out`, and `hung_killed` rows expose **Re-propose** to create a fresh `pending_approval` job from the row's spec.

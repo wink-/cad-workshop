@@ -92,13 +92,13 @@ def _trial(root, expected, blender_dir, exe, device, sandbox):
     return result
 
 
-def render(args, *, approved=None, force_cpu=False):
-    folder = records.project(args.name)
+def prepare_scene(folder, assembly=False, framing=False):
+    """Validate revision, intent, and assembly review before staging or rendering."""
     rec = records.read(folder)
     spec = intent.current(folder)
     intent.checked(rec)
     intent.enforce(rec, spec)
-    scene = model.live_data(rec, args.assembly, args.framing, brep=False)
+    scene = model.live_data(rec, assembly, framing, brep=False)
     findings = scene.pop("report").get("findings", [])
     require(not findings, "Resolve assembly review findings before rendering.")
     scene["revision"] = {
@@ -107,6 +107,85 @@ def render(args, *, approved=None, force_cpu=False):
         "building": "shed",
     }.get(rec.kind, rec.kind)
     expected = fixtures.target(scene)
+    return rec, spec, scene, expected
+
+
+def render(args, *, approved=None, force_cpu=False):
+    import_cloud = getattr(args, "import_cloud", None)
+    cloud = getattr(args, "cloud", None)
+    stage_only = bool(getattr(args, "stage_only", False))
+    high_mem = bool(getattr(args, "high_mem", False))
+    spot = bool(getattr(args, "spot", False))
+    size = getattr(args, "size", None)
+    samples = getattr(args, "samples", None)
+    gpu_tier = getattr(args, "gpu", None) or "L4"
+    cloud_device = getattr(args, "device", None) or "OPTIX"
+    auth = getattr(args, "auth", None) or "oauth2"
+
+    if import_cloud or cloud:
+        require(
+            approved is None and not force_cpu and not args.blender_dir,
+            "Cloud studio rendering cannot be combined with local queued or --blender-dir runs.",
+        )
+        require(
+            not (import_cloud and cloud),
+            "Choose either --cloud or --import-cloud, not both.",
+        )
+        from .. import cloud_gpu
+
+        if import_cloud:
+            return cloud_gpu.verify_and_publish_studio(
+                args.name,
+                import_cloud,
+                assembly=args.assembly,
+                framing=args.framing,
+                output=args.output,
+                provider=None,
+                gpu_tier=getattr(args, "gpu", None),
+            )
+        if stage_only or cloud == "gcp-batch":
+            return cloud_gpu.stage_studio(
+                args.name,
+                provider=cloud,
+                gpu_tier=gpu_tier,
+                device=cloud_device,
+                size=size,
+                samples=samples,
+                assembly=args.assembly,
+                framing=args.framing,
+                high_mem=high_mem,
+                spot=spot,
+                output=args.output,
+            )
+        return cloud_gpu.execute_colab_studio(
+            args.name,
+            gpu_tier=gpu_tier,
+            device=cloud_device,
+            size=size,
+            samples=samples,
+            assembly=args.assembly,
+            framing=args.framing,
+            high_mem=high_mem,
+            auth=auth,
+            output=args.output,
+        )
+
+    require(
+        not any(
+            (
+                stage_only,
+                high_mem,
+                spot,
+                size is not None,
+                samples is not None,
+                getattr(args, "gpu", None) is not None,
+                getattr(args, "device", None) is not None,
+            )
+        ),
+        "Cloud options (--gpu, --device, --stage-only, --high-mem, --spot, --size, --samples) require --cloud.",
+    )
+    folder = records.project(args.name)
+    rec, spec, scene, expected = prepare_scene(folder, args.assembly, args.framing)
     with TemporaryDirectory() as tmp:
         root = Path(tmp)
         (root / "live.json").write_text(json.dumps(scene))
