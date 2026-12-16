@@ -27,11 +27,12 @@ METRICS = (
 )
 
 
-def image(data):
+def image(data, *, size=None):
+    expected_size = list(station.SIZE if size is None else size)
     require(
         data[:16] == b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR"
         and len(data) > 32
-        and list(struct.unpack(">II", data[16:24])) == station.SIZE,
+        and list(struct.unpack(">II", data[16:24])) == expected_size,
         "Wrong PNG dimensions or signature.",
     )
     frame = cv2.imdecode(np.frombuffer(data, dtype=np.uint8), cv2.IMREAD_COLOR)
@@ -102,10 +103,11 @@ def geometry(expected, scene):
     }
 
 
-def device_ok(receipt, device):
+def device_ok(receipt, device, *, samples=None):
+    expected_samples = station.SAMPLES if samples is None else samples
     for view in ("first", "warm"):
         result = receipt[view]
-        if result.get("device") != device or result.get("samples") != station.SAMPLES:
+        if result.get("device") != device or result.get("samples") != expected_samples:
             return False
         if device != "CPU":
             sample = receipt.get("telemetry", {}).get(view + "_render", {})
@@ -122,7 +124,7 @@ def device_ok(receipt, device):
     return True
 
 
-def evaluate(receipt, arm, device, expected, frames, seconds, *, stock_log=None):
+def evaluate(receipt, arm, device, expected, frames, seconds, *, stock_log=None, samples=None):
     require(receipt["engine"] == arm, "Mixed renderer receipts.")
     if arm == "baku":
         require(
@@ -142,7 +144,7 @@ def evaluate(receipt, arm, device, expected, frames, seconds, *, stock_log=None)
     geometry_result = geometry(expected, receipt["scene"])
     checks = {
         "geometry": geometry_result["ok"],
-        "backend": device_ok(receipt, device),
+        "backend": device_ok(receipt, device, samples=samples),
         "recovery": receipt["edit"] == "Detail"
         and receipt["changed"] == "Hero"
         and receipt["recovered"] == "Detail",
@@ -157,7 +159,7 @@ def evaluate(receipt, arm, device, expected, frames, seconds, *, stock_log=None)
         from .stock import device_proof
 
         require(arm == "blender", "Stock diagnostics require Blender.")
-        checks["backend"] = device_proof(receipt, device, stock_log)
+        checks["backend"] = device_proof(receipt, device, stock_log, samples=samples)
         checks["recovery"] &= receipt["rejected"] is True
     metrics = {
         k: ms[k]

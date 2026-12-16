@@ -1598,3 +1598,224 @@ dialog .dialogActions .primary {
     width: 100%;
   }
 }
+.cloudReadinessRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 14px;
+}
+.cloudReadyChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  font-size: 12px;
+}
+.cloudNotes p {
+  font-size: 12px;
+}
+.cloudAlertsBanner {
+  margin-top: 16px;
+  padding: 14px 16px;
+  border-radius: 10px;
+  border: 1px solid #e5b7af;
+  background: #fdf2f0;
+}
+.cloudAlertsBanner h3 {
+  margin: 0;
+  color: #8f2d22;
+}
+.cloudAlertRow {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid #f2d5cf;
+  font-size: 13px;
+}
+.cloudAlertRow button {
+  min-height: 30px;
+  padding: 4px 10px;
+  font-size: 12px;
+}
+.cloudPendingSection {
+  margin-top: 16px;
+}
+.cloudPendingGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(320px, 100%), 1fr));
+  gap: 14px;
+  margin-top: 10px;
+}
+.cloudPendingCard {
+  border: 1px solid #d5e2e4;
+  border-radius: 12px;
+  padding: 15px;
+  background: #f9fbfc;
+}
+.cloudPendingCard.isAi {
+  border-color: #9ecfc3;
+  background: #f3faf8;
+}
+.cloudPendingHead {
+  margin-top: 10px;
+  justify-content: space-between;
+}
+.cloudPendingCard .actions {
+  margin-top: 12px;
+}
+.cloudAiTag {
+  color: #0e5a6a;
+  background: #e2f2f6;
+}
+.cloudRunTag {
+  color: #0b5a4d;
+  background: #d8f2eb;
+}
+.cloudApprovedTag {
+  color: #164e63;
+  background: #e0f2fe;
+}
+.cloudNoticeTag {
+  color: #7c5812;
+  background: #fef3c7;
+}
+.cloudWarnTag {
+  color: #9a3412;
+  background: #ffedd5;
+}
+.cloudCritTag {
+  color: #991b1b;
+  background: #fee2e2;
+}
+.cloudCodeBox {
+  margin-top: 12px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: #f0f8f6;
+  border: 1px solid #b5ddd3;
+  font-size: 13px;
+}
+.cloudCodeBox code {
+  font-size: 14px;
+  font-weight: 650;
+  letter-spacing: 0.5px;
+}
+.cloudProposeForm {
+  margin-top: 18px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+.cloudProposeForm [hidden] {
+  display: none;
+}
+.cloudFormGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(175px, 100%), 1fr));
+  gap: 12px;
+  margin-top: 10px;
+}
+.cloudFormGrid label {
+  display: grid;
+  gap: 5px;
+  font-size: 12px;
+  color: var(--muted);
+  font-weight: 560;
+}
+.cloudFormGrid input,
+.cloudFormGrid select {
+  width: 100%;
+}
+.cloudFormFooter {
+  margin-top: 14px;
+}
+#cloudGpuLive table {
+  min-width: 980px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+#cloudGpuLive td {
+  vertical-align: top;
+}
+#cloudGpuLive td small {
+  display: block;
+  margin-top: 3px;
+}
+.cloudCuPill {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  padding: 6px 11px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 580;
+}
+.cloudCuPill[hidden] {
+  display: none;
+}
+.cloudCuPill.isUnavailable {
+  color: #7c5812;
+  background: #fef3c7;
+}
+dialog.cloudPreviewDialog {
+  width: min(960px, 94vw);
+  max-height: 90vh;
+  overflow-y: auto;
+}
+.cloudPreviewHeader {
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+.cloudPreviewSub {
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.cloudPreviewChecks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 14px;
+}
+.cloudPreviewGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  margin-top: 14px;
+}
+.cloudPreviewFigure {
+  margin: 0;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 10px;
+  background: #f9fbfc;
+}
+.cloudPreviewFigure figcaption {
+  font-size: 12px;
+  color: var(--muted);
+  margin-bottom: 8px;
+}
+.cloudPreviewFigure img {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 380px;
+  object-fit: contain;
+  border-radius: 6px;
+  background: #13292f08;
+}
+@media (max-width: 720px) {
+  .cloudPreviewGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.cloudRowActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.cloudRowBtn {
+  min-height: 30px;
+  padding: 4px 10px;
+  font-size: 12px;
+  white-space: nowrap;
+}

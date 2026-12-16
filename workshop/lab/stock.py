@@ -224,10 +224,11 @@ def trial(exe, folder, dest, device, *, sandbox=False, blender=None):
     return state
 
 
-def device_proof(receipt, device, log):
+def device_proof(receipt, device, log, *, samples=None):
     """Cycles' per-render path tracing report identifies who traced the samples.
     Merely finding a device, loading kernels or seeing GPU activity is insufficient.
     """
+    expected_samples = station.SAMPLES if samples is None else samples
     log = log.replace("\r\n", "\n")
     if device not in BACKENDS or re.search(
         r"fall(?:ing)?[ -]?back|fell back|switching to CPU|out of memory", log, re.I
@@ -242,13 +243,13 @@ def device_proof(receipt, device, log):
         if (
             len(sections) != 1
             or result["device"] != device
-            or result["samples"] != station.SAMPLES
+            or result["samples"] != expected_samples
         ):
             return False
         section = sections[0]
         reports = re.findall(r"(?m)^\s*\|\s*Path tracing on: (.+)$", section)
         if len(reports) != 1 or not re.search(
-            rf"\|\s*Rendered {station.SAMPLES} samples in ", section
+            rf"\|\s*Rendered {expected_samples} samples in ", section
         ):
             return False
         if previous and previous != reports[0]:
@@ -261,7 +262,18 @@ def device_proof(receipt, device, log):
             names = result["selected"]
             if len(names) != 1 or not reports[0].startswith(names[0] + " ("):
                 return False
-            if not re.search(rf"\[{device}_[^]]+\]$", reports[0], re.I):
+            if device == "OPTIX":
+                if not (
+                    re.search(r"\[OPTIX_[^]]+\]$", reports[0], re.I)
+                    or re.search(r"\(OptiX\)\s+\[CUDA_[^]]+_OptiX\]$", reports[0], re.I)
+                ):
+                    return False
+            elif device == "CUDA":
+                if not re.search(r"\[CUDA_[^]]+\]$", reports[0], re.I) or re.search(
+                    r"_OptiX\]$", reports[0], re.I
+                ):
+                    return False
+            elif not re.search(rf"\[{device}_[^]]+\]$", reports[0], re.I):
                 return False
     return True
 
@@ -283,20 +295,31 @@ def telemetry_ok(telemetry):
     return True
 
 
-def evaluate(folder, expected, device, source, hashes, *, system=None):
+def evaluate(
+    folder,
+    expected,
+    device,
+    source,
+    hashes,
+    *,
+    system=None,
+    size=None,
+    samples=None,
+):
     require(
         set(hashes)
         <= {"receipt.json", "process.json", "cycles.log", "first.png", "warm.png"},
         "Unexpected stock trial files.",
     )
-    files = {k: score.load(folder, k, v, 8_000_000) for k, v in hashes.items()}
+    limit = 24_000_000 if size is not None else 8_000_000
+    files = {k: score.load(folder, k, v, limit) for k, v in hashes.items()}
     state = intent.decode(files["process.json"])
     require(state["source_sha256"] == source, "Different Blender input.")
     if state["exit"]:
         return {"ok": False, "failure": "Worker failed. Inspect process.json."}, {}
     receipt = intent.decode(files["receipt.json"])
     require(receipt["status"] == "complete", "Incomplete render.")
-    frames = {k: score.image(files[k + ".png"]) for k in VIEWS}
+    frames = {k: score.image(files[k + ".png"], size=size) for k in VIEWS}
     result = score.evaluate(
         receipt,
         "blender",
@@ -305,6 +328,7 @@ def evaluate(folder, expected, device, source, hashes, *, system=None):
         frames,
         state["wall_s"],
         stock_log=files["cycles.log"].decode("utf8"),
+        samples=samples,
     )
     result["telemetry"] = receipt["telemetry"]
     if system == "Windows" and device in ("HIP", "OPTIX", "CUDA"):

@@ -2,6 +2,7 @@
 
 import importlib
 import json
+import math
 import os
 import platform
 import re
@@ -232,6 +233,138 @@ STUDIO_TOOLS = {
     ),
 }
 
+CLOUD_GPU_TOOLS = {
+    "cloud_gpu_status": (
+        "Inspect station readiness for Google AI Ultra cloud GPU workflows (CLI tools, GPU tiers, and workload routing).",
+        {},
+        [],
+    ),
+    "list_cloud_jobs": (
+        "List recent cloud GPU jobs and unacknowledged watchdog alerts in this workspace without exposing approval codes.",
+        {
+            "project": _string(
+                64, "Optional workspace project name to filter cloud jobs."
+            )
+        },
+        [],
+    ),
+    "propose_cloud_job": (
+        "Propose a pending_approval cloud GPU job with watchdog overrun and timeout thresholds. Does NOT approve or spend cloud credits.",
+        {
+            "project": _string(64, "Approved workspace project name from list_projects."),
+            "task": {
+                "type": "string",
+                "enum": ["studio_render", "simulation"],
+                "description": "Cloud workload kind (default studio_render).",
+            },
+            "provider": {
+                "type": "string",
+                "enum": ["colab", "gcp-batch"],
+                "description": "Cloud provider target (default colab).",
+            },
+            "gpu_tier": {
+                "type": "string",
+                "enum": ["T4", "L4", "G4", "A100", "H100"],
+                "description": "GPU tier for studio_render (default L4).",
+            },
+            "device": {
+                "type": "string",
+                "enum": ["OPTIX", "CUDA"],
+                "description": "Cycles device for studio_render (default OPTIX).",
+            },
+            "size": _string(
+                24, "Optional render resolution formatted as WxH, e.g. 1280x800."
+            ),
+            "samples": {
+                "type": "integer",
+                "minimum": 8,
+                "maximum": 1024,
+                "description": "Cycles path-tracing samples (8..1024).",
+            },
+            "assembly": {
+                "type": "boolean",
+                "description": "Render full assembly instead of single part.",
+            },
+            "framing": {
+                "type": "boolean",
+                "description": "Include structural framing view for buildings.",
+            },
+            "high_mem": {
+                "type": "boolean",
+                "description": "Request Colab high-memory runtime when supported by GPU tier.",
+            },
+            "spot": {
+                "type": "boolean",
+                "description": "Use spot provisioning when provider is gcp-batch.",
+            },
+            "auth": {
+                "type": "string",
+                "enum": ["oauth2", "adc"],
+                "description": "Colab CLI auth mode (default oauth2).",
+            },
+            "study": {
+                "type": "string",
+                "enum": [
+                    "airflow",
+                    "circuit",
+                    "energy",
+                    "motion",
+                    "optimization",
+                    "solid_thermal",
+                    "structural",
+                    "thermal",
+                ],
+                "description": "Simulation study name when task is simulation.",
+            },
+            "native": {
+                "type": "boolean",
+                "description": "Stage native solver inputs when task is simulation.",
+            },
+            "compute": {
+                "type": "string",
+                "enum": ["CPU", "T4", "L4", "G4", "A100", "H100"],
+                "description": "Compute profile when task is simulation (default CPU).",
+            },
+            "expected_s": {
+                "type": "integer",
+                "minimum": 60,
+                "maximum": 10800,
+                "description": "Optional expected runtime override in seconds (60..10800).",
+            },
+            "expected_minutes": {
+                "type": "number",
+                "minimum": 1,
+                "maximum": 180,
+                "description": "Optional expected runtime override in minutes (1..180).",
+            },
+            "hard_timeout_s": {
+                "type": "integer",
+                "minimum": 60,
+                "maximum": 14400,
+                "description": "Optional hard kill timeout in seconds (60..14400).",
+            },
+            "heartbeat_timeout_s": {
+                "type": "integer",
+                "minimum": 30,
+                "maximum": 14400,
+                "description": "Optional hung-job heartbeat timeout in seconds (30..14400).",
+            },
+        },
+        ["project"],
+    ),
+    "cloud_job_alerts": (
+        "List cloud GPU watchdog overrun, hung-job, and cancellation alerts in this workspace.",
+        {
+            "unacknowledged_only": {
+                "type": "boolean",
+                "description": "When true, return only unacknowledged alerts.",
+            },
+            "job_id": _string(12, "Optional 12-character hex cloud job ID filter."),
+        },
+        [],
+    ),
+}
+
 
 def register(sub):
     p = sub.add_parser(
@@ -288,6 +421,11 @@ def register(sub):
         help="also allow read-only search over the personal hardware arsenal",
     )
     p.add_argument(
+        "--allow-cloud-gpu",
+        action="store_true",
+        help="also allow cloud GPU readiness, alert inspection and approval-gated job proposals",
+    )
+    p.add_argument(
         "--config", action="store_true", help="print a client configuration and exit"
     )
     p.set_defaults(_mcp_parser=p)
@@ -304,6 +442,7 @@ def config(
     studio=False,
     actions=False,
     arsenal=False,
+    cloud_gpu=False,
 ):
     if name is not None:
         core.valid_name(name)
@@ -336,6 +475,8 @@ def config(
         args.append("--allow-actions")
     if arsenal:
         args.append("--allow-arsenal")
+    if cloud_gpu:
+        args.append("--allow-cloud-gpu")
     return {
         "mcpServers": {
             server_name: {
@@ -365,6 +506,7 @@ def tools_for(
     ui=False,
     agy_ui=False,
     arsenal=False,
+    cloud_gpu=False,
 ):
     if project is None:
         project = not studio
@@ -431,6 +573,14 @@ def tools_for(
         schemas.update(CATALOG_TOOLS)
     if arsenal:
         schemas.update(ARSENAL_TOOLS)
+    if cloud_gpu:
+        for tool_name, (description, props, req) in CLOUD_GPU_TOOLS.items():
+            if project and tool_name in ("list_cloud_jobs", "propose_cloud_job"):
+                scoped_props = {k: v for k, v in props.items() if k != "project"}
+                scoped_req = [k for k in req if k != "project"]
+                schemas[tool_name] = (description, scoped_props, scoped_req)
+            else:
+                schemas[tool_name] = (description, props, req)
     if project and jobs:
         schemas["list_jobs"] = (
             "Read the latest 50 local job outcomes for the selected project.",
@@ -476,6 +626,13 @@ def tools_for(
         }
         for name, (description, properties, keys) in schemas.items()
     }
+    if cloud_gpu and "propose_cloud_job" in result:
+        result["propose_cloud_job"]["annotations"] = {
+            "readOnlyHint": False,
+            "destructiveHint": False,
+            "openWorldHint": False,
+            "idempotentHint": False,
+        }
     if project and actions:
         result["validate_project"] = {
             "name": "validate_project",
@@ -578,6 +735,13 @@ def _lookup_args(schema, args):
         if field["type"] == "integer":
             if (
                 type(value) is not int
+                or not field["minimum"] <= value <= field["maximum"]
+            ):
+                return False
+        elif field["type"] == "number":
+            if (
+                type(value) not in (int, float)
+                or not math.isfinite(value)
                 or not field["minimum"] <= value <= field["maximum"]
             ):
                 return False
@@ -916,6 +1080,7 @@ class Server:
         studio=False,
         actions=False,
         arsenal=False,
+        cloud_gpu=False,
     ):
         if name is not None:
             core.valid_name(name)
@@ -932,11 +1097,12 @@ class Server:
         self._skills = bool(skills)
         self.actions = bool(actions) and has_project
         self._arsenal = bool(arsenal)
+        self._cloud_gpu = bool(cloud_gpu)
         self.ui_enabled = False
         self.agy_ui_enabled = False
         self.tools = self._build_tools()
         self.ai_workspace = core.data_root() if (ai_review and has_project) else None
-        if skills or studio or self.actions or self._arsenal:
+        if skills or studio or self.actions or self._arsenal or self._cloud_gpu:
             self.studio_workspace = self._resolve_studio_workspace()
         else:
             self.studio_workspace = None
@@ -964,6 +1130,7 @@ class Server:
             ui=self.ui_enabled,
             agy_ui=self.agy_ui_enabled,
             arsenal=self._arsenal,
+            cloud_gpu=self._cloud_gpu,
         )
 
     def _ai_review(self):
@@ -1517,6 +1684,193 @@ class Server:
                 True,
             )
 
+    def _cloud_gpu_call(self, name, args):
+        """Read cloud GPU status/jobs/alerts or propose an approval-gated job.
+
+        NEVER exposes approve, reject, run, kill, or sweep over MCP.
+        """
+        if not self._cloud_gpu:
+            return text_result("Cloud GPU MCP access is disabled.", True)
+        if not _lookup_args(self.tools[name]["inputSchema"], args):
+            return text_result(
+                "Invalid cloud GPU arguments. Check the tool schema.", True
+            )
+        current_ws = self._resolve_studio_workspace()
+        if current_ws is _INVALID_WORKSPACE:
+            if name != "cloud_gpu_status" or self.studio_workspace is not _INVALID_WORKSPACE:
+                return text_result(
+                    "Workspace unavailable. Check cad workspace show locally.", True
+                )
+            roots = _known_roots(None)
+        else:
+            if (
+                self.studio_workspace is _INVALID_WORKSPACE
+                or current_ws != self.studio_workspace
+            ):
+                return text_result("Workspace changed. Restart the MCP server.", True)
+            roots = _known_roots(current_ws)
+
+        if name == "cloud_gpu_status":
+            try:
+                from .. import cloud_gpu
+
+                data = cloud_gpu.status()
+                if (
+                    current_ws is not _INVALID_WORKSPACE
+                    and self._resolve_studio_workspace() != current_ws
+                ):
+                    return text_result("Workspace changed. Restart the MCP server.", True)
+                cleaned = _scrub_studio(data, roots)
+                reply = text_result(cleaned)
+                if len(reply["content"][0]["text"]) > MAX_STUDIO_BYTES:
+                    return text_result(
+                        "Cloud GPU status too large. Review locally.", True
+                    )
+                return reply
+            except Exception:  # noqa: BLE001 - contain local paths and station diagnostics
+                return text_result(
+                    "Cloud GPU status unavailable. Check the station locally.", True
+                )
+
+        target_project = self.name
+        if target_project is None and "project" in args:
+            target_project = args["project"]
+        if target_project is not None:
+            try:
+                core.valid_name(target_project)
+            except ValueError:
+                return text_result("Invalid project name. Check list_projects.", True)
+
+        if name == "cloud_job_alerts" and "job_id" in args:
+            if not re.fullmatch(r"[a-f0-9]{12}", args["job_id"]):
+                return text_result("Invalid cloud job ID.", True)
+
+        try:
+            from .. import cloud_jobs
+
+            if name == "list_cloud_jobs":
+                if self.name is not None:
+                    records.project(self.name)
+                raw = cloud_jobs.listing(project=target_project, include_alerts=True)
+                items = [
+                    {k: v for k, v in item.items() if k != "approval_code"}
+                    for item in raw.get("items", [])
+                ]
+                alerts_list = list(raw.get("alerts", []))
+                unacked = int(raw.get("unacknowledged_alerts", 0))
+                if self.name is not None:
+                    allowed_ids = {item.get("id") for item in items}
+                    alerts_list = [
+                        a for a in alerts_list if a.get("job_id") in allowed_ids
+                    ]
+                    unacked = sum(
+                        1 for a in alerts_list if not a.get("acknowledged")
+                    )
+                data = {
+                    "items": items,
+                    "counts": raw.get("counts", {}),
+                    "alerts": alerts_list,
+                    "unacknowledged_alerts": unacked,
+                }
+            elif name == "cloud_job_alerts":
+                job_filter = args.get("job_id")
+                unacked_only = bool(args.get("unacknowledged_only", False))
+                if self.name is not None:
+                    records.project(self.name)
+                    proj_jobs = cloud_jobs.listing(project=self.name)
+                    allowed_ids = {item.get("id") for item in proj_jobs.get("items", [])}
+                    if job_filter is not None and job_filter not in allowed_ids:
+                        data = {"items": [], "unacknowledged": 0, "count": 0}
+                    else:
+                        raw_alerts = cloud_jobs.alerts(
+                            unacknowledged_only=unacked_only, job_id=job_filter
+                        )
+                        filtered = [
+                            a
+                            for a in raw_alerts.get("items", [])
+                            if a.get("job_id") in allowed_ids
+                        ]
+                        data = {
+                            "items": filtered,
+                            "unacknowledged": sum(
+                                1 for a in filtered if not a.get("acknowledged")
+                            ),
+                            "count": len(filtered),
+                        }
+                else:
+                    data = cloud_jobs.alerts(
+                        unacknowledged_only=unacked_only, job_id=job_filter
+                    )
+            else:
+                records.project(target_project)
+                propose_kwargs = {"requested_by": "ai"}
+                for key in (
+                    "task",
+                    "provider",
+                    "gpu_tier",
+                    "device",
+                    "size",
+                    "samples",
+                    "assembly",
+                    "framing",
+                    "high_mem",
+                    "spot",
+                    "auth",
+                    "study",
+                    "native",
+                    "compute",
+                    "expected_s",
+                    "expected_minutes",
+                    "hard_timeout_s",
+                    "heartbeat_timeout_s",
+                ):
+                    if key in args:
+                        propose_kwargs[key] = args[key]
+                created = cloud_jobs.propose(target_project, **propose_kwargs)
+                job_id = created["job_id"]
+                code = created["approval_code"]
+                data = {
+                    "job_id": job_id,
+                    "project": created["project"],
+                    "task": created["task"],
+                    "provider": created["provider"],
+                    "gpu_tier": created["gpu_tier"],
+                    "status": created["status"],
+                    "requested_by": created["requested_by"],
+                    "human_action_required": True,
+                    "approval_code": code,
+                    "expected_s": created["expected_s"],
+                    "notice_s": created["notice_s"],
+                    "warn_s": created["warn_s"],
+                    "critical_s": created["critical_s"],
+                    "hard_timeout_s": created["hard_timeout_s"],
+                    "heartbeat_timeout_s": created["heartbeat_timeout_s"],
+                    "revision": created.get("revision"),
+                    "human_instructions": {
+                        "cli_approve": f"./cad jobs cloud-gpu approve {job_id} --code {code}",
+                        "cli_run": f"./cad jobs cloud-gpu run {job_id}",
+                        "cli_reject": f"./cad jobs cloud-gpu reject {job_id}",
+                        "web_studio": "Open CAD Workshop Web Studio (./cad start) -> Fleet tab -> Cloud GPU Compute -> Verify & Approve.",
+                    },
+                }
+
+            if self._resolve_studio_workspace() != current_ws:
+                return text_result("Workspace changed. Restart the MCP server.", True)
+            cleaned = _scrub_studio(data, roots)
+            reply = text_result(cleaned)
+            if len(reply["content"][0]["text"]) > MAX_STUDIO_BYTES:
+                return text_result(
+                    "Cloud GPU response too large. Review locally.", True
+                )
+            return reply
+        except Exception:  # noqa: BLE001 - contain local paths and internal diagnostics
+            messages = {
+                "list_cloud_jobs": "Cloud job listing unavailable. Inspect locally.",
+                "cloud_job_alerts": "Cloud job alerts unavailable. Inspect locally.",
+                "propose_cloud_job": "Cloud GPU job proposal failed. Verify project revision, parameters, and workspace locally.",
+            }
+            return text_result(messages[name], True)
+
     def call(self, name, args):
         if name not in self.tools:
             return text_result("Unknown tool", True)
@@ -1574,6 +1928,8 @@ class Server:
                     "Invalid arsenal arguments. Check the tool schema.", True
                 )
             return self._arsenal_call(name, args)
+        if name in CLOUD_GPU_TOOLS:
+            return self._cloud_gpu_call(name, args)
         if name in ACTION_TOOLS:
             return self._action_call(name, args)
         if name == "get_3d_preview":
@@ -1723,6 +2079,8 @@ class Server:
                 )
             if self.actions:
                 instructions += " Project build and validate actions are enabled for this approved project."
+            if self._cloud_gpu:
+                instructions += " Cloud GPU status, alerts, and human-approval-gated job proposals are enabled."
             result = {
                 "protocolVersion": version if version in VERSIONS else VERSIONS[0],
                 "capabilities": server_caps,
@@ -1806,6 +2164,7 @@ def run(args):
         studio,
         bool(getattr(args, "allow_actions", False)),
         bool(getattr(args, "allow_arsenal", False)),
+        bool(getattr(args, "allow_cloud_gpu", False)),
     )
     if args.config:
         print(json.dumps(config(name, *flags), indent=2))

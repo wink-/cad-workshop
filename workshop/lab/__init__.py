@@ -17,6 +17,7 @@ def register(sub):
     actions = lab.add_subparsers(dest="action", required=True)
     for name, info in [
         ("studio", "render a checked local project in stock Blender"),
+        ("cloud-status", "inspect local readiness for Google AI Ultra cloud GPU workflows"),
         ("scan", "discover public repositories and watch releases"),
         ("fetch", "download and verify the pinned Baku archive without running it"),
         ("bench", "benchmark stock Blender and Baku on synthetic scenes"),
@@ -34,8 +35,20 @@ def register(sub):
         if name == "devices-report":
             p.add_argument("folder", type=Path)
         if name == "studio":
+            from .. import cloud_gpu
+
             p.add_argument("name")
             p.add_argument("--blender-dir", type=Path)
+            p.add_argument("--cloud", choices=cloud_gpu.PROVIDERS)
+            p.add_argument("--gpu", choices=tuple(cloud_gpu.GPU_TIERS))
+            p.add_argument("--device", choices=cloud_gpu.CYCLES_DEVICES)
+            p.add_argument("--size")
+            p.add_argument("--samples", type=int)
+            p.add_argument("--high-mem", action="store_true")
+            p.add_argument("--auth", choices=cloud_gpu.AUTH_MODES, default="oauth2")
+            p.add_argument("--stage-only", action="store_true")
+            p.add_argument("--spot", action="store_true")
+            p.add_argument("--import-cloud", type=Path, metavar="RESULT_ZIP")
             choice = p.add_mutually_exclusive_group()
             choice.add_argument("--framing", action="store_true")
             choice.add_argument("--assembly", action="store_true")
@@ -104,6 +117,10 @@ def dispatch(args):
             data.pop("pairs")
             data.pop("by_case")
         status = int(data["status"] != "passed")
+    elif args.action == "cloud-status":
+        from .. import cloud_gpu
+
+        data = cloud_gpu.status()
     elif args.action == "studio":
         from .studio import render
 
