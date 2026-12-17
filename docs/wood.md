@@ -36,6 +36,7 @@ Run `./cad view NAME` (or `.\cad.cmd view NAME` on Windows) to inspect a checked
 - **Interactive Measurements → Save & Rebuild drawer**: in live loopback sessions (`cad view NAME`, excluded from static `--write` exports), click **Measurements** in the header to edit scalar `[params]` values (accepting mixed fractions like `13-3/16` or `23/32`) or switch `stock_preset`. Submitting `POST /api/rebuild` enforces `Host`, `Origin`, and a per-session CSRF token, validates `wood.parse()` in memory before atomically updating `design.toml`, and rebuilds CAD + cut plans in place.
 - **Unified Print Shop Packet (`/shop-packet.html`)**: opens a single consolidated print view combining Overview metrics, `brief.md`, inline `review.svg`, Shopping List, Cut Plan maps, and Assembly Plates with `@media print` page breaks (also emitted alongside static files by `cad view NAME --write`).
 - **Shop-floor checklists**: Shopping List, Schedule tables, `assembly.html`, and `cutting.html` include interactive checkboxes persisted in `localStorage` for shop tablet/browser tracking (hidden automatically when printing).
+- **Web Studio Shop Packet tab**: The same `review.svg`, sortable/filterable Cut List, Panels, Hardware & Bores, Keep-outs, Imperial/Metric toggle, checklists, print view, and allowlisted HTML downloads are also integrated directly into Web Studio's **Shop Packet** tab (`./cad start` or `.\cad.cmd start`).
 
 ## Read the job
 

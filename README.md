@@ -2,7 +2,7 @@
 
 Vetted, deterministic engineering tools and domain skills for mechanical parts, enclosures, KiCad PCB/circuit co-design, woodworking, 2D floor plans, and conceptual architecture — with machine-aware capability adaptation and built-in verification. Every design builds from a single editable `design.toml` (or native profile) into hash-checked STEP, 3MF, STL, GLB, DXF, IFC4, and scaled vector PDFs. Works offline without an AI service, or pairs directly with external AI agents and the interactive Web Studio.
 
-[Quick Start](#quick-start) · [Web Studio](docs/app.md) · [Cross-agent plugins](docs/plugins.md) · [Install](#install-manually-on-a-new-computer) · [Personal workspace](docs/workspaces.md) · [Agent guide](AGENTS.md) · [Start skill](.agents/skills/workshop-start/SKILL.md) · [Contribute](CONTRIBUTING.md) · [MIT License](LICENSE)
+[Quick Start](#quick-start) · [Web Studio](docs/app.md) · [Roadmap](roadmap.md) · [Cross-agent plugins](docs/plugins.md) · [Install](#install-manually-on-a-new-computer) · [Personal workspace](docs/workspaces.md) · [Agent guide](AGENTS.md) · [Start skill](.agents/skills/workshop-start/SKILL.md) · [Contribute](CONTRIBUTING.md) · [MIT License](LICENSE)
 
 ## Quick Start
 
@@ -27,9 +27,11 @@ Open this repository in Antigravity, OpenAI Codex, Claude Code, or any MCP-compa
 
 ## Interface 2 · Open the Web Studio & Built-in AI Agent
 
-Run `./cad start` (or `./cad start --demo` for disposable sample designs) to start the loopback browser Studio:
+Run `./cad start` (or `./cad start --demo` for disposable sample designs) to start the zero-Node loopback browser Studio (`workshop/app/js/`):
 
-- **3D & Drawing Inspection**: inspect solid assemblies, cutaways, 2D DXFs, scaled PDF sheets, revision diffs, material takeoffs, and manufacturing packages.
+- **Unified WebGL 3D & Drawing Inspection**: inspect solid assemblies in the shared WebGL 1.0 viewport (with automatic 2D CPU fallback, GPU part picking, cutaway section planes, explode spread, keep-outs/hardware toggles, and 3D click-to-measure), plus 2D DXFs, scaled PDF sheets, revision diffs, material takeoffs, and manufacturing packages.
+- **Integrated Shop Packet Tab**: inspect inline `review.svg`, sortable/filterable Cut List, Panels, Hardware, and Keep-outs tables, Imperial (`1/16"`) / Metric (`mm`) toggling, persistent shop checklists, print views, and allowlisted HTML downloads directly inside Studio (alongside standalone `./cad view NAME`).
+- **Fast Geometry-Only Previews**: live parameter edits use geometry-only builds and a content-addressed sub-part/revision cache under `.cad/cache/` for snappy interactive feedback, while **Save revision** always runs the full deterministic build and SHA-256 verification. Non-blocking `station-profile` probing keeps Projects thumbnails and 3D views responsive on startup.
 - **Built-in AI Agent (BYO Key, Local Ollama, or Offline)**: bring your own API key in **System → API keys** (or `cad ai keys set PROVIDER`) for **OpenAI**, **Google Gemini**, **Anthropic**, or **OpenRouter**; connect a trusted **Local Ollama** model (`127.0.0.1:11434`); or use deterministic **Offline** commands (`set width to 88`, `machine recommend render`, starter creation) with no external calls.
 
 ## Machine-Aware Capabilities
@@ -136,7 +138,7 @@ Open **Benchmarks** in the local app or run `./cad benchmark reference`. The ref
 
 ## Phase 15 · Local application
 
-Run `./cad app --demo --open` on Linux or macOS, or `.\cad.cmd app --demo --open` in Windows PowerShell. Explore six disposable designs. Open **Mounting plate**, ask `set width to 88`, inspect the regenerated model, then save and compare revisions. Omit `--demo` to work with your selected personal workspace. Stop the local server with Ctrl+C and keep the session link private.
+Run `./cad app --demo --open` on Linux or macOS, or `.\cad.cmd app --demo --open` in Windows PowerShell. Explore six disposable designs in the modular zero-Node Studio UI. Open **Mounting plate**, use the unified WebGL 3D controls (**Cutaway**, **Explode**, **Measure**, click-to-select) or ask `set width to 88`, inspect the fast geometry-only preview (`Fast preview · … ms · Unsaved`), then save and compare revisions or switch to the **Shop Packet** tab. Omit `--demo` to work with your selected personal workspace. Stop the local server with Ctrl+C and keep the session link private.
 
 The [application guide](docs/app.md) covers the 3D viewer, drawing sheets, assistant, skills, inventory, fabrication, engineering checks and fleet comparisons. The built-in commands work offline. Open-ended chat is optional and uses a locally installed Ollama model.
 
