@@ -743,7 +743,11 @@ canvas {
 #preview {
   color: var(--green);
   font-size: 13px;
+  font-variant-numeric: tabular-nums;
   margin: 16px 0;
+}
+#preview[title]:not([title=""]) {
+  cursor: help;
 }
 .problem,
 #dialogError {

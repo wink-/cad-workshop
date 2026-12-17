@@ -919,8 +919,10 @@ export async function renderDesign(p, ticket, ctx) {
       framing = false;
       $("#frame").textContent = "Show framing";
     }
-    $("#preview").textContent = isDirty ? "Regenerating…" : "Saved dimensions";
-    $("#preview").className = "";
+    const previewEl = $("#preview");
+    previewEl.textContent = isDirty ? "Regenerating…" : "Saved dimensions";
+    previewEl.className = "";
+    previewEl.title = "";
     $("#facts").innerHTML = facts(p.metrics);
     $("#size").innerHTML = size(p, getUnits());
     $("#findings").innerHTML = warnings(p.findings);
@@ -944,23 +946,34 @@ export async function renderDesign(p, ticket, ctx) {
         $("#findings").innerHTML = warnings(r.findings);
         if (r.intent) $("#intent").innerHTML = requirementPanel(r.intent);
         const blocked = r.intent && !r.intent.ok;
-        $("#preview").textContent = blocked
-          ? "Correction required · Unsaved"
-          : "Preview ready · Unsaved";
-        $("#preview").className = blocked ? "problem" : "";
+        if (blocked) {
+          previewEl.textContent = "Correction required · Unsaved";
+          previewEl.title = "";
+        } else if (r.fast_preview) {
+          previewEl.textContent = Number.isFinite(r.elapsed_ms)
+            ? `Fast preview · ${Math.round(r.elapsed_ms)} ms · Unsaved`
+            : "Fast preview · Unsaved";
+          previewEl.title =
+            "Geometry preview only. Full STEP, DXF, PDF, and hash checks run on Save revision.";
+        } else {
+          previewEl.textContent = "Preview ready · Unsaved";
+          previewEl.title = "";
+        }
+        previewEl.className = blocked ? "problem" : "";
         $("#save").disabled = !!blocked;
       } catch (e) {
         if (isAbortError(e)) return;
         if (ticket === getGeneration() && seq === n) {
-          $("#preview").textContent = e.message;
-          $("#preview").className = "problem";
+          previewEl.textContent = e.message;
+          previewEl.className = "problem";
+          previewEl.title = "";
           await original(n);
         }
       } finally {
         if (ticket === getGeneration() && seq === n)
           $("#object").classList.remove("pending");
       }
-    }, 480);
+    }, 220);
   }
 
   click("#suggest", () => {

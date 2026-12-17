@@ -11,7 +11,7 @@ from tempfile import TemporaryDirectory
 from .. import core, intent
 from ..parts.catalog import require
 from ..review import delta, model, records
-from . import dimensions
+from . import cache, dimensions, preview
 
 
 def history(folder):
@@ -205,11 +205,52 @@ def build(folder, config, before=None):
     return _build_checked(folder, config, before)[0]
 
 
+def _safe_cache_dir(folder):
+    if folder.parent.name != "projects":
+        return None
+    home = folder.parent.parent
+    try:
+        records.regular(home, True)
+        records.regular(folder.parent, True)
+        cad_dir = home / ".cad"
+        if cad_dir.exists() or cad_dir.is_symlink() or cad_dir.is_junction():
+            records.regular(cad_dir, True)
+        cache_dir = cad_dir / "cache"
+        if cache_dir.exists() or cache_dir.is_symlink() or cache_dir.is_junction():
+            records.regular(cache_dir, True)
+        return cache_dir
+    except (ValueError, OSError):
+        return None
+
+
+def _apply_changes(original, before, request):
+    changes = request.get("changes")
+    require(
+        isinstance(changes, dict) and 1 <= len(changes) <= 64,
+        "Choose dimensions to change.",
+    )
+    raw = original
+    fields = dimensions.editable(original, before.data)
+    for key, value in changes.items():
+        require(
+            key in fields and isinstance(value, str),
+            "Unknown dimension or invalid value.",
+        )
+        raw = dimensions.change(raw, key, value)
+    require(raw != original, "The design is unchanged.")
+    return raw
+
+
 def mesh(rec, framing=False):
     if rec.kind == "plan":
         return []
+    cached = cache.get_revision_mesh(rec.digest, framing)
+    if cached is not None:
+        return cached
     bodies, _ = model.bodies(rec, framing=framing)
-    return [model.mesh(item) for item in bodies]
+    meshes = [model.mesh(item) for item in bodies]
+    cache.put_revision_mesh(rec.digest, framing, meshes)
+    return meshes
 
 
 @contextmanager
@@ -226,20 +267,7 @@ def candidate(folder, request, config):
         )
         raw = before.files["design.toml"]
     else:
-        changes = request["changes"]
-        require(
-            isinstance(changes, dict) and 1 <= len(changes) <= 64,
-            "Choose dimensions to change.",
-        )
-        raw = original
-        fields = dimensions.editable(original, before.data)
-        for key, value in changes.items():
-            require(
-                key in fields and isinstance(value, str),
-                "Unknown dimension or invalid value.",
-            )
-            raw = dimensions.change(raw, key, value)
-        require(raw != original, "The design is unchanged.")
+        raw = _apply_changes(original, before, request)
     with TemporaryDirectory(dir=folder / "out") as tmp:
         stage = Path(tmp) / folder.name
         stage.mkdir()
@@ -255,6 +283,26 @@ def candidate(folder, request, config):
 
 
 def edit(folder, request, config):
+    if request["op"] == "preview":
+        original = guard(folder, request)
+        before = records.read(folder)
+        require(
+            request.get("digest") == before.digest,
+            "Open a checked revision first.",
+        )
+        raw = _apply_changes(original, before, request)
+        if intent.current(folder) is None:
+            fast = preview.fast_preview(
+                folder,
+                request,
+                config,
+                before,
+                raw,
+                cache_dir=_safe_cache_dir(folder),
+            )
+            if fast is not None:
+                guard(folder, request)
+                return fast
     with candidate(folder, request, config) as rec:
         spec = intent.current(folder)
         assessment = intent.evaluate(rec, spec) if spec is not None else None

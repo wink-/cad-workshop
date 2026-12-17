@@ -9,7 +9,7 @@ CAD Workshop is **local-first, deterministic, and zero-Node for end users**:
 
 ---
 
-## Step 1 · Active: Unified WebGL 3D Viewer, Modular UI & Integrated Shop Packet
+## Step 1 · Completed: Unified WebGL 3D Viewer, Modular UI & Integrated Shop Packet
 
 - **Shared WebGL 3D Viewport**: Replace the CPU pixel-loop rasterizer in `workshop/app/viewer.js` with a zero-dependency WebGL 1.0 renderer (with automatic 2D CPU fallback), supporting GPU color-buffer part picking, cutaway section planes, explode spread, keep-out & hardware toggles, and 3D click-to-measure gap/center-to-center rulers—shared cleanly across Web Studio and MCP Apps (`workshop/review/mcp_ui.py`).
 - **Modular Zero-Node Studio UI**: Split `workshop/app/app.js` into native ES modules under `workshop/app/js/` with `AbortController` request cancellation, revision-keyed caching, sortable/filterable tables, and responsive container/tablet layouts (`modern-web-guidance`).
@@ -45,11 +45,11 @@ Package self-hosting so a user can deploy on either a VPS or an always-on Mac mi
 
 ---
 
-## Step 4 · Planned: Fast Interactive Previews & Optional Cloud Backup / Sync
+## Step 4 · Fast Interactive Previews (4A Completed) & Optional Cloud Backup / Sync (4B Planned)
 
-1. **Fast Interactive Preview Path**:
-   - Separate live slider/parameter previews (rebuilding only changed geometry + `.glb` via a content-addressed sub-part cache in `.cad/cache/`) from full deterministic builds (`STEP`, `DXF`, `PDF`, `IFC4`, cut plans) and hash verification on **Save revision** / `cad build`.
-2. **Opt-In Cloud Sync & Backup (`cad sync`)**:
+1. **Step 4A · Completed — Fast Interactive Preview Path (`workshop/app/cache.py`, `workshop/app/preview.py`)**:
+   - Separated live parameter previews (geometry-only builds across `part`, `cabinet`, `wood`, `custom`, `building`, and `plan`, skipping PDF/DXF/STEP exports and reusing a thread-safe content-addressed sub-part/revision cache in `.cad/cache/` + pure-Python analytical box meshes) from full deterministic builds (`STEP`, `DXF`, `PDF`, `IFC4`, cut plans) and hash verification on **Save revision** / `cad build`.
+2. **Step 4B · Planned — Opt-In Cloud Sync & Backup (`cad sync`)**:
    - Keep local SQLite (`catalog.sqlite3`, `arsenal.sqlite3`) and `design.toml` files authoritative on disk so the app always works 100% offline.
    - Add an optional HTTPS sync/backup adapter (for example, a free-tier Supabase Postgres + RLS + Storage project) limited to portable workspace data:
      - `projects` & `design.toml` / `intent.json` revisions,
