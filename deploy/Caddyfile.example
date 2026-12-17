@@ -1,0 +1,25 @@
+# Example Caddyfile for CAD Workshop (--serve mode).
+# Replace cad.example.com with your domain before deploying.
+# When running Caddy in Docker Compose alongside cad-workshop, change the
+# upstream target from 127.0.0.1:8765 to cad-workshop:8765.
+
+cad.example.com {
+	encode gzip zstd
+
+	# Stream Server-Sent Events immediately without response buffering.
+	@sse path /events
+	handle @sse {
+		reverse_proxy 127.0.0.1:8765 {
+			flush_interval -1
+			header_up X-Forwarded-Proto {scheme}
+			header_up X-Forwarded-Host {host}
+		}
+	}
+
+	handle {
+		reverse_proxy 127.0.0.1:8765 {
+			header_up X-Forwarded-Proto {scheme}
+			header_up X-Forwarded-Host {host}
+		}
+	}
+}

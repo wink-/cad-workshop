@@ -9,7 +9,7 @@
       "source": "./",
       "displayName": "CAD Workshop",
       "description": "Deterministic CAD, engineering simulation, KiCad enclosure generation, BIM/architecture, and woodworking with built-in verification and read-only MCP review.",
-      "version": "0.18.0"
+      "version": "0.19.0"
     }
   ]
 }

@@ -5,7 +5,15 @@ import {
   setAgentState,
   syncAgentControls,
 } from "./js/agent.js";
-import { abortPending, api, clearReadCache, isAbortError } from "./js/api.js";
+import {
+  abortPending,
+  api,
+  clearReadCache,
+  getAuthState,
+  isAbortError,
+  logout,
+  subscribeEvents,
+} from "./js/api.js";
 import {
   getStationProfile,
   renderAdaptBanner,
@@ -53,6 +61,72 @@ let timer;
 let dirty = false;
 let active;
 let metaGeneration = 0;
+let eventStream = null;
+let syncStatus = "connecting";
+let sseRefreshTimer = null;
+
+const SYNC_LABELS = {
+  live: "Live",
+  connecting: "Connecting…",
+  reconnecting: "Reconnecting…",
+  closed: "Offline",
+};
+
+function updateSyncBadge() {
+  const badge = $("#liveSyncBadge");
+  if (!badge) return;
+  const state = SYNC_LABELS[syncStatus] ? syncStatus : "connecting";
+  badge.className = `liveBadge ${state}`;
+  badge.title = `Live workspace sync (${SYNC_LABELS[state]})`;
+  badge.innerHTML = `<span class="syncDot"></span>${esc(SYNC_LABELS[state])}`;
+}
+
+function serveControlsHtml() {
+  const auth = getAuthState();
+  if (!auth?.serve) return "";
+  const state = SYNC_LABELS[syncStatus] ? syncStatus : "connecting";
+  const subject = auth.subject || "owner";
+  return `<span id="liveSyncBadge" class="liveBadge ${state}" title="Live workspace sync (${esc(SYNC_LABELS[state])})"><span class="syncDot"></span>${esc(SYNC_LABELS[state])}</span><span class="authUser" title="Signed in as ${esc(subject)}">${esc(subject)}</span><button type="button" id="signOut" class="signOut">Sign out</button>`;
+}
+
+function ensureEventStream() {
+  const auth = getAuthState();
+  if (!auth?.serve || !auth?.authenticated || eventStream) return;
+  eventStream = subscribeEvents({
+    onStatus: (status) => {
+      syncStatus = status;
+      updateSyncBadge();
+    },
+    onEvent: (_eventType, payload) => {
+      if (dirty) {
+        toast("Workspace updated in another session. Refresh when ready.");
+        return;
+      }
+      const target = payload?.project;
+      if (
+        target &&
+        current?.name === target &&
+        payload?.sha &&
+        payload?.revision &&
+        payload.sha === current.sha &&
+        payload.revision === current.revision
+      ) {
+        return;
+      }
+      if (
+        !target ||
+        target === current?.name ||
+        tab === "home" ||
+        payload?.op === "new"
+      ) {
+        clearTimeout(sseRefreshTimer);
+        sseRefreshTimer = setTimeout(() => {
+          refresh(current?.name, tab, true).catch(() => {});
+        }, 200);
+      }
+    },
+  });
+}
 
 function schedule(fn, delayMs) {
   clearTimeout(timer);
@@ -124,12 +198,13 @@ function nav() {
           )}`
         : ""
     }
- <div class="grow"></div>${db.demo ? '<span class="demo">Demo workspace</span>' : ""}${tiny("reload", "Refresh workspace", "refresh")}${btn("create", "New project", "plus", "primary")}`;
+ <div class="grow"></div>${db.demo ? '<span class="demo">Demo workspace</span>' : ""}${serveControlsHtml()}${tiny("reload", "Refresh workspace", "refresh")}${btn("create", "New project", "plus", "primary")}`;
   click("#menu", () => {
     const open = document.body.classList.toggle("menu");
     const backdrop = $("#railBackdrop");
     if (backdrop) backdrop.hidden = !open;
   });
+  click("#signOut", () => logout());
   click("#reload", () => refresh());
   click("#create", () => newProject(ctx));
   if ($("#switch")) {
@@ -196,6 +271,7 @@ async function refresh(name = current?.name, dest = tab, force = false) {
       (p) => p.name === (name || sessionStorage.activeProject),
     ) || db.projects[0];
   await go(dest);
+  ensureEventStream();
   // Load slow station capability profile after the active view renders so it never blocks 3D meshes.
   refreshStudioMeta();
 }

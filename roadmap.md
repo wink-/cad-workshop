@@ -17,43 +17,36 @@ CAD Workshop is **local-first, deterministic, and zero-Node for end users**:
 
 ---
 
-## Step 2 · Planned: Safe Self-Host Mode (Mac mini / VPS Ready)
+## Step 2 · Completed: Safe Self-Host Mode (Mac mini / VPS Ready)
 
-Keep `127.0.0.1` loopback as the zero-config default for `./cad start`, and add an explicit opt-in `--serve` mode (`cad start --serve --bind 0.0.0.0 --port 8080 --public-origin https://cad.example.com`) for LAN, Tailscale, or reverse-proxy hosting:
+Loopback `127.0.0.1` remains the zero-config default for `./cad start`, alongside explicit opt-in `--serve` mode (`./cad start --serve --bind 0.0.0.0 --port 8765 --public-origin https://cad.example.com`):
 
-1. **Single-Owner Authentication & Sessions**:
-   - Persistent salted passphrase login (`cad auth set-passphrase`) issuing `HttpOnly; SameSite=Lax; Secure` session cookies instead of ephemeral URL-fragment secrets.
-   - Optional trusted reverse-proxy / Tailscale identity header mode when bound behind Caddy, Nginx, Cloudflare Tunnel, or `tailscale serve`.
-2. **Reverse-Proxy-Aware Security Boundaries**:
-   - Explicit `--public-origin` / `--trusted-proxy` allowlist for `Host` and `Origin` validation while keeping strict `Content-Security-Policy` headers intact.
+1. **Single-Owner Authentication & Sessions (`workshop/app/auth.py`)**:
+   - Persistent salted scrypt passphrase login (`./cad auth set-passphrase | status | clear`) issuing `HttpOnly; SameSite=Lax` (plus `Secure` on HTTPS) session cookies and `/login`, `/auth/status`, `/auth/login`, and `/auth/logout` endpoints.
+   - Optional trusted reverse-proxy / Tailscale identity header authentication (`--trusted-proxy` IP/CIDR allowlist + `--auth-header`, defaulting to `Tailscale-User-Login`).
+2. **Reverse-Proxy-Aware Security Boundaries (`workshop/app/__init__.py`)**:
+   - Explicit `--public-origin` and `--trusted-proxy` allowlists for `Host`, `Origin`, and `X-Forwarded-Host` / `X-Forwarded-Proto` validation while keeping strict `Content-Security-Policy` headers intact.
 3. **Multi-Device Coordination & Write Safety**:
-   - Per-project write locks and server-sent events (SSE) so editing on a desktop updates a read-only shop tablet view in real time without conflicting writes.
-4. **Headless Credential Storage**:
-   - Encrypted local key vault / environment-variable fallback for BYO AI API keys on headless Linux VPS or Docker hosts where OS Keychain / Credential Manager is unavailable.
+   - Per-project write locks (`auth.ProjectLocks`) and authenticated SSE `GET /events` (`auth.EventHub`) so edits on one device update connected read-only views live without conflicting writes.
+4. **Headless Credential Storage (`workshop/intelligence/vault.py`)**:
+   - Desktop OS keychain stays fail-closed by default, with strictly opt-in headless fallback via `CAD_VAULT_PASSPHRASE` (encrypted `.cad/vault.enc.json` at mode `0600`) and `CAD_ALLOW_ENV_KEYS=1`.
 
 ---
 
-## Step 3 · Planned: One-Command Deployment (Docker & Native Station Services)
-
-Package self-hosting so a user can deploy on either a VPS or an always-on Mac mini in one command:
+## Step 3 · Completed: One-Command Deployment (Docker & Native Station Services)
 
 1. **Containerized Deployment (VPS / Home Server)**:
-   - Multi-arch `Dockerfile` (`linux/amd64` and `linux/arm64`) plus `docker-compose.yml` mounting a single persistent `/workspace` volume (`projects/`, `.cad/catalog.sqlite3`, `.cad/arsenal.sqlite3`, `.cad/auth/`).
-   - Ready-to-use reverse-proxy examples for Caddy (automatic HTTPS) and Tailscale Serve (zero public ports).
-2. **Native Station Service (`cad service install`)**:
-   - Generate and register a macOS `launchd` plist (ideal for an Apple Silicon Mac mini) or Linux `systemd --user` unit so Studio runs natively on boot with direct access to local FreeCAD, Blender GPU rendering, PrusaSlicer, KiCad, and Local Ollama.
+   - Added [`Dockerfile`](Dockerfile), [`docker-compose.yml`](docker-compose.yml), [`deploy/Caddyfile.example`](deploy/Caddyfile.example), and [`deploy/README.md`](deploy/README.md) mounting persistent workspace storage (`CAD_WORKSPACE=/data`, mode `8765`), automatic HTTPS Caddy / Tailscale Serve configuration, and volume backups.
+2. **Native Station Service (`workshop/service.py`)**:
+   - Added `./cad service install | status | uninstall` generating user-level macOS `launchd` LaunchAgent (`com.cadworkshop.server.plist`) and Linux `systemd --user` (`cad-workshop.service`) definitions with `--bind`, `--port`, `--public-origin`, `--trusted-proxy`, `--auth-header`, and `--dry-run`.
 
 ---
 
-## Step 4 · Fast Interactive Previews (4A Completed) & Optional Cloud Backup / Sync (4B Planned)
+## Step 4 · Completed: Fast Interactive Previews (4A) & Opt-In Cloud Backup / Sync (4B)
 
 1. **Step 4A · Completed — Fast Interactive Preview Path (`workshop/app/cache.py`, `workshop/app/preview.py`)**:
    - Separated live parameter previews (geometry-only builds across `part`, `cabinet`, `wood`, `custom`, `building`, and `plan`, skipping PDF/DXF/STEP exports and reusing a thread-safe content-addressed sub-part/revision cache in `.cad/cache/` + pure-Python analytical box meshes) from full deterministic builds (`STEP`, `DXF`, `PDF`, `IFC4`, cut plans) and hash verification on **Save revision** / `cad build`.
-2. **Step 4B · Planned — Opt-In Cloud Sync & Backup (`cad sync`)**:
-   - Keep local SQLite (`catalog.sqlite3`, `arsenal.sqlite3`) and `design.toml` files authoritative on disk so the app always works 100% offline.
-   - Add an optional HTTPS sync/backup adapter (for example, a free-tier Supabase Postgres + RLS + Storage project) limited to portable workspace data:
-     - `projects` & `design.toml` / `intent.json` revisions,
-     - `catalog` inventory, lots, and quotes,
-     - `arsenal` verified hardware/tool measurements,
-     - selected published `.glb` + `review.svg` shop packets (staying well within free-tier storage caps, with graceful handling of inactivity pauses).
-   - Keep station-specific databases (`capabilities.sqlite3`, `jobs.sqlite3`, `cloud_jobs.sqlite3`, `reviews.sqlite3`) strictly local per machine.
+2. **Step 4B · Completed — Opt-In Cloud Sync & Backup (`workshop/cloud_sync.py`, `deploy/supabase-schema.sql`)**:
+   - Added `./cad cloud-sync status | init | push | pull | logout` with zero external dependencies and zero network calls unless initialized.
+   - [`deploy/supabase-schema.sql`](deploy/supabase-schema.sql) defines Supabase Postgres tables (`cad_projects`, `cad_catalog_events`, `cad_arsenal_items`, `cad_packets`) with strict `auth.uid() = user_id` RLS and a private `cad-packets` Storage bucket.
+   - Restricts sync strictly to portable workspace data (`design.toml` / `src/*.toml`, catalog events, arsenal items, and SHA-256 deduplicated `.glb` + `review.svg` packets), uses 3-way conflict detection (`--resolve local|remote`), handles free-tier auto-pause (`540`/`503`) cleanly, and keeps machine databases, passphrases, and AI keys strictly local.

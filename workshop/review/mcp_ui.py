@@ -1043,7 +1043,7 @@ _HTML_TAIL = r"""
   }
 
   rpcRequest("ui/initialize", {
-    appInfo: { name: "CAD Workshop 3D Viewer", version: "0.18.0" },
+    appInfo: { name: "CAD Workshop 3D Viewer", version: "0.19.0" },
     appCapabilities: {},
     protocolVersion: PROTOCOL_VERSION,
   })

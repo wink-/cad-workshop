@@ -1,18 +1,118 @@
 """Local CAD Workshop application. Only trusted static assets are served directly."""
 
 import base64
+import hashlib
+import hmac
+import ipaddress
 import json
+import queue
 import re
 import secrets
 import subprocess
 import threading
+import time
 from contextlib import nullcontext
+from html import escape as html_escape
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from urllib.parse import parse_qs, urlsplit
 
 from .. import core, machine
 from ..parts.catalog import require
+
+try:
+    from . import auth
+except ImportError:  # pragma: no cover - populated when workshop/app/auth.py is integrated
+    auth = None
+
+_HOST_RE = re.compile(r"^(\[[0-9a-f:]+\]|[a-z0-9.-]+)(:\d{1,5})?$")
+_CSP_BASE = (
+    "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'; "
+    "script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' blob: data:"
+)
+_CSP_LOGIN = (
+    "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; "
+    "script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' blob: data:"
+)
+
+
+def _auth():
+    global auth
+    if auth is None:
+        from . import auth as auth_mod
+
+        auth = auth_mod
+    return auth
+
+
+def _normalize_sse_item(item):
+    if isinstance(item, dict):
+        event_type = item.get("event") or item.get("type") or "message"
+        if "data" in item and isinstance(item["data"], dict):
+            data = item["data"]
+        elif "payload" in item and isinstance(item["payload"], dict):
+            data = item["payload"]
+        else:
+            data = item
+    elif isinstance(item, tuple) and len(item) >= 2:
+        event_type, data = item[0], item[1]
+    else:
+        event_type, data = "message", {"value": item}
+    clean_type = re.sub(r"[^A-Za-z0-9_.-]", "_", str(event_type or "message"))
+    return clean_type, data
+
+
+def _login_html(error_message="", *, passphrase_configured=True):
+    err_block = (
+        f'<p class="loginError" role="alert">{html_escape(error_message)}</p>'
+        if error_message
+        else ""
+    )
+    if passphrase_configured:
+        form_block = (
+            '<form method="post" action="/auth/login" class="loginForm">'
+            '<label for="passphrase">Workspace passphrase</label>'
+            '<input id="passphrase" name="passphrase" type="password" '
+            'autocomplete="current-password" required autofocus />'
+            '<button type="submit" class="primary">Sign in</button>'
+            "</form>"
+        )
+    else:
+        form_block = (
+            '<p class="notice">Passphrase sign-in is not configured. '
+            "Access this workspace via your configured trusted proxy or run "
+            "<code>cad auth set-passphrase</code>.</p>"
+        )
+    return (
+        "<!doctype html>\n"
+        '<html lang="en">\n'
+        "  <head>\n"
+        '    <meta charset="utf-8" />\n'
+        '    <meta name="viewport" content="width=device-width, initial-scale=1" />\n'
+        "    <title>Sign in · CAD Workshop</title>\n"
+        '    <link rel="stylesheet" href="/style.css" />\n'
+        '    <link rel="icon" href="data:," />\n'
+        "  </head>\n"
+        '  <body class="loginPage">\n'
+        '    <main class="loginWrap">\n'
+        '      <section class="panel loginCard">\n'
+        '        <div class="loginBrand">\n'
+        '          <svg width="36" height="36" viewBox="0 0 36 36" fill="none" aria-hidden="true">\n'
+        '            <path d="m18 1 15 8.5-15 8.7L3 9.5Z" fill="#88f0d0" />\n'
+        '            <path d="M3 12.6 16.5 20v15L3 27Z" fill="#2fc29c" />\n'
+        '            <path d="M33 12.6 19.5 20v15L33 27Z" fill="#62dcba" />\n'
+        '            <path d="m11 9.5 7-4 7 4-7 4Z" fill="#132d30" />\n'
+        "          </svg>\n"
+        "          <div><h1>CAD Workshop</h1><p>Self-hosted Studio</p></div>\n"
+        "        </div>\n"
+        f"        {err_block}\n"
+        f"        {form_block}\n"
+        "      </section>\n"
+        "    </main>\n"
+        "  </body>\n"
+        "</html>\n"
+    ).encode("utf-8")
 
 STATIC = {
     "/": ("index.html", "text/html"),
@@ -213,6 +313,31 @@ def register(sub):
     p.add_argument(
         "--model", help="use an installed Ollama model on the local computer for chat"
     )
+    p.add_argument(
+        "--serve",
+        action="store_true",
+        help="run in self-hosted server mode with passphrase or trusted-proxy auth",
+    )
+    p.add_argument(
+        "--bind",
+        default="127.0.0.1",
+        help="address to bind in --serve mode (default 127.0.0.1)",
+    )
+    p.add_argument(
+        "--public-origin",
+        help="public origin URL (e.g. https://cad.example.com) when behind a reverse proxy",
+    )
+    p.add_argument(
+        "--trusted-proxy",
+        action="append",
+        default=[],
+        help="trusted reverse-proxy IP or CIDR (repeatable)",
+    )
+    p.add_argument(
+        "--auth-header",
+        default="Tailscale-User-Login",
+        help="trusted-proxy identity header name (default Tailscale-User-Login)",
+    )
 
 
 class Session:
@@ -233,6 +358,22 @@ class Session:
         self.cloud_runs = {}
         self.lock = threading.Lock()
         self.secret = secrets.token_urlsafe(32)
+        self.serve = False
+        self.event_hub = auth.EventHub() if auth is not None else None
+        self.project_locks = auth.ProjectLocks() if auth is not None else None
+
+    def _project_lock(self, name):
+        if self.project_locks is None or not isinstance(name, str) or not name:
+            return nullcontext()
+        return self.project_locks.acquire(name)
+
+    def _publish_event(self, event_type, payload):
+        if self.event_hub is not None:
+            self.event_hub.publish(event_type, payload)
+
+    def csrf_token(self, subject):
+        msg = f"csrf:{subject or ''}".encode("utf-8")
+        return hmac.new(self.secret.encode("utf-8"), msg, hashlib.sha256).hexdigest()
 
     def populate(self):
         from .. import variants
@@ -295,13 +436,53 @@ class Session:
         if op == "assembly-edit":
             from . import assembly_edits
 
-            return assembly_edits.handle(self, q)
+            name = q.get("name")
+            safe_name = (
+                name
+                if isinstance(name, str) and re.fullmatch(r"[A-Za-z0-9._-]+", name)
+                else None
+            )
+            with self._project_lock(safe_name):
+                result = assembly_edits.handle(self, q)
+            if safe_name and q.get("action") in ("approve", "reject", "restore"):
+                self._publish_event(
+                    "project_updated",
+                    {
+                        "project": safe_name,
+                        "op": "assembly-edit",
+                        "action": q.get("action"),
+                    },
+                )
+            return result
         if op in (
             "assembly-build",
             "assembly-validate",
             "assembly-mesh",
             "assembly-file",
         ):
+            if op == "assembly-build":
+                name = q.get("name")
+                safe_name = (
+                    name
+                    if isinstance(name, str) and re.fullmatch(r"[A-Za-z0-9._-]+", name)
+                    else None
+                )
+                with self._project_lock(safe_name):
+                    result = p.assembly_action(self.projects, q)
+                self._publish_event(
+                    "build_finished",
+                    {
+                        "project": safe_name or name,
+                        "op": "assembly-build",
+                        "revision": result.get("revision", "")
+                        if isinstance(result, dict)
+                        else "",
+                        "status": result.get("status", "")
+                        if isinstance(result, dict)
+                        else "",
+                    },
+                )
+                return result
             return p.assembly_action(self.projects, q)
         if op == "api-keys":
             from ..intelligence import keys
@@ -340,7 +521,15 @@ class Session:
             return self.benchmarks.handle(q)
         if op == "dashboard":
             return {
-                "projects": p.projects(self.projects),
+                "projects": (
+                    p.projects(self.projects)
+                    if (
+                        self.projects.exists()
+                        or self.projects.is_symlink()
+                        or self.projects.is_junction()
+                    )
+                    else []
+                ),
                 "start_project": self.start_project,
                 "demo": self.demo,
                 "model": self.model,
@@ -600,14 +789,37 @@ class Session:
                 "prompt_preview": prepared["prompt_preview"],
             }
         if op == "new":
+            if (
+                not self.projects.exists()
+                and not self.projects.is_symlink()
+                and not self.projects.is_junction()
+            ):
+                self.projects.mkdir(mode=0o700, parents=True)
             records.regular(self.projects, True)
-            folder = core.new_project(
-                q["kind"],
-                q["name"],
-                self.projects,
-                **{k: q.get(k) for k in ("part", "fastener", "units", "family")},
+            new_name = q.get("name")
+            safe_name = (
+                new_name
+                if isinstance(new_name, str)
+                and re.fullmatch(r"[A-Za-z0-9._-]+", new_name)
+                else None
             )
-            return p.describe(folder)
+            with self._project_lock(safe_name):
+                folder = core.new_project(
+                    q["kind"],
+                    q["name"],
+                    self.projects,
+                    **{k: q.get(k) for k in ("part", "fastener", "units", "family")},
+                )
+                info = p.describe(folder)
+            self._publish_event(
+                "project_updated",
+                {
+                    "project": info["name"],
+                    "op": "new",
+                    "revision": info.get("revision", ""),
+                },
+            )
+            return info
         if op == "materials":
             return services.materials(services.inventory(self.home, self.demo))
         if op == "hardware-info":
@@ -671,10 +883,36 @@ class Session:
             return p.describe(folder)
         p.guard(folder, q)
         if op == "build":
-            p.build(folder, self.config)
-            return p.describe(folder)
-        if op in ("preview", "save", "restore"):
+            with self._project_lock(folder.name):
+                p.build(folder, self.config)
+                info = p.describe(folder)
+            self._publish_event(
+                "build_finished",
+                {
+                    "project": folder.name,
+                    "op": "build",
+                    "revision": info.get("revision", ""),
+                    "sha": info.get("sha", ""),
+                    "status": info.get("status", ""),
+                },
+            )
+            return info
+        if op == "preview":
             return p.edit(folder, q, self.config)
+        if op in ("save", "restore"):
+            with self._project_lock(folder.name):
+                info = p.edit(folder, q, self.config)
+            self._publish_event(
+                "project_updated",
+                {
+                    "project": folder.name,
+                    "op": op,
+                    "revision": info.get("revision", ""),
+                    "sha": info.get("sha", ""),
+                    "status": info.get("status", ""),
+                },
+            )
+            return info
         if op == "compare":
             return p.compare(folder, q)
         if op in ("packet", "packet-html") and not p.history(folder):
@@ -732,9 +970,20 @@ class Session:
                 isinstance(targets, dict) and 1 <= len(targets) <= 512,
                 "Select requirements.",
             )
-            p.guard(folder, q)
-            intent.create(rec, targets, [])
-            return p.describe(folder)
+            with self._project_lock(folder.name):
+                p.guard(folder, q)
+                intent.create(rec, targets, [])
+                info = p.describe(folder)
+            self._publish_event(
+                "project_updated",
+                {
+                    "project": folder.name,
+                    "op": "intent-create",
+                    "revision": info.get("revision", ""),
+                    "sha": info.get("sha", ""),
+                },
+            )
+            return info
         if op == "mesh":
             return {"mesh": p.mesh(rec, q.get("framing") is True)}
         if op == "file":
@@ -765,6 +1014,19 @@ class Session:
         if op == "options":
             return {"keys": services.compatible(folder, q["area"])}
         if op == "process":
+            action = q.get("action")
+            if action in ("init", "run"):
+                with self._project_lock(folder.name):
+                    result = services.process(folder, q)
+                self._publish_event(
+                    "project_updated",
+                    {
+                        "project": folder.name,
+                        "op": "process",
+                        "action": action,
+                    },
+                )
+                return result
             return services.process(folder, q)
         if op == "chat":
             if answer := assistant.machine_plan(q):
@@ -1241,7 +1503,15 @@ class Handler(BaseHTTPRequestHandler):
         super().setup()
         self.connection.settimeout(15)
 
-    def send_data(self, code, data, mime="application/json"):
+    def send_data(
+        self,
+        code,
+        data,
+        mime="application/json",
+        extra_headers=(),
+        csp=None,
+        referrer_policy="no-referrer",
+    ):
         if not isinstance(data, bytes):
             data = json.dumps(data, allow_nan=False, ensure_ascii=True).encode()
         self.send_response(code)
@@ -1249,23 +1519,163 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(data)))
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
-        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("Referrer-Policy", referrer_policy)
         self.send_header("Cross-Origin-Resource-Policy", "same-origin")
-        self.send_header(
-            "Content-Security-Policy",
-            "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'; "
-            "script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' blob: data:",
-        )
+        self.send_header("Content-Security-Policy", csp or _CSP_BASE)
+        for name, value in extra_headers:
+            self.send_header(name, value)
         self.end_headers()
         self.wfile.write(data)
 
-    def trusted(self):
-        return self.headers.get_all("Host") == [self.server.host]
+    def send_redirect(self, code, location, extra_headers=()):
+        self.send_response(code)
+        self.send_header("Location", location)
+        self.send_header("Content-Length", "0")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Referrer-Policy", "no-referrer")
+        for name, value in extra_headers:
+            self.send_header(name, value)
+        self.end_headers()
 
-    def do_GET(self):
-        if not self.trusted() or self.path not in STATIC:
+    def _peer_ip(self):
+        raw = str(self.client_address[0] if self.client_address else "")
+        return raw.split("%", 1)[0]
+
+    def _is_trusted_proxy(self):
+        if not self.server.serve or not self.server._trusted_networks:
+            return False
+        try:
+            addr = ipaddress.ip_address(self._peer_ip())
+        except ValueError:
+            return False
+        return any(addr in net for net in self.server._trusted_networks)
+
+    def _valid_host_token(self, value):
+        if not isinstance(value, str):
+            return None
+        candidate = value.strip().lower()
+        if not candidate or not candidate.isascii() or not _HOST_RE.fullmatch(candidate):
+            return None
+        return candidate
+
+    def _local_hosts(self):
+        port = self.server.server_port
+        hosts = {f"127.0.0.1:{port}", f"localhost:{port}", f"[::1]:{port}"}
+        bind = self.server.bind.lower()
+        if bind not in ("0.0.0.0", "::", "127.0.0.1", "localhost", "::1"):
+            host_part = f"[{bind}]" if ":" in bind and not bind.startswith("[") else bind
+            hosts.add(f"{host_part}:{port}")
+        if port == 80:
+            hosts.update({"127.0.0.1", "localhost", "[::1]"})
+            if bind not in ("0.0.0.0", "::", "127.0.0.1", "localhost", "::1"):
+                hosts.add(bind)
+        return hosts
+
+    def _request_context(self):
+        if not self.server.serve:
+            ok = self.headers.get_all("Host") == [self.server.host]
+            return ok, "http", self.server.host
+
+        host_headers = self.headers.get_all("Host")
+        if len(host_headers) != 1:
+            return False, None, None
+        host = self._valid_host_token(host_headers[0])
+        if not host:
+            return False, None, None
+
+        local_hosts = self._local_hosts()
+        if self.server.public_netloc:
+            allowed_direct = local_hosts | {self.server.public_netloc}
+            if host not in allowed_direct:
+                return False, None, None
+        elif self.server.bind.lower() not in ("0.0.0.0", "::"):
+            if host not in local_hosts:
+                return False, None, None
+
+        trusted_proxy = self._is_trusted_proxy()
+        effective_host = host
+        effective_scheme = (
+            self.server.public_scheme
+            if (self.server.public_netloc and host == self.server.public_netloc)
+            else "http"
+        )
+
+        if trusted_proxy:
+            xf_hosts = self.headers.get_all("X-Forwarded-Host")
+            if xf_hosts:
+                if len(xf_hosts) != 1:
+                    return False, None, None
+                xf_host = self._valid_host_token(xf_hosts[0].split(",", 1)[0])
+                if not xf_host:
+                    return False, None, None
+                if self.server.public_netloc and xf_host != self.server.public_netloc:
+                    return False, None, None
+                effective_host = xf_host
+            xf_protos = self.headers.get_all("X-Forwarded-Proto")
+            if xf_protos:
+                if len(xf_protos) != 1:
+                    return False, None, None
+                xf_proto = xf_protos[0].split(",", 1)[0].strip().lower()
+                if xf_proto not in ("http", "https"):
+                    return False, None, None
+                effective_scheme = xf_proto
+            elif self.server.public_netloc and effective_host == self.server.public_netloc:
+                effective_scheme = self.server.public_scheme
+
+        return True, effective_scheme, effective_host
+
+    def trusted(self):
+        return self._request_context()[0]
+
+    def _origin_trusted(self, effective_scheme, effective_host):
+        origins = self.headers.get_all("Origin")
+        if len(origins) != 1:
+            return False
+        origin = origins[0].strip().lower()
+        expected = {f"{effective_scheme}://{effective_host}"}
+        if self.server.public_origin and effective_host == self.server.public_netloc:
+            expected.add(self.server.public_origin)
+        return origin in expected
+
+    def _authenticate(self):
+        if not self.server.serve:
+            return None, None
+        auth_mod = _auth()
+        if self.server.trusted_proxies:
+            ident = auth_mod.trusted_identity(
+                self.headers,
+                self._peer_ip(),
+                self.server.trusted_proxies,
+                self.server.auth_header,
+            )
+            if ident:
+                return ident, "proxy"
+        cookie_header = self.headers.get("Cookie", "")
+        if cookie_header:
+            subject = self.server.cookie_store.verify(cookie_header)
+            if subject:
+                return subject, "cookie"
+        return None, None
+
+    def _cookie_with_secure(self, set_cookie, effective_scheme):
+        if effective_scheme == "https" and "; secure" not in set_cookie.lower():
+            return set_cookie + "; Secure"
+        return set_cookie
+
+    def _csrf_ok(self, subject):
+        token = self.headers.get("X-CAD-Token")
+        if token is None:
+            return True
+        if not token or not token.isascii():
+            return False
+        expected = self.server.session.csrf_token(subject)
+        return secrets.compare_digest(token, expected)
+
+    def _serve_static(self, path):
+        if path not in STATIC:
             return self.send_data(404, {})
-        name, mime = STATIC[self.path]
+        name, mime = STATIC[path]
         app_root = Path(__file__).resolve().parent
         rel = Path(name)
         if rel.is_absolute() or ".." in rel.parts:
@@ -1275,19 +1685,247 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_data(404, {})
         self.send_data(200, target.read_bytes(), mime + "; charset=utf-8")
 
+    def _handle_events(self):
+        session = self.server.session
+        hub = session.event_hub
+        try:
+            q = hub.subscribe()
+        except (ValueError, RuntimeError):
+            return self.send_data(503, {"error": "Too many event subscribers."})
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+        self.send_header("Cache-Control", "no-cache, no-store")
+        self.send_header("X-Accel-Buffering", "no")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("Cross-Origin-Resource-Policy", "same-origin")
+        self.end_headers()
+        self.close_connection = True
+        try:
+            self.wfile.write(b'event: connected\ndata: {"ok": true}\n\n')
+            self.wfile.flush()
+            heartbeat_s = float(getattr(self.server, "sse_heartbeat_s", 15.0))
+            last_beat = time.monotonic()
+            while not self.server.stop_event.is_set():
+                wait_s = min(0.25, max(0.05, heartbeat_s))
+                try:
+                    item = q.get(timeout=wait_s)
+                    event_type, data = _normalize_sse_item(item)
+                    payload = json.dumps(data, allow_nan=False, ensure_ascii=True)
+                    frame = f"event: {event_type}\ndata: {payload}\n\n".encode("utf-8")
+                    self.wfile.write(frame)
+                    self.wfile.flush()
+                    last_beat = time.monotonic()
+                except queue.Empty:
+                    now = time.monotonic()
+                    if now - last_beat >= heartbeat_s:
+                        self.wfile.write(b": heartbeat\n\n")
+                        self.wfile.flush()
+                        last_beat = now
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, OSError):
+            pass
+        finally:
+            hub.unsubscribe(q)
+
+    def _handle_login(self, effective_scheme):
+        session = self.server.session
+        auth_mod = _auth()
+        ctype = self.headers.get_content_type()
+        is_form = ctype == "application/x-www-form-urlencoded"
+        is_json = ctype == "application/json"
+        size = self.headers.get("Content-Length", "")
+        if (
+            (not is_form and not is_json)
+            or "Transfer-Encoding" in self.headers
+            or len(self.headers.get_all("Content-Length", [])) != 1
+            or not size.isascii()
+            or not size.isdecimal()
+            or len(size) > 6
+            or not 0 < int(size) <= 4096
+        ):
+            if is_form:
+                return self.send_data(
+                    400,
+                    _login_html(
+                        "Invalid sign-in request.",
+                        passphrase_configured=auth_mod.has_passphrase(session.home),
+                    ),
+                    "text/html; charset=utf-8",
+                    csp=_CSP_LOGIN,
+                )
+            return self.send_data(400, {"error": "Invalid sign-in request."})
+
+        if not auth_mod.has_passphrase(session.home):
+            if is_form:
+                return self.send_data(
+                    403,
+                    _login_html(
+                        "Passphrase sign-in is not configured.",
+                        passphrase_configured=False,
+                    ),
+                    "text/html; charset=utf-8",
+                    csp=_CSP_LOGIN,
+                )
+            return self.send_data(
+                403, {"error": "Passphrase sign-in is not configured."}
+            )
+
+        raw = self.rfile.read(int(size))
+        passphrase = None
+        if is_json:
+            try:
+                body = json.loads(raw)
+                if isinstance(body, dict) and isinstance(body.get("passphrase"), str):
+                    passphrase = body["passphrase"]
+            except ValueError:
+                pass
+        else:
+            try:
+                form = parse_qs(raw.decode("utf-8"), keep_blank_values=True)
+                values = form.get("passphrase")
+                if values:
+                    passphrase = values[0]
+            except UnicodeDecodeError:
+                pass
+
+        if not passphrase or not auth_mod.verify_passphrase(session.home, passphrase):
+            if is_form:
+                return self.send_data(
+                    401,
+                    _login_html(
+                        "Invalid passphrase.",
+                        passphrase_configured=True,
+                    ),
+                    "text/html; charset=utf-8",
+                    csp=_CSP_LOGIN,
+                )
+            return self.send_data(401, {"error": "Invalid passphrase."})
+
+        _sid, set_cookie = self.server.cookie_store.issue("owner")
+        set_cookie = self._cookie_with_secure(set_cookie, effective_scheme)
+        if is_form:
+            return self.send_redirect(303, "/", extra_headers=[("Set-Cookie", set_cookie)])
+        return self.send_data(
+            200,
+            {
+                "authenticated": True,
+                "subject": "owner",
+                "auth_method": "cookie",
+                "csrf_token": session.csrf_token("owner"),
+            },
+            extra_headers=[("Set-Cookie", set_cookie)],
+        )
+
+    def _handle_logout(self, effective_scheme):
+        cookie_header = self.headers.get("Cookie", "")
+        if cookie_header:
+            self.server.cookie_store.revoke(cookie_header)
+        clear_cookie = self._cookie_with_secure(
+            self.server.cookie_store.clear_header(), effective_scheme
+        )
+        return self.send_data(
+            200,
+            {"authenticated": False},
+            extra_headers=[("Set-Cookie", clear_cookie)],
+        )
+
+    def do_GET(self):
+        if not self.server.serve:
+            if not self.trusted() or self.path not in STATIC:
+                return self.send_data(404, {})
+            return self._serve_static(self.path)
+
+        ok, _scheme, _host = self._request_context()
+        if not ok:
+            return self.send_data(403, {"error": "Invalid Host header."})
+
+        parsed = urlsplit(self.path)
+        path = parsed.path
+        query_params = parse_qs(parsed.query)
+        session = self.server.session
+        auth_mod = _auth()
+
+        if path == "/auth/status":
+            subject, method = self._authenticate()
+            payload = {
+                "serve": True,
+                "authenticated": subject is not None,
+                "subject": subject,
+                "auth_method": method,
+                "passphrase_configured": auth_mod.has_passphrase(session.home),
+                "demo": session.demo,
+            }
+            if subject is not None:
+                payload["csrf_token"] = session.csrf_token(subject)
+            return self.send_data(200, payload)
+
+        if path == "/style.css":
+            return self._serve_static("/style.css")
+
+        if path == "/login":
+            subject, _ = self._authenticate()
+            if subject is not None:
+                return self.send_redirect(303, "/")
+            err_msg = "Invalid passphrase." if query_params.get("error") else ""
+            return self.send_data(
+                200,
+                _login_html(
+                    err_msg,
+                    passphrase_configured=auth_mod.has_passphrase(session.home),
+                ),
+                "text/html; charset=utf-8",
+                csp=_CSP_LOGIN,
+                referrer_policy="same-origin",
+            )
+
+        subject, _ = self._authenticate()
+        if subject is None:
+            if path == "/":
+                return self.send_redirect(302, "/login")
+            if path == "/events" or path == "/api" or path.startswith("/api/") or path in STATIC:
+                return self.send_data(401, {"error": "Authentication required."})
+            return self.send_data(404, {})
+
+        if path == "/events":
+            return self._handle_events()
+
+        return self._serve_static(path)
+
     def do_POST(self):
         session = self.server.session
-        auth = self.headers.get("Authorization", "")
-        if (
-            not self.trusted()
-            or self.path != "/api"
-            or self.headers.get_all("Origin") != ["http://" + self.server.host]
-            or not auth.isascii()
-            or not secrets.compare_digest(auth, "Bearer " + session.secret)
-        ):
-            return self.send_data(
-                403, {"error": "Open the session link printed by cad app."}
-            )
+        if not self.server.serve:
+            auth_header = self.headers.get("Authorization", "")
+            if (
+                not self.trusted()
+                or self.path != "/api"
+                or self.headers.get_all("Origin") != ["http://" + self.server.host]
+                or not auth_header.isascii()
+                or not secrets.compare_digest(auth_header, "Bearer " + session.secret)
+            ):
+                return self.send_data(
+                    403, {"error": "Open the session link printed by cad app."}
+                )
+        else:
+            ok, effective_scheme, effective_host = self._request_context()
+            if not ok:
+                return self.send_data(403, {"error": "Invalid Host header."})
+            if not self._origin_trusted(effective_scheme, effective_host):
+                return self.send_data(403, {"error": "Untrusted Origin header."})
+            path = urlsplit(self.path).path
+            if path == "/auth/login":
+                return self._handle_login(effective_scheme)
+            if path == "/auth/logout":
+                subject, _ = self._authenticate()
+                if subject is not None and not self._csrf_ok(subject):
+                    return self.send_data(403, {"error": "Invalid CSRF token."})
+                return self._handle_logout(effective_scheme)
+            subject, _ = self._authenticate()
+            if subject is None:
+                return self.send_data(401, {"error": "Authentication required."})
+            if path != "/api":
+                return self.send_data(404, {"error": "Unknown endpoint."})
+            if not self._csrf_ok(subject):
+                return self.send_data(403, {"error": "Invalid CSRF token."})
         size = self.headers.get("Content-Length", "")
         if (
             self.headers.get_content_type() != "application/json"
@@ -1337,17 +1975,128 @@ class Handler(BaseHTTPRequestHandler):
 class Server(ThreadingHTTPServer):
     daemon_threads = False
 
-    def __init__(self, session, port=0):
-        super().__init__(("127.0.0.1", port), Handler)
+    def __init__(
+        self,
+        session,
+        port=0,
+        *,
+        serve=False,
+        bind="127.0.0.1",
+        public_origin=None,
+        trusted_proxies=(),
+        auth_header="Tailscale-User-Login",
+    ):
+        self.serve = bool(serve)
+        self.bind = (bind or "127.0.0.1").strip()
+        self.public_origin = None
+        self.public_scheme = None
+        self.public_netloc = None
+        self.trusted_proxies = tuple(
+            str(item).strip()
+            for item in (trusted_proxies or ())
+            if str(item).strip()
+        )
+        self._trusted_networks = ()
+        self.auth_header = (auth_header or "Tailscale-User-Login").strip()
+        self.cookie_store = None
+        self.stop_event = threading.Event()
+        self.sse_heartbeat_s = 15.0
+
+        if not self.serve:
+            require(
+                self.bind == "127.0.0.1",
+                "Pass --serve to bind beyond loopback 127.0.0.1.",
+            )
+            super().__init__(("127.0.0.1", port), Handler)
+            self.session = session
+            self.host = f"127.0.0.1:{self.server_port}"
+            return
+
+        auth_mod = _auth()
+        if session.event_hub is None:
+            session.event_hub = auth_mod.EventHub()
+        if session.project_locks is None:
+            session.project_locks = auth_mod.ProjectLocks()
+
+        require(
+            bool(self.bind) and not any(ch.isspace() for ch in self.bind),
+            "Choose a valid bind address.",
+        )
+        require(
+            bool(self.auth_header)
+            and "\n" not in self.auth_header
+            and "\r" not in self.auth_header,
+            "Choose a valid trusted-proxy identity header name.",
+        )
+        nets = []
+        for entry in self.trusted_proxies:
+            try:
+                nets.append(ipaddress.ip_network(entry, strict=False))
+            except ValueError as exc:
+                raise ValueError(
+                    f"Invalid --trusted-proxy network {entry!r}."
+                ) from exc
+        self._trusted_networks = tuple(nets)
+
+        if public_origin:
+            scheme, netloc = auth_mod.parse_public_origin(public_origin)
+            self.public_scheme = scheme
+            self.public_netloc = netloc
+            self.public_origin = f"{scheme}://{netloc}"
+
+        require(
+            auth_mod.has_passphrase(session.home) or bool(self.trusted_proxies),
+            "Self-host mode (--serve) requires a configured passphrase or --trusted-proxy. Run: cad auth set-passphrase",
+        )
+
+        self.daemon_threads = True
+        self.cookie_store = auth_mod.SessionCookieStore(
+            ttl_seconds=86400,
+            secure=(self.public_scheme == "https"),
+        )
+        super().__init__((self.bind, port), Handler)
         self.session = session
-        self.host = f"127.0.0.1:{self.server_port}"
+        session.serve = True
+        host_part = (
+            f"[{self.bind}]"
+            if ":" in self.bind and not self.bind.startswith("[")
+            else self.bind
+        )
+        self.host = f"{host_part}:{self.server_port}"
+
+    def shutdown(self):
+        self.stop_event.set()
+        super().shutdown()
+
+    def server_close(self):
+        self.stop_event.set()
+        super().server_close()
 
 
 def run(args):
     require(0 <= args.port <= 65535, "Choose a port between 0 and 65535.")
+    serve = bool(getattr(args, "serve", False))
+    bind = getattr(args, "bind", "127.0.0.1") or "127.0.0.1"
+    public_origin = getattr(args, "public_origin", None)
+    trusted_proxies = getattr(args, "trusted_proxy", None) or []
+    auth_header = (
+        getattr(args, "auth_header", "Tailscale-User-Login") or "Tailscale-User-Login"
+    )
+    if not serve:
+        require(
+            bind == "127.0.0.1",
+            "Pass --serve to bind beyond loopback 127.0.0.1.",
+        )
     with TemporaryDirectory() if args.demo else nullcontext(core.data_root()) as home:
+        home_path = Path(home)
+        if serve:
+            auth_mod = _auth()
+            require(
+                auth_mod.has_passphrase(home_path) or bool(trusted_proxies),
+                "Self-host mode (--serve) requires a configured passphrase or --trusted-proxy. Run: cad auth set-passphrase",
+            )
         session = Session(
-            Path(home),
+            home_path,
             machine.defaults() if args.demo else machine.load(),
             demo=args.demo,
             model=args.model,
@@ -1356,14 +2105,31 @@ def run(args):
         if args.demo:
             print("Building temporary examples…", flush=True)
             session.populate()
-        with Server(session, args.port) as server:
-            url = f"http://{server.host}/#{session.secret}"
-            print(
-                "CAD Workshop · Private session link · Ctrl+C to stop",
-                url,
-                sep="\n",
-                flush=True,
-            )
+        with Server(
+            session,
+            args.port,
+            serve=serve,
+            bind=bind,
+            public_origin=public_origin,
+            trusted_proxies=trusted_proxies,
+            auth_header=auth_header,
+        ) as server:
+            if serve:
+                url = server.public_origin or f"http://{server.host}"
+                print(
+                    "CAD Workshop · Self-hosted server · Ctrl+C to stop",
+                    url,
+                    sep="\n",
+                    flush=True,
+                )
+            else:
+                url = f"http://{server.host}/#{session.secret}"
+                print(
+                    "CAD Workshop · Private session link · Ctrl+C to stop",
+                    url,
+                    sep="\n",
+                    flush=True,
+                )
             if args.open:
                 import webbrowser
 

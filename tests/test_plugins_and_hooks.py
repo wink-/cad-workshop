@@ -130,7 +130,7 @@ class PluginManifestsAndPrivacyTests(TestCase):
     def test_manifests_and_configs_are_consistent(self):
         py_meta = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
         version = py_meta["project"]["version"]
-        self.assertEqual(version, "0.18.0")
+        self.assertEqual(version, "0.19.0")
 
         json_files = (
             "plugin.json",
@@ -474,7 +474,7 @@ class PluginMcpLauncherTests(TestCase):
         self.assertEqual(proc.returncode, 0, proc.stderr)
         reply = json.loads(proc.stdout.strip().splitlines()[0])
         self.assertEqual(reply["result"]["serverInfo"]["name"], "cad-workshop")
-        self.assertEqual(reply["result"]["serverInfo"]["version"], "0.18.0")
+        self.assertEqual(reply["result"]["serverInfo"]["version"], "0.19.0")
 
 
 class CrossAgentHooksTests(TestCase):

@@ -7,6 +7,7 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 
 SIBLING = "cad-workshop-personal"
+ENV_VAR = "CAD_WORKSPACE"
 MARKER = Path(".cad/personal.json")
 SELECTOR = Path(".cad/workspace.json")
 DIRECTORIES = (".cad", "projects", "profiles", "profiles/local", "out")
@@ -154,6 +155,20 @@ def _discover(root):
     root = Path(root).absolute()
     _directory(root)
     _directory(root / ".cad")
+    raw_env = os.environ.get(ENV_VAR, "").strip()
+    if raw_env:
+        _check(raw_env.isprintable(), "Invalid CAD_WORKSPACE path.")
+        path = Path(raw_env)
+        _check(
+            path.is_absolute() and ".." not in path.parts,
+            "Expected an absolute CAD_WORKSPACE path.",
+        )
+        dest = _target(_checked_path(Path.cwd(), root), path)
+        _directory(dest, required=True)
+        for directory in DIRECTORIES:
+            _directory(dest / directory)
+        _file(dest / ".cad/catalog.sqlite3")
+        return "env", dest
     selector = root / SELECTOR
     if _file(selector):
         root = _checked_path(Path.cwd(), root)

@@ -1,0 +1,53 @@
+services:
+  cad-workshop:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: cad-workshop:latest
+    container_name: cad-workshop
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8765:8765"
+    volumes:
+      - ./data:/data
+    environment:
+      CAD_WORKSPACE: /data
+      # CAD_PUBLIC_ORIGIN: https://cad.example.com
+      # CAD_TRUSTED_PROXIES: 127.0.0.1,172.16.0.0/12
+      # CAD_VAULT_PASSPHRASE: replace-with-strong-passphrase
+      # CAD_ALLOW_ENV_KEYS: "0"
+    # Uncomment and customize when exposing behind the optional Caddy proxy below:
+    # command:
+    #   - cad
+    #   - start
+    #   - --serve
+    #   - --bind
+    #   - 0.0.0.0
+    #   - --port
+    #   - "8765"
+    #   - --no-open
+    #   - --public-origin
+    #   - https://cad.example.com
+    #   - --trusted-proxy
+    #   - 172.16.0.0/12
+
+  # Optional Caddy reverse proxy for automatic HTTPS and SSE streaming.
+  # Copy deploy/Caddyfile.example to ./Caddyfile and replace cad.example.com before enabling.
+  # caddy:
+  #   image: caddy:2-alpine
+  #   container_name: cad-workshop-caddy
+  #   restart: unless-stopped
+  #   depends_on:
+  #     cad-workshop:
+  #       condition: service_healthy
+  #   ports:
+  #     - "80:80"
+  #     - "443:443"
+  #   volumes:
+  #     - ./Caddyfile:/etc/caddy/Caddyfile:ro
+  #     - caddy_data:/data
+  #     - caddy_config:/config
+
+# volumes:
+#   caddy_data:
+#   caddy_config:

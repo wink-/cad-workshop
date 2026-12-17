@@ -254,3 +254,38 @@ class PersonalWorkspaceTest(TestCase):
             ) as status_ctx:
                 cli_main.main()
             self.assertIn("cad workspace use PATH", str(status_ctx.exception))
+
+    def test_cad_workspace_env_override_and_safety(self):
+        workspace.init(self.root)
+        env_ws = self.base / "env-workspace"
+        env_ws.mkdir()
+        with patch.dict(os.environ, {"CAD_WORKSPACE": str(env_ws)}):
+            shown = self.cli("show")
+            self.assertEqual(shown["mode"], "env")
+            self.assertEqual(Path(shown["path"]), env_ws)
+            self.assertEqual(workspace.home(self.root), env_ws)
+            self.assertEqual(list(env_ws.iterdir()), [])
+
+        for bad in (
+            "relative/path",
+            str(env_ws / ".." / "escape"),
+            str(self.base / "does-not-exist"),
+            str(self.root / "inside"),
+        ):
+            with patch.dict(os.environ, {"CAD_WORKSPACE": bad}):
+                with self.assertRaises(ValueError):
+                    workspace.home(self.root)
+
+        linked_ws = self.base / "linked-ws"
+        self.link(linked_ws, env_ws)
+        with patch.dict(os.environ, {"CAD_WORKSPACE": str(linked_ws)}):
+            with self.assertRaises(ValueError):
+                workspace.home(self.root)
+
+        bad_projects = env_ws / "projects"
+        other_dir = self.base / "other-dir"
+        other_dir.mkdir()
+        self.link(bad_projects, other_dir)
+        with patch.dict(os.environ, {"CAD_WORKSPACE": str(env_ws)}):
+            with self.assertRaises(ValueError):
+                workspace.home(self.root)

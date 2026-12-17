@@ -70,7 +70,7 @@ This public source tree starts at **v0.14.5**. Use a fresh clone. Keep your proj
 
 ## Phase 20 · Edit an enclosure in the browser
 
-**Available on `main`.** The [manual installation instructions](#install-manually-on-a-new-computer) distinguish the development branch, which includes Phases 18.1 through 20, from the pinned v0.18.0 release.
+**Available on `main`.** The [manual installation instructions](#install-manually-on-a-new-computer) distinguish the development branch, which includes Phases 18.1 through 20, from the pinned v0.19.0 release.
 
 Open an existing project with `./cad app --open --project NAME` or `.\cad.cmd app --open --project NAME` on Windows. Replace `NAME` with the project folder name. For a prepared two-bay OpenSCAD enclosure, the **Design** page shows **Edit enclosure** next to the 3D view.
 
@@ -188,7 +188,7 @@ Run `./cad example capture` or `.\cad.cmd example capture` to rebuild five synth
 
 ## Try the whole workshop
 
-With version 0.18.0 installed, run `./cad example workshop` on Linux or macOS or `.\cad.cmd example workshop` on Windows. Open the printed `index.html` locally. The example builds and validates five designs in a temporary folder and saves a portable index with drawings, interactive models and exports. It leaves your own projects alone.
+With version 0.19.0 installed, run `./cad example workshop` on Linux or macOS or `.\cad.cmd example workshop` on Windows. Open the printed `index.html` locally. The example builds and validates five designs in a temporary folder and saves a portable index with drawings, interactive models and exports. It leaves your own projects alone.
 
 | Task | Where to start |
 | --- | --- |
@@ -205,6 +205,14 @@ With version 0.18.0 installed, run `./cad example workshop` on Linux or macOS or
 The workshop includes [local agent skills](.agents/skills), revision comparisons, room access checks, [assembly inspection](examples/assembly/assembly.toml), live FreeCAD and Blender views, and a read-only project MCP server. See [design review and agent setup](docs/review.md). Existing installations can run `./cad update` or `.\cad.cmd update` from a clean Git checkout.
 
 After a build, run `./cad review NAME`. After a second build, run `./cad compare NAME` and open the printed HTML path to highlight changes. Use `./cad components` for nominal bearing, washer and screw envelopes. Use `./cad mcp NAME --config` only for projects you choose to connect. No agent account is required for local commands.
+
+## Self-Hosting, Deployment & Opt-In Cloud Sync
+
+Run locally on `127.0.0.1` by default, or opt into self-hosted / always-on hosting and portable backup:
+
+- **Self-hosted server (`--serve`)**: set an owner passphrase with `./cad auth set-passphrase`, then run `./cad start --serve --bind 0.0.0.0 --port 8765 --public-origin https://cad.example.com --no-open` (or add `--trusted-proxy` + `--auth-header` behind Caddy or `tailscale serve`) for `HttpOnly` cookie sessions, per-project write locks, and live multi-device SSE updates (`/events`). See [Self-hosting in `docs/app.md`](docs/app.md#self-hosting---serve--headless-credentials).
+- **Docker & native station services**: use [`Dockerfile`](Dockerfile), [`docker-compose.yml`](docker-compose.yml), and [`deploy/Caddyfile.example`](deploy/Caddyfile.example), or install a user-level macOS `launchd` / Linux `systemd --user` background service via `./cad service install`. See [the deployment guide](deploy/README.md).
+- **Opt-in Supabase cloud sync**: deploy [`deploy/supabase-schema.sql`](deploy/supabase-schema.sql) and run `./cad cloud-sync init|push|pull|status` to back up portable `design.toml` projects, catalog events, arsenal items, and `.glb` / `review.svg` packets with 3-way conflict detection while keeping station databases, passphrases, and keys local.
 
 ## Deploy and maintain your computers
 
@@ -226,10 +234,10 @@ git clone --branch main https://github.com/wink-/cad-workshop.git cad-workshop-m
 cd cad-workshop-main
 ```
 
-For the pinned v0.18.0 release, use the following commands instead.
+For the pinned v0.19.0 release, use the following commands instead.
 
 ```text
-git clone --branch v0.18.0 https://github.com/wink-/cad-workshop.git
+git clone --branch v0.19.0 https://github.com/wink-/cad-workshop.git
 cd cad-workshop
 ```
 

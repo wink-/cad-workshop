@@ -17,6 +17,7 @@ from . import (
     bim,
     capture,
     catalog,
+    cloud_sync,
     core,
     custom,
     cutting,
@@ -34,12 +35,14 @@ from . import (
     miniature,
     native_bim,
     packet,
+    service,
     simulation,
     sync,
     variants,
     vet,
     workspace,
 )
+from .app import auth
 from .architecture import exchange as architectural_exchange
 from .lab import hardware
 from .parts import cli
@@ -87,6 +90,9 @@ def main():
     fleet.register(sub)
     addons = {
         "app": app,
+        "auth": auth,
+        "service": service,
+        "cloud-sync": cloud_sync,
         "benchmark": benchmark,
         "intent": intent,
         "ai": intelligence,
@@ -140,6 +146,31 @@ def main():
     )
     start.add_argument(
         "--model", help="use an installed Ollama model on the local computer for chat"
+    )
+    start.add_argument(
+        "--serve",
+        action="store_true",
+        help="run in self-hosted server mode with passphrase or trusted-proxy auth",
+    )
+    start.add_argument(
+        "--bind",
+        default="127.0.0.1",
+        help="address to bind in --serve mode (default 127.0.0.1)",
+    )
+    start.add_argument(
+        "--public-origin",
+        help="public origin URL (e.g. https://cad.example.com) when behind a reverse proxy",
+    )
+    start.add_argument(
+        "--trusted-proxy",
+        action="append",
+        default=[],
+        help="trusted reverse-proxy IP or CIDR (repeatable)",
+    )
+    start.add_argument(
+        "--auth-header",
+        default="Tailscale-User-Login",
+        help="trusted-proxy identity header name (default Tailscale-User-Login)",
     )
     start.add_argument(
         "--no-open",

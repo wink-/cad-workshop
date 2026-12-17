@@ -1,20 +1,60 @@
-"""Current user's local API credentials. No project files or plaintext fallback."""
+"""Current user's local API credentials. No project files or plaintext fallback by default."""
 
+import base64
 import ctypes as ct
+import hashlib
+import hmac
+import json
 import os
+import secrets
 import subprocess
 import sys
+import threading
 from contextlib import ExitStack
+from os import (
+    O_CREAT,
+    O_EXCL,
+    O_WRONLY,
+)
+from os import chmod as _chmod
+from os import close as _close
+from os import open as _open
+from os import replace as _replace
+from os import write as _write
+from pathlib import Path
 
 PROVIDERS = ("openai", "gemini", "openrouter", "anthropic")
+_ENV_KEYS = {
+    "openai": "OPENAI_API_KEY",
+    "gemini": "GEMINI_API_KEY",
+    "openrouter": "OPENROUTER_API_KEY",
+    "anthropic": "ANTHROPIC_API_KEY",
+}
 _SERVICE = "CAD Workshop API"
+_VAULT_SCRYPT_N = 16384
+_VAULT_SCRYPT_R = 8
+_VAULT_SCRYPT_P = 1
+_VAULT_SALT_BYTES = 16
+_VAULT_NONCE_BYTES = 16
+_ENC_LOCK = threading.Lock()
 
 
 class Unavailable(ValueError):
     """The OS key store could not complete an operation."""
 
 
+def _vault_passphrase():
+    value = os.environ.get("CAD_VAULT_PASSPHRASE")
+    return value if isinstance(value, str) and value else None
+
+
+def _allow_env_keys():
+    return os.environ.get("CAD_ALLOW_ENV_KEYS") == "1"
+
+
 def name():
+    if _vault_passphrase() is not None:
+        return "Encrypted workspace vault"
     return {
         "win32": "Windows Credential Manager",
         "darwin": "macOS Keychain",
@@ -32,16 +72,220 @@ def _valid(key):
     )
 
 
+def _keystream(enc_key, nonce, length):
+    out = bytearray()
+    counter = 0
+    while len(out) < length:
+        out.extend(
+            hmac.new(
+                enc_key, nonce + counter.to_bytes(8, "big"), hashlib.sha256
+            ).digest()
+        )
+        counter += 1
+    return bytes(out[:length])
+
+
+def _xor_bytes(data, stream):
+    return bytes(a ^ b for a, b in zip(data, stream, strict=True))
+
+
+def _derive_vault_keys(passphrase, salt, n, r, p):
+    master = hashlib.scrypt(
+        passphrase.encode("utf-8"),
+        salt=salt,
+        n=n,
+        r=r,
+        p=p,
+        dklen=64,
+        maxmem=max(32 * 1024 * 1024, 256 * r * n),
+    )
+    return master[:32], master[32:]
+
+
+def _vault_aad(n, r, p):
+    return f"cad-vault-v1:scrypt:{n}:{r}:{p}".encode("ascii")
+
+
+def _encrypted_vault_paths():
+    from .. import core
+    from ..review import records
+
+    root = Path(core.data_root())
+    records.regular(root, directory=True)
+    cad_dir = root / ".cad"
+    if cad_dir.exists() or cad_dir.is_symlink() or cad_dir.is_junction():
+        records.regular(cad_dir, directory=True)
+    target = cad_dir / "vault.enc.json"
+    if target.exists() or target.is_symlink() or target.is_junction():
+        records.regular(target, directory=False)
+    return cad_dir, target
+
+
+def _decrypt_vault_file(target, passphrase):
+    data = json.loads(target.read_text(encoding="utf-8"))
+    if not isinstance(data, dict):
+        raise ValueError
+    if (
+        data.get("schema") != 1
+        or data.get("cipher") != "hmac-sha256-ctr"
+        or data.get("kdf") != "scrypt"
+        or type(data.get("n")) is not int
+        or type(data.get("r")) is not int
+        or type(data.get("p")) is not int
+    ):
+        raise ValueError
+    n, r, p = data["n"], data["r"], data["p"]
+    if not (1024 <= n <= 262144 and 1 <= r <= 16 and 1 <= p <= 8):
+        raise ValueError
+    for field in ("salt", "nonce", "ciphertext", "hmac"):
+        if not isinstance(data.get(field), str):
+            raise ValueError
+    salt = base64.b64decode(data["salt"].encode("ascii"), validate=True)
+    nonce = base64.b64decode(data["nonce"].encode("ascii"), validate=True)
+    ciphertext = base64.b64decode(data["ciphertext"].encode("ascii"), validate=True)
+    tag = base64.b64decode(data["hmac"].encode("ascii"), validate=True)
+    if (
+        len(salt) != _VAULT_SALT_BYTES
+        or len(nonce) != _VAULT_NONCE_BYTES
+        or len(tag) != 32
+    ):
+        raise ValueError
+    enc_key, mac_key = _derive_vault_keys(passphrase, salt, n, r, p)
+    expected_tag = hmac.new(
+        mac_key, _vault_aad(n, r, p) + salt + nonce + ciphertext, hashlib.sha256
+    ).digest()
+    if not hmac.compare_digest(tag, expected_tag):
+        raise ValueError
+    plaintext = _xor_bytes(ciphertext, _keystream(enc_key, nonce, len(ciphertext)))
+    store = json.loads(plaintext.decode("utf-8"))
+    if not isinstance(store, dict):
+        raise ValueError
+    for k, v in store.items():
+        if k not in PROVIDERS or not _valid(v):
+            raise ValueError
+    return dict(store)
+
+
+def _write_encrypted_vault_file(cad_dir, target, store, passphrase):
+    from ..review import records
+
+    if not (cad_dir.exists() or cad_dir.is_symlink() or cad_dir.is_junction()):
+        cad_dir.mkdir(mode=0o700)
+    records.regular(cad_dir, directory=True)
+    if target.exists() or target.is_symlink() or target.is_junction():
+        records.regular(target, directory=False)
+
+    salt = secrets.token_bytes(_VAULT_SALT_BYTES)
+    nonce = secrets.token_bytes(_VAULT_NONCE_BYTES)
+    enc_key, mac_key = _derive_vault_keys(
+        passphrase, salt, _VAULT_SCRYPT_N, _VAULT_SCRYPT_R, _VAULT_SCRYPT_P
+    )
+    plaintext = json.dumps(store, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    ciphertext = _xor_bytes(plaintext, _keystream(enc_key, nonce, len(plaintext)))
+    aad = _vault_aad(_VAULT_SCRYPT_N, _VAULT_SCRYPT_R, _VAULT_SCRYPT_P)
+    tag = hmac.new(mac_key, aad + salt + nonce + ciphertext, hashlib.sha256).digest()
+    payload = {
+        "schema": 1,
+        "cipher": "hmac-sha256-ctr",
+        "kdf": "scrypt",
+        "n": _VAULT_SCRYPT_N,
+        "r": _VAULT_SCRYPT_R,
+        "p": _VAULT_SCRYPT_P,
+        "salt": base64.b64encode(salt).decode("ascii"),
+        "nonce": base64.b64encode(nonce).decode("ascii"),
+        "ciphertext": base64.b64encode(ciphertext).decode("ascii"),
+        "hmac": base64.b64encode(tag).decode("ascii"),
+    }
+    raw = (json.dumps(payload, indent=2) + "\n").encode("utf-8")
+    tmp_path = target.with_name(f".{target.name}.{secrets.token_hex(8)}.tmp")
+    fd = _open(tmp_path, O_WRONLY | O_CREAT | O_EXCL, 0o600)
+    try:
+        try:
+            view = memoryview(raw)
+            written = 0
+            while written < len(raw):
+                written += _write(fd, view[written:])
+        finally:
+            _close(fd)
+        _chmod(tmp_path, 0o600)
+        if target.exists() or target.is_symlink() or target.is_junction():
+            records.regular(target, directory=False)
+        _replace(tmp_path, target)
+        _chmod(target, 0o600)
+    except BaseException:
+        try:
+            tmp_path.unlink(missing_ok=True)
+        except OSError:
+            pass
+        raise
+
+
+def _encrypted_vault(action, provider, key, passphrase):
+    with _ENC_LOCK:
+        cad_dir, target = _encrypted_vault_paths()
+        exists = target.exists()
+        if action == "get":
+            if not exists:
+                return None
+            return _decrypt_vault_file(target, passphrase).get(provider)
+        if action == "remove":
+            if not exists:
+                return None
+            store = _decrypt_vault_file(target, passphrase)
+            if provider in store:
+                store.pop(provider, None)
+                _write_encrypted_vault_file(cad_dir, target, store, passphrase)
+            return None
+        store = _decrypt_vault_file(target, passphrase) if exists else {}
+        store[provider] = key
+        _write_encrypted_vault_file(cad_dir, target, store, passphrase)
+        return None
+
+
+def _env_fallback(provider):
+    value = os.environ.get(_ENV_KEYS[provider])
+    if not value:
+        return None, True
+    if _valid(value):
+        return value, True
+    return None, False
+
+
 def _access(action, provider, key=None):
     if provider not in PROVIDERS:
         raise ValueError("Choose a supported API provider.")
     if action == "put" and not _valid(key):
         raise ValueError("Expected one API key without whitespace.")
+
+    passphrase = _vault_passphrase()
+    allow_env = _allow_env_keys()
+
+    if passphrase is not None:
+        enc_ok = True
+        value = None
+        try:
+            value = _encrypted_vault(action, provider, key, passphrase)
+        except (OSError, ValueError, RecursionError):
+            enc_ok = False
+        if enc_ok:
+            if action != "get":
+                return value
+            if value is not None:
+                if _valid(value):
+                    return value
+            elif allow_env:
+                env_val, env_ok = _env_fallback(provider)
+                if env_ok:
+                    return env_val
+            else:
+                return None
+        raise Unavailable(f"{name()} unavailable. Check access and unlock the store.")
+
+    os_ok = True
+    value = None
     try:
         backend = {"win32": _windows, "darwin": _mac, "linux": _linux}[sys.platform]
         value = backend(action, provider, key)
-        if value is None or _valid(value):
-            return value
     except (
         OSError,
         ValueError,
@@ -51,7 +295,25 @@ def _access(action, provider, key=None):
         subprocess.SubprocessError,
     ):
         # Neither decode errors nor helper output should be exposed to callers.
-        pass
+        os_ok = False
+
+    if os_ok:
+        if action != "get":
+            return value
+        if value is not None:
+            if _valid(value):
+                return value
+        elif allow_env:
+            env_val, env_ok = _env_fallback(provider)
+            if env_ok:
+                return env_val
+        else:
+            return None
+    elif action == "get" and allow_env:
+        env_val, env_ok = _env_fallback(provider)
+        if env_ok:
+            return env_val
+
     raise Unavailable(f"{name()} unavailable. Check access and unlock the store.")
 
 

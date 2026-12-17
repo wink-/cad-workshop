@@ -1,7 +1,8 @@
 // Native ES module API client with per-op AbortController cancellation,
-// revision-keyed read caching, write invalidation, and Bearer auth.
+// revision-keyed read caching, write invalidation, and Bearer or cookie/proxy auth.
 
-export const token = location.hash.slice(1) || sessionStorage.session;
+const hashToken = location.hash.slice(1);
+export let token = hashToken || sessionStorage.session;
 if (location.hash) {
   if (token !== sessionStorage.session) {
     sessionStorage.removeItem("activeProject");
@@ -9,6 +10,126 @@ if (location.hash) {
   }
   sessionStorage.session = token;
   history.replaceState(null, "", "/");
+}
+
+let authState = hashToken
+  ? {
+      serve: false,
+      authenticated: true,
+      subject: null,
+      auth_method: "token",
+      csrf_token: null,
+    }
+  : null;
+let authPromise = null;
+
+export function getAuthState() {
+  return authState;
+}
+
+export async function ensureAuth() {
+  if (authState && (!authState.serve || authState.authenticated)) {
+    return authState;
+  }
+  if (!authPromise) {
+    authPromise = (async () => {
+      try {
+        const r = await fetch("/auth/status", {
+          cache: "no-store",
+          credentials: "same-origin",
+        });
+        if (r.ok) {
+          const data = await r.json();
+          if (data && data.serve) {
+            authState = data;
+            sessionStorage.removeItem("session");
+            if (!data.authenticated) {
+              location.assign("/login");
+              throw Error("Authentication required.");
+            }
+            return authState;
+          }
+        }
+      } catch (err) {
+        if (err?.message === "Authentication required.") throw err;
+      }
+      authState = {
+        serve: false,
+        authenticated: Boolean(token),
+        subject: null,
+        auth_method: "token",
+        csrf_token: null,
+      };
+      return authState;
+    })().finally(() => {
+      authPromise = null;
+    });
+  }
+  return authPromise;
+}
+
+export async function logout() {
+  const state = await ensureAuth().catch(() => authState);
+  const headers = { "Content-Type": "application/json" };
+  if (state?.csrf_token) {
+    headers["X-CAD-Token"] = state.csrf_token;
+  }
+  await fetch("/auth/logout", {
+    method: "POST",
+    headers,
+    credentials: "same-origin",
+  }).catch(() => {});
+  authState = {
+    serve: true,
+    authenticated: false,
+    subject: null,
+    auth_method: null,
+    csrf_token: null,
+  };
+  sessionStorage.removeItem("session");
+  location.assign("/login");
+}
+
+export function subscribeEvents({ onEvent, onStatus } = {}) {
+  if (
+    !authState?.serve ||
+    !authState?.authenticated ||
+    typeof EventSource !== "function"
+  ) {
+    return { close() {} };
+  }
+  onStatus?.("connecting");
+  const es = new EventSource("/events");
+  const handleEvent = (e) => {
+    let data = {};
+    try {
+      data = e.data ? JSON.parse(e.data) : {};
+    } catch {}
+    onEvent?.(e.type, data);
+  };
+  es.addEventListener("open", () => onStatus?.("live"));
+  es.addEventListener("connected", () => onStatus?.("live"));
+  es.addEventListener("project_updated", handleEvent);
+  es.addEventListener("build_finished", handleEvent);
+  es.addEventListener("error", () => {
+    onStatus?.(es.readyState === EventSource.CLOSED ? "closed" : "reconnecting");
+    if (es.readyState === EventSource.CLOSED) {
+      fetch("/auth/status", {
+        cache: "no-store",
+        credentials: "same-origin",
+      })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((data) => {
+          if (data?.serve && !data.authenticated) location.assign("/login");
+        })
+        .catch(() => {});
+    }
+  });
+  return {
+    close() {
+      es.close();
+    },
+  };
 }
 
 export const scope = (p) => ({
@@ -148,17 +269,29 @@ export async function api(op, params = {}, p = null, opts = {}) {
   }
 
   try {
+    const auth = await ensureAuth();
+    const headers = { "Content-Type": "application/json" };
+    if (auth?.serve) {
+      if (auth.csrf_token) headers["X-CAD-Token"] = auth.csrf_token;
+    } else {
+      headers.Authorization = "Bearer " + token;
+    }
     const r = await fetch("/api", {
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: "Bearer " + token,
-      },
+      headers,
+      credentials: auth?.serve ? "same-origin" : "omit",
       body: JSON.stringify({ op, ...(p ? scope(p) : {}), ...params }),
       signal: ctrl.signal,
     });
     if (!r.ok) {
-      let errMsg = "Session expired. Restart cad app.";
+      if (r.status === 401 && auth?.serve) {
+        authState = { ...auth, authenticated: false };
+        location.assign("/login");
+        throw Error("Authentication required.");
+      }
+      let errMsg = auth?.serve
+        ? "Request failed."
+        : "Session expired. Restart cad app.";
       try {
         const body = await r.json();
         if (body?.error) errMsg = body.error;
