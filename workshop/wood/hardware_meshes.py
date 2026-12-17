@@ -46,6 +46,11 @@ _SILHOUETTE_BLADE_COLOR = [0.65, 0.68, 0.72]
 _SILHOUETTE_FENCE_COLOR = [0.20, 0.24, 0.28]
 _SILHOUETTE_CAGE_COLOR = [0.18, 0.42, 0.62]
 
+_TOTE_BODY_COLOR = [0.11, 0.12, 0.14]
+_TOTE_GRIP_COLOR = [0.18, 0.19, 0.22]
+_TOTE_LID_COLOR = [0.95, 0.78, 0.10]
+_TOTE_RIB_COLOR = [0.88, 0.70, 0.06]
+
 _INWARD_NORMALS = {
     "x-": (-1.0, 0.0),
     "x+": (1.0, 0.0),
@@ -498,12 +503,109 @@ def build_hardware_meshes(job) -> list[dict]:
     return meshes
 
 
+def is_tote_keepout(k) -> bool:
+    """Return True when a keep-out represents a storage tote, bin, or crate prop."""
+    haystack = f"{k.id} {k.label} {k.arsenal_ref or ''}".lower()
+    if "saw" in haystack or "roll-cage" in haystack:
+        return False
+    return any(tok in haystack for tok in ("tote", "bin", "crate"))
+
+
+def _tote_meshes(k) -> list[dict]:
+    x0, y0, z0 = (float(v) for v in k.origin)
+    sx, sy, sz = (float(v) for v in k.size)
+    if sx <= 0.0 or sy <= 0.0 or sz <= 0.0:
+        return []
+    x1, y1, z1 = x0 + sx, y0 + sy, z0 + sz
+
+    inset_x = min(8.0, sx * 0.15)
+    inset_y = min(8.0, sy * 0.15)
+    body_x0, body_y0 = x0 + inset_x, y0 + inset_y
+    body_sx, body_sy = sx - 2.0 * inset_x, sy - 2.0 * inset_y
+    body_h = sz * 0.84
+    lid_z0 = z0 + body_h
+    lid_total_h = sz - body_h
+    rib_h = min(6.0, lid_total_h * 0.2)
+    lid_slab_h = max(0.1, lid_total_h - rib_h)
+    rib_z0 = z1 - rib_h
+
+    body = box_mesh(
+        f"{k.id}-body",
+        _fmt_detail(f"{k.id}-body", "prop tote body", body_sx, body_sy, body_h),
+        (body_x0, body_y0, z0),
+        (body_sx, body_sy, body_h),
+        role="prop",
+        color=_TOTE_BODY_COLOR,
+        offset=(0.0, 0.0, 0.0),
+    )
+
+    grip_t = min(2.0, inset_x * 0.35, inset_y * 0.35)
+    grip_h = min(20.0, body_h * 0.12)
+    grip_z0 = max(z0, lid_z0 - grip_h - min(18.0, body_h * 0.08))
+    grip_lx = min(160.0, body_sx * 0.45)
+    grip_ly = min(160.0, body_sy * 0.45)
+    grips = combine_meshes(
+        f"{k.id}-grips",
+        _fmt_detail(f"{k.id}-grips", "prop tote side grips", sx, sy, grip_h),
+        [
+            box_mesh("g-f", "", (x0 + (sx - grip_lx) / 2.0, body_y0 - grip_t, grip_z0), (grip_lx, grip_t, grip_h)),
+            box_mesh("g-b", "", (x0 + (sx - grip_lx) / 2.0, body_y0 + body_sy, grip_z0), (grip_lx, grip_t, grip_h)),
+            box_mesh("g-l", "", (body_x0 - grip_t, y0 + (sy - grip_ly) / 2.0, grip_z0), (grip_t, grip_ly, grip_h)),
+            box_mesh("g-r", "", (body_x0 + body_sx, y0 + (sy - grip_ly) / 2.0, grip_z0), (grip_t, grip_ly, grip_h)),
+        ],
+        role="prop",
+        color=_TOTE_GRIP_COLOR,
+        offset=(0.0, 0.0, 0.0),
+    )
+
+    lid = box_mesh(
+        f"{k.id}-lid",
+        _fmt_detail(f"{k.id}-lid", "prop tote lid", sx, sy, lid_slab_h),
+        (x0, y0, lid_z0),
+        (sx, sy, lid_slab_h),
+        role="prop",
+        color=_TOTE_LID_COLOR,
+        offset=(0.0, 0.0, 0.0),
+    )
+
+    if sy >= sx:
+        rib_w = min(38.0, sx * 0.11)
+        rib_len = max(4.0, sy - 2.0 * min(36.0, sy * 0.09))
+        ry = y0 + (sy - rib_len) / 2.0
+        rib_parts = [
+            box_mesh("r1", "", (x0 + sx * 0.28 - rib_w / 2.0, ry, rib_z0), (rib_w, rib_len, rib_h)),
+            box_mesh("r2", "", (x0 + sx * 0.72 - rib_w / 2.0, ry, rib_z0), (rib_w, rib_len, rib_h)),
+        ]
+    else:
+        rib_w = min(38.0, sy * 0.11)
+        rib_len = max(4.0, sx - 2.0 * min(36.0, sx * 0.09))
+        rx = x0 + (sx - rib_len) / 2.0
+        rib_parts = [
+            box_mesh("r1", "", (rx, y0 + sy * 0.28 - rib_w / 2.0, rib_z0), (rib_len, rib_w, rib_h)),
+            box_mesh("r2", "", (rx, y0 + sy * 0.72 - rib_w / 2.0, rib_z0), (rib_len, rib_w, rib_h)),
+        ]
+    ribs = combine_meshes(
+        f"{k.id}-lid-ribs",
+        "",
+        rib_parts,
+        role="prop",
+        color=_TOTE_RIB_COLOR,
+        offset=(0.0, 0.0, 0.0),
+    )
+    rsx, rsy, rsz = _bounds_size(ribs["points"])
+    ribs["detail"] = _fmt_detail(f"{k.id}-lid-ribs", "prop tote lid ribs", rsx, rsy, rsz)
+
+    return [body, grips, lid, ribs]
+
+
 def build_keepout_silhouette_meshes(job) -> list[dict]:
-    """Build recognizable internal tool silhouettes for saw/roll-cage keepouts."""
+    """Build recognizable internal tool silhouettes and tote prop meshes for keepouts."""
     meshes: list[dict] = []
     for k in job.keepouts:
         haystack = f"{k.id} {k.label} {k.arsenal_ref or ''}".lower()
         if "saw" not in haystack and "roll-cage" not in haystack:
+            if is_tote_keepout(k):
+                meshes.extend(_tote_meshes(k))
             continue
         x0, y0, z0 = (float(v) for v in k.origin)
         sx, sy, sz = (float(v) for v in k.size)

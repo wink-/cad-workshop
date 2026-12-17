@@ -28,11 +28,13 @@ import {
   click,
   entries,
   esc,
+  getUnits,
   icon,
   label,
   navNames,
   note,
   select,
+  setUnits,
   tiny,
   title,
   toast,
@@ -49,12 +51,43 @@ import {
 import { renderBenchmarks, renderFleet } from "./js/views/fleet.js";
 import { newProject, renderHome } from "./js/views/home.js";
 import { renderPacket } from "./js/views/packet.js";
+import { renderZen } from "./js/views/zen.js";
 
 const screen = $("#screen");
 
+const ZEN_STAGES = [
+  { id: "design", num: "1", label: "Design" },
+  { id: "fff", num: "2", label: "Form · Fit · Function" },
+  { id: "instructions", num: "3", label: "Instructions" },
+  { id: "build", num: "4", label: "Build" },
+];
+
+function requestedInitialTab() {
+  try {
+    const params = new URLSearchParams(location.search);
+    const qTab = params.get("tab");
+    if (qTab && Object.hasOwn(navNames, qTab)) return qTab;
+    if (location.hash.startsWith("#tab=")) {
+      const hTab = location.hash.slice(5).split("&")[0];
+      if (Object.hasOwn(navNames, hTab)) return hTab;
+    }
+  } catch {}
+  return "zen";
+}
+
+function requestedInitialStage() {
+  try {
+    const qStage = new URLSearchParams(location.search).get("stage");
+    if (qStage && ZEN_STAGES.some((s) => s.id === qStage)) return qStage;
+  } catch {}
+  return "design";
+}
+
 let db;
 let current;
-let tab = "home";
+let tab = requestedInitialTab();
+let zenStage = requestedInitialStage();
+let zenNewConcept = false;
 let generation = 0;
 let views = [];
 let timer;
@@ -173,12 +206,37 @@ async function refreshStudioMeta() {
   syncStudioMetaUI();
 }
 
+function syncZenTabBar() {
+  const tabs = all("#zenTabs [role='tab']");
+  for (const el of tabs) {
+    const activeTab = el.dataset.zenStage === zenStage;
+    el.setAttribute("aria-selected", String(activeTab));
+    el.tabIndex = activeTab ? 0 : -1;
+  }
+}
+
+function syncZenUnitsBar(units = getUnits(db?.units)) {
+  for (const el of all("[data-zen-unit]")) {
+    el.setAttribute("aria-pressed", String(el.dataset.zenUnit === units));
+  }
+}
+
+function zenBrandSvg() {
+  return `<svg width="26" height="26" viewBox="0 0 36 36" fill="none" aria-hidden="true">
+    <path d="m18 1 15 8.5-15 8.7L3 9.5Z" fill="#0f766e" />
+    <path d="M3 12.6 16.5 20v15L3 27Z" fill="#149689" />
+    <path d="M33 12.6 19.5 20v15L33 27Z" fill="#52bcae" />
+    <path d="m11 9.5 7-4 7 4-7 4Z" fill="#f6f5f0" />
+  </svg>`;
+}
+
 function nav() {
+  document.body.classList.toggle("zen-mode", tab === "zen");
   $("#nav").innerHTML = entries(navNames)
     .map(
       ([k, v]) =>
         (({
-          home: "<h4>Workspace</h4>",
+          zen: "<h4>Workspace</h4>",
           materials: "<h4>Production</h4>",
           skills: "<h4>System</h4>",
         })[k] || "") +
@@ -187,6 +245,98 @@ function nav() {
     .join("");
   all("[data-tab]").forEach((b) => (b.onclick = () => go(b.dataset.tab)));
   renderStationRail(db, go);
+
+  if (tab === "zen") {
+    const units = getUnits(current?.units || db?.units);
+    const projectOptions = [
+      `<option value="" ${!current ? "selected" : ""}>New concept</option>`,
+      ...(db?.projects || []).map(
+        (x) =>
+          `<option value="${esc(x.name)}" ${current?.name === x.name ? "selected" : ""}>${esc(x.title || label(x.name))}</option>`,
+      ),
+    ].join("");
+    $("#bar").innerHTML = `<div class="zenTopLeft">
+      <div class="zenBrand">${zenBrandSvg()}<span class="zenBrandName">CAD Workshop</span></div>
+      <span class="sep" aria-hidden="true">/</span>
+      <select id="zenSwitch" class="zenProjectSelect" aria-label="Active project">${projectOptions}</select>
+    </div>
+    <div class="zenStepper" id="zenTabs" role="tablist" aria-label="Design workflow">
+      ${ZEN_STAGES.map(
+        (s) =>
+          `<button type="button" class="zenTab" role="tab" id="zenTab-${s.id}" data-zen-stage="${s.id}" aria-controls="zenStagePanel" aria-selected="${zenStage === s.id}" tabindex="${zenStage === s.id ? "0" : "-1"}"><span class="zenTabNum">${s.num}.</span> <span>${esc(s.label)}</span></button>`,
+      ).join("")}
+    </div>
+    <div class="zenTopRight">
+      ${db?.demo ? '<span class="demo">Demo</span>' : ""}
+      ${serveControlsHtml()}
+      <div class="zenUnitSwitch" role="group" aria-label="Measurement units">
+        <button type="button" class="zenUnitBtn" data-zen-unit="in" aria-pressed="${units === "in"}">in</button>
+        <button type="button" class="zenUnitBtn" data-zen-unit="mm" aria-pressed="${units === "mm"}">mm</button>
+      </div>
+      <button type="button" id="zenAdvancedBtn" class="zenQuietBtn">Advanced Studio</button>
+    </div>`;
+
+    click("#signOut", () => logout());
+    const zenSwitch = $("#zenSwitch");
+    if (zenSwitch) {
+      zenSwitch.onchange = (e) => {
+        const val = e.target.value;
+        if (!val) {
+          zenNewConcept = true;
+          current = null;
+          sessionStorage.removeItem("activeProject");
+          zenStage = "design";
+          go("zen");
+        } else {
+          zenNewConcept = false;
+          go("zen", val);
+        }
+      };
+    }
+
+    const tabList = $("#zenTabs");
+    const tabButtons = all("[role='tab']", tabList);
+    tabButtons.forEach((btnEl) => {
+      btnEl.onclick = () => {
+        const next = btnEl.dataset.zenStage;
+        if (next && next !== zenStage) {
+          zenStage = next;
+          go("zen");
+        }
+      };
+    });
+    if (tabList) {
+      tabList.addEventListener("keydown", (e) => {
+        const idx = tabButtons.indexOf(document.activeElement);
+        if (idx === -1) return;
+        let nextIdx = null;
+        if (e.key === "ArrowRight") nextIdx = (idx + 1) % tabButtons.length;
+        else if (e.key === "ArrowLeft")
+          nextIdx = (idx - 1 + tabButtons.length) % tabButtons.length;
+        else if (e.key === "Home") nextIdx = 0;
+        else if (e.key === "End") nextIdx = tabButtons.length - 1;
+        if (nextIdx !== null) {
+          e.preventDefault();
+          const targetBtn = tabButtons[nextIdx];
+          targetBtn.focus();
+          targetBtn.click();
+        }
+      });
+    }
+
+    all("[data-zen-unit]").forEach((btnEl) => {
+      btnEl.onclick = () => {
+        const next = setUnits(btnEl.dataset.zenUnit);
+        syncZenUnitsBar(next);
+      };
+    });
+
+    click("#zenAdvancedBtn", () => {
+      go(current?.digest ? "design" : "home");
+    });
+    return;
+  }
+
   $("#bar").innerHTML =
     `${tiny("menu", "Navigation", "menu")}<strong>${navNames[tab]}</strong>${
       current
@@ -227,6 +377,33 @@ const ctx = {
   refreshStudioMeta,
   getGeneration: () => generation,
   getCurrent: () => current,
+  setCurrentProject: (proj, opts = {}) => {
+    if (!proj) {
+      zenNewConcept = true;
+      current = null;
+      sessionStorage.removeItem("activeProject");
+    } else {
+      zenNewConcept = false;
+      current = proj;
+      sessionStorage.activeProject = proj.name;
+      if (db?.projects) {
+        const idx = db.projects.findIndex((p) => p.name === proj.name);
+        if (idx >= 0) db.projects[idx] = proj;
+        else db.projects.unshift(proj);
+      }
+    }
+    if (opts.refreshNav !== false) nav();
+  },
+  getZenStage: () => zenStage,
+  setZenStage: (nextStage, opts = {}) => {
+    if (!ZEN_STAGES.some((s) => s.id === nextStage)) return;
+    zenStage = nextStage;
+    if (opts.render === false) {
+      syncZenTabBar();
+      return;
+    }
+    return go("zen");
+  },
   isDirty: () => dirty,
   setDirty: (val) => {
     dirty = Boolean(val);
@@ -259,17 +436,21 @@ async function refresh(name = current?.name, dest = tab, force = false) {
     const start = db.projects.find((p) => p.name === db.start_project);
     if (start && start.kind !== "unknown") {
       name = start.name;
-      dest = "design";
+      zenNewConcept = false;
+      if (dest === "zen") {
+        zenStage = start.digest ? "fff" : "design";
+      }
     } else toast("Check the requested project in this workspace.");
   }
   active =
     active ||
     JSON.parse(sessionStorage.skills || "null") ||
     Object.keys(db.skills);
-  current =
-    db.projects.find(
-      (p) => p.name === (name || sessionStorage.activeProject),
-    ) || db.projects[0];
+  current = zenNewConcept
+    ? null
+    : db.projects.find(
+        (p) => p.name === (name || sessionStorage.activeProject),
+      ) || db.projects[0];
   await go(dest);
   ensureEventStream();
   // Load slow station capability profile after the active view renders so it never blocks 3D meshes.
@@ -287,13 +468,17 @@ async function go(dest, name) {
   document.body.classList.remove("menu");
   if ($("#railBackdrop")) $("#railBackdrop").hidden = true;
   const ticket = ++generation;
-  if (name) current = db.projects.find((x) => x.name === name);
+  if (name) {
+    zenNewConcept = false;
+    current = db.projects.find((x) => x.name === name);
+  }
   if (current) sessionStorage.activeProject = current.name;
-  tab = dest;
+  tab = Object.hasOwn(navNames, dest) ? dest : "zen";
   nav();
   window.scrollTo(0, 0);
   const p = current;
   try {
+    if (tab === "zen") return await renderZen(p, ticket, ctx);
     if (tab === "home") return renderHome(ctx);
     if (tab === "skills") return renderSkills(ctx);
     if (tab === "fleet") return renderFleet(ctx);

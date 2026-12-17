@@ -248,7 +248,15 @@ def mesh(rec, framing=False):
     if cached is not None:
         return cached
     bodies, _ = model.bodies(rec, framing=framing)
-    meshes = [model.mesh(item) for item in bodies]
+    if rec.kind == "wood":
+        from ..wood import parse as wood_parse
+        from ..wood import solids as wood_solids
+
+        meshes = wood_solids.viewer_meshes(
+            wood_parse(rec.data), [item.body for item in bodies], rec.report["size_mm"]
+        )
+    else:
+        meshes = [model.mesh(item) for item in bodies]
     cache.put_revision_mesh(rec.digest, framing, meshes)
     return meshes
 

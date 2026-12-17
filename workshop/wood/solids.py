@@ -458,6 +458,12 @@ def viewer_meshes(job, parts, bounds):
     from OCP.TopTools import TopTools_IndexedMapOfShape
 
     from ..exchange import tessellate_shape
+    from .appearance import resolve_piece_color
+    from .hardware_meshes import (
+        build_hardware_meshes,
+        build_keepout_silhouette_meshes,
+        is_tote_keepout,
+    )
 
     groups = features(job)
     if job.pieces:
@@ -527,18 +533,22 @@ def viewer_meshes(job, parts, bounds):
             delta[1] -= span[1] * 0.36
         if p.id.startswith("top"):
             delta[2] += span[2] * 0.28
-        meshes.append(
-            {
-                "id": p.id,
-                "detail": f"{p.id}  /  {p.role}  ·  {size} mm · {p.material} · {len(ops)} operations",
-                "points": points,
-                "faces": faces,
-                "edges": edges,
-                "role": role,
-                "offset": delta,
-            }
-        )
+        piece_color = resolve_piece_color(p, getattr(job, "appearance", None))
+        entry = {
+            "id": p.id,
+            "detail": f"{p.id}  /  {p.role}  ·  {size} mm · {p.material} · {len(ops)} operations",
+            "points": points,
+            "faces": faces,
+            "edges": edges,
+            "role": role,
+            "offset": delta,
+        }
+        if piece_color is not None:
+            entry["color"] = piece_color
+        meshes.append(entry)
     for k in job.keepouts:
+        if is_tote_keepout(k):
+            continue
         x0, y0, z0 = k.origin
         sx, sy, sz = k.size
         rx0, ry0, rz0 = round(x0, 6), round(y0, 6), round(z0, 6)
@@ -569,8 +579,6 @@ def viewer_meshes(job, parts, bounds):
                 "offset": [0.0, 0.0, 0.0],
             }
         )
-    from .hardware_meshes import build_hardware_meshes, build_keepout_silhouette_meshes
-
     meshes.extend(build_hardware_meshes(job))
     meshes.extend(build_keepout_silhouette_meshes(job))
     return meshes

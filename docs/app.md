@@ -37,6 +37,15 @@ Run `cad workspace show` to confirm the [personal workspace](workspaces.md) befo
 
 The side panel edits simple decimal fields and named wall, door, window, level and opening dimensions in supported TOML layouts. For example, in the inch studio plan try `set doors.D1.width to 34`. Use the original input units. Some values such as scale are unitless. Use the editable project master for expressions, arrays of points, new geometry and other schema changes, then refresh and build. Complicated edits can take several seconds.
 
+## Zen Visual Designer
+
+By default, `./cad start` opens into the minimalist **Designer** workspace (`1. Design → 2. Form · Fit · Function → 3. Instructions → 4. Build`), while keeping the full 12-tab engineering interface one click away via **Advanced Studio**:
+
+1. **Design**: Describe what you want to build in plain language (for example, `"shelves for 27-gallon black totes with yellow lids"` followed by `"paint it blue"` or `"make it 4 wide and 2 tall"`). **3D Studio** runs deterministically offline with live grounded geometry and recognizable tote/bin props; in a personal (non-`--demo`) session with a saved Gemini or OpenAI key, **Photoreal** mode can also render and iteratively edit concept images (`gemini-nano-banana-2.1`/`3` or `gpt-image-1`). Concept snapshots and session metadata stay in `projects/<name>/concept/` outside dated `out/` folders.
+2. **Form · Fit · Function**: Promotes the approved concept into a clash-checked `design.toml`, runs a full deterministic build + validation, and surfaces three verification cards (**Form**, **Fit**, **Function**) alongside interactive 3D inspection (`Props`, `Measure`, `Cutaway`, `Explode`) and quick finish swatches.
+3. **Instructions**: Generates a clean, print-ready build guide listing **What You Need** (stock, finish/paint, hardware, tools), an orthographic overview (`review.svg`), and numbered assembly steps with **Verify check** callouts.
+4. **Build**: Opens the shop-floor **Shop Packet** with interactive checkboxes, Imperial `1/16"` / Metric toggling, cut/panel tables, and live stock recalibration.
+
 ## Studio Home, machine badges & built-in agent
 
 At the top of **Projects**, the Studio Header Strip pairs two passive panels with your project grid, while the left-rail station indicator links directly to **Fleet**:
@@ -50,6 +59,7 @@ With the machine skill enabled, type `machine recommend render` in the Workshop 
 
 | Area | What you can do |
 |---|---|
+| Designer | Walk through the 4-stage **Zen Visual Designer** (`Design`, `Form · Fit · Function`, `Instructions`, `Build`) with conversational 3D/photoreal concept iteration, 3-pillar verification, print-ready build guides, and an **Advanced Studio** toggle. |
 | Projects | Inspect machine-adaptation badges, start templates with the Studio Home agent, search by name, filter by type and see recent activity. Start a part, custom solid, profile, plan, building, architecture, cabinet or wood project. A stale or unbuilt design must be rebuilt before inspection. |
 | Mesh assemblies | Open a [prepared set of STL parts](#build-a-mesh-assembly) from Projects. Build the assembly, inspect the fit coupon and save individual print files. |
 | Design | Inspect nominal WebGL CAD meshes (with automatic 2D CPU fallback, cutaway, explode, keep-outs/hardware, click-to-select, and 3D Measure) or a 2D plan, run fast geometry-only parameter previews, and discuss the saved revision with Offline commands, Local Ollama or a BYO-key AI provider. Appearance colors are illustrative. |

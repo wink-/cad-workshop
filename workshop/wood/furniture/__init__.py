@@ -6,6 +6,7 @@ from pathlib import Path
 from ... import core
 from ...parts.catalog import number, require, schema
 from .. import params, solids
+from ..appearance import normalize_appearance
 from ..types import Hardware, Job, Keepout, Op, Piece, Wing
 from .cases import cabinet, feet
 from .frame import caster_blocks, frame
@@ -523,6 +524,7 @@ def settings(data):
         "wings": [],
         "keepouts": [],
         "casters": None,
+        "appearance": None,
     }
     data = defaults | clean
     keys = [
@@ -651,6 +653,7 @@ def settings(data):
     keepouts = _parse_keepouts(data["keepouts"])
     notches = _parse_cuts(data["notches"], is_groove=False, label="notches")
     grooves = _parse_cuts(data["grooves"], is_groove=True, label="grooves")
+    appearance = normalize_appearance(data["appearance"])
     return data | {
         "case": case,
         "hardware": fittings,
@@ -663,6 +666,7 @@ def settings(data):
         "keepouts": keepouts,
         "notches": notches,
         "grooves": grooves,
+        "appearance": appearance,
         "_imperial_clearances": imperial,
     }
 
@@ -778,6 +782,7 @@ def _apply_extras(b, data):
 def parse(data: dict) -> Job:
     data = settings(data)
     b = Builder(data)
+    b.job.appearance = data.get("appearance")
     b.job.steps.append(
         "Verify actual stock, hardware templates and clearances on scrap. Label each piece from its cut list."
     )

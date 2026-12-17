@@ -50,3 +50,14 @@ Loopback `127.0.0.1` remains the zero-config default for `./cad start`, alongsid
    - Added `./cad cloud-sync status | init | push | pull | logout` with zero external dependencies and zero network calls unless initialized.
    - [`deploy/supabase-schema.sql`](deploy/supabase-schema.sql) defines Supabase Postgres tables (`cad_projects`, `cad_catalog_events`, `cad_arsenal_items`, `cad_packets`) with strict `auth.uid() = user_id` RLS and a private `cad-packets` Storage bucket.
    - Restricts sync strictly to portable workspace data (`design.toml` / `src/*.toml`, catalog events, arsenal items, and SHA-256 deduplicated `.glb` + `review.svg` packets), uses 3-way conflict detection (`--resolve local|remote`), handles free-tier auto-pause (`540`/`503`) cleanly, and keeps machine databases, passphrases, and AI keys strictly local.
+
+---
+
+## Step 5 · Completed: Zen Visual Designer & 4-Stage Workflow
+
+1. **Wood `[appearance]` & 3D Tote Props (`workshop/wood/appearance.py`, `workshop/wood/hardware_meshes.py`, `workshop/app/viewer.js`)**:
+   - Added `[appearance]` paint/finish presets and solid-shaded black/yellow 3D tote prop silhouettes (`27-gal`, `17-gal`, `12-gal`) inside `[[keepouts]]` bounds, propagated identically through `_preview_wood()`, `projects.mesh()`, and `viewer_meshes()`, plus Zen studio shading and `snapshot()` support in `viewer.js`.
+2. **Designer Backend & Guide API (`workshop/intelligence/designer.py`, `workshop/app/__init__.py`)**:
+   - Added `POST /api` `op = "designer"` (`status`, `prompt`, `promote`, `fff`, `instructions`) translating natural-language storage/finish prompts into clash-free `design.toml` builds, optional personal-session photoreal renders/edits (`gemini-nano-banana-2.1`/`3`, `gpt-image-1`), 3-pillar Form/Fit/Function checks, and concise Build Guides.
+3. **Zen 4-Stage UI & Studio Polish (`workshop/app/js/views/zen.js`, `workshop/app/app.js`, `workshop/app/js/views/packet.js`, `workshop/app/style.css`)**:
+   - Built the minimalist `1. Design → 2. Form · Fit · Function → 3. Instructions → 4. Build` workflow with an **Advanced Studio** toggle, CSP-clean `review.svg` `<img>` rendering, and optical alignment fixes across `#bar`.

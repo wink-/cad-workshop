@@ -1,0 +1,196 @@
+"""Finish presets, prop presets, color parsing, and piece color resolution for wood designs."""
+
+import re
+
+from ..parts.catalog import require
+
+FINISH_PRESETS: dict[str, str] = {
+    # Wood and neutral tones
+    "natural-birch": "#d9be96",
+    "warm-oak": "#c49a6c",
+    "walnut": "#6f4e37",
+    "pine": "#e0c292",
+    "white": "#f2f1ed",
+    "off-white": "#ebe7dc",
+    "light-gray": "#b8c0c4",
+    "charcoal": "#3a4046",
+    "matte-black": "#22252a",
+    # Paint colors
+    "blue": "#2f5d8a",
+    "slate-blue": "#4b6b88",
+    "navy": "#1f3a5c",
+    "cobalt-blue": "#2457a6",
+    "teal": "#2a7b76",
+    "sage-green": "#6c8474",
+    "forest-green": "#2c5545",
+    "terracotta": "#b85d43",
+    "red": "#9e3229",
+    "yellow": "#d4a22a",
+}
+
+PROP_PRESETS: dict[str, dict] = {
+    "tote-27gal": {
+        "label": "27-gal black tote (yellow lid)",
+        "size_mm": [524.0, 778.0, 365.0],
+        "kind": "tote",
+        "body_color": [0.11, 0.12, 0.14],
+        "lid_color": [0.95, 0.78, 0.12],
+    },
+    "tote-17gal": {
+        "label": "17-gal black tote (yellow lid)",
+        "size_mm": [419.0, 622.0, 318.0],
+        "kind": "tote",
+        "body_color": [0.11, 0.12, 0.14],
+        "lid_color": [0.95, 0.78, 0.12],
+    },
+    "tote-12gal": {
+        "label": "12-gal black tote (yellow lid)",
+        "size_mm": [394.0, 546.0, 318.0],
+        "kind": "tote",
+        "body_color": [0.11, 0.12, 0.14],
+        "lid_color": [0.95, 0.78, 0.12],
+    },
+}
+
+_APPEARANCE_KEYS = {"frame_color", "panel_color", "accent_color", "finish", "sheen"}
+_COLOR_KEYS = ("frame_color", "panel_color", "accent_color")
+_VALID_FINISHES = ("natural", "painted-matte", "painted-satin", "stained", "clear-coat")
+_VALID_SHEENS = ("matte", "satin", "gloss")
+_HEX_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
+
+_PHRASE_RULES: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("natural-birch", ("natural birch", "natural-birch", "natural wood", "unpainted", "birch")),
+    ("warm-oak", ("warm oak", "warm-oak", "oak")),
+    ("walnut", ("walnut",)),
+    ("pine", ("pine",)),
+    ("off-white", ("off-white", "off white")),
+    ("white", ("white",)),
+    ("light-gray", ("light-gray", "light gray", "light grey", "gray", "grey")),
+    ("charcoal", ("charcoal",)),
+    ("matte-black", ("matte-black", "matte black", "black")),
+    ("slate-blue", ("slate-blue", "slate blue")),
+    ("cobalt-blue", ("cobalt-blue", "cobalt blue", "cobalt")),
+    ("navy", ("navy blue", "navy")),
+    ("teal", ("teal",)),
+    ("blue", ("blue",)),
+    ("sage-green", ("sage-green", "sage green", "sage")),
+    ("forest-green", ("forest-green", "forest green", "green")),
+    ("terracotta", ("terracotta", "terra cotta")),
+    ("red", ("red",)),
+    ("yellow", ("yellow",)),
+)
+
+_COMPILED_PHRASES: tuple[tuple[str, re.Pattern[str]], ...] = tuple(
+    (
+        preset,
+        re.compile(
+            r"(?<![a-z0-9])(?:"
+            + "|".join(re.escape(p) for p in phrases)
+            + r")(?![a-z0-9])"
+        ),
+    )
+    for preset, phrases in _PHRASE_RULES
+)
+
+
+def _normalize_color_spec(spec: object, key: str) -> str:
+    require(isinstance(spec, str) and bool(spec.strip()), f"Invalid appearance {key}")
+    cleaned = spec.strip().lower()
+    if cleaned in FINISH_PRESETS:
+        return cleaned
+    require(_HEX_RE.fullmatch(cleaned) is not None, f"Unknown color preset or hex in appearance.{key}: {spec!r}")
+    return cleaned
+
+
+def normalize_appearance(raw) -> dict | None:
+    """Validate optional [appearance] table and return normalized dict or None."""
+    if raw is None:
+        return None
+    require(isinstance(raw, dict), "Expected an appearance table")
+    unknown = set(raw) - _APPEARANCE_KEYS
+    require(not unknown, f"Unknown appearance fields: {', '.join(sorted(unknown))}")
+
+    out: dict[str, str] = {}
+    for key in _COLOR_KEYS:
+        val = raw.get(key)
+        if val is not None:
+            out[key] = _normalize_color_spec(val, key)
+
+    finish = raw.get("finish")
+    if finish is not None:
+        require(
+            isinstance(finish, str) and finish.strip().lower() in _VALID_FINISHES,
+            f"appearance.finish must be one of {', '.join(_VALID_FINISHES)}",
+        )
+        out["finish"] = finish.strip().lower()
+
+    sheen = raw.get("sheen")
+    if sheen is not None:
+        require(
+            isinstance(sheen, str) and sheen.strip().lower() in _VALID_SHEENS,
+            f"appearance.sheen must be one of {', '.join(_VALID_SHEENS)}",
+        )
+        out["sheen"] = sheen.strip().lower()
+
+    return out or None
+
+
+def color_to_rgb01(spec: str) -> list[float]:
+    """Convert a FINISH_PRESETS name or #RRGGBB hex string to [r, g, b] in [0.0, 1.0]."""
+    require(isinstance(spec, str) and bool(spec.strip()), "Color spec must be a non-empty string")
+    cleaned = spec.strip().lower()
+    hex_val = FINISH_PRESETS.get(cleaned, cleaned)
+    require(_HEX_RE.fullmatch(hex_val) is not None, f"Invalid color specification: {spec!r}")
+    return [
+        round(int(hex_val[1:3], 16) / 255.0, 4),
+        round(int(hex_val[3:5], 16) / 255.0, 4),
+        round(int(hex_val[5:7], 16) / 255.0, 4),
+    ]
+
+
+def resolve_piece_color(piece, appearance: dict | None) -> list[float] | None:
+    """Resolve RGB [0..1] color for a wood Piece from [appearance], or None if unset."""
+    if not appearance:
+        return None
+    role = (getattr(piece, "role", "") or "").lower()
+    pid = (getattr(piece, "id", "") or "").lower()
+    stock = (getattr(piece, "stock", "") or "").lower()
+
+    is_front = role in ("front", "door", "drawer", "drawer-front", "wing", "wing-cleat") or any(
+        tok in pid for tok in ("front", "door", "drawer", "wing")
+    )
+    is_frame = stock == "board" or role in (
+        "frame",
+        "leg",
+        "rail",
+        "brace",
+        "support",
+        "stretcher",
+        "custom-board",
+    )
+
+    if is_front:
+        spec = (
+            appearance.get("accent_color")
+            or appearance.get("panel_color")
+            or appearance.get("frame_color")
+        )
+    elif is_frame:
+        spec = appearance.get("frame_color") or appearance.get("panel_color")
+    else:
+        spec = appearance.get("panel_color") or appearance.get("frame_color")
+
+    if not spec:
+        return None
+    return color_to_rgb01(spec)
+
+
+def parse_color_phrase(text: str) -> tuple[str, str] | None:
+    """Match a natural-language color or wood finish phrase to (preset_name, hex)."""
+    if not isinstance(text, str) or not text.strip():
+        return None
+    low = text.lower()
+    for preset, pattern in _COMPILED_PHRASES:
+        if pattern.search(low):
+            return preset, FINISH_PRESETS[preset]
+    return None

@@ -52,3 +52,7 @@ The starter is **3657.6 × 762 × 914.4 mm** in the closed position. All project
 ## Before fabrication
 
 Use scrap to check actual material thickness, joinery, pilot holes and hardware fit. The four joint families are adjustable test assemblies. A furniture preset still needs suitable connections for its frame, backs, drawer boxes and supports. Confirm fasteners, anchorage, bracing, load limits, stability, drawer travel and door swing for the installation. The drawings and cut maps have no machine instructions.
+
+## Finishes (`[appearance]`) and 3D tote props
+
+Wood designs accept an optional `[appearance]` table in `design.toml` (`frame_color`, `panel_color`, `accent_color`, `finish`, `sheen`) using named presets (`natural-birch`, `warm-oak`, `walnut`, `pine`, `white`, `off-white`, `light-gray`, `charcoal`, `matte-black`, `blue`, `slate-blue`, `navy`, `cobalt-blue`, `teal`, `sage-green`, `forest-green`, `terracotta`, `red`, `yellow`) or `#RRGGBB` hex colors, with `finish` in `natural`, `painted-matte`, `painted-satin`, `stained`, or `clear-coat`. Keep-outs whose ID or label references `tote`, `bin`, or `crate` (including `27-gal`, `17-gal`, and `12-gal` storage totes) render inside their `[[keepouts]]` bounds as solid-shaded black-body / yellow-lid props in the 3D Studio viewer while remaining toggleable via **Keep-outs** / **Props**.

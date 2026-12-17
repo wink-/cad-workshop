@@ -307,9 +307,11 @@ def _preview_wood(data, cache_dir):
     from ..wood import instructions as wood_instructions
     from ..wood import params as wood_params
     from ..wood import solids as wood_solids
+    from ..wood.appearance import resolve_piece_color
     from ..wood.hardware_meshes import (
         build_hardware_meshes,
         build_keepout_silhouette_meshes,
+        is_tote_keepout,
     )
 
     d = wood_params.normalize(data)
@@ -365,6 +367,8 @@ def _preview_wood(data, cache_dir):
             delta[1] -= span[1] * 0.36
         if p.id.startswith("top"):
             delta[2] += span[2] * 0.28
+        piece_color = resolve_piece_color(p, getattr(job, "appearance", None))
+        color_meta = {"color": piece_color} if piece_color is not None else {}
 
         if not ops:
             meshes.append(
@@ -375,6 +379,7 @@ def _preview_wood(data, cache_dir):
                     detail=detail,
                     role=role,
                     offset=delta,
+                    **color_meta,
                 )
             )
             continue
@@ -413,10 +418,13 @@ def _preview_wood(data, cache_dir):
                 detail=detail,
                 role=role,
                 offset=delta,
+                **color_meta,
             )
         )
 
     for k in job.keepouts:
+        if is_tote_keepout(k):
+            continue
         k_size = " × ".join(f"{v:.2f}" for v in k.size)
         k_detail = f"{k.id}  /  keep-out ({k.label or k.id})  ·  {k_size} mm"
         if k.arsenal_ref:

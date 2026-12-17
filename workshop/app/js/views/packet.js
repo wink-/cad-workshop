@@ -22,6 +22,7 @@ import {
   label,
   note,
   setUnits,
+  svgURL,
   tag,
   title,
   toast,
@@ -353,7 +354,7 @@ export async function renderPacket(p, ticket, ctx) {
         inlineSvg
           ? `<section class="panel pad packetSection">
               <div class="row"><h2>Orthographic Review</h2><div class="grow"></div>${btn("packetSvgDl", "Download SVG", "download")}</div>
-              <div class="packetSvgWrap">${inlineSvg}</div>
+              <div class="packetSvgWrap"><img class="packetSvgImg" src="${svgURL(inlineSvg)}" alt="Orthographic review drawing"></div>
             </section>`
           : ""
       }

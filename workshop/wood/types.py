@@ -69,3 +69,4 @@ class Job:
     wings: list[Wing] = field(default_factory=list)
     casters: dict | None = None
     keepouts: list[Keepout] = field(default_factory=list)
+    appearance: dict | None = None

@@ -104,6 +104,7 @@ export const svgURL = (s) =>
 export const launcherFor = (os) => (os === "Windows" ? ".\\cad.cmd" : "./cad");
 
 export const navNames = {
+  zen: "Designer",
   home: "Projects",
   design: "Design",
   packet: "Shop Packet",
@@ -119,6 +120,7 @@ export const navNames = {
 };
 
 export const paths = {
+  zen: "M4 5a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2ZM9 3v18M9 11h11",
   home: "M3 4h7v7H3zM14 4h7v7h-7zM3 15h7v6H3zM14 15h7v6h-7z",
   design: "M12 2 2.8 7.2v10L12 22l9.2-4.8v-10ZM3 7l9 5 9-5M12 12v10",
   packet:

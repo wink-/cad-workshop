@@ -129,6 +129,7 @@ STATIC = {
     "/js/views/fleet.js": ("js/views/fleet.js", "text/javascript"),
     "/js/views/home.js": ("js/views/home.js", "text/javascript"),
     "/js/views/packet.js": ("js/views/packet.js", "text/javascript"),
+    "/js/views/zen.js": ("js/views/zen.js", "text/javascript"),
 }
 LIMIT = 2_000_000
 JOB_FIELDS = (
@@ -874,6 +875,8 @@ class Session:
             }
         if op == "cloud-jobs":
             return self._handle_cloud_jobs(q, p)
+        if op == "designer":
+            return self._handle_designer(q, p)
         if op == "fleet":
             return fleet.check(machine.load())
         if op == "stations":
@@ -1493,6 +1496,254 @@ class Session:
             raise ValueError(
                 "Cannot access cloud GPU jobs. Check cad jobs cloud-gpu list."
             ) from None
+
+    def _handle_designer(self, q, projects_mod):
+        """Dispatch Zen Visual Designer actions for conversational 3D/photoreal CAD concepts."""
+        from datetime import datetime, timezone
+        from ..intelligence import designer
+        from ..review import records
+
+        action = q.get("action")
+        require(
+            isinstance(action, str)
+            and action in ("status", "prompt", "promote", "fff", "instructions"),
+            "Choose a designer action.",
+        )
+
+        if action == "status":
+            require(
+                q.keys() <= ({"op", "action", "name"} | AGENT_IDENTITY),
+                "Unexpected designer status options.",
+            )
+            proj_info = None
+            spec = designer.default_spec()
+            concepts = []
+            if q.get("name"):
+                folder = projects_mod.folder_at(self.projects, q["name"])
+                proj_info = projects_mod.describe(folder)
+                spec = designer.spec_from_project(folder)
+                _, concepts = designer.load_concepts(folder)
+            providers = designer.provider_status(demo=self.demo)
+            remote_ready = any(row.get("remote") and row.get("ready") for row in providers)
+            return {
+                "providers": providers,
+                "default_mode": "auto" if remote_ready else "grounded3d",
+                "demo": bool(self.demo),
+                "project": proj_info,
+                "spec": spec,
+                "concepts": concepts,
+                "finishes": dict(designer.FINISH_PRESETS),
+                "props": dict(designer.PROP_PRESETS),
+            }
+
+        if action == "prompt":
+            require(
+                q.keys()
+                <= (
+                    {
+                        "op",
+                        "action",
+                        "message",
+                        "name",
+                        "spec",
+                        "mode",
+                        "provider",
+                        "model",
+                        "previous_image_data_url",
+                        "reference_png",
+                    }
+                    | AGENT_IDENTITY
+                ),
+                "Unexpected designer prompt options.",
+            )
+            message = q.get("message")
+            require(
+                isinstance(message, str) and 1 <= len(message.strip()) <= 2000,
+                "Enter a prompt of 1 to 2,000 characters.",
+            )
+            mode = q.get("mode") or "auto"
+            require(
+                isinstance(mode, str) and mode in ("auto", "grounded3d", "photoreal"),
+                "Choose mode auto, grounded3d, or photoreal.",
+            )
+            req_provider = q.get("provider")
+            if req_provider is not None:
+                require(
+                    isinstance(req_provider, str)
+                    and req_provider in ("grounded3d", "gemini", "openai"),
+                    "Choose provider grounded3d, gemini, or openai.",
+                )
+            req_model = q.get("model")
+            if req_model is not None:
+                require(isinstance(req_model, str), "Model must be a string.")
+            prev_img = q.get("previous_image_data_url")
+            ref_png = q.get("reference_png")
+            for img_val in (prev_img, ref_png):
+                if img_val is not None:
+                    require(
+                        isinstance(img_val, str) and len(img_val) <= 1_800_000,
+                        "Reference image payload is invalid or too large.",
+                    )
+
+            folder = None
+            current_spec = None
+            existing_concepts = []
+            if q.get("name"):
+                folder = projects_mod.folder_at(self.projects, q["name"])
+                current_spec = designer.spec_from_project(folder)
+                _, existing_concepts = designer.load_concepts(folder)
+            if isinstance(q.get("spec"), dict):
+                current_spec = designer.normalize_spec(q["spec"])
+            elif current_spec is None:
+                current_spec = designer.default_spec()
+
+            interpreted = designer.interpret_prompt(message, current_spec)
+            new_spec = interpreted["spec"]
+            cache_dir = projects_mod._safe_cache_dir(folder) if folder else None
+            preview_res = designer.preview_spec(new_spec, cache_dir=cache_dir)
+
+            use_photoreal = mode == "photoreal" or (
+                mode == "auto" and req_provider in ("gemini", "openai")
+            )
+            concept_mode = "grounded3d"
+            concept_provider = "grounded3d"
+            image_data_url = ref_png or ""
+
+            if use_photoreal:
+                require(
+                    not self.demo,
+                    "Photoreal AI providers require a personal session without --demo.",
+                )
+                chosen_provider = req_provider if req_provider in ("gemini", "openai") else None
+                if chosen_provider is None:
+                    providers = designer.provider_status(demo=self.demo)
+                    chosen_provider = next(
+                        (
+                            row["id"]
+                            for row in providers
+                            if row.get("remote") and row.get("ready")
+                        ),
+                        None,
+                    )
+                require(
+                    chosen_provider in ("gemini", "openai"),
+                    "Save a Gemini or OpenAI API key in System -> API keys first.",
+                )
+                photo = designer.generate_photoreal(
+                    chosen_provider,
+                    message,
+                    new_spec,
+                    model=req_model,
+                    previous_image_data_url=prev_img,
+                    reference_png=ref_png,
+                    demo=self.demo,
+                )
+                self.guard_workspace()
+                concept_mode = "photoreal"
+                concept_provider = photo["provider"]
+                image_data_url = photo["image_data_url"]
+
+            concept = {
+                "id": secrets.token_hex(6),
+                "label": new_spec["title"],
+                "prompt": message.strip()[:500],
+                "image_data_url": image_data_url,
+                "mode": concept_mode,
+                "provider": concept_provider,
+                "ts": datetime.now(timezone.utc).isoformat(),
+            }
+            if folder is not None:
+                with self._project_lock(folder.name):
+                    designer.save_concepts(folder, new_spec, [*existing_concepts, concept])
+
+            warnings = list(interpreted.get("warnings", [])) + list(
+                preview_res.get("warnings", [])
+            )
+            return {
+                "reply": interpreted["reply"],
+                "spec": new_spec,
+                "preview_meshes": preview_res["meshes"],
+                "preview_metrics": preview_res["metrics"],
+                "concept": concept,
+                "toml_preview": preview_res["toml_preview"],
+                "warnings": warnings,
+            }
+
+        if action == "promote":
+            require(
+                q.keys() <= ({"op", "action", "spec", "name", "concepts"} | AGENT_IDENTITY),
+                "Unexpected designer promote options.",
+            )
+            require(isinstance(q.get("spec"), dict), "Supply a designer spec to promote.")
+            spec = designer.normalize_spec(q["spec"])
+            concepts = q.get("concepts")
+            if concepts is not None:
+                require(isinstance(concepts, list), "Concepts must be a list.")
+
+            if (
+                not self.projects.exists()
+                and not self.projects.is_symlink()
+                and not self.projects.is_junction()
+            ):
+                self.projects.mkdir(mode=0o700, parents=True)
+            records.regular(self.projects, True)
+
+            req_name = q.get("name")
+            if req_name is not None and req_name != "":
+                require(isinstance(req_name, str), "Project name must be a string.")
+                core.valid_name(req_name)
+                name = req_name
+            else:
+                name = designer.suggest_project_name(spec, self.projects)
+
+            with self._project_lock(name):
+                target = self.projects / name
+                if target.exists() or target.is_symlink() or target.is_junction():
+                    folder = projects_mod.folder_at(self.projects, name)
+                    records.regular(folder / "design.toml")
+                    require(
+                        records.kind_of(folder) == "wood",
+                        "Only wood projects can be updated by Zen Designer.",
+                    )
+                else:
+                    folder = core.new_project(
+                        "wood", name, self.projects, family=spec["family"]
+                    )
+                toml_text = designer.compile_for_wood(name, spec)
+                (folder / "design.toml").write_text(toml_text, encoding="utf-8")
+                designer.save_concepts(folder, spec, concepts)
+                projects_mod.build(folder, self.config)
+                info = projects_mod.describe(folder)
+                rec = records.read(folder)
+                mesh = projects_mod.mesh(rec)
+                fff = designer.evaluate_fff(folder, rec, rec.data)
+
+            self._publish_event(
+                "project_updated",
+                {
+                    "project": info["name"],
+                    "op": "designer-promote",
+                    "revision": info.get("revision", ""),
+                    "sha": info.get("sha", ""),
+                    "status": info.get("status", ""),
+                },
+            )
+            return {"project": info, "mesh": mesh, "fff": fff}
+
+        # action in ("fff", "instructions")
+        require(
+            q.keys() <= ({"op", "action", "name"} | AGENT_IDENTITY),
+            f"Unexpected designer {action} options.",
+        )
+        name = q.get("name")
+        require(isinstance(name, str) and bool(name), "Select a project.")
+        folder = projects_mod.folder_at(self.projects, name)
+        rec = records.read(folder)
+        if q.get("digest"):
+            require(q["digest"] == rec.digest, "Refresh this project first.")
+        if action == "fff":
+            return designer.evaluate_fff(folder, rec, rec.data)
+        return designer.build_guide(folder, rec, rec.data)
 
 
 class Handler(BaseHTTPRequestHandler):
