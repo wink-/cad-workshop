@@ -4,6 +4,7 @@ import csv
 import itertools
 import json
 import math
+import subprocess
 import tempfile
 import unittest
 import xml.etree.ElementTree as ET
@@ -218,10 +219,29 @@ stresses
         with self.assertRaisesRegex(ValueError, "Clamped"):
             solve(support)
 
+    def test_invoke_version_reports_exit_status_on_empty_failure(self):
+        failed = subprocess.CompletedProcess(["gmsh", "-info"], returncode=3221225781)
+        with (
+            patch.object(tools, "command", return_value=["gmsh"]),
+            patch.object(solver.subprocess, "run", return_value=failed),
+            self.assertRaisesRegex(
+                ValueError,
+                r"^Cannot identify the gmsh version \(exit status 3221225781\); "
+                r"verify the native installation or set CAD_GMSH\.$",
+            ),
+        ):
+            solver.invoke("gmsh", ["-info"], self.path, version=True)
+
     def test_native_reference_beam(self):
         try:
             for executable in ("gmsh", "ccx"):
                 tools.command(executable)
+                solver.invoke(
+                    executable,
+                    ["-info" if executable == "gmsh" else "-v"],
+                    self.path,
+                    version=True,
+                )
         except ValueError as exc:
             self.skipTest(str(exc))
         src = self.beam()

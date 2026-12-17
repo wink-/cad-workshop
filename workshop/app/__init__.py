@@ -19,6 +19,16 @@ STATIC = {
     "/style.css": ("style.css", "text/css"),
     "/app.js": ("app.js", "text/javascript"),
     "/viewer.js": ("viewer.js", "text/javascript"),
+    "/js/agent.js": ("js/agent.js", "text/javascript"),
+    "/js/api.js": ("js/api.js", "text/javascript"),
+    "/js/shared.js": ("js/shared.js", "text/javascript"),
+    "/js/table.js": ("js/table.js", "text/javascript"),
+    "/js/ui.js": ("js/ui.js", "text/javascript"),
+    "/js/views/design.js": ("js/views/design.js", "text/javascript"),
+    "/js/views/engineering.js": ("js/views/engineering.js", "text/javascript"),
+    "/js/views/fleet.js": ("js/views/fleet.js", "text/javascript"),
+    "/js/views/home.js": ("js/views/home.js", "text/javascript"),
+    "/js/views/packet.js": ("js/views/packet.js", "text/javascript"),
 }
 LIMIT = 2_000_000
 JOB_FIELDS = (
@@ -260,6 +270,19 @@ class Session:
                 "Workspace changed. Restart the application.",
             )
 
+    def dispatch_station_profile(self, q):
+        """Return the uncached station capability profile without holding session.lock."""
+        from .. import capabilities
+
+        self.guard_workspace()
+        require(q.keys() == {"op"}, "Station profile accepts no options.")
+        try:
+            return capabilities.adapt.profile(demo=self.demo)
+        except Exception:  # noqa: BLE001 - keep local paths out of responses
+            raise ValueError(
+                "Could not check this computer. Inspect local machine settings."
+            ) from None
+
     def dispatch(self, q):
         from .. import capabilities, fleet, wood
         from ..parts import catalog, design
@@ -333,13 +356,7 @@ class Session:
                 ],
             }
         if op == "station-profile":
-            require(q.keys() == {"op"}, "Station profile accepts no options.")
-            try:
-                return capabilities.adapt.profile(demo=self.demo)
-            except Exception:  # noqa: BLE001 - keep local paths out of responses
-                raise ValueError(
-                    "Could not check this computer. Inspect local machine settings."
-                ) from None
+            return self.dispatch_station_profile(q)
         if op == "agent":
             from ..intelligence import agent
 
@@ -660,8 +677,31 @@ class Session:
             return p.edit(folder, q, self.config)
         if op == "compare":
             return p.compare(folder, q)
+        if op in ("packet", "packet-html") and not p.history(folder):
+            raise ValueError("Build this project first to inspect its shop packet.")
         rec = records.read(folder)
         require(q.get("digest") == rec.digest, "Refresh this project first.")
+        if op == "packet":
+            from .. import packet
+
+            require(
+                q.keys() <= ({"op"} | AGENT_IDENTITY),
+                "Unexpected packet options.",
+            )
+            return packet.packet_payload(folder)
+        if op == "packet-html":
+            from .. import packet
+
+            require(
+                q.keys() <= ({"op", "file"} | AGENT_IDENTITY),
+                "Unexpected packet view options.",
+            )
+            filename = q.get("file")
+            require(
+                isinstance(filename, str) and bool(filename),
+                "Choose a packet view.",
+            )
+            return {"file": filename, "html": packet.packet_html(folder, filename)}
         if op == "ai-review":
             require(
                 q.keys() <= {"op", "name", "revision", "sha", "digest", "intent_sha"},
@@ -1226,9 +1266,14 @@ class Handler(BaseHTTPRequestHandler):
         if not self.trusted() or self.path not in STATIC:
             return self.send_data(404, {})
         name, mime = STATIC[self.path]
-        self.send_data(
-            200, Path(__file__).with_name(name).read_bytes(), mime + "; charset=utf-8"
-        )
+        app_root = Path(__file__).resolve().parent
+        rel = Path(name)
+        if rel.is_absolute() or ".." in rel.parts:
+            return self.send_data(404, {})
+        target = (app_root / rel).resolve()
+        if not target.is_relative_to(app_root) or not target.is_file():
+            return self.send_data(404, {})
+        self.send_data(200, target.read_bytes(), mime + "; charset=utf-8")
 
     def do_POST(self):
         session = self.server.session
@@ -1257,8 +1302,11 @@ class Handler(BaseHTTPRequestHandler):
         try:
             query = json.loads(self.rfile.read(int(size)))
             require(isinstance(query, dict), "Expected a request object.")
-            with session.lock:
-                result = session.dispatch(query)
+            if query.get("op") == "station-profile":
+                result = session.dispatch_station_profile(query)
+            else:
+                with session.lock:
+                    result = session.dispatch(query)
             self.send_data(
                 200,
                 result,

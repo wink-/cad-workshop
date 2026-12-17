@@ -1,0 +1,1085 @@
+// Design & Mesh Assembly view with upgraded 3D controls (cutaway, explode,
+// keep-outs, hardware, click-to-select, click-to-measure, and mm/in unit toggle).
+
+import {
+  agentControlsHtml,
+  bindAgentControls,
+  bindThreadActions,
+  conversations,
+  renderThreadHtml,
+  submitAgent,
+} from "../agent.js";
+import { api, geo, isAbortError } from "../api.js";
+import {
+  bindExports,
+  bindValidation,
+  downloads,
+  placeParts,
+  showMesh,
+} from "../shared.js";
+import {
+  $,
+  all,
+  btn,
+  click,
+  closeDialog,
+  details,
+  entries,
+  esc,
+  facts,
+  fmt,
+  fmtLen,
+  getUnits,
+  icon,
+  label,
+  note,
+  openDialog,
+  setUnits,
+  setupToolbarRoving,
+  size,
+  svgURL,
+  table,
+  tag,
+  task,
+  tiny,
+  title,
+  toast,
+  warnings,
+} from "../ui.js";
+
+const DESIGN_CHIPS = [
+  "What are the dimensions?",
+  "Checks & warnings",
+  "What can this computer do?",
+];
+
+function viewToolsHtml(units) {
+  return `<div class="tools" role="toolbar" focusgroup="toolbar wrap" aria-label="3D viewport controls" aria-controls="object">
+    <div class="toolGroup" role="group" aria-label="Camera views">
+      ${["Iso", "Top", "Front", "Right"].map((k) => btn(k.toLowerCase(), k)).join("")}
+    </div>
+    <span class="toolSep" role="separator" aria-orientation="vertical"></span>
+    <div class="toolGroup" role="group" aria-label="Display toggles">
+      <button type="button" id="edges" aria-pressed="true" title="Toggle edge lines">Edges</button>
+      <button type="button" id="keepouts" aria-pressed="true" title="Toggle keep-out envelopes">Keep-outs</button>
+      <button type="button" id="hardware" aria-pressed="true" title="Toggle hardware & fasteners">Hardware</button>
+      <button type="button" id="measure" aria-pressed="false" title="Click two parts to measure gap and center-to-center distance">${icon("ruler")}Measure</button>
+      <button type="button" id="unitsToggle" aria-pressed="${units === "in"}" title="Toggle Metric (mm) / Imperial (1/16 in)">${units === "in" ? "in" : "mm"}</button>
+    </div>
+    <span class="toolSep" role="separator" aria-orientation="vertical"></span>
+    <div class="toolGroup" role="group" aria-label="Zoom">
+      ${tiny("out", "Zoom out", "minus")}${tiny("in", "Zoom in", "plus")}
+    </div>
+  </div>`;
+}
+
+function viewerControlsBarHtml() {
+  return `<div class="viewerHud" aria-live="polite">
+    <div class="viewerBanner" id="partSelectBanner" hidden>
+      <span id="partSelectText"></span>
+      <button type="button" id="clearPartSelect" class="tinyLink">Clear</button>
+    </div>
+    <div class="viewerBanner measureBanner" id="measureBar" hidden>
+      <span id="measureText"></span>
+      <button type="button" id="clearMeasure" class="tinyLink">Clear</button>
+    </div>
+  </div>
+  <div class="viewerAdjustBar">
+    <div class="adjustControl">
+      <label for="cutAxis">${icon("cut")}Cutaway</label>
+      <select id="cutAxis" aria-label="Cutaway axis">
+        <option value="-1">Off</option>
+        <option value="0">X</option>
+        <option value="1">Y</option>
+        <option value="2">Z</option>
+      </select>
+      <input id="cutPercent" type="range" min="0" max="100" value="50" aria-label="Cutaway plane position" disabled>
+      <span id="cutReadout" class="minor">Off</span>
+    </div>
+    <div class="adjustControl">
+      <label for="explodePercent">${icon("explode")}Explode</label>
+      <input id="explodePercent" type="range" min="0" max="100" value="0" aria-label="Explode spread percentage">
+      <span id="explodeReadout" class="minor">0%</span>
+    </div>
+  </div>`;
+}
+
+function formatMeasurement(m, units) {
+  if (!m) return "";
+  const parts = [];
+  if (Number.isFinite(m.gap)) parts.push(`Gap: ${fmtLen(m.gap, units)}`);
+  if (Number.isFinite(m.c2c)) parts.push(`Center-to-center: ${fmtLen(m.c2c, units)}`);
+  const axisGaps = [
+    ["dX", m.gx],
+    ["dY", m.gy],
+    ["dZ", m.gz],
+  ]
+    .filter(([, v]) => Number.isFinite(v))
+    .map(([k, v]) => `${k} ${fmtLen(v, units)}`);
+  if (axisGaps.length) parts.push(`(${axisGaps.join(", ")})`);
+  if (Number.isFinite(m.dzTop)) parts.push(`Top ΔZ: ${fmtLen(m.dzTop, units)}`);
+  return parts.join(" · ") || "Measured";
+}
+
+function bindViewerControls({ getViewer, onUnitsChange }) {
+  const toolbar = $(".tools");
+  setupToolbarRoving(toolbar);
+
+  let measureActive = false;
+  let lastMeasurement = null;
+  let selectedPart = null;
+
+  const actSafe = (key, val) => {
+    const v = getViewer();
+    if (typeof v?.act === "function") {
+      return v.act(key, val);
+    }
+    return undefined;
+  };
+
+  const syncPressedStates = () => {
+    const v = getViewer();
+    const state = typeof v?.getState === "function" ? v.getState() : null;
+    if (!state) return;
+    if (typeof state.edges === "boolean" && $("#edges")) {
+      $("#edges").setAttribute("aria-pressed", String(state.edges));
+    }
+    if (typeof state.keepouts === "boolean" && $("#keepouts")) {
+      $("#keepouts").setAttribute("aria-pressed", String(state.keepouts));
+    }
+    if (typeof state.hardware === "boolean" && $("#hardware")) {
+      $("#hardware").setAttribute("aria-pressed", String(state.hardware));
+    }
+    if (typeof state.measure === "boolean" && $("#measure")) {
+      measureActive = state.measure;
+      $("#measure").setAttribute("aria-pressed", String(state.measure));
+    }
+    if (state.cut && $("#cutAxis") && $("#cutPercent")) {
+      const axis = String(state.cut.axis ?? -1);
+      $("#cutAxis").value = axis;
+      const pct = Number(state.cut.percent ?? 50);
+      $("#cutPercent").value = String(pct);
+      $("#cutPercent").disabled = axis === "-1";
+      if ($("#cutReadout")) {
+        $("#cutReadout").textContent =
+          axis === "-1" ? "Off" : `${["X", "Y", "Z"][Number(axis)] || ""} ${pct}%`;
+      }
+    }
+    if (typeof state.explode === "number" && $("#explodePercent")) {
+      $("#explodePercent").value = String(state.explode);
+      if ($("#explodeReadout")) $("#explodeReadout").textContent = `${state.explode}%`;
+    }
+  };
+
+  const renderSelectBanner = () => {
+    const banner = $("#partSelectBanner");
+    const text = $("#partSelectText");
+    if (!banner || !text) return;
+    if (!selectedPart) {
+      banner.hidden = true;
+      text.textContent = "";
+      return;
+    }
+    const name =
+      selectedPart.label ||
+      selectedPart.id ||
+      `Part ${(selectedPart.index ?? 0) + 1}`;
+    const meta = [
+      selectedPart.role ? label(selectedPart.role) : "",
+      selectedPart.detail || "",
+    ]
+      .filter(Boolean)
+      .join(" · ");
+    text.textContent = meta ? `Selected: ${name} (${meta})` : `Selected: ${name}`;
+    banner.hidden = false;
+  };
+
+  const renderMeasureBanner = () => {
+    const bar = $("#measureBar");
+    const text = $("#measureText");
+    if (!bar || !text) return;
+    const units = getUnits();
+    if (lastMeasurement) {
+      text.textContent = formatMeasurement(lastMeasurement, units);
+      bar.hidden = false;
+    } else if (measureActive) {
+      text.textContent =
+        "Measure mode: click two parts in the 3D view to measure gap and center-to-center distance.";
+      bar.hidden = false;
+    } else {
+      bar.hidden = true;
+      text.textContent = "";
+    }
+  };
+
+  for (const key of ["iso", "top", "front", "right", "in", "out"]) {
+    click("#" + key, () => actSafe(key));
+  }
+
+  for (const toggleId of ["edges", "keepouts", "hardware"]) {
+    click("#" + toggleId, () => {
+      const el = $("#" + toggleId);
+      const next = el?.getAttribute("aria-pressed") !== "true";
+      actSafe(toggleId, next);
+      el?.setAttribute("aria-pressed", String(next));
+      syncPressedStates();
+    });
+  }
+
+  click("#measure", () => {
+    measureActive = !measureActive;
+    actSafe("measure", measureActive);
+    $("#measure")?.setAttribute("aria-pressed", String(measureActive));
+    if (!measureActive) lastMeasurement = null;
+    syncPressedStates();
+    renderMeasureBanner();
+  });
+
+  click("#unitsToggle", () => {
+    const next = setUnits(getUnits() === "in" ? "mm" : "in");
+    const btnEl = $("#unitsToggle");
+    if (btnEl) {
+      btnEl.textContent = next;
+      btnEl.setAttribute("aria-pressed", String(next === "in"));
+    }
+    actSafe("units", next);
+    renderMeasureBanner();
+    if (onUnitsChange) onUnitsChange(next);
+  });
+
+  click("#clearPartSelect", () => {
+    selectedPart = null;
+    actSafe("reset");
+    renderSelectBanner();
+  });
+
+  click("#clearMeasure", () => {
+    lastMeasurement = null;
+    if (measureActive) {
+      actSafe("measure", false);
+      measureActive = false;
+      $("#measure")?.setAttribute("aria-pressed", "false");
+    }
+    renderMeasureBanner();
+  });
+
+  const applyCut = () => {
+    const axis = Number($("#cutAxis")?.value ?? -1);
+    const percent = Number($("#cutPercent")?.value ?? 50);
+    if ($("#cutPercent")) $("#cutPercent").disabled = axis < 0;
+    if ($("#cutReadout")) {
+      $("#cutReadout").textContent =
+        axis < 0 ? "Off" : `${["X", "Y", "Z"][axis] || ""} ${percent}%`;
+    }
+    actSafe("cut", { axis, percent });
+  };
+  if ($("#cutAxis")) $("#cutAxis").onchange = applyCut;
+  if ($("#cutPercent")) $("#cutPercent").oninput = applyCut;
+
+  if ($("#explodePercent")) {
+    $("#explodePercent").oninput = () => {
+      const pct = Number($("#explodePercent").value);
+      if ($("#explodeReadout")) $("#explodeReadout").textContent = `${pct}%`;
+      actSafe("explode", pct);
+    };
+  }
+
+  const applyCurrentControlsToViewer = () => {
+    const v = getViewer();
+    if (!v || typeof v.act !== "function") return;
+    v.act("units", getUnits());
+    const axis = Number($("#cutAxis")?.value ?? -1);
+    const pct = Number($("#cutPercent")?.value ?? 50);
+    if (axis >= 0) v.act("cut", { axis, percent: pct });
+    const exp = Number($("#explodePercent")?.value ?? 0);
+    if (exp > 0) v.act("explode", exp);
+    for (const toggleId of ["edges", "keepouts", "hardware"]) {
+      const el = $("#" + toggleId);
+      if (el) v.act(toggleId, el.getAttribute("aria-pressed") === "true");
+    }
+    if (measureActive) v.act("measure", true);
+  };
+
+  return {
+    viewerOpts: {
+      onSelect: (info) => {
+        selectedPart = info || null;
+        renderSelectBanner();
+      },
+      onMeasure: (m) => {
+        lastMeasurement = m || null;
+        renderMeasureBanner();
+      },
+    },
+    applyCurrentControlsToViewer,
+  };
+}
+
+function requirementPanel(report) {
+  if (!report) return btn("addIntent", "Record requirements", "plus");
+  const count = report.checks.filter((c) => c.passed).length;
+  return `<details class="requirement" ${report.ok ? "" : "open"}><summary>${count} / ${report.checks.length} requirements met</summary>
+  ${report.ok ? "" : warnings(report.corrections)}
+  ${table(
+    ["Field", "Observed", "Required"],
+    report.checks.map((c) => [c.field, c.observed, c.expected]),
+  )}
+  <p>To revise the brief, edit intent.json in this project and refresh.</p></details>`;
+}
+
+async function recordRequirements(p, ticket, ctx) {
+  const { getGeneration, isDirty, refresh } = ctx;
+  const values = await api("intent-list", {}, p);
+  if (ticket !== getGeneration() || isDirty()) return;
+  const names = Object.keys(values).sort(
+    (a, b) =>
+      Number(!a.startsWith("step.")) - Number(!b.startsWith("step.")) ||
+      a.localeCompare(b),
+  );
+  const html = `<div class="row"><h1 class="dialogTitle" id="intentTitle">Record requirements</h1><div class="grow"></div>${tiny("cancel", "Close", "close")}</div>
+    <p>Enter the values from the brief. Keep the current value to lock it. Source dimensions use the design units. STEP lengths are in millimeters.</p>
+    <div id="targets"></div>
+    ${btn("another", "Add requirement", "plus")}
+    <p>Creates intent.json in this project. Saves and design releases must meet all recorded requirements.</p>
+    <div id="dialogError" role="status"></div>
+    ${btn("writeIntent", "Record requirements", "check", "primary")}`;
+
+  openDialog(html, { closedBy: "any", labelledBy: "intentTitle" });
+
+  function row() {
+    const el = document.createElement("div");
+    el.className = "intentRow";
+    el.innerHTML = `<select aria-label="Measurement">${names.map((k) => `<option value="${esc(k)}">${esc(k)}</option>`).join("")}</select>
+    <input type="number" step="any" aria-label="Required value" required><button type="button" aria-label="Remove requirement">${icon("close")}</button>`;
+    const sel = el.querySelector("select"),
+      input = el.querySelector("input");
+    const used = all("#targets select").map((x) => x.value);
+    sel.value = names.find((n) => !used.includes(n)) || names[0];
+    sel.onchange = () => {
+      input.value = values[sel.value];
+    };
+    sel.onchange();
+    el.querySelector("button").onclick = () => el.remove();
+    $("#targets").append(el);
+  }
+  row();
+  click("#cancel", () => closeDialog());
+  click("#another", row);
+  click("#writeIntent", async () => {
+    const targets = Object.create(null);
+    for (const el of all("#targets .intentRow")) {
+      const k = el.querySelector("select").value,
+        v = el.querySelector("input").valueAsNumber;
+      if (!Number.isFinite(v) || k in targets)
+        throw Error("Choose distinct measurements and enter numbers.");
+      targets[k] = v;
+    }
+    if (!Object.keys(targets).length) throw Error("Add a requirement.");
+    await api("intent-create", { targets }, p);
+    closeDialog("saved");
+    await refresh(p.name, "design", true);
+    toast("Requirements recorded.");
+  });
+}
+
+async function assemblyEditor(p, ticket, show, ctx) {
+  const { getGeneration, setDirty, refresh } = ctx;
+  const panel = $("#assemblyEditor");
+  const request = (action, data = {}) =>
+    api("assembly-edit", { action, ...data }, p);
+  const { controls, runtime, providers } = await request("options");
+  if (ticket !== getGeneration()) return;
+  let preview = null;
+  const commands = [
+    "20 mm taller",
+    "Add 1 vent",
+    "Round the corners",
+    "Add lid grips",
+  ];
+  const version = p.edit_version;
+  panel.innerHTML = `<div class="row"><h2>${icon("assistant")} Edit enclosure</h2><div class="grow"></div><span class="tag">v${version}</span></div>
+    <fieldset id="editFields">
+    <div id="proposal"></div>
+    ${
+      runtime.ready
+        ? `<label for="planner">Edit with</label>
+    <select id="planner"><option value="offline">Offline commands · No AI</option>
+    ${providers.map((x) => `<option value="${esc(x.id)}" ${x.ready ? "" : "disabled"}>${esc(x.name)} · ${x.remote ? "Cloud" : "Local AI"}</option>`).join("")}</select>
+    <input id="localModel" aria-label="Installed Ollama model and tag" hidden>
+    <p id="plannerNote"></p>
+    <textarea id="instruction" rows="3" maxlength="1000" aria-label="Describe an enclosure change" placeholder="Make the enclosure 20 mm taller" spellcheck="false"></textarea>
+    <div class="row examples">${commands.map((x) => `<button type="button">${x}</button>`).join("")}</div>
+    ${btn("planEdit", "Preview change", "design", "primary")}`
+        : note(runtime.detail)
+    }
+    <p id="editProgress" role="status"></p>
+    <details><summary>Available changes and limits</summary>
+    <p>Use the commands below with values in range. Board connectors stay fixed.</p>
+    ${entries(controls)
+      .map(
+        ([field, [t, v, low, high]]) =>
+          `<p><b>${esc(t)}</b><br>Saved ${v} · Range ${low}–${high}${field.endsWith("_mm") ? " mm" : ""}<br><small>${esc(commandExample(field, v, low, high))}</small></p>`,
+      )
+      .join("")}</details>
+    ${
+      version
+        ? `<details id="restorePanel"><summary>Version history</summary>
+    <p>Preview an older version, then approve to save it as v${version + 1}.</p>
+    <div class="row"><select id="version" aria-label="Previous version">${Array.from({ length: version }, (_, i) => `<option value="${version - i - 1}">v${version - i - 1}${i === version - 1 ? " · Original" : ""}</option>`).join("")}</select>
+    ${btn("restoreVersion", "Preview", "history")}</div></details>`
+        : ""
+    }
+    </fieldset>`;
+  const fields = $("#editFields"),
+    progress = $("#editProgress"),
+    provider = $("#planner");
+  const selected = () => providers.find((x) => x.id === provider.value);
+  function commandExample(field, value, low, high) {
+    const example = value === high ? low : high;
+    if (field === "rear_switch")
+      return "Move the power switch to the " + (value ? "front" : "rear");
+    const name = {
+      height_mm: "height",
+      lid_mm: "lid thickness",
+      vent_width_mm: "vent width",
+      vent_count: "vent count",
+      corner_mm: "corner radius",
+      gland_x_mm: "gland X",
+      grip_mm: "grip depth",
+    }[field];
+    return "Set " + name + " to " + example + (field.endsWith("_mm") ? " mm" : "");
+  }
+  function providerChanged() {
+    const item = selected();
+    $("#localModel").hidden = item?.id !== "ollama";
+    $("#localModel").value = item?.model || "";
+    $("#plannerNote").textContent = item
+      ? (item.id === "ollama" ? "" : item.model + " · ") + item.detail
+      : "Use a short command or choose an AI provider above.";
+    $("#planEdit").textContent = item
+      ? "Review AI request"
+      : preview
+        ? "Revise preview"
+        : "Preview change";
+  }
+  function progressText(text, failed = false) {
+    progress.classList.toggle("problem", failed);
+    progress.textContent = text;
+  }
+  async function run(text, fn) {
+    fields.disabled = true;
+    progressText(text);
+    try {
+      await fn();
+    } catch (e) {
+      progressText(e.message, true);
+    } finally {
+      fields.disabled = false;
+    }
+  }
+  function compare(after) {
+    show(after ? preview : null);
+    $("#savedView").setAttribute("aria-pressed", String(!after));
+    $("#newView").setAttribute("aria-pressed", String(after));
+    $("#approveEdit").disabled = !after;
+  }
+  function present(result) {
+    if (ticket !== getGeneration()) return;
+    preview = result;
+    const isDirty = !!preview;
+    setDirty(isDirty);
+    $("#files").disabled = $("#validate").disabled = isDirty;
+    if ($("#restorePanel")) $("#restorePanel").hidden = isDirty;
+    if (provider) {
+      providerChanged();
+      $("#instruction").value = "";
+      $("#instruction").placeholder = isDirty
+        ? "Revise this preview, e.g. 5 mm shorter"
+        : "Make the enclosure 20 mm taller";
+    }
+    progressText("");
+    const area = $("#proposal");
+    if (!isDirty) {
+      area.innerHTML = "";
+      show(null);
+      return;
+    }
+    const checks = preview.checks;
+    const diff = entries(controls).filter(
+      ([k, [, v]]) => v !== preview.values[k],
+    );
+    area.innerHTML = `<div class="row">${btn("savedView", "Saved v" + version)}${btn("newView", "Preview")}</div>
+      <p class="minor">Unsaved · ${esc(preview.planner)}</p>
+      ${diff.map(([k, [t, v]]) => `<p><strong>${esc(t)}</strong> · ${v} → ${preview.values[k]}${k.endsWith("_mm") ? " mm" : ""}</p>`).join("")}
+      <p>${esc(preview.changed.join(", "))}</p>
+      <p>Mesh, dimensions and bed fit checked. ${checks.web_mm} mm between slots. ${checks.sections} sampled sections.</p>
+      ${checks.warnings.map((w) => `<p class="warning">${esc(w)}</p>`).join("")}
+      <div class="row">${btn("approveEdit", "Approve v" + (version + 1), "check", "primary")}${btn("rejectEdit", "Reject")}</div>
+      ${provider ? "<h3>Revise this preview</h3>" : ""}`;
+    $("#savedView").onclick = () => compare(false);
+    $("#newView").onclick = () => compare(true);
+    compare(true);
+    $("#approveEdit").onclick = () =>
+      run("Verifying the approved files…", async () => {
+        const saved = await request("approve", { token: preview.token });
+        if (ticket === getGeneration()) {
+          await refresh(p.name, "design", true);
+          toast(
+            "Saved v" +
+              saved.version +
+              ". Earlier versions are in Version history.",
+          );
+        }
+      });
+    $("#rejectEdit").onclick = () =>
+      run("Discarding…", async () => {
+        await request("reject", { token: preview.token });
+        present(null);
+      });
+    if (panel.getBoundingClientRect().top < 0)
+      panel.scrollIntoView({ block: "start" });
+  }
+  const building =
+    "Rebuilding parts and checking fit locally. This can take a few minutes…";
+  if (version) {
+    $("#restoreVersion").onclick = () =>
+      run("Checking the saved version…", async () =>
+        present(
+          await request("restore", { version: Number($("#version").value) }),
+        ),
+      );
+  }
+  if (!provider) return;
+  provider.onchange = providerChanged;
+  providerChanged();
+  all("#assemblyEditor .examples button").forEach(
+    (b) =>
+      (b.onclick = () => {
+        $("#instruction").value = b.textContent;
+        $("#instruction").focus();
+      }),
+  );
+  $("#planEdit").onclick = () =>
+    run(
+      selected() ? "Preparing the request locally…" : building,
+      async () => {
+        const item = selected();
+        const result = await request("prepare", {
+          provider: provider.value,
+          model: $("#localModel").value,
+          message: $("#instruction").value.trim(),
+          previous: preview?.token || null,
+        });
+        if (ticket !== getGeneration()) return;
+        if (!result.challenge) return present(result);
+        progressText("");
+        const html = `<h1 class="dialogTitle" id="planTitle">Review one ${item.remote ? "cloud" : "local"} request</h1>
+      <p><strong>${esc(item.name)} · ${esc(result.model)}</strong></p>
+      <p>${esc(item.detail)}</p>
+      <p>Review the full Workshop prompt below. It includes your text and dimensions. Remove sensitive details before sending. Approval to save the result is separate.</p>
+      <pre class="editPrompt">${esc(result.prompt)}</pre>
+      <div class="row dialogActions">${btn("cancelPlan", "Cancel")}${btn("sendPlan", item.remote ? "Send once to " + esc(item.name) : "Run once locally", "send", "primary")}</div>`;
+        let sent = false;
+        openDialog(html, {
+          closedBy: "closerequest",
+          labelledBy: "planTitle",
+          onClose: () => {
+            if (!sent)
+              request("cancel", { challenge: result.challenge }).catch(() => {});
+          },
+        });
+        $("#cancelPlan").onclick = () => closeDialog("cancel");
+        $("#sendPlan").onclick = () => {
+          sent = true;
+          closeDialog("send");
+          return run(
+            "Waiting for the planner, then rebuilding and checking the parts locally…",
+            async () =>
+              present(
+                await request("confirm", { challenge: result.challenge }),
+              ),
+          );
+        };
+      },
+    );
+}
+
+export async function renderAssemblyDesign(p, ticket, ctx) {
+  const { screen, views, getGeneration, refresh, removeView } = ctx;
+  const ready = p.status === "Current";
+  const splits = p.parts.reduce(
+    (n, part) => n + (part.straight_edge_splits || 0),
+    0,
+  );
+  const modes = ["Assembled", "Lids off", "Exploded"];
+  const units = getUnits(p.units);
+  const parts = p.parts.map((part, i) => {
+    const dims = part.size_mm ? fmt(part.size_mm) + " mm" : label(part.role);
+    return `<button type="button" class="component" data-part="${i}" ${ready ? "" : "disabled"}>
+      <span class="swatch ${esc(part.role)}"></span><span>${esc(part.label)}<small>${dims}</small></span></button>`;
+  });
+
+  screen.innerHTML =
+    title(
+      esc(p.title),
+      `${tag(p)} <span class="minor">Mesh assembly · Source ${esc(p.revision.slice(0, 8))}</span>`,
+      ready
+        ? btn("files", "Exports", "download") +
+            btn("validate", "Validate", "check", "primary")
+        : btn("build", "Build assembly", "design", "primary"),
+    ) +
+    `<div class="workbench">
+    <section class="panel stage">
+    ${
+      ready
+        ? `<div class="row assemblyViews">${modes.map((mode, i) => btn("mode" + i, mode)).join("")}</div>
+      <div class="viewport grid">${viewToolsHtml(units)}<div id="object">Loading parts…</div>
+      <div class="caption"><span id="size">${size(p, units)}</span></div></div>
+      ${viewerControlsBarHtml()}`
+        : `<div class="empty grid">${icon("design")}<h2>${size(p, units)}</h2>
+        <p>Expected assembled size</p><p>Choose <strong>Build assembly</strong> to check the meshes, position the parts and save a multi-object 3MF.</p></div>`
+    }
+    <div class="pad"><h2 id="assemblyTitle">${ready ? "Assembled" : "Source parts"}</h2>
+    <p id="assemblyCheck" role="status">${ready ? "Drag to rotate or choose a part to see its print orientation. Validate reopens the saved build." : "The build uses local STL files. It never executes project scripts."}</p>
+    <p id="splitReport" ${splits ? "" : "hidden"}>${splits} zero-area faces corrected by splitting adjacent faces at existing vertices. Source files preserved.</p>
+    <p>Use the individual STL files for slicing. The assembled 3MF is for inspection.</p></div></section>
+    <section class="panel inspector">${ready && p.edit_id ? '<div id="assemblyEditor">Loading edit controls…</div>' : ""}<h2>Parts</h2><p>Usable print area · ${fmt(p.bed_mm)} mm</p>
+    <div class="components">${parts.join("")}</div><p class="minor">Check physical fit before printing the full set.</p></section>
+    </div>`;
+
+  const status = $("#assemblyCheck");
+  if (!ready) {
+    click("#build", async () => {
+      status.textContent =
+        "Checking the individual meshes and building the assembly…";
+      try {
+        await api("assembly-build", {}, p);
+        if (ticket === getGeneration()) await refresh(p.name, "design", true);
+      } catch (e) {
+        status.textContent = e.message;
+      }
+    });
+    return;
+  }
+
+  click("#validate", async () => {
+    status.textContent = "Reopening the assembly and checking the source parts…";
+    try {
+      await api("assembly-validate", {}, p);
+      status.textContent =
+        "Validation passed. Source meshes, print bounds and assembled 3MF checked.";
+    } catch (e) {
+      status.textContent = "Validation failed. " + e.message;
+    }
+  });
+
+  click("#files", () => {
+    openDialog(
+      `<div class="row"><h1 class="dialogTitle" id="asmFilesTitle">Assembly exports</h1><div class="grow"></div>${tiny("cancel", "Close", "close")}</div><p>Inspect the assembled 3MF. Select individual print files for slicing.</p>${downloads(p)}`,
+      { closedBy: "any", labelledBy: "asmFilesTitle" },
+    );
+    bindExports(p);
+    click("#cancel", () => closeDialog());
+  });
+
+  const saved = await geo(p, false, { abortKey: "design:mesh" });
+  if (ticket !== getGeneration()) return;
+
+  let viewer,
+    shown = p,
+    models = saved,
+    viewMode = modes[0];
+
+  const updateSizeCaption = (u = getUnits()) => {
+    if (!$("#size")) return;
+    const part = shown.parts[viewMode];
+    const dimsText = part
+      ? size({ metrics: { size_mm: part.size_mm } }, u)
+      : "Assembled · " + size(shown, u);
+    $("#size").textContent = (shown !== p ? "Preview · " : "") + dimsText;
+  };
+
+  const controls = bindViewerControls({
+    getViewer: () => viewer,
+    onUnitsChange: (u) => updateSizeCaption(u),
+  });
+
+  function display(mode) {
+    viewMode = mode;
+    const part = shown.parts[mode];
+    const caption = part ? part.label + " · Print orientation" : mode;
+    $("#assemblyTitle").textContent = caption;
+    updateSizeCaption(getUnits());
+    viewer?.dispose();
+    if (viewer) removeView(viewer);
+    $("#object").innerHTML = '<canvas aria-label="3D assembly view"></canvas>';
+    viewer = showMesh(
+      $("#object canvas"),
+      placeParts(shown, models, mode),
+      "assembly",
+      true,
+      views,
+      controls.viewerOpts,
+    );
+    controls.applyCurrentControlsToViewer();
+    modes.forEach((m, i) =>
+      $("#mode" + i).setAttribute("aria-pressed", String(mode === m)),
+    );
+    all("[data-part]").forEach((b, i) =>
+      b.setAttribute("aria-pressed", String(mode === i)),
+    );
+  }
+
+  modes.forEach((m, i) => click("#mode" + i, () => display(m)));
+  all("[data-part]").forEach((b, i) => (b.onclick = () => display(i)));
+  display(modes[0]);
+
+  if (p.edit_id) {
+    await assemblyEditor(
+      p,
+      ticket,
+      (preview) => {
+        shown = preview?.info || p;
+        models = preview?.mesh || saved;
+        const count = shown.parts.reduce(
+          (n, part) => n + (part.straight_edge_splits || 0),
+          0,
+        );
+        $("#splitReport").hidden = !count;
+        $("#splitReport").textContent =
+          `${count} zero-area faces corrected by splitting adjacent faces at existing vertices. Source files preserved.`;
+        status.textContent = preview
+          ? "Viewing proposed geometry. Approve to create a new version and its exports."
+          : "Showing saved geometry. Select a part to see its print orientation.";
+        all("[data-part] small").forEach(
+          (el, i) => (el.textContent = fmt(shown.parts[i].size_mm) + " mm"),
+        );
+        display(viewMode);
+      },
+      ctx,
+    );
+  }
+}
+
+export async function renderDesign(p, ticket, ctx) {
+  const {
+    screen,
+    db,
+    views,
+    getGeneration,
+    getCurrent,
+    setDirty,
+    schedule,
+    refresh,
+    activeSkills,
+    removeView,
+  } = ctx;
+
+  const fields = entries(p.parameters),
+    plan = p.kind === "plan";
+  const units = getUnits(p.units);
+
+  screen.innerHTML =
+    title(
+      label(p.name),
+      `${tag(p)} <span class="minor">${label(p.kind)} · Revision ${p.revisions.length}</span>`,
+      btn("files", "Exports", "download") +
+        btn("validate", "Validate", "check"),
+    ) +
+    `<div class="workbench"><div class="stage panel">
+ <div class="viewport grid">${!plan ? viewToolsHtml(units) : ""}<div id="object">Generating view…</div>
+ <div class="caption"><span id="size">${size(p, units)}</span>${p.kind === "building" ? btn("frame", "Show framing") : ""}</div></div>
+ ${!plan ? viewerControlsBarHtml() : ""}
+ <div class="chat" id="designAgentBar"><div class="row chatHead"><h3>${icon("assistant")} Workshop assistant</h3><span class="grow"></span></div>
+ ${agentControlsHtml("design")}
+ <div class="chips" id="designChips">${DESIGN_CHIPS.map((c) => `<button type="button" class="chipBtn" data-chip="${esc(c)}">${esc(c)}</button>`).join("")}</div>
+ <div id="thread" aria-live="polite"></div>
+ <form id="ask"><input id="question" aria-label="Ask the assistant" autocomplete="off" required maxlength="2000" placeholder="Ask about dimensions or preview a change…"><button class="primary" aria-label="Send">${icon("send")}</button></form>
+ </div></div>
+ <section class="panel inspector"><h2>Parameters</h2><p>Source values · ${esc(p.units)}</p>
+ <div class="fields">${
+   fields
+     .map(
+       ([k, v], i) => `<label title="${esc(k)}" for="dim${i}">${label(
+         k
+           .split(".")
+           .slice(-2)
+           .filter((x) => x !== "dimensions" && x !== "parameters")
+           .join(" · "),
+       )}
+ <input id="dim${i}" type="number" step="any" value="${v}" data-key="${esc(k)}"></label>`,
+     )
+     .join("") || "<p>No simple numeric fields in this design.</p>"
+ }</div>
+ <div id="intent">${requirementPanel(p.intent)}</div>
+ ${p.intent && !p.intent.ok && fields.length ? btn("suggest", "Find correction", "search") : ""}
+ <div id="preview" role="status">Edit a dimension to preview it.</div><div id="findings">${warnings(p.findings)}</div>
+ <div class="actions">${btn("revert", "Reset")}${btn("save", "Save revision", null, "primary")}</div>
+ <details><summary>Measurements</summary><div id="facts">${facts(p.metrics)}</div></details>
+ ${details("Design assumptions", p.assumptions)}</section></div>`;
+
+  if (!p.intent) click("#addIntent", () => recordRequirements(p, ticket, ctx));
+  click("#files", () => {
+    openDialog(
+      `<div class="row"><h1 class="dialogTitle" id="exportsTitle">Saved exports</h1><div class="grow"></div>${tiny("cancel", "Close", "close")}</div>${downloads(p)}`,
+      { closedBy: "any", labelledBy: "exportsTitle" },
+    );
+    bindExports(p);
+    click("#cancel", () => closeDialog());
+  });
+  bindValidation(p, getCurrent);
+
+  let viewer,
+    seq = 0,
+    preview,
+    previewResp = null,
+    framing = false;
+
+  const controls = !plan
+    ? bindViewerControls({
+        getViewer: () => viewer,
+        onUnitsChange: (u) => {
+          if ($("#size")) {
+            $("#size").innerHTML = previewResp
+              ? "Preview · " + size(previewResp, u)
+              : size(p, u);
+          }
+        },
+      })
+    : null;
+
+  function display(models, drawing) {
+    if (ticket !== getGeneration()) return;
+    viewer?.dispose();
+    if (viewer) removeView(viewer);
+    const el = $("#object");
+    if (plan) {
+      el.innerHTML = `<img alt="Current plan" src="${esc(svgURL(drawing))}">`;
+      return;
+    }
+    el.innerHTML =
+      '<canvas aria-label="3D model. Drag to rotate, shift-drag to pan and scroll to zoom."></canvas>';
+    viewer = showMesh(
+      el.firstChild,
+      models,
+      p.kind,
+      true,
+      views,
+      controls?.viewerOpts || {},
+    );
+    controls?.applyCurrentControlsToViewer();
+  }
+
+  async function original(n) {
+    const mesh = plan
+      ? null
+      : await geo(p, framing, { abortKey: "design:mesh" });
+    const drawing = plan
+      ? await (
+          await api("file", { file: "review.svg" }, p, {
+            abortKey: "design:svg",
+          })
+        ).text()
+      : null;
+    if (n === seq && ticket === getGeneration()) display(mesh, drawing);
+  }
+
+  click("#frame", async () => {
+    framing = !framing;
+    $("#frame").textContent = framing ? "Show shell" : "Show framing";
+    await original(++seq);
+  });
+
+  const inputs = all(".fields input");
+  const changes = () =>
+    Object.fromEntries(
+      inputs
+        .filter(
+          (i) => i.value === "" || +i.value !== p.parameters[i.dataset.key],
+        )
+        .map((i) => [i.dataset.key, i.value]),
+    );
+
+  function change() {
+    schedule(null);
+    const vals = changes(),
+      n = ++seq;
+    const isDirty = !!Object.keys(vals).length;
+    setDirty(isDirty);
+    previewResp = null;
+    $("#save").disabled = true;
+    $("#revert").disabled = !isDirty;
+    $("#validate").disabled = isDirty;
+    if ($("#suggest")) $("#suggest").disabled = isDirty;
+    if (p.intent) $("#intent").innerHTML = requirementPanel(p.intent);
+    else if ($("#addIntent")) $("#addIntent").disabled = isDirty;
+    $("#files").disabled = isDirty;
+    if ($("#frame")) {
+      $("#frame").disabled = isDirty;
+      framing = false;
+      $("#frame").textContent = "Show framing";
+    }
+    $("#preview").textContent = isDirty ? "Regenerating…" : "Saved dimensions";
+    $("#preview").className = "";
+    $("#facts").innerHTML = facts(p.metrics);
+    $("#size").innerHTML = size(p, getUnits());
+    $("#findings").innerHTML = warnings(p.findings);
+    if (!isDirty) {
+      $("#object").classList.remove("pending");
+      original(n).catch((e) => {
+        if (!isAbortError(e)) toast(e.message);
+      });
+      return;
+    }
+    $("#object").classList.add("pending");
+    schedule(async () => {
+      try {
+        const r = await api("preview", { changes: vals }, p);
+        if (ticket !== getGeneration() || seq !== n) return;
+        display(r.mesh, r.drawing);
+        preview = r.preview;
+        previewResp = r;
+        $("#facts").innerHTML = facts(r.metrics);
+        $("#size").innerHTML = "Preview · " + size(r, getUnits());
+        $("#findings").innerHTML = warnings(r.findings);
+        if (r.intent) $("#intent").innerHTML = requirementPanel(r.intent);
+        const blocked = r.intent && !r.intent.ok;
+        $("#preview").textContent = blocked
+          ? "Correction required · Unsaved"
+          : "Preview ready · Unsaved";
+        $("#preview").className = blocked ? "problem" : "";
+        $("#save").disabled = !!blocked;
+      } catch (e) {
+        if (isAbortError(e)) return;
+        if (ticket === getGeneration() && seq === n) {
+          $("#preview").textContent = e.message;
+          $("#preview").className = "problem";
+          await original(n);
+        }
+      } finally {
+        if (ticket === getGeneration() && seq === n)
+          $("#object").classList.remove("pending");
+      }
+    }, 480);
+  }
+
+  click("#suggest", () => {
+    openDialog(
+      `<div class="row"><h1 class="dialogTitle" id="suggestTitle">Find a correction</h1><div class="grow"></div>${tiny("cancel", "Close", "close")}</div>
+      <p>Select up to eight continuous dimensions the solver may change. Workshop rebuilds temporary designs and checks every requirement. This can take several minutes.</p>
+      <div class="allowed">${fields.map(([k, v]) => `<label><input type="checkbox" value="${esc(k)}">${esc(k)} · ${fmt(v)}</label>`).join("")}</div>
+      <div id="dialogError" role="status"></div>${btn("solve", "Calculate preview", "check", "primary")}`,
+      { closedBy: "any", labelledBy: "suggestTitle" },
+    );
+    click("#cancel", () => closeDialog());
+    click("#solve", async () => {
+      const variables = all(".allowed input:checked").map((e) => e.value);
+      if (!variables.length || variables.length > 8)
+        throw Error("Choose one to eight dimensions.");
+      $("#dialogError").textContent = "Rebuilding and measuring candidates…";
+      const r = await api("intent-propose", { variables }, p);
+      if (!$("#dialog")?.open || ticket !== getGeneration() || ctx.isDirty())
+        return;
+      if (!r.ok)
+        throw Error(
+          "No verified correction with these inputs. " +
+            r.review.corrections[0],
+        );
+      for (const input of inputs)
+        if (Object.hasOwn(r.changes, input.dataset.key))
+          input.value = r.changes[input.dataset.key];
+      closeDialog("solved");
+      change();
+    });
+  });
+
+  inputs.forEach((i) => (i.oninput = change));
+  click("#revert", () => {
+    for (const el of inputs) el.value = p.parameters[el.dataset.key];
+    change();
+  });
+  click("#save", async () => {
+    inputs.forEach((i) => (i.disabled = true));
+    $("#revert").disabled = true;
+    $("#question").disabled = true;
+    try {
+      await api("save", { changes: changes(), preview }, p);
+      await refresh(p.name, "design", true);
+      toast("Revision saved and validated.");
+    } finally {
+      inputs.forEach((i) => (i.disabled = false));
+      if (ticket === getGeneration()) {
+        $("#revert").disabled = false;
+        $("#question").disabled = false;
+      }
+    }
+  });
+  $("#save").disabled = $("#revert").disabled = true;
+
+  const chat = (conversations[p.name + p.revision + p.digest] ??= []);
+  const thread = () => {
+    const node = $("#thread");
+    if (!node) return;
+    node.innerHTML = renderThreadHtml(
+      chat,
+      `<p>Ask about this build or try <b>${fields.length ? "set " + esc(fields.find(([k]) => k.includes("width"))?.[0] || fields[0][0]) + " to …" : "help"}</b></p>`,
+      db,
+    );
+    bindThreadActions(node, chat, { go: ctx.go, refresh });
+    node.scrollTop = node.scrollHeight;
+  };
+  bindAgentControls("design", {
+    db,
+    go: ctx.go,
+    onClear: () => {
+      chat.length = 0;
+      thread();
+    },
+  });
+  thread();
+
+  const runDesignAsk = (message) =>
+    submitAgent({
+      p,
+      chat,
+      inputEl: $("#question"),
+      submitBtn: $("#ask button"),
+      providerEl: $("#designProvider"),
+      modelEl: $("#designModel"),
+      ollamaEl: $("#designOllama"),
+      reviewEl: $("#designReview"),
+      message,
+      renderThread: thread,
+      onChanges: (changesMap) => {
+        let matched = false;
+        for (const i of inputs) {
+          if (Object.hasOwn(changesMap, i.dataset.key)) {
+            i.value = changesMap[i.dataset.key];
+            matched = true;
+          }
+        }
+        if (matched) change();
+      },
+      ticket,
+      getGeneration,
+      activeSkills: activeSkills(),
+      db,
+    });
+
+  $("#ask").onsubmit = task(async (e) => {
+    e.preventDefault();
+    await runDesignAsk($("#question").value);
+  });
+  all("#designChips [data-chip]").forEach((el) => {
+    el.onclick = task(() => runDesignAsk(el.dataset.chip));
+  });
+
+  try {
+    await original(seq);
+  } catch (e) {
+    if (!isAbortError(e) && ticket === getGeneration() && $("#object")) {
+      $("#object").textContent = e.message || "Could not load 3D view.";
+      throw e;
+    }
+  }
+}

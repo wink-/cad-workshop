@@ -9,7 +9,7 @@
     <script type="module" src="/app.js"></script>
   </head>
   <body>
-    <aside id="rail">
+    <aside id="rail" aria-label="Primary navigation">
       <div class="brand">
         <svg
           width="36"
@@ -28,11 +28,12 @@
       <nav id="nav" aria-label="Main"></nav>
       <div id="station"></div>
     </aside>
+    <div id="railBackdrop" class="railBackdrop" hidden></div>
     <main>
       <header id="bar"></header>
       <div id="screen"><p role="status">Opening workshop…</p></div>
     </main>
     <div id="toast" role="status" hidden></div>
-    <dialog id="dialog"></dialog>
+    <dialog id="dialog" closedby="any"></dialog>
   </body>
 </html>

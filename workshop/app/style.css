@@ -634,6 +634,9 @@ canvas {
   inset: 0;
   transition: opacity 0.2s;
 }
+.viewport:has(.tools) #object {
+  inset: 48px 0 0;
+}
 #object.pending {
   opacity: 0.42;
 }
@@ -646,23 +649,47 @@ canvas {
 }
 .tools {
   position: absolute;
-  z-index: 1;
-  top: 13px;
+  z-index: 2;
+  top: 10px;
   left: 50%;
   transform: translateX(-50%);
+  width: max-content;
+  max-width: calc(100% - 20px);
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
   background: white;
   border: 1px solid #d3dedf;
   box-shadow: 0 2px 6px #1221320a;
   border-radius: 9px;
-  padding: 3px;
-  gap: 0;
+  padding: 3px 4px;
+  gap: 2px;
 }
 .tools button {
   font-size: 12px;
   border: 0;
-  padding: 3px 10px;
-  min-height: 29px;
+  padding: 3px 6px;
+  min-inline-size: 26px;
+  min-block-size: 28px;
   border-radius: 5px;
+  white-space: nowrap;
+}
+.tools button[aria-pressed="true"] {
+  background: #e1f4ef;
+  color: #06604f;
+  box-shadow: inset 0 0 0 1px #87cabb;
+}
+.toolGroup {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+.toolSep {
+  inline-size: 1px;
+  block-size: 18px;
+  border-inline-start: 1px solid var(--line);
+  margin: 0 2px;
 }
 .caption {
   position: absolute;
@@ -1015,8 +1042,20 @@ dialog {
   color: var(--ink);
   box-shadow: 0 20px 50px #14273227;
 }
+dialog:modal {
+  overscroll-behavior: contain;
+}
 dialog::backdrop {
   background: #0e242a60;
+  backdrop-filter: blur(2px);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+.dialogTitle {
+  font-size: 20px;
+  line-height: 1.28;
+  letter-spacing: -0.4px;
+  margin: 0;
 }
 dialog label {
   display: block;
@@ -1062,7 +1101,7 @@ dialog .primary {
     padding-right: 24px;
   }
 }
-@media (max-width: 990px) {
+@media (max-width: 900px) {
   :root {
     --rail: 0px;
   }
@@ -1070,6 +1109,7 @@ dialog .primary {
     display: none;
     width: 222px;
     top: 64px;
+    box-shadow: 4px 0 24px #0e242a30;
   }
   .menu #rail {
     display: flex;
@@ -1084,7 +1124,7 @@ dialog .primary {
   body.menu header {
     position: sticky;
     top: 0;
-    z-index: 5;
+    z-index: 7;
   }
 }
 @media (max-width: 775px) {
@@ -1818,4 +1858,477 @@ dialog.cloudPreviewDialog {
   padding: 4px 10px;
   font-size: 12px;
   white-space: nowrap;
+}
+
+
+/* Responsive collapsible rail backdrop */
+.railBackdrop {
+  position: fixed;
+  inset: 64px 0 0 0;
+  background: #0e242a48;
+  z-index: 5;
+}
+.railBackdrop[hidden] {
+  display: none;
+}
+
+/* Container queries on workspace panels */
+.stage,
+.inspector,
+.capStrip,
+.agentBar,
+.packetLayout,
+.table-wrapper {
+  container-type: inline-size;
+}
+
+@container (inline-size < 640px) {
+  .tools {
+    padding: 2px 3px;
+    gap: 1px;
+  }
+  .tools button {
+    font-size: 11.5px;
+    padding: 3px 5px;
+    min-inline-size: 24px;
+  }
+  .toolSep {
+    margin: 0 1px;
+  }
+  .tools #measure svg {
+    display: none;
+  }
+}
+
+@container (inline-size < 540px) {
+  .tools {
+    inset-block-start: 8px;
+  }
+  .toolSep {
+    opacity: 0;
+    inline-size: 0;
+    margin: 0;
+  }
+  .viewerAdjustBar {
+    flex-direction: column;
+    align-items: stretch;
+  }
+}
+
+@container (inline-size < 340px) {
+  .fields label {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 6px;
+  }
+  .fields input {
+    max-width: none;
+    text-align: left;
+  }
+}
+
+/* 3D Viewer HUD & Cutaway / Explode bar */
+.viewerHud {
+  display: grid;
+  gap: 6px;
+  padding: 8px 14px 0;
+}
+.viewerHud:empty {
+  padding: 0;
+}
+.viewerBanner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 7px 11px;
+  border-radius: 8px;
+  font-size: 12.5px;
+  background: #eef7f5;
+  border: 1px solid #b5ddd3;
+  color: #0b5d4e;
+}
+.viewerBanner.measureBanner {
+  background: #fff8eb;
+  border-color: #edd49a;
+  color: #7b4e12;
+  font-variant-numeric: tabular-nums;
+}
+.viewerBanner[hidden] {
+  display: none;
+}
+.viewerAdjustBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 18px;
+  padding: 10px 16px;
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  background: #fafcfc;
+  font-size: 12.5px;
+}
+.adjustControl {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1 1 220px;
+  min-width: 0;
+}
+.adjustControl label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-weight: 560;
+  color: var(--ink);
+  white-space: nowrap;
+}
+.adjustControl select {
+  min-height: 30px;
+  padding: 3px 8px;
+  font-size: 12px;
+}
+.adjustControl input[type="range"] {
+  flex: 1;
+  min-width: 72px;
+  min-height: unset;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  accent-color: var(--green);
+}
+.adjustControl .minor {
+  min-width: 44px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (pointer: coarse) {
+  .tools button {
+    min-inline-size: 38px;
+    min-block-size: 38px;
+  }
+}
+
+@media (hover: hover) {
+  .tools button:not(:disabled):hover {
+    background: #edf5f3;
+  }
+  .tools button[aria-pressed="true"]:not(:disabled):hover {
+    background: #d2eee7;
+  }
+}
+
+@media (forced-colors: active) {
+  .tools button[aria-pressed="true"] {
+    background: Highlight;
+    color: HighlightText;
+    outline: 2px solid ButtonText;
+  }
+  .toolSep {
+    border-color: ButtonText;
+  }
+}
+
+/* Sortable, filterable, responsive Smart Tables */
+.srOnly {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.smartTableBlock {
+  margin-top: 10px;
+}
+.smartTableBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+.smartTableBar .search {
+  flex: 1 1 220px;
+  max-width: 360px;
+}
+.smartTableBar .search input {
+  width: 100%;
+}
+.table-wrapper {
+  overflow: auto;
+  max-inline-size: 100%;
+  max-block-size: min(520px, 72dvh);
+  border: 1px solid #e6ecee;
+  border-radius: 10px;
+}
+.smartTable {
+  border-collapse: separate;
+  border-spacing: 0;
+  width: 100%;
+  min-inline-size: 520px;
+}
+.tableCaption {
+  text-align: left;
+  font-size: 12px;
+  color: var(--muted);
+  padding: 8px 12px;
+  background: #fafcfc;
+  border-bottom: 1px solid #ecf0f1;
+}
+.smartTable thead {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 2;
+}
+.smartTable th:has(> button.sortBtn) {
+  padding: 0;
+}
+.sortBtn {
+  width: 100%;
+  min-height: 36px;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 8px 12px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  font-size: 12px;
+  font-weight: 600;
+  color: #4f666e;
+  text-align: left;
+}
+.sortBtn:hover {
+  background: #e9eff1;
+}
+.numCol,
+.numCell {
+  text-align: right;
+}
+.numCol .sortBtn {
+  justify-content: flex-end;
+}
+.sortMark::after {
+  content: "⇅";
+  opacity: 0.35;
+  font-size: 11px;
+}
+th[aria-sort="ascending"] .sortMark::after {
+  content: "▲";
+  opacity: 1;
+  color: var(--green);
+}
+th[aria-sort="descending"] .sortMark::after {
+  content: "▼";
+  opacity: 1;
+  color: var(--green);
+}
+.smartTable tbody th[scope="row"] {
+  position: sticky;
+  inset-inline-start: 0;
+  background: white;
+  font-weight: 580;
+  color: var(--ink);
+  z-index: 1;
+}
+.smartTable tbody tr {
+  view-transition-name: match-element;
+}
+.smartTable tr[hidden],
+.emptyNotice[hidden] {
+  display: none;
+}
+.chk-col {
+  width: 40px;
+  min-width: 40px !important;
+  text-align: center;
+}
+.chk-cell {
+  width: 40px;
+  min-width: 40px !important;
+  text-align: center;
+  vertical-align: middle;
+}
+tr.row-done td:not(.chk-cell),
+tr.row-done th[scope="row"] {
+  opacity: 0.58;
+  text-decoration: line-through;
+}
+
+@container (inline-size < 520px) {
+  .table-wrapper {
+    max-block-size: none;
+    border: 0;
+  }
+  .smartTable {
+    min-inline-size: 0;
+  }
+  .smartTable,
+  .smartTable thead,
+  .smartTable tbody,
+  .smartTable tr,
+  .smartTable th,
+  .smartTable td {
+    display: block;
+  }
+  .smartTable thead {
+    display: none;
+  }
+  .smartTable tbody tr {
+    margin-block-end: 12px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: white;
+    overflow: hidden;
+  }
+  .smartTable tbody th[scope="row"] {
+    position: sticky;
+    inset-block-start: 0;
+    background: #f3f6f7;
+    border-bottom: 1px solid var(--line);
+  }
+  .smartTable td {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 12px;
+    padding: 8px 12px;
+    text-align: right;
+  }
+  .smartTable td::before {
+    content: attr(data-label) ": ";
+    font-weight: 600;
+    font-size: 12px;
+    color: var(--muted);
+    text-align: left;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation: none;
+  }
+}
+
+/* Shop Packet view */
+.packetLayout {
+  display: grid;
+  gap: 20px;
+}
+.packetExportBar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.packetExportBar button {
+  font-size: 12px;
+  min-height: 34px;
+  padding: 5px 11px;
+}
+.packetSvgWrap {
+  margin-top: 12px;
+  border: 1px solid #e6ecee;
+  border-radius: 10px;
+  padding: 12px;
+  background: white;
+  overflow: auto;
+}
+.packetSvgWrap svg {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  height: auto;
+}
+.paramChips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+.paramChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font: 12px/1.4 ui-monospace, monospace;
+  background: #f0f6f5;
+  border: 1px solid #cde2dd;
+  color: var(--ink);
+  padding: 4px 9px;
+  border-radius: 7px;
+}
+.paramChip.derived {
+  background: #f6f8f9;
+  border-color: var(--line);
+}
+.shopChecklist {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+.shopChecklist li {
+  border: 1px solid #e6ecee;
+  border-radius: 9px;
+  padding: 10px 12px;
+  background: #fafcfc;
+}
+.shopChecklist li label {
+  align-items: flex-start;
+  cursor: pointer;
+}
+.shopChecklist li small {
+  display: block;
+  margin-top: 2px;
+}
+.shopChecklist li.isDone {
+  opacity: 0.65;
+  background: #f2f5f5;
+}
+.shopChecklist li.isDone strong {
+  text-decoration: line-through;
+}
+
+@media print {
+  #rail,
+  #railBackdrop,
+  #bar,
+  #toast,
+  dialog,
+  .noPrint,
+  .title .actions,
+  .smartTableBar,
+  .chk-col,
+  .chk-cell,
+  #packetSvgDl,
+  .sortMark {
+    display: none !important;
+  }
+  main {
+    margin-left: 0 !important;
+  }
+  #screen {
+    max-width: none !important;
+    padding: 0 !important;
+  }
+  body {
+    background: white !important;
+  }
+  .panel {
+    box-shadow: none !important;
+    border-color: #cbd5d8 !important;
+    break-inside: avoid;
+  }
+  .table-wrapper {
+    max-block-size: none !important;
+    overflow: visible !important;
+    border: 0 !important;
+  }
+  .smartTable {
+    min-inline-size: 0 !important;
+  }
 }

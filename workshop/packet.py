@@ -8,7 +8,7 @@ import secrets
 import threading
 import webbrowser
 from datetime import UTC, datetime
-from html import escape
+from html import escape, unescape
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -31,6 +31,14 @@ MIME_TYPES = {
     ".stl": "model/stl",
     ".glb": "model/gltf-binary",
 }
+
+PACKET_HTML_VIEWS = (
+    "model.html",
+    "assembly.html",
+    "cutting.html",
+    "labels.html",
+    "shop-packet.html",
+)
 
 _PACKET_CSS = """
 :root{--bg:#f4f7f6;--panel:#ffffff;--ink:#163036;--muted:#526a73;--line:#d1dde0;--teal:#006e63;--amber:#b54708;--pale:#eef4f2;--warn:#fef3c7}
@@ -688,12 +696,7 @@ def _overview_parts(bundle):
 
     svg_box = ""
     if "review.svg" in allowed:
-        inline_svg = re.sub(
-            r"^\s*(?:<\?[^?]*\?>\s*|<!DOCTYPE[^>]*>\s*)+",
-            "",
-            allowed["review.svg"].read_bytes().decode("utf-8-sig"),
-            flags=re.IGNORECASE,
-        )
+        inline_svg = _safe_inline_svg(allowed["review.svg"].read_bytes())
         svg_box = (
             '<div class="box"><div class="box-head"><h2>Orthographic Review</h2>'
             '<a class="btn-link no-print" href="review.svg" target="_blank" rel="noopener">Open SVG</a></div>'
@@ -1160,6 +1163,254 @@ def render_shop_packet(bundle):
         f"<main>{overview_html}{shopping_html}{cutting_html}{assembly_html}</main></div>"
         f"<script>{_SHOP_PACKET_JS}</script></body></html>"
     )
+
+
+def _safe_inline_svg(raw_bytes):
+    """Decode SVG bytes and strip XML prologs, scripts, and inline event handlers."""
+    svg = re.sub(
+        r"^\s*(?:<\?[^?]*\?>\s*|<!DOCTYPE[^>]*>\s*)+",
+        "",
+        raw_bytes.decode("utf-8-sig"),
+        flags=re.IGNORECASE,
+    )
+    svg = re.sub(
+        r"<script\b[^>]*>.*?</script>",
+        "",
+        svg,
+        flags=re.IGNORECASE | re.DOTALL,
+    )
+    svg = re.sub(
+        r"<foreignObject\b[^>]*>.*?</foreignObject>",
+        "",
+        svg,
+        flags=re.IGNORECASE | re.DOTALL,
+    )
+    svg = re.sub(
+        r"\s+on[a-z]+\s*=\s*(?:\"[^\"]*\"|'[^']*'|[^\s>]+)",
+        "",
+        svg,
+        flags=re.IGNORECASE,
+    )
+    svg = re.sub(
+        r"""\s+(?:xlink:)?href\s*=\s*(?:"\s*javascript:[^"]*"|'\s*javascript:[^']*')""",
+        "",
+        svg,
+        flags=re.IGNORECASE,
+    )
+    return svg
+
+
+def _read_csv_rows(allowed, filename):
+    if filename not in allowed:
+        return []
+    text = allowed[filename].read_bytes().decode("utf-8-sig")
+    return [
+        {str(k): ("" if v is None else str(v)) for k, v in row.items() if k is not None}
+        for row in csv.DictReader(io.StringIO(text), restval="")
+    ]
+
+
+def _extract_keepouts(rec):
+    raw_keepouts = rec.data.get("keepouts")
+    if not isinstance(raw_keepouts, list) or not raw_keepouts:
+        return []
+    if rec.kind == "wood":
+        try:
+            from . import wood
+
+            job = wood.parse(rec.data)
+            return [
+                {
+                    "id": k.id,
+                    "label": k.label,
+                    "mode": k.mode,
+                    "origin_mm": [float(v) for v in k.origin],
+                    "size_mm": [float(v) for v in k.size],
+                    "arsenal_ref": k.arsenal_ref,
+                }
+                for k in job.keepouts
+            ]
+        except (ValueError, KeyError, TypeError, OSError):
+            pass
+    out = []
+    for entry in raw_keepouts:
+        if not isinstance(entry, dict):
+            continue
+        out.append(
+            {
+                "id": str(entry.get("id", "")),
+                "label": str(entry.get("label", "")),
+                "mode": str(entry.get("mode", "both")),
+                "origin_mm": [float(v) for v in entry.get("origin_mm") or ()],
+                "size_mm": [float(v) for v in entry.get("size_mm") or ()],
+                "arsenal_ref": entry.get("arsenal_ref"),
+            }
+        )
+    return out
+
+
+def _extract_checklist(bundle):
+    rec = bundle["rec"]
+    allowed = bundle["allowed_files"]
+    info = bundle["info"]
+    items = []
+    if "assembly.html" in allowed:
+        raw_asm = allowed["assembly.html"].read_bytes().decode("utf-8-sig")
+        matches = re.findall(
+            r'data-chk-id="(step-\d+)"[^>]*>\s*<span class="badge">([^<]*)</span>\s*<span class="step-text">(.*?)</span>',
+            raw_asm,
+            flags=re.DOTALL,
+        )
+        for chk_id, badge, step_html in matches:
+            badge_txt = unescape(badge).strip()
+            detail = unescape(re.sub(r"<[^>]+>", "", step_html)).strip()
+            items.append(
+                {
+                    "id": chk_id,
+                    "label": f"Step {badge_txt}" if badge_txt else chk_id,
+                    "detail": detail,
+                }
+            )
+    if not items and rec.kind == "wood":
+        try:
+            from . import wood
+
+            job = wood.parse(rec.data)
+            for idx, step in enumerate(job.steps, 1):
+                items.append(
+                    {
+                        "id": f"step-{idx}",
+                        "label": f"Step {idx:02d}",
+                        "detail": step,
+                    }
+                )
+        except (ValueError, KeyError, TypeError, OSError):
+            pass
+    if not items and "print.md" in allowed:
+        raw_print = allowed["print.md"].read_bytes().decode("utf-8-sig")
+        for line in raw_print.splitlines():
+            m = re.match(r"^\s*(\d+)\.\s+(.+)$", line)
+            if m:
+                num = int(m.group(1))
+                items.append(
+                    {
+                        "id": f"print-{num}",
+                        "label": f"Step {num:02d}",
+                        "detail": m.group(2).strip(),
+                    }
+                )
+    if not items and bundle.get("brief_md"):
+        idx = 0
+        for line in bundle["brief_md"].splitlines():
+            m = re.match(r"^\s*(?:-\s*\[[ xX]\]|\d+\.)\s+(.+)$", line)
+            if m:
+                idx += 1
+                items.append(
+                    {
+                        "id": f"brief-{idx}",
+                        "label": f"Check {idx:02d}",
+                        "detail": m.group(1).strip(),
+                    }
+                )
+    if not items and info.get("findings"):
+        for idx, finding in enumerate(info["findings"], 1):
+            items.append(
+                {
+                    "id": f"finding-{idx}",
+                    "label": str(finding.get("location") or f"Finding {idx:02d}"),
+                    "detail": str(finding.get("action") or finding.get("code") or ""),
+                }
+            )
+    return items
+
+
+def packet_payload(project, bundle=None):
+    """Return a JSON-serializable Shop Packet summary without host filesystem paths."""
+    if bundle is None:
+        bundle = collect(project)
+    rec = bundle["rec"]
+    allowed = bundle["allowed_files"]
+    folder = records.regular(project, True) if project is not None else rec.folder
+    design_path = folder / "design.toml"
+    updated = rec.directory.stat().st_mtime
+    if design_path.exists():
+        updated = max(updated, design_path.stat().st_mtime)
+
+    title_raw = rec.data.get("title")
+    title = title_raw.strip() if isinstance(title_raw, str) and title_raw.strip() else bundle["project"]
+
+    review_svg = (
+        _safe_inline_svg(allowed["review.svg"].read_bytes())
+        if "review.svg" in allowed
+        else ""
+    )
+
+    try:
+        raw_params = packet_params.read_editable_params(folder)
+    except (OSError, ValueError):
+        raw_params = {"editable": False}
+    if not isinstance(raw_params, dict):
+        raw_params = {"editable": False}
+    params = {
+        "editable": bool(raw_params.get("editable")),
+        "units": raw_params.get("units", rec.data.get("units", "mm")),
+        "stock_preset": raw_params.get("stock_preset", ""),
+        "stock_presets": list(raw_params.get("stock_presets") or []),
+        "warnings": list(raw_params.get("warnings") or []),
+        "base_params": list(raw_params.get("base_params") or []),
+        "derived_params": list(raw_params.get("derived_params") or []),
+    }
+    if "reason" in raw_params:
+        params["reason"] = str(raw_params["reason"])
+
+    tables = {
+        "panels": _read_csv_rows(allowed, "panels.csv"),
+        "cut_list": _read_csv_rows(allowed, "cut-list.csv"),
+        "hardware": _read_csv_rows(allowed, "hardware.csv") + _read_csv_rows(allowed, "bores.csv"),
+        "keepouts": _extract_keepouts(rec),
+        "checklist": _extract_checklist(bundle),
+    }
+
+    views = {
+        name: (name == "shop-packet.html" or name in allowed)
+        for name in PACKET_HTML_VIEWS
+    }
+
+    return {
+        "project": {
+            "name": bundle["project"],
+            "kind": rec.kind,
+            "title": title,
+            "revision": rec.directory.name,
+            "units": str(rec.data.get("units", "mm")),
+            "updated": updated,
+        },
+        "review_svg": review_svg,
+        "tables": tables,
+        "params": params,
+        "views": views,
+    }
+
+
+def packet_html(project, filename, bundle=None):
+    """Return HTML text for an allowlisted packet view."""
+    if (
+        not isinstance(filename, str)
+        or not filename
+        or ".." in filename
+        or "/" in filename
+        or "\\" in filename
+        or filename not in PACKET_HTML_VIEWS
+    ):
+        raise ValueError(f"Unsupported packet view: {filename!r}")
+    if bundle is None:
+        bundle = collect(project)
+    if filename == "shop-packet.html":
+        return render_shop_packet(bundle)
+    allowed = bundle["allowed_files"]
+    if filename not in allowed:
+        raise ValueError(f"Packet view {filename!r} is not available for this project.")
+    return allowed[filename].read_bytes().decode("utf-8-sig")
 
 
 def write_packet(folder, revision=None):

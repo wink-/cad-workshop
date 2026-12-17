@@ -241,13 +241,7 @@ class ReleaseTests(TestCase):
         shutil.copytree(self._tpl_dir, self.temp, dirs_exist_ok=True)
         self.remote = self.temp / "release source"
         self.root = self.temp / "test station"
-        cfg = self.root / ".git/config"
-        text = cfg.read_text(encoding="utf8").replace(
-            str(self._tpl_remote), str(self.remote)
-        )
-        if self._tpl_remote.as_posix() != str(self._tpl_remote):
-            text = text.replace(self._tpl_remote.as_posix(), self.remote.as_posix())
-        cfg.write_text(text, encoding="utf8")
+        release.git(self.root, "remote", "set-url", "origin", str(self.remote))
         self.old = self._old
         self.new = self._new
         self.install = self.enterContext(patch.object(release, "install"))

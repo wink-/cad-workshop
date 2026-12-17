@@ -7,23 +7,9 @@ from .. import core
 
 def _embedded_viewer_js():
     raw = (core.ROOT / "workshop/app/viewer.js").read_text(encoding="utf-8")
+    if "export function view(" not in raw:
+        raise ValueError("Missing export function view( entrypoint in viewer.js")
     adapted = raw.replace("export function view(", "function view(", 1)
-    adapted = adapted.replace(
-        "const role = s.role.split(\"-\")[0];\n      const color = palette[role] || palette[kind] || [200, 176, 144];",
-        'const role = String(s.role || "model").split("-")[0];\n'
-        "      const color = Array.isArray(s.color) ? s.color : (palette[role] || palette[kind] || [200, 176, 144]);",
-        1,
-    )
-    adapted = adapted.replace(
-        "  function draw() {\n    if (!canvas.isConnected) return;",
-        "  function draw() {\n    if (!canvas.isConnected || !bodies || !bodies.length) return;",
-        1,
-    )
-    adapted = adapted.replace(
-        "Math.min(w / (x1 - x0), h / (y1 - y0))",
-        "Math.min(w / Math.max(1e-6, x1 - x0), h / Math.max(1e-6, y1 - y0))",
-        1,
-    )
     if "</script" in adapted.lower():
         raise ValueError("Embedded viewer script contains invalid closing script sequence")
     return adapted
@@ -48,12 +34,17 @@ header{display:flex;align-items:center;justify-content:space-between;gap:8px;fle
 .controls{display:flex;align-items:center;gap:4px;flex-wrap:wrap}
 button{font:600 12px inherit;background:#fff;color:var(--ink);border:1px solid var(--line);border-radius:6px;padding:4px 9px;cursor:pointer;line-height:1.3}
 select{font:600 12px inherit;background:#fff;color:var(--ink);border:1px solid var(--line);border-radius:6px;padding:3px 7px;max-width:180px}
+.tool{display:inline-flex;align-items:center;gap:4px;font-size:11px;font-weight:600;color:var(--muted)}
+.tool input[type="range"]{accent-color:var(--accent);width:66px;margin:0}
+.tool span{font-variant-numeric:tabular-nums;min-width:34px;color:var(--ink)}
 button:hover{background:#eef5f3;border-color:#94b7b2}
 button[aria-pressed="true"]{background:var(--accent);color:#fff;border-color:var(--accent)}
 .sep{width:1px;height:18px;background:var(--line);margin:0 2px}
 #stage{position:relative;min-height:180px;overflow:hidden;background:radial-gradient(ellipse 42% 10% at 50% 82%,rgba(14,48,54,.08),transparent),radial-gradient(circle at center,#fff 0%,#edf3f1 100%)}
 canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:grab;display:block}
 canvas:active{cursor:grabbing}
+#readout{position:absolute;left:50%;bottom:10px;transform:translateX(-50%);max-width:min(92vw,560px);background:rgba(20,63,70,.94);color:#fff;padding:6px 12px;border-radius:7px;font-size:12px;white-space:pre-wrap;text-align:center;pointer-events:none;box-shadow:0 2px 10px rgba(16,42,48,.16)}
+#readout[hidden]{display:none}
 #empty{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;padding:24px;text-align:center;color:var(--muted);pointer-events:none}
 #empty[hidden]{display:none}
 #hud{position:absolute;left:10px;top:10px;max-width:min(280px,46vw);max-height:calc(100% - 20px);overflow:auto;background:rgba(255,255,255,.92);backdrop-filter:blur(4px);border:1px solid var(--line);border-radius:8px;padding:8px 10px;font-size:12px;box-shadow:0 2px 8px rgba(16,42,48,.08)}
@@ -97,12 +88,21 @@ footer{display:flex;align-items:center;justify-content:space-between;gap:8px;pad
       <button type="button" id="btn-in" title="Zoom in">+</button>
       <button type="button" id="btn-out" title="Zoom out">-</button>
       <span class="sep" aria-hidden="true"></span>
+      <label class="tool">Cut <select id="cut-axis" aria-label="Cutaway axis"><option value="-1">Off</option><option value="0">X</option><option value="1">Y</option><option value="2">Z</option></select><input type="range" id="cut-pos" min="0" max="100" value="50" disabled aria-label="Cutaway position"><span id="cut-val">&mdash;</span></label>
+      <label class="tool">Explode <input type="range" id="explode-pct" min="0" max="100" value="0" aria-label="Explode spread"><span id="explode-val">0%</span></label>
+      <button type="button" id="btn-measure" aria-pressed="false">Measure</button>
+      <button type="button" id="btn-keepouts" aria-pressed="true" hidden>Keep-outs</button>
+      <button type="button" id="btn-hardware" aria-pressed="true" hidden>Hardware</button>
+      <button type="button" id="btn-units" title="Toggle units">mm</button>
+      <button type="button" id="btn-reset" title="Reset view">Reset</button>
+      <span class="sep" aria-hidden="true"></span>
       <button type="button" id="btn-hud" aria-pressed="true">Metrics</button>
       <button type="button" id="btn-findings" aria-pressed="false">Findings (0)</button>
     </div>
   </header>
   <main id="stage">
     <canvas id="canvas" tabindex="0" aria-label="Interactive 3D CAD canvas"></canvas>
+    <div id="readout" role="status" aria-live="polite" hidden></div>
     <div id="empty">
       <div id="empty-msg">Waiting for CAD model data...</div>
       <input type="file" id="file-pick" accept=".glb,.stl,.3mf,.json" hidden>
@@ -145,6 +145,17 @@ _HTML_TAIL = r"""
   const btnHud = document.getElementById("btn-hud");
   const btnFindings = document.getElementById("btn-findings");
   const btnCloseDrawer = document.getElementById("btn-close-drawer");
+  const cutAxisEl = document.getElementById("cut-axis");
+  const cutPosEl = document.getElementById("cut-pos");
+  const cutValEl = document.getElementById("cut-val");
+  const explodeEl = document.getElementById("explode-pct");
+  const explodeValEl = document.getElementById("explode-val");
+  const btnMeasure = document.getElementById("btn-measure");
+  const btnKeepouts = document.getElementById("btn-keepouts");
+  const btnHardware = document.getElementById("btn-hardware");
+  const btnUnits = document.getElementById("btn-units");
+  const btnReset = document.getElementById("btn-reset");
+  const readoutEl = document.getElementById("readout");
   const filePick = document.getElementById("file-pick");
   const openBtn = document.getElementById("open-btn");
   const camButtons = Array.from(document.querySelectorAll("[data-cam]"));
@@ -153,11 +164,16 @@ _HTML_TAIL = r"""
   let edgesOn = true;
   let hudOpen = true;
   let drawerOpen = false;
+  let measureOn = false;
+  let unitMode = "mm";
+  try { if (localStorage.getItem("cad_workshop_units") === "in") unitMode = "in"; } catch (_) {}
+  if (btnUnits) btnUnits.textContent = unitMode;
   let currentFindings = [];
   let currentMetrics = null;
   let nextRpcId = 1;
   const pending = new Map();
   let lastSizeSent = "";
+  const DEFAULT_HINT = "Drag: orbit | Shift/Right-drag: pan | Wheel: zoom | Click part: inspect";
 
   function postHost(msg) {
     if (window.parent && window.parent !== window) {
@@ -298,6 +314,49 @@ _HTML_TAIL = r"""
     drawerEl.hidden = !drawerOpen;
   }
 
+  function showReadout(text) {
+    if (!readoutEl) return;
+    if (text) {
+      readoutEl.textContent = String(text);
+      readoutEl.hidden = false;
+    } else {
+      readoutEl.textContent = "";
+      readoutEl.hidden = true;
+    }
+  }
+
+  function syncCutLabel() {
+    if (!cutValEl || !cutPosEl || !cutAxisEl) return;
+    const ax = Number(cutAxisEl.value);
+    cutPosEl.disabled = ax < 0;
+    if (ax < 0 || !activeViewer || typeof activeViewer.getState !== "function") {
+      cutValEl.textContent = "\u2014";
+      return;
+    }
+    const pos = activeViewer.getState().cut.positionMm;
+    if (pos === null || pos === undefined) { cutValEl.textContent = "\u2014"; return; }
+    cutValEl.textContent = unitMode === "in" ? (pos / 25.4).toFixed(2) + '"' : pos.toFixed(1) + "mm";
+  }
+
+  function syncToolbars() {
+    if (!activeViewer || typeof activeViewer.getState !== "function") return;
+    const st = activeViewer.getState();
+    btnEdges.setAttribute("aria-pressed", String(st.edges));
+    edgesOn = st.edges;
+    btnMeasure.setAttribute("aria-pressed", String(st.measure));
+    measureOn = st.measure;
+    btnKeepouts.hidden = !st.hasKeepouts;
+    btnKeepouts.setAttribute("aria-pressed", String(st.keepouts));
+    btnHardware.hidden = !st.hasHardware;
+    btnHardware.setAttribute("aria-pressed", String(st.hardware));
+    cutAxisEl.value = String(st.cut.axis);
+    cutPosEl.value = String(st.cut.percent);
+    explodeEl.value = String(st.explode);
+    explodeValEl.textContent = Math.round(st.explode) + "%";
+    for (const b of camButtons) b.setAttribute("aria-pressed", b.dataset.cam === st.camera ? "true" : "false");
+    syncCutLabel();
+  }
+
   function showModel(payload) {
     const bodies = Array.isArray(payload.bodies) ? payload.bodies : [];
     const kind = payload.kind || "part";
@@ -316,6 +375,7 @@ _HTML_TAIL = r"""
       activeViewer.dispose();
       activeViewer = null;
     }
+    showReadout("");
     if (!bodies.length) {
       emptyEl.hidden = false;
       emptyMsgEl.textContent = payload.status
@@ -328,11 +388,50 @@ _HTML_TAIL = r"""
     }
     emptyEl.hidden = true;
     countsEl.textContent = bodies.length + " bodies | " + stats.verts + " verts | " + stats.tris + " tris";
-    activeViewer = view(canvas, bodies, kind, true);
-    if (!edgesOn) activeViewer.act("edges");
+    activeViewer = view(canvas, bodies, kind, true, {
+      units: unitMode,
+      onSelect(info) {
+        const st = activeViewer && activeViewer.getState ? activeViewer.getState() : null;
+        if (measureOn) {
+          if (st && st.measurement) return;
+          if (info) {
+            const msg = "Measure: selected " + info.label + " \u2014 click a second part";
+            showReadout(msg);
+            setStatus(msg);
+          } else {
+            showReadout("Measure: click a part");
+            setStatus("Measure: click a part");
+          }
+          return;
+        }
+        if (info) {
+          const text = info.detail || info.label;
+          showReadout(text);
+          setStatus("Selected: " + text);
+        } else {
+          showReadout("");
+          setStatus(DEFAULT_HINT);
+        }
+      },
+      onMeasure(m) {
+        if (m) {
+          showReadout(m.text);
+          setStatus(m.text.replace(/\n/g, " | "));
+        } else if (measureOn) {
+          const st = activeViewer && activeViewer.getState ? activeViewer.getState() : null;
+          if (st && st.selected >= 0) return;
+          showReadout("Measure: click a part");
+          setStatus("Measure: click a part");
+        } else {
+          const st = activeViewer && activeViewer.getState ? activeViewer.getState() : null;
+          if (!st || st.selected < 0) showReadout("");
+        }
+      },
+    });
+    if (!edgesOn) activeViewer.act("edges", false);
     activeViewer.act("iso");
-    for (const b of camButtons) b.setAttribute("aria-pressed", b.dataset.cam === "iso" ? "true" : "false");
-    setStatus("Drag: orbit | Shift/Right-drag: pan | Wheel: zoom");
+    syncToolbars();
+    setStatus(DEFAULT_HINT);
   }
 
   function decodeBase64(b64) {
@@ -851,6 +950,52 @@ _HTML_TAIL = r"""
   };
   document.getElementById("btn-in").onclick = () => { if (activeViewer) activeViewer.act("in"); };
   document.getElementById("btn-out").onclick = () => { if (activeViewer) activeViewer.act("out"); };
+  const updateCut = () => {
+    if (activeViewer) activeViewer.act("cut", { axis: Number(cutAxisEl.value), percent: Number(cutPosEl.value) });
+    syncCutLabel();
+  };
+  cutAxisEl.onchange = updateCut;
+  cutPosEl.oninput = updateCut;
+  explodeEl.oninput = () => {
+    explodeValEl.textContent = explodeEl.value + "%";
+    if (activeViewer) activeViewer.act("explode", Number(explodeEl.value));
+  };
+  btnMeasure.onclick = () => {
+    measureOn = !measureOn;
+    btnMeasure.setAttribute("aria-pressed", String(measureOn));
+    if (activeViewer) activeViewer.act("measure", measureOn);
+    if (measureOn) {
+      showReadout("Measure: click a part");
+      setStatus("Measure: click a part");
+    } else {
+      showReadout("");
+      setStatus(DEFAULT_HINT);
+    }
+  };
+  btnKeepouts.onclick = () => {
+    if (!activeViewer) return;
+    activeViewer.act("keepouts");
+    syncToolbars();
+  };
+  btnHardware.onclick = () => {
+    if (!activeViewer) return;
+    activeViewer.act("hardware");
+    syncToolbars();
+  };
+  btnUnits.onclick = () => {
+    unitMode = unitMode === "in" ? "mm" : "in";
+    btnUnits.textContent = unitMode;
+    try { localStorage.setItem("cad_workshop_units", unitMode); } catch (_) {}
+    if (activeViewer) activeViewer.act("units", unitMode);
+    syncCutLabel();
+  };
+  btnReset.onclick = () => {
+    if (!activeViewer) return;
+    activeViewer.act("reset");
+    syncToolbars();
+    showReadout("");
+    setStatus(DEFAULT_HINT);
+  };
   btnHud.onclick = () => {
     hudOpen = !hudOpen;
     btnHud.setAttribute("aria-pressed", String(hudOpen));

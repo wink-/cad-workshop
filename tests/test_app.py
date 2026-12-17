@@ -262,7 +262,22 @@ class AppTests(TestCase):
                     self.assertEqual(request(**headers)[0], 403)
                 self.assertEqual(request(**{"Content-Type": "text/plain"})[0], 400)
                 self.assertEqual(request("/../design.toml", "GET")[0], 404)
-                for path in ("/", "/app.js", "/viewer.js", "/style.css"):
+                for path in (
+                    "/",
+                    "/app.js",
+                    "/viewer.js",
+                    "/style.css",
+                    "/js/agent.js",
+                    "/js/api.js",
+                    "/js/shared.js",
+                    "/js/table.js",
+                    "/js/ui.js",
+                    "/js/views/design.js",
+                    "/js/views/engineering.js",
+                    "/js/views/fleet.js",
+                    "/js/views/home.js",
+                    "/js/views/packet.js",
+                ):
                     status, body = request(path, "GET")
                     self.assertEqual(status, 200)
                     self.assertNotIn(self.s.secret.encode(), body)

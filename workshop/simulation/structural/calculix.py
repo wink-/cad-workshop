@@ -73,6 +73,11 @@ def invoke(executable, args, folder, *, version=False):
             else r"(?i)version +([0-9]+\.[0-9.]+)"
         )
         match = re.search(pattern, text)
+        if match is None and done.returncode != 0 and not text.strip():
+            raise ValueError(
+                f"Cannot identify the {name} version (exit status {done.returncode}); "
+                f"verify the native installation or set CAD_{name.upper()}."
+            )
         require(match is not None, f"Cannot identify the {name} version")
         if name == "gmsh":
             require(
