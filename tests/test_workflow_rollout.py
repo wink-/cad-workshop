@@ -481,7 +481,7 @@ class StackRolloutApiAndCliTests(unittest.TestCase):
             self.assertTrue(prove_out["comparison"]["passed"])
             self.assertEqual(prove_out["rollout"]["proof_summary"]["passes"], 1)
 
-            # prove non-brep_kernel slot raises ValueError
+            # prove unsupported slot raises ValueError
             with self.assertRaises(ValueError):
                 stack.run(
                     _parse_stack_cli(
@@ -489,9 +489,9 @@ class StackRolloutApiAndCliTests(unittest.TestCase):
                             "stack",
                             "rollout",
                             "prove",
-                            "mesh_compiler",
+                            "renderer",
                             "--backend",
-                            "sculta",
+                            "blender",
                             "--json",
                         ]
                     )
