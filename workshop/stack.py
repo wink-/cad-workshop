@@ -34,6 +34,10 @@ MAX_JSON_BYTES = 65_536
 MAX_REPORT_BYTES = 1_048_576
 EVIDENCE_KINDS = ("vet_decision", "benchmark_trial", "synthetic_probe", "manual_review", "lab_campaign")
 DECISIONS = ("adopted", "rejected")
+ADOPTION_MODES = ("drop_in", "adapter")
+ADAPTER_PARITY_FLOOR = 60.0
+ADAPTER_SUPERIOR_PARITY = 80.0
+ADAPTER_MEMORY_DELTA_ALLOWANCE_MIB = 128.0
 
 SLOTS = (
     {"id": "brep_kernel", "label": "B-Rep Kernel", "description": "Parametric solid modeling and OpenCascade geometry kernels."},
@@ -97,7 +101,7 @@ RECORD_REQUIRED = frozenset({
     "slot", "incumbent_id", "candidate_name", "candidate_version", "candidate_license",
     "source_url", "tested_on", "evidence_kind", "evidence_sha256", "metrics", "policy",
 })
-RECORD_ALLOWED = RECORD_REQUIRED | {"op", "action", "notes"}
+RECORD_ALLOWED = RECORD_REQUIRED | {"op", "action", "notes", "adoption_mode"}
 METRIC_KEYS = frozenset({
     "tolerance_pass", "max_error_mm", "incumbent_runtime_ms", "candidate_runtime_ms",
     "incumbent_memory_mib", "candidate_memory_mib", "feature_parity_pct",
@@ -257,6 +261,11 @@ def _validate_record_data(payload: dict) -> dict:
         "evidence_sha256 must be a 64-character lowercase hex SHA-256.",
     )
     notes = _text(payload.get("notes", ""), "notes", 1000, allow_empty=True)
+    adoption_mode = payload.get("adoption_mode", "drop_in")
+    require(
+        isinstance(adoption_mode, str) and adoption_mode in ADOPTION_MODES,
+        "adoption_mode must be drop_in or adapter.",
+    )
 
     raw_m = payload["metrics"]
     require(isinstance(raw_m, dict) and set(raw_m) == METRIC_KEYS, "metrics must include exact measurement fields.")
@@ -286,10 +295,13 @@ def _validate_record_data(payload: dict) -> dict:
         "candidate_version": candidate_version, "candidate_license": candidate_license,
         "source_url": source_url, "tested_on": tested_on, "evidence_kind": evidence_kind,
         "evidence_sha256": evidence_sha256, "metrics": metrics, "policy": policy, "notes": notes,
+        "adoption_mode": adoption_mode,
     }
 
 
 def _evaluate(data: dict, decision: dict | None = None) -> dict:
+    adoption_mode = data.get("adoption_mode", "drop_in")
+    is_adapter = adoption_mode == "adapter"
     m, p = data["metrics"], data["policy"]
     tested = date.fromisoformat(data["tested_on"])
     expires = tested + timedelta(days=vet.REVIEW_DAYS)
@@ -299,12 +311,15 @@ def _evaluate(data: dict, decision: dict | None = None) -> dict:
     runtime_change_pct = round((rt_cand - rt_inc) / rt_inc * 100.0, 2)
     speedup_x = round(rt_inc / rt_cand, 4)
     memory_change_pct = round((mem_cand - mem_inc) / mem_inc * 100.0, 2)
+    mem_delta_mib = round(mem_cand - mem_inc, 2)
     parity_pct = round(m["feature_parity_pct"], 2)
+    parity_floor = ADAPTER_PARITY_FLOOR if is_adapter else 90.0
+    superior_parity = ADAPTER_SUPERIOR_PARITY if is_adapter else 95.0
 
     reasons: list[str] = []
     failed_policy = [k for k, v in p.items() if v is False]
     null_policy = [k for k, v in p.items() if v is None]
-    blocked = (not m["tolerance_pass"]) or m["regression_count"] > 0 or parity_pct < 90.0 or bool(failed_policy)
+    blocked = (not m["tolerance_pass"]) or m["regression_count"] > 0 or parity_pct < parity_floor or bool(failed_policy)
     pending = m["repeat_count"] < 2 or bool(null_policy)
     if is_expired:
         reasons.append(f"Trial is >= {vet.REVIEW_DAYS} days old (expired {expires.isoformat()}).")
@@ -312,8 +327,11 @@ def _evaluate(data: dict, decision: dict | None = None) -> dict:
         reasons.append("Tolerance check failed.")
     if m["regression_count"] > 0:
         reasons.append(f"{m['regression_count']} regression(s) reported.")
-    if parity_pct < 90.0:
-        reasons.append(f"Feature parity {parity_pct}% is below the 90% floor.")
+    if parity_pct < parity_floor:
+        if is_adapter:
+            reasons.append(f"Core capability parity {parity_pct}% is below the {int(parity_floor)}% adapter floor.")
+        else:
+            reasons.append(f"Feature parity {parity_pct}% is below the 90% floor.")
     if failed_policy:
         reasons.append("Policy check failed: " + ", ".join(failed_policy) + ".")
     if m["repeat_count"] < 2:
@@ -321,11 +339,14 @@ def _evaluate(data: dict, decision: dict | None = None) -> dict:
     if null_policy:
         reasons.append("Policy review pending: " + ", ".join(null_policy) + ".")
 
+    mem_ok = memory_change_pct <= 10.0 or (
+        is_adapter and speedup_x >= 2.0 and mem_delta_mib <= ADAPTER_MEMORY_DELTA_ALLOWANCE_MIB
+    )
     material_gain = (
-        parity_pct >= 95.0
+        parity_pct >= superior_parity
         and (runtime_change_pct <= -15.0 or memory_change_pct <= -15.0)
         and runtime_change_pct <= 10.0
-        and memory_change_pct <= 10.0
+        and mem_ok
     )
     if is_expired:
         gate_status = "expired"
@@ -341,17 +362,29 @@ def _evaluate(data: dict, decision: dict | None = None) -> dict:
         reasons.append("Passes all checks with comparable performance to incumbent.")
 
     skill_reviewed = bool(decision["skill_reviewed"]) if decision else False
+    parity_label = (
+        f"Core capability parity >= {int(parity_floor)}% (adapter mode)"
+        if is_adapter
+        else "Feature parity >= 90%"
+    )
     checklist = [
         {"id": "tolerance", "label": "Tolerance check passed", "done": m["tolerance_pass"], "required": True},
         {"id": "regressions", "label": "Zero regressions", "done": m["regression_count"] == 0, "required": True},
-        {"id": "parity", "label": "Feature parity >= 90%", "done": parity_pct >= 90.0, "required": True},
+        {"id": "parity", "label": parity_label, "done": parity_pct >= parity_floor, "required": True},
         {"id": "repeats", "label": "At least 2 repeated trials", "done": m["repeat_count"] >= 2, "required": True},
         {"id": "policy", "label": "All 8 vet policy checks passed", "done": not failed_policy and not null_policy, "required": True},
         {"id": "freshness", "label": f"Tested within {vet.REVIEW_DAYS} days", "done": not is_expired, "required": True},
-        {"id": "skill_review", "label": "Companion skill reviewed for adoption", "done": skill_reviewed, "required": True},
     ]
+    if is_adapter:
+        checklist.append(
+            {"id": "adapter_handoff", "label": "Neutral exchange adapter & AI skill handoff reviewed", "done": skill_reviewed, "required": True}
+        )
+    checklist.append(
+        {"id": "skill_review", "label": "Companion skill reviewed for adoption", "done": skill_reviewed, "required": True}
+    )
     return {
         **data,
+        "adoption_mode": adoption_mode,
         "gate_status": gate_status,
         "status": decision["decision"] if decision else gate_status,
         "expires_on": expires.isoformat(),
@@ -359,6 +392,7 @@ def _evaluate(data: dict, decision: dict | None = None) -> dict:
             "runtime_change_pct": runtime_change_pct,
             "speedup_x": speedup_x,
             "memory_change_pct": memory_change_pct,
+            "memory_delta_mib": mem_delta_mib,
             "parity_pct": parity_pct,
         },
         "checklist": checklist,
@@ -475,6 +509,7 @@ def from_vet(
     candidate_memory_mib: float,
     feature_parity_pct: float | None = None,
     notes: str = "",
+    adoption_mode: str = "drop_in",
 ) -> dict:
     """Adapt a cad vet check decision.json dict into a validated stack record payload."""
     require(isinstance(data, dict), "Expected a vet decision JSON object.")
@@ -562,6 +597,7 @@ def from_vet(
         "evidence_kind": "vet_decision",
         "evidence_sha256": _sha256_text(_canonical(data)),
         "notes": summary_note,
+        "adoption_mode": adoption_mode,
         "metrics": {
             "tolerance_pass": tolerance_pass,
             "max_error_mm": max_error_mm,
@@ -585,6 +621,7 @@ def from_lab(
     incumbent_id: str = "blender",
     feature_parity_pct: float | None = None,
     notes: str = "",
+    adoption_mode: str = "drop_in",
 ) -> dict:
     """Adapt a cad lab score.assess() report dict into a validated stack record payload."""
     require(isinstance(data, dict), "Expected a lab report JSON object.")
@@ -663,6 +700,7 @@ def from_lab(
         "evidence_kind": "lab_campaign",
         "evidence_sha256": data["manifest_sha256"],
         "notes": summary_note,
+        "adoption_mode": adoption_mode,
         "metrics": {
             "tolerance_pass": tolerance_pass,
             "max_error_mm": max_error_mm,
@@ -799,6 +837,7 @@ def register(sub) -> None:
     rec.add_argument("--candidate-mib", type=float, help="candidate peak memory in MiB (required for --from-vet)")
     rec.add_argument("--parity", type=float, help="optional feature parity percentage override")
     rec.add_argument("--notes", help="optional notes override")
+    rec.add_argument("--mode", choices=ADOPTION_MODES, help="adoption gate mode (drop_in or adapter)")
     rec.add_argument("--json", action="store_true")
     lst = actions.add_parser("list", help="list recorded candidate benchmarks")
     lst.add_argument("--slot", choices=sorted(SLOT_IDS))
@@ -845,6 +884,7 @@ def run(args) -> int:
                 candidate_memory_mib=args.candidate_mib,
                 feature_parity_pct=args.parity,
                 notes=args.notes or "",
+                adoption_mode=args.mode or "drop_in",
             )
         elif args.from_lab:
             lab_disallowed = [
@@ -866,6 +906,7 @@ def run(args) -> int:
                 incumbent_id=args.incumbent or "blender",
                 feature_parity_pct=args.parity,
                 notes=args.notes or "",
+                adoption_mode=args.mode or "drop_in",
             )
         else:
             direct_disallowed = [
@@ -888,6 +929,8 @@ def run(args) -> int:
             require(path.stat().st_size <= MAX_JSON_BYTES, "Benchmark JSON file exceeds 64 KiB.")
             payload = _decode(path.read_bytes())
             require(isinstance(payload, dict), "Expected a JSON object.")
+            if args.mode is not None:
+                payload = {**payload, "adoption_mode": args.mode}
         out = record_candidate(home, payload)
     elif args.action == "list":
         out = {"records": list_records(home, args.slot)}

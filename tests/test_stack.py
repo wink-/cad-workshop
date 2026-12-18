@@ -698,6 +698,148 @@ class StackLedgerTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 _run_cli(["stack", "record", str(big_report), "--from-lab"])
 
+    def test_adapter_adoption_mode_thresholds_and_legacy_replay(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            home = root / "home"
+            home.mkdir()
+
+            # 75% parity is comparable (not blocked) in adapter mode
+            comp = stack.record_candidate(
+                home,
+                _payload(
+                    adoption_mode="adapter",
+                    metrics={
+                        "candidate_runtime_ms": 1150.0,
+                        "candidate_memory_mib": 300.0,
+                        "feature_parity_pct": 75.0,
+                        "repeat_count": 2,
+                    },
+                ),
+            )
+            self.assertEqual(comp["adoption_mode"], "adapter")
+            self.assertEqual(comp["status"], "comparable")
+            self.assertTrue(any(c["id"] == "adapter_handoff" for c in comp["checklist"]))
+
+            # Below 60% parity is still blocked in adapter mode
+            low_parity = stack.record_candidate(
+                home,
+                _payload(
+                    adoption_mode="adapter",
+                    metrics={"feature_parity_pct": 59.9},
+                ),
+            )
+            self.assertEqual(low_parity["status"], "blocked")
+            self.assertTrue(any("adapter floor" in r for r in low_parity["reasons"]))
+
+            # 85% parity + 2.5x speedup + +50 MiB RAM (+100% relative, <= 128 MiB delta) -> superior_candidate
+            sup = stack.record_candidate(
+                home,
+                _payload(
+                    adoption_mode="adapter",
+                    metrics={
+                        "incumbent_runtime_ms": 1000.0,
+                        "candidate_runtime_ms": 400.0,
+                        "incumbent_memory_mib": 50.0,
+                        "candidate_memory_mib": 100.0,
+                        "feature_parity_pct": 85.0,
+                    },
+                ),
+            )
+            self.assertEqual(sup["status"], "superior_candidate")
+            self.assertEqual(sup["comparison"]["memory_delta_mib"], 50.0)
+
+            # Same 2.5x speedup but +200 MiB RAM delta -> comparable (exceeds 128 MiB allowance)
+            big_mem = stack.record_candidate(
+                home,
+                _payload(
+                    adoption_mode="adapter",
+                    metrics={
+                        "incumbent_runtime_ms": 1000.0,
+                        "candidate_runtime_ms": 400.0,
+                        "incumbent_memory_mib": 50.0,
+                        "candidate_memory_mib": 250.0,
+                        "feature_parity_pct": 85.0,
+                    },
+                ),
+            )
+            self.assertEqual(big_mem["status"], "comparable")
+            self.assertEqual(big_mem["comparison"]["memory_delta_mib"], 200.0)
+
+            # Hard invariants still block in adapter mode
+            for bad_override in (
+                {"metrics": {"tolerance_pass": False}},
+                {"metrics": {"regression_count": 1}},
+                {"policy": {"offline": False}},
+            ):
+                blocked = stack.record_candidate(home, _payload(adoption_mode="adapter", **bad_override))
+                self.assertEqual(blocked["status"], "blocked")
+
+            # Unreviewed policy stays pending
+            pending = stack.record_candidate(
+                home,
+                _payload(
+                    adoption_mode="adapter",
+                    policy={"source_verified": None},
+                ),
+            )
+            self.assertEqual(pending["status"], "pending")
+
+            # Invalid adoption_mode rejected
+            with self.assertRaises(ValueError):
+                stack.record_candidate(home, _payload(adoption_mode="magic"))
+
+            # CLI --mode adapter works for direct JSON, --from-vet, and --from-lab
+            direct_file = root / "direct_mode.json"
+            direct_file.write_text(json.dumps(_payload(metrics={"feature_parity_pct": 80.0})), encoding="utf-8")
+            vet_file = root / "vet_mode.json"
+            vet_file.write_text(json.dumps(_vet_decision()), encoding="utf-8")
+            lab_file = root / "lab_mode.json"
+            lab_file.write_text(json.dumps(_lab_report()), encoding="utf-8")
+
+            def _run_cli(argv: list[str]) -> dict:
+                args = _parse_stack_args(argv)
+                buf = io.StringIO()
+                with patch.object(core, "data_root", return_value=home), redirect_stdout(buf):
+                    rc = stack.run(args)
+                self.assertEqual(rc, 0)
+                return json.loads(buf.getvalue())
+
+            r_dir = _run_cli(["stack", "record", str(direct_file), "--mode", "adapter", "--json"])
+            self.assertEqual(r_dir["adoption_mode"], "adapter")
+            self.assertEqual(r_dir["status"], "superior_candidate")
+
+            r_vet = _run_cli([
+                "stack", "record", str(vet_file), "--from-vet", "--mode", "adapter",
+                "--slot", "mesh_compiler", "--incumbent", "openscad",
+                "--incumbent-ms", "1200", "--candidate-ms", "480",
+                "--incumbent-mib", "300", "--candidate-mib", "150", "--json",
+            ])
+            self.assertEqual(r_vet["adoption_mode"], "adapter")
+
+            r_lab = _run_cli(["stack", "record", str(lab_file), "--from-lab", "--mode", "adapter", "--json"])
+            self.assertEqual(r_lab["adoption_mode"], "adapter")
+
+            # Legacy journal row without adoption_mode replays cleanly as drop_in
+            legacy_home = root / "legacy"
+            legacy_home.mkdir()
+            legacy_rec = stack.record_candidate(legacy_home, _payload())
+            db = legacy_home / ".cad" / stack.DB_NAME
+            with closing(sqlite3.connect(db)) as con, con:
+                raw_payload = con.execute("SELECT payload FROM journal WHERE seq = 1").fetchone()[0]
+                event = json.loads(raw_payload)
+                event["data"].pop("adoption_mode", None)
+                legacy_str = json.dumps(event, sort_keys=True, separators=(",", ":"))
+                legacy_digest = hashlib.sha256(f"{stack.GENESIS}\n{legacy_str}".encode("utf-8")).hexdigest()
+                con.execute("UPDATE journal SET payload = ?, digest = ? WHERE seq = 1", (legacy_str, legacy_digest))
+            ver = stack.verify(legacy_home)
+            self.assertTrue(ver["ok"], msg=f"Legacy replay failed: {ver}")
+            replayed = stack.list_records(legacy_home)
+            self.assertEqual(len(replayed), 1)
+            self.assertEqual(replayed[0]["id"], legacy_rec["id"])
+            self.assertEqual(replayed[0]["adoption_mode"], "drop_in")
+            self.assertFalse(any(c["id"] == "adapter_handoff" for c in replayed[0]["checklist"]))
+
 
 if __name__ == "__main__":
     unittest.main()

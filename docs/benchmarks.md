@@ -122,7 +122,7 @@ Use `.\cad.cmd` in place of `./cad` on Windows. Every command supports `--json`.
 
 ```sh
 ./cad stack inventory --json
-./cad stack record trial.json --json
+./cad stack record trial.json --mode drop_in|adapter --json
 ./cad stack record decision.json --from-vet --slot SLOT --incumbent ID \
   --incumbent-ms MS --candidate-ms MS --incumbent-mib MIB --candidate-mib MIB --json
 ./cad stack record report.json --from-lab --json
@@ -137,19 +137,22 @@ Use `.\cad.cmd` in place of `./cad` on Windows. Every command supports `--json`.
 - `--from-vet`: normalizes a `cad vet check` `decision.json` into a candidate record (`evidence_kind` = `vet_decision`) using caller-supplied runtime/memory measurements (and optional `--parity` and `--notes`).
 - `--from-lab`: normalizes a `cad lab` campaign report JSON into a candidate record (`evidence_kind` = `lab_campaign`), defaulting to `renderer` / `blender`.
 
-Use `--slot SLOT` with `cad stack list` to filter by capability slot. Direct JSON payloads require a public HTTPS `source_url` without credentials, query or fragment, a non-future `YYYY-MM-DD` `tested_on` date, finite non-negative metrics, all eight `vet` policy flags (`true`, `false` or `null`), and a 64-character lowercase SHA-256 `evidence_sha256`.
+Use `--slot SLOT` with `cad stack list` to filter by capability slot. Use `--mode drop_in|adapter` (default `drop_in`) to choose between strict drop-in replacement thresholds and AI-adapted companion-tool thresholds. Direct JSON payloads require a public HTTPS `source_url` without credentials, query or fragment, a non-future `YYYY-MM-DD` `tested_on` date, finite non-negative metrics, all eight `vet` policy flags (`true`, `false` or `null`), and a 64-character lowercase SHA-256 `evidence_sha256`.
 
 ### Adoption gate statuses
 
-Every recorded candidate is evaluated deterministically on read:
+Every recorded candidate is evaluated deterministically on read. Two adoption modes are supported:
+
+- **`drop_in` (default):** Expects direct replacement parity (90% blocked floor, 95% for `superior_candidate`, and no more than +10% regression on runtime or memory).
+- **`adapter`:** Designed for engines integrated via neutral STEP/STL/3MF exchange and a companion AI skill (60% core capability floor, 80% for `superior_candidate`, and up to +128 MiB memory delta allowance when runtime speedup is at least 2.0×). Tolerance, zero-regression, repeat count, 90-day freshness, and all eight `vet` policy checks remain strictly enforced in both modes, and adoption requires reviewing the neutral exchange adapter and companion skill.
 
 | Status | Meaning |
 |---|---|
 | `expired` | `tested_on` is 90 or more days old (dynamically re-evaluated on read; requires retesting) |
-| `blocked` | Tolerance check failed, one or more regressions reported, feature parity is below 90%, or any policy flag is `false` |
+| `blocked` | Tolerance check failed, one or more regressions reported, parity is below the mode floor (`90%` drop-in / `60%` adapter), or any policy flag is `false` |
 | `pending` | Fewer than 2 repeated trials recorded, or any policy flag remains `null` |
 | `comparable` | Passes all checks without meeting the material improvement threshold |
-| `superior_candidate` | Passes all checks with at least 95% feature parity, at least 15% faster runtime or lower memory, and no more than 10% regression on the other axis |
+| `superior_candidate` | Passes all checks with parity at or above the mode target (`95%` drop-in / `80%` adapter), at least 15% faster runtime or lower memory, and non-regression (`<= +10%` runtime; `<= +10%` memory, or `<= +128 MiB` delta at `>= 2.0×` speedup in `adapter` mode) |
 | `adopted` | Terminal human-reviewed adoption decision recorded in the local ledger |
 | `rejected` | Terminal human-reviewed rejection decision recorded in the local ledger |
 

@@ -79,6 +79,7 @@ function stackTrialTemplate(overview, cmpSlot) {
       source_url: "https://example.org/candidate/releases/v0.1.0",
       tested_on: today,
       evidence_kind: "benchmark_trial",
+      adoption_mode: "adapter",
       evidence_sha256: "0".repeat(64),
       notes: "Replace placeholders with measured trial evidence before adopting.",
       metrics: {
@@ -168,6 +169,7 @@ function renderStackSubtabs(overview, invSlot, cmpSlot) {
               "Candidate",
               "Slot",
               "Incumbent",
+              "Mode",
               "Status",
               "Runtime Δ%",
               "Speedup",
@@ -180,6 +182,7 @@ function renderStackSubtabs(overview, invSlot, cmpSlot) {
               r.candidate_name + " " + r.candidate_version,
               slotMap[r.slot] || r.slot,
               r.incumbent_id,
+              r.adoption_mode === "adapter" ? "Adapter" : "Drop-in",
               r.status,
               r.comparison.runtime_change_pct + "%",
               r.comparison.speedup_x + "×",
@@ -217,7 +220,7 @@ function renderStackSubtabs(overview, invSlot, cmpSlot) {
                   ? `<p><strong>Decision note:</strong> ${esc(r.decision_rationale)}</p>`
                   : "";
               return `<section class="panel pad">
-                <div class="row"><h3>${esc(r.candidate_name)} ${esc(r.candidate_version)}</h3><span class="stackTag ${stackStatusClass(r.status)}">${esc(r.status)}</span><span class="grow"></span><small>${esc(r.slot)} vs ${esc(r.incumbent_id)}</small></div>
+                <div class="row"><h3>${esc(r.candidate_name)} ${esc(r.candidate_version)}</h3><span class="stackTag ${stackStatusClass(r.status)}">${esc(r.status)}</span><span class="grow"></span><small>${esc(r.slot)} vs ${esc(r.incumbent_id)} · ${r.adoption_mode === "adapter" ? "adapter" : "drop-in"}</small></div>
                 <p>Suggested skill: <code>${esc(r.suggested_skill_id)}</code> · Existing skills: ${esc((r.incumbent_skills || []).join(", "))}</p>
                 <p>${esc((r.reasons || []).join(" "))}</p>
                 <ul>${items}</ul>
