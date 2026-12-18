@@ -2769,11 +2769,16 @@ async function renderDesignStage(p, ticket, ctx) {
         }
         if (res?.preview_metrics) state.previewMetrics = res.preview_metrics;
         if (state.intakeMeta || Array.isArray(res?.dimensions)) {
+          const nextDims = Array.isArray(res?.dimensions)
+            ? res.dimensions
+            : state.intakeMeta?.dimensions || [];
+          const nextMissing = Array.isArray(res?.missing_dimensions)
+            ? res.missing_dimensions
+            : nextDims.filter((d) => d && d.provenance === "estimated");
           state.intakeMeta = {
             ...(state.intakeMeta || {}),
-            dimensions: Array.isArray(res?.dimensions)
-              ? res.dimensions
-              : state.intakeMeta?.dimensions || [],
+            dimensions: nextDims,
+            missing_dimensions: nextMissing,
             summary: res?.summary || state.intakeMeta?.summary || "",
           };
         }

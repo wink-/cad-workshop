@@ -637,10 +637,16 @@ export async function renderApiKeys(ticket, ctx) {
         selectedEng.id === "opencode" ||
         selectedEng.id === "codex" ||
         selectedEng.category === "subscription";
+      const VISION_MODEL_OVERRIDES = {
+        gemini: ["gemini-3.5-flash-lite", "gemini-3.8-flash"],
+        openai: ["gpt-5", "gpt-4.1", "gpt-4.1-mini"],
+      };
       const ps = probeState[selectedEng.id];
-      const models =
+      const rawModels =
+        (spec.id === "design_vision" && VISION_MODEL_OVERRIDES[selectedEng.id]) ||
         (ps?.models?.length ? ps.models : null) ||
         (Array.isArray(selectedEng.models) ? selectedEng.models : []);
+      const models = rawModels;
       const cached = getCachedProbedModels(selectedEng.id);
       const labelsMap = {
         ...(cached.labels || {}),

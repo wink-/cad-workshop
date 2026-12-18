@@ -75,6 +75,12 @@ _IMAGE_MODEL_MIGRATIONS: dict[tuple[str, str], str] = {
     ("openai", "gpt-image-1"): "gpt-image-2.6-flare",
 }
 
+_VISION_MODEL_MIGRATIONS: dict[tuple[str, str], str] = {
+    ("gemini", "gemini-2.5-flash"): "gemini-3.5-flash-lite",
+    ("gemini", "gemini-2.5-pro"): "gemini-3.8-flash",
+    ("openai", "gpt-5-mini"): "gpt-5",
+}
+
 SETTINGS_SCHEMA: dict[str, dict] = {
     "units.display_units": {
         "category": "units",
@@ -325,6 +331,8 @@ def _validate_ai_role(key: str, value: object, allowed_engines: list[str]) -> di
 
     if key == "ai_roles.design_image" and model is not None:
         model = _IMAGE_MODEL_MIGRATIONS.get((engine, model), model)
+    elif key == "ai_roles.design_vision" and model is not None:
+        model = _VISION_MODEL_MIGRATIONS.get((engine, model), model)
 
     return {"engine": engine, "model": model}
 

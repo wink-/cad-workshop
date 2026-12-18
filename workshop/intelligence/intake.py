@@ -35,10 +35,15 @@ ALLOWED_MIMES = (
 VISION_PROVIDERS = ("offline", "gemini", "openai", "anthropic", "ollama")
 REMOTE_VISION_PROVIDERS = ("gemini", "openai", "anthropic")
 VISION_MODELS = {
-    "gemini": ["gemini-2.5-flash", "gemini-2.5-pro", "gemini-3.5-flash-lite"],
-    "openai": ["gpt-5-mini", "gpt-5"],
+    "gemini": ["gemini-3.5-flash-lite", "gemini-3.8-flash"],
+    "openai": ["gpt-5", "gpt-4.1", "gpt-4.1-mini"],
     "anthropic": ["claude-haiku-4-5-20251001", "claude-sonnet-4-5-20250929"],
     "ollama": ["qwen3-vl:4b", "llama3.2-vision:11b", "qwen3:4b"],
+}
+_VISION_MODEL_MIGRATIONS = {
+    ("gemini", "gemini-2.5-flash"): "gemini-3.5-flash-lite",
+    ("gemini", "gemini-2.5-pro"): "gemini-3.8-flash",
+    ("openai", "gpt-5-mini"): "gpt-5",
 }
 VISION_TIMEOUT_S = 60
 VISION_READ_LIMIT = 2 * 1024 * 1024
@@ -615,6 +620,8 @@ def _resolve_vision_config(
     )
     if demo and prov in REMOTE_VISION_PROVIDERS:
         raise ValueError("Remote vision AI providers require a personal session without --demo.")
+    if model is not None:
+        model = _VISION_MODEL_MIGRATIONS.get((prov, model), model)
     return prov, model
 
 
@@ -1189,6 +1196,51 @@ def _offline_build_wood(
     return spec, prov, res["summary"]
 
 
+def _sanitize_wood_appearance(raw: object, cand: dict) -> None:
+    """Apply LLM-supplied appearance (dict or free-text string) safely onto cand."""
+    from ..wood.appearance import FINISH_PRESETS
+
+    if isinstance(raw, str) and raw.strip():
+        designer._apply_color_intent(raw.strip(), cand)
+        return
+    if not isinstance(raw, dict):
+        return
+    app = dict(cand.get("appearance") or designer.default_spec("wood")["appearance"])
+    for key in ("frame_color", "panel_color", "accent_color"):
+        val = raw.get(key)
+        if not isinstance(val, str) or not val.strip():
+            continue
+        cleaned = val.strip().lower()
+        if cleaned in FINISH_PRESETS or re.fullmatch(r"#[0-9a-f]{6}", cleaned):
+            app[key] = cleaned
+        else:
+            hit = designer._color_for_phrase(cleaned)
+            if hit is not None:
+                app[key] = hit[0]
+    fin = raw.get("finish")
+    if isinstance(fin, str) and fin.strip().lower() in ("natural", "clear-coat", "paint", "stain"):
+        app["finish"] = fin.strip().lower()
+    sh = raw.get("sheen")
+    if isinstance(sh, str) and sh.strip().lower() in ("matte", "satin", "semi-gloss", "gloss"):
+        app["sheen"] = sh.strip().lower()
+    cand["appearance"] = app
+
+
+def _sanitize_part_fit(raw_fit: object, fallback: str = "normal") -> str:
+    if not isinstance(raw_fit, str) or not raw_fit.strip():
+        return fallback
+    low = raw_fit.strip().lower()
+    if low in parts_catalog.FITS:
+        return low
+    if any(tok in low for tok in ("tight", "press", "close", "snug")):
+        return "close"
+    if any(tok in low for tok in ("loose", "clearance", "free", "slip", "wide")):
+        return "loose"
+    if any(tok in low for tok in ("normal", "standard", "medium", "nom", "default")):
+        return "normal"
+    return fallback
+
+
 def _reconcile_vision_payload(
     vision_obj: dict,
     *,
@@ -1208,15 +1260,76 @@ def _reconcile_vision_payload(
     fields = vision_obj.get("spec_fields") if isinstance(vision_obj.get("spec_fields"), dict) else {}
     cand = copy.deepcopy(base_spec) if isinstance(base_spec, dict) and designer.spec_domain(base_spec) == domain else designer.default_spec(domain)
 
-    for k, v in fields.items():
-        if v is None:
-            continue
-        if domain == "part" and k == "dimensions" and isinstance(v, dict):
-            cand["dimensions"] = {**cand.get("dimensions", {}), **v}
-        elif domain == "wood" and k == "appearance" and isinstance(v, dict):
-            cand["appearance"] = {**cand.get("appearance", {}), **v}
-        else:
-            cand[k] = v
+    if domain == "part":
+        part_val = fields.get("part")
+        if isinstance(part_val, str) and part_val.strip().lower() in designer._PART_TYPES:
+            cand["part"] = part_val.strip().lower()
+        hw_val = fields.get("hardware")
+        if isinstance(hw_val, str) and hw_val.strip():
+            try:
+                cand["hardware"] = parts_catalog.lookup(hw_val.strip()).id
+            except ValueError:
+                inferred_hw = _infer_hardware_from_text_and_callouts(hw_val, [])
+                if inferred_hw:
+                    cand["hardware"] = inferred_hw
+        if "fit" in fields:
+            cand["fit"] = _sanitize_part_fit(fields.get("fit"), cand.get("fit", "normal"))
+        raw_dims = fields.get("dimensions")
+        if isinstance(raw_dims, dict):
+            dims_out = dict(cand.get("dimensions") or {})
+            for dk, dv in raw_dims.items():
+                if isinstance(dv, (int, float)) and type(dv) is not bool and math.isfinite(float(dv)) and float(dv) > 0:
+                    dims_out[str(dk)] = float(dv)
+            cand["dimensions"] = dims_out
+    elif domain == "wood":
+        fam_raw = fields.get("family")
+        if isinstance(fam_raw, str) and fam_raw.strip():
+            fam = fam_raw.strip().lower()
+            if fam in designer._WOOD_FAMILIES:
+                cand["family"] = fam
+            elif any(tok in fam for tok in ("workbench", "bench", "worktable")):
+                cand["family"] = "workbench"
+            elif any(tok in fam for tok in ("shelf", "shelves", "rack", "bookcase", "storage")):
+                cand["family"] = "shelves"
+        for int_key, lo, hi in (("cols", 1, 8), ("rows", 1, 6)):
+            iv = fields.get(int_key)
+            if isinstance(iv, (int, float)) and type(iv) is not bool and math.isfinite(float(iv)):
+                cand[int_key] = max(lo, min(hi, int(round(float(iv)))))
+        prop_raw = fields.get("prop")
+        if prop_raw is None or prop_raw in ("", "none"):
+            if "prop" in fields:
+                cand["prop"] = None
+        elif isinstance(prop_raw, str) and prop_raw.strip().lower() in designer.PROP_PRESETS:
+            cand["prop"] = prop_raw.strip().lower()
+        if "casters" in fields and isinstance(fields["casters"], bool):
+            cand["casters"] = fields["casters"]
+        if "caster_count" in fields and isinstance(fields["caster_count"], (int, float)) and type(fields["caster_count"]) is not bool:
+            cc_val = int(round(float(fields["caster_count"])))
+            cand["caster_count"] = min((4, 6, 8), key=lambda c: abs(c - cc_val))
+        for num_key, lo, hi in (
+            ("thickness_mm", 15.0, 30.0),
+            ("back_mm", 3.0, 20.0),
+            ("plinth_mm", 0.0, 300.0),
+            ("width_mm", 200.0, 10000.0),
+            ("depth_mm", 200.0, 10000.0),
+            ("height_mm", 200.0, 10000.0),
+        ):
+            nv = fields.get(num_key)
+            if isinstance(nv, (int, float)) and type(nv) is not bool and math.isfinite(float(nv)):
+                cand[num_key] = max(lo, min(hi, float(nv)))
+        if "appearance" in fields:
+            _sanitize_wood_appearance(fields.get("appearance"), cand)
+    else:
+        for k, v in fields.items():
+            if v is None:
+                continue
+            if k == "shape_kind" and isinstance(v, str) and v.strip().lower() in designer._CUSTOM_SHAPES:
+                cand[k] = v.strip().lower()
+            elif k in ("width_mm", "depth_mm", "height_mm", "thickness_mm", "wall_mm", "floor_mm", "diameter_mm", "wall_thickness_mm"):
+                if isinstance(v, (int, float)) and type(v) is not bool and math.isfinite(float(v)) and float(v) > 0:
+                    cand[k] = float(v)
+            elif k in ("holes_mm", "outline_mm", "rooms", "cutouts") and isinstance(v, list):
+                cand[k] = v
 
     if isinstance(vision_obj.get("units"), str) and vision_obj["units"] in ("in", "mm"):
         cand["units"] = vision_obj["units"]
@@ -1382,18 +1495,35 @@ def process_intake(
             callouts=callouts,
             calibration=calib,
         )
-        vision_obj = _call_vision_provider(provider, v_model, preview_png, v_prompt)
-        spec, summary = _reconcile_vision_payload(
-            vision_obj,
-            domain_override=dom_ov,
-            fallback_domain=domain,
-            base_spec=spec,
-            prov_seed=prov_seed,
-        )
-        domain = designer.spec_domain(spec)
-        if isinstance(vision_obj.get("confidence"), (int, float)):
-            confidence = round(min(1.0, max(0.0, float(vision_obj["confidence"]))), 2)
-        vision_missing = vision_obj.get("missing_dimensions")
+        if mode == "photoreal":
+            try:
+                vision_obj = _call_vision_provider(provider, v_model, preview_png, v_prompt)
+                spec, summary = _reconcile_vision_payload(
+                    vision_obj,
+                    domain_override=dom_ov,
+                    fallback_domain=domain,
+                    base_spec=spec,
+                    prov_seed=prov_seed,
+                )
+                domain = designer.spec_domain(spec)
+                if isinstance(vision_obj.get("confidence"), (int, float)):
+                    confidence = round(min(1.0, max(0.0, float(vision_obj["confidence"]))), 2)
+                vision_missing = vision_obj.get("missing_dimensions")
+            except ValueError as exc:
+                warnings.append(f"Vision pre-pass skipped for Photoreal render ({exc})")
+        else:
+            vision_obj = _call_vision_provider(provider, v_model, preview_png, v_prompt)
+            spec, summary = _reconcile_vision_payload(
+                vision_obj,
+                domain_override=dom_ov,
+                fallback_domain=domain,
+                base_spec=spec,
+                prov_seed=prov_seed,
+            )
+            domain = designer.spec_domain(spec)
+            if isinstance(vision_obj.get("confidence"), (int, float)):
+                confidence = round(min(1.0, max(0.0, float(vision_obj["confidence"]))), 2)
+            vision_missing = vision_obj.get("missing_dimensions")
 
     spec["intake_id"] = intake_id
     spec = designer.normalize_spec(spec)

@@ -432,6 +432,111 @@ class VisualIntakeUnitTests(TestCase):
         self.assertEqual(ol_res["domain"], "wood")
         self.assertEqual(ol_res["spec"]["prop"], "tote-17gal")
 
+    def test_vision_payload_sanitization_and_model_migration(self):
+        img_url = "data:image/png;base64," + base64.b64encode(_make_png_bytes(100, 80)).decode("ascii")
+        gem_calls: list[dict] = []
+        gem_part_reply = json.dumps(
+            {
+                "steps": [
+                    {
+                        "type": "model_output",
+                        "content": [
+                            {
+                                "type": "text",
+                                "text": json.dumps(
+                                    {
+                                        "domain": "part",
+                                        "summary": "4-hole aluminum plate",
+                                        "units": "in",
+                                        "spec_fields": {
+                                            "part": "plate",
+                                            "hardware": "1/4\" clearance",
+                                            "fit": "clearance",
+                                        },
+                                        "dimensions": [],
+                                    }
+                                ),
+                            }
+                        ],
+                    }
+                ]
+            }
+        ).encode("utf-8")
+        with (
+            patch.object(vault, "get", return_value="AIzaFakeVisionKey12345"),
+            patch(
+                "http.client.HTTPSConnection",
+                side_effect=lambda host, timeout=0: _FakeHTTPSConn(
+                    host, timeout, recorder=gem_calls, reply=_FakeReply(200, gem_part_reply)
+                ),
+            ),
+        ):
+            p_res = intake.process_intake(
+                filename="mcmaster-plate.png",
+                mime_type="image/png",
+                data_url=img_url,
+                vision_provider="gemini",
+                vision_model="gemini-2.5-flash",
+                home=self.home,
+                demo=False,
+            )
+        self.assertEqual(p_res["domain"], "part")
+        self.assertEqual(p_res["spec"]["fit"], "loose")
+        self.assertEqual(json.loads(gem_calls[0]["body"].decode("utf-8"))["model"], "gemini-3.5-flash-lite")
+
+        wood_calls: list[dict] = []
+        gem_wood_reply = json.dumps(
+            {
+                "steps": [
+                    {
+                        "type": "model_output",
+                        "content": [
+                            {
+                                "type": "text",
+                                "text": json.dumps(
+                                    {
+                                        "domain": "wood",
+                                        "summary": "Slate blue workbench",
+                                        "units": "in",
+                                        "spec_fields": {
+                                            "family": "rolling bench",
+                                            "cols": 2,
+                                            "rows": 2,
+                                            "caster_count": 5,
+                                            "appearance": "slate blue frame and warm oak top",
+                                        },
+                                        "dimensions": [],
+                                    }
+                                ),
+                            }
+                        ],
+                    }
+                ]
+            }
+        ).encode("utf-8")
+        with (
+            patch.object(vault, "get", return_value="AIzaFakeVisionKey12345"),
+            patch(
+                "http.client.HTTPSConnection",
+                side_effect=lambda host, timeout=0: _FakeHTTPSConn(
+                    host, timeout, recorder=wood_calls, reply=_FakeReply(200, gem_wood_reply)
+                ),
+            ),
+        ):
+            w_res = intake.process_intake(
+                filename="bench.png",
+                mime_type="image/png",
+                data_url=img_url,
+                vision_provider="gemini",
+                home=self.home,
+                demo=False,
+            )
+        self.assertEqual(w_res["domain"], "wood")
+        self.assertEqual(w_res["spec"]["family"], "workbench")
+        self.assertEqual(w_res["spec"]["caster_count"], 4)
+        self.assertEqual(w_res["spec"]["appearance"]["frame_color"], "slate-blue")
+        self.assertEqual(w_res["spec"]["appearance"]["panel_color"], "warm-oak")
+
     def test_upload_validation_rejects_bad_inputs(self):
         # Animated WebP rejected
         anim_url = "data:image/webp;base64," + base64.b64encode(_make_animated_webp_bytes()).decode("ascii")
@@ -543,7 +648,18 @@ class VisualIntakeHttpTests(TestCase):
             "domain_override": "custom",
             "vision_provider": "offline",
         }
-        code_api, err_api = self._post(server, session, big_payload, path="/api")
+        big_bytes = json.dumps(big_payload).encode("utf-8")
+        conn_api = HTTPConnection(server.host, timeout=25)
+        self.addCleanup(conn_api.close)
+        conn_api.putrequest("POST", "/api")
+        conn_api.putheader("Content-Type", "application/json")
+        conn_api.putheader("Content-Length", str(len(big_bytes)))
+        conn_api.putheader("Origin", "http://" + server.host)
+        conn_api.putheader("Authorization", "Bearer " + session.secret)
+        conn_api.endheaders()
+        res_api = conn_api.getresponse()
+        code_api = res_api.status
+        err_api = json.loads(res_api.read().decode("utf-8"))
         self.assertEqual(code_api, 400)
         self.assertIn("2 MB", err_api["error"])
 

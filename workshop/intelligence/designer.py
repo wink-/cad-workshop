@@ -1018,7 +1018,7 @@ def _apply_color_intent(message: str, spec: dict) -> tuple[bool, list[str]]:
         (
             "panel_color",
             "shelves",
-            r"(?:shelves?|shelf|panels?|interior|dividers?)\s+(?:in\s+|is\s+|to\s+|as\s+)?([a-z][a-z\s-]{1,28})",
+            r"(?:shelves?|shelf|panels?|interior|dividers?|tabletops?|worktops?|tops?)\s+(?:in\s+|is\s+|to\s+|as\s+)?([a-z][a-z\s-]{1,28})",
         ),
         (
             "accent_color",
@@ -1042,7 +1042,7 @@ def _apply_color_intent(message: str, spec: dict) -> tuple[bool, list[str]]:
     # Also match "<color> frame" / "<color> shelves"
     adj_patterns = [
         ("frame_color", "frame", r"([a-z]+(?:\s+[a-z]+)?)\s+(?:frame|body|carcase)"),
-        ("panel_color", "shelves", r"([a-z]+(?:\s+[a-z]+)?)\s+(?:shelves?|panels?|dividers?)"),
+        ("panel_color", "shelves", r"([a-z]+(?:\s+[a-z]+)?)\s+(?:shelves?|panels?|dividers?|tabletops?|worktops?|tops?)"),
         ("accent_color", "accents", r"([a-z]+(?:\s+[a-z]+)?)\s+(?:accent|doors?|drawers?|trim)"),
     ]
     if not split_hits:

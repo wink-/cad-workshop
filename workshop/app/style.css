@@ -1321,10 +1321,10 @@ label.row {
 }
 #toast {
   position: fixed;
-  bottom: 24px;
+  top: 62px;
   left: 50%;
   transform: translateX(-50%);
-  z-index: 9;
+  z-index: 20;
   padding: 12px 20px;
   border-radius: 10px;
   box-shadow: 0 8px 24px #14273622;
@@ -3225,11 +3225,13 @@ body.zen-mode #screen:has(.zenDesignMode) {
 
 .zenViewportTopRight {
   position: static;
-  flex: 0 0 auto;
+  flex: 0 1 auto;
+  max-width: 100%;
   margin-inline-start: auto;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
+  justify-content: flex-end;
   gap: 8px;
 }
 .zenViewSwitch,
@@ -4857,6 +4859,9 @@ body.zen-mode #screen:has(.zenDesignMode) {
     padding-top: 2px;
     border-top: 1px solid var(--zen-border-subtle);
   }
+}
+
+@media (max-width: 800px) {
   .zenDesignGrid,
   .zenFffGrid {
     grid-template-columns: minmax(0, 1fr);
