@@ -2,6 +2,15 @@
 
 import { api } from "../api.js";
 import {
+  getAllSettings,
+  getSettingsSchema,
+  isSettingsHydrated,
+  loadWorkspaceSettings,
+  onSettingsChange,
+  resetSettings,
+  updateSettings,
+} from "../settings.js";
+import {
   cacheProbedModels,
   getCachedProbedModels,
   getModelRoles,
@@ -426,18 +435,20 @@ export function renderSkills(ctx) {
 }
 
 export async function renderApiKeys(ticket, ctx) {
-  const { screen, db, getGeneration, refreshStudioMeta } = ctx;
+  const { screen, db, views, getGeneration, refreshStudioMeta } = ctx;
   screen.innerHTML =
     title(
       "AI Engines & API keys",
-      "Connect local AI subscriptions, choose which engine and model handles each job, and manage API keys on this computer.",
+      "Connect local AI subscriptions, choose which engine and model handles each job, configure workspace preferences, and manage API keys on this computer.",
     ) +
     '<section id="subEnginesCard" class="panel subEngineCard" aria-label="Subscription AI Engines"></section>' +
     '<section id="modelRolesCard" class="panel modelRolesCard" aria-label="Model Roles"></section>' +
+    '<section id="workspacePrefsCard" class="panel workspacePrefsCard" aria-label="Workspace Preferences"></section>' +
     '<div id="keyStore" role="status"></div>';
 
   const subCard = $("#subEnginesCard");
   const rolesCard = $("#modelRolesCard");
+  const prefsCard = $("#workspacePrefsCard");
   const store = $("#keyStore");
 
   const defaultEngineStubs = [
@@ -582,6 +593,12 @@ export async function renderApiKeys(ticket, ctx) {
         title: "CAD Edits & Engineering Q&A",
         desc: "Advanced Studio assistant in Projects and Design.",
       },
+      {
+        id: "design_vision",
+        title: "Vision & Blueprint Reading",
+        desc: "Inspect drawings, blueprints, and reference images for dimensions and defects.",
+        allowedEngines: ["offline", "gemini", "openai", "anthropic", "ollama"],
+      },
     ];
 
     const engineOptionSuffix = (eng) => {
@@ -604,44 +621,46 @@ export async function renderApiKeys(ticket, ctx) {
       return Boolean(eng.ready);
     };
 
-    const chatRowsHtml = chatRoleSpecs
-      .map((spec) => {
-        const cur = roles[spec.id] || { engine: "offline", model: null };
-        const selectedEng =
-          allEngines.find((e) => e.id === cur.engine) ||
-          allEngines[0] || { id: "offline", models: [] };
-        const isSub =
-          selectedEng.id === "opencode" ||
-          selectedEng.id === "codex" ||
-          selectedEng.category === "subscription";
-        const ps = probeState[selectedEng.id];
-        const models =
-          (ps?.models?.length ? ps.models : null) ||
-          (Array.isArray(selectedEng.models) ? selectedEng.models : []);
-        const cached = getCachedProbedModels(selectedEng.id);
-        const labelsMap = {
-          ...(cached.labels || {}),
-          ...(selectedEng.model_labels || {}),
-          ...(ps?.model_labels || {}),
-        };
-        const modelIds = models.map(modelIdOf).filter(Boolean);
-        const selectedModel =
-          cur.model && modelIds.includes(cur.model)
-            ? cur.model
-            : ps?.default_model || selectedEng.default_model || modelIds[0] || "";
-        const needsProbe =
-          isSub && !db.demo && selectedEng.ready && !modelIds.length;
+    const renderChatRoleRow = (spec) => {
+      const roleEngines = spec.allowedEngines
+        ? allEngines.filter((e) => spec.allowedEngines.includes(e.id))
+        : allEngines;
+      const cur = roles[spec.id] || { engine: "offline", model: null };
+      const selectedEng =
+        roleEngines.find((e) => e.id === cur.engine) ||
+        roleEngines[0] || { id: "offline", models: [] };
+      const isSub =
+        selectedEng.id === "opencode" ||
+        selectedEng.id === "codex" ||
+        selectedEng.category === "subscription";
+      const ps = probeState[selectedEng.id];
+      const models =
+        (ps?.models?.length ? ps.models : null) ||
+        (Array.isArray(selectedEng.models) ? selectedEng.models : []);
+      const cached = getCachedProbedModels(selectedEng.id);
+      const labelsMap = {
+        ...(cached.labels || {}),
+        ...(selectedEng.model_labels || {}),
+        ...(ps?.model_labels || {}),
+      };
+      const modelIds = models.map(modelIdOf).filter(Boolean);
+      const selectedModel =
+        cur.model && modelIds.includes(cur.model)
+          ? cur.model
+          : ps?.default_model || selectedEng.default_model || modelIds[0] || "";
+      const needsProbe =
+        isSub && !db.demo && selectedEng.ready && !modelIds.length;
 
-        let statusHint = "";
-        if (needsProbe) {
-          statusHint = `Click Load models to choose a specific ${shortEngineName(selectedEng)} model (uses ${shortEngineName(selectedEng)} default until loaded).`;
-        } else if (selectedEng.id !== "offline" && !isChatEngineSelectable(selectedEng)) {
-          statusHint = db.demo
-            ? "Disabled in --demo mode; offline commands will be used."
-            : selectedEng.setup_hint || selectedEng.detail || "Configure this provider first.";
-        }
+      let statusHint = "";
+      if (needsProbe) {
+        statusHint = `Click Load models to choose a specific ${shortEngineName(selectedEng)} model (uses ${shortEngineName(selectedEng)} default until loaded).`;
+      } else if (selectedEng.id !== "offline" && !isChatEngineSelectable(selectedEng)) {
+        statusHint = db.demo
+          ? "Disabled in --demo mode; offline commands will be used."
+          : selectedEng.setup_hint || selectedEng.detail || "Configure this provider first.";
+      }
 
-        return `<section class="roleRow" aria-label="${esc(spec.title)}">
+      return `<section class="roleRow" aria-label="${esc(spec.title)}">
           <div class="roleMeta">
             <h3>${esc(spec.title)}</h3>
             <p>${esc(spec.desc)}</p>
@@ -649,7 +668,7 @@ export async function renderApiKeys(ticket, ctx) {
           </div>
           <div class="roleControls">
             <select id="roleEngine-${esc(spec.id)}" aria-label="${esc(spec.title)} engine">
-              ${allEngines
+              ${roleEngines
                 .map((eng) => {
                   const ok = isChatEngineSelectable(eng) || eng.id === selectedEng.id;
                   return `<option value="${esc(eng.id)}" ${eng.id === selectedEng.id ? "selected" : ""} ${ok ? "" : "disabled"}>${esc(shortEngineName(eng))} · ${esc(engineOptionSuffix(eng))}</option>`;
@@ -670,7 +689,15 @@ export async function renderApiKeys(ticket, ctx) {
             }
           </div>
         </section>`;
-      })
+    };
+
+    const primaryChatRowsHtml = chatRoleSpecs
+      .filter((s) => s.id !== "design_vision")
+      .map(renderChatRoleRow)
+      .join("");
+    const visionRowHtml = chatRoleSpecs
+      .filter((s) => s.id === "design_vision")
+      .map(renderChatRoleRow)
       .join("");
 
     const imgCur = roles.design_image || { engine: "grounded3d", model: null };
@@ -734,8 +761,9 @@ export async function renderApiKeys(ticket, ctx) {
         </div>
       </div>
     </div>
-    ${chatRowsHtml}
-    ${imageRowHtml}`;
+    ${primaryChatRowsHtml}
+    ${imageRowHtml}
+    ${visionRowHtml}`;
 
     click(
       "#resetAllRoles",
@@ -842,6 +870,194 @@ export async function renderApiKeys(ticket, ctx) {
   };
 
   let renderSubCard = () => {};
+  let renderModelRolesRef = () => {};
+
+  const PREF_CATEGORY_TITLES = {
+    units: "Units & Precision",
+    designer: "Visual Designer",
+    wood: "Woodworking & Cut Lists",
+    printing: "3D Printing",
+    viewer: "3D Viewport",
+  };
+  const PREF_KEY_LABELS = {
+    "units.display_units": "Display units",
+    "units.imperial_precision": "Imperial fraction precision",
+    "designer.default_start_mode": "Default start mode",
+    "designer.default_finish": "Default finish",
+    "designer.show_props": "Show tote & keep-out props",
+    "wood.default_stock_preset": "Default stock preset",
+    "wood.default_kerf_mm": "Default saw kerf (mm)",
+    "wood.default_trim_mm": "Default sheet trim (mm)",
+    "printing.default_printer_profile": "Default printer profile",
+    "viewer.show_edges": "Show model edges",
+    "viewer.show_keepouts": "Show keep-out envelopes",
+    "viewer.show_hardware": "Show hardware silhouettes",
+    "viewer.default_camera": "Default 3D camera",
+  };
+  const PREF_OPTION_LABELS = {
+    "units.display_units": { in: "Inches (in)", mm: "Millimeters (mm)" },
+    "units.imperial_precision": { 8: '1/8"', 16: '1/16"', 32: '1/32"' },
+    "designer.default_start_mode": { "3d": "3D Studio", photoreal: "Photoreal AI" },
+    "wood.default_stock_preset": {
+      "us-ply-23-32": 'US Plywood 23/32" (48×96 in)',
+      "us-ply-nominal": 'US Plywood 3/4" nominal',
+      "baltic-birch-18": "Baltic Birch 18 mm (60×60 in)",
+      "metric-18": "Metric Sheet 18 mm (1220×2440)",
+    },
+    "viewer.default_camera": {
+      iso: "Isometric",
+      front: "Front",
+      top: "Top",
+      right: "Right",
+    },
+  };
+
+  const renderWorkspacePrefs = () => {
+    if (!prefsCard || ticket !== getGeneration()) return;
+    const schema = getSettingsSchema().filter((s) => s && s.category !== "ai_roles");
+    const values = getAllSettings();
+    const groups = new Map();
+    for (const item of schema) {
+      const cat = item.category || "general";
+      if (!groups.has(cat)) groups.set(cat, []);
+      groups.get(cat).push(item);
+    }
+
+    const renderPrefControl = (item) => {
+      const key = item.key;
+      const val = values[key] !== undefined ? values[key] : item.default;
+      const itemLabel = PREF_KEY_LABELS[key] || label(key.split(".").slice(1).join(" "));
+      const enumVals = Array.isArray(item.enum)
+        ? item.enum
+        : Array.isArray(item.values)
+          ? item.values
+          : Array.isArray(item.options)
+            ? item.options
+            : null;
+      const isBool = item.type === "bool" || item.type === "boolean" || typeof item.default === "boolean";
+      const isNum =
+        !enumVals &&
+        (item.type === "number" ||
+          item.type === "float" ||
+          item.type === "int" ||
+          item.type === "integer" ||
+          typeof item.default === "number");
+
+      if (isBool) {
+        return `<label class="prefToggle">
+          <input type="checkbox" data-pref-key="${esc(key)}" ${val ? "checked" : ""} aria-label="${esc(itemLabel)}">
+          <span>${val ? "Enabled" : "Disabled"}</span>
+        </label>`;
+      }
+      if (enumVals && enumVals.length) {
+        const optLabels = PREF_OPTION_LABELS[key] || {};
+        return `<select data-pref-key="${esc(key)}" aria-label="${esc(itemLabel)}">
+          ${enumVals
+            .map((opt) => {
+              const strOpt = String(opt);
+              const optText = optLabels[opt] || optLabels[strOpt] || label(strOpt);
+              return `<option value="${esc(strOpt)}" ${String(val) === strOpt ? "selected" : ""}>${esc(optText)}</option>`;
+            })
+            .join("")}
+        </select>`;
+      }
+      if (isNum) {
+        const minAttr = item.min !== undefined && item.min !== null ? `min="${esc(item.min)}"` : "";
+        const maxAttr = item.max !== undefined && item.max !== null ? `max="${esc(item.max)}"` : "";
+        return `<input type="number" data-pref-key="${esc(key)}" value="${esc(val ?? "")}" ${minAttr} ${maxAttr} step="any" aria-label="${esc(itemLabel)}">`;
+      }
+      return `<input type="text" data-pref-key="${esc(key)}" value="${esc(val ?? "")}" spellcheck="false" autocomplete="off" aria-label="${esc(itemLabel)}">`;
+    };
+
+    const rowsHtml = [...groups.entries()]
+      .map(
+        ([cat, items]) => `<div class="prefGroup">
+          <h3 class="prefGroupHead">${esc(PREF_CATEGORY_TITLES[cat] || label(cat))}</h3>
+          ${items
+            .map((item) => {
+              const titleText =
+                PREF_KEY_LABELS[item.key] || label(item.key.split(".").slice(1).join(" "));
+              return `<section class="prefRow" aria-label="${esc(titleText)}">
+                <div class="prefMeta">
+                  <h4>${esc(titleText)}</h4>
+                  ${item.description ? `<p>${esc(item.description)}</p>` : ""}
+                </div>
+                <div class="prefControl">${renderPrefControl(item)}</div>
+              </section>`;
+            })
+            .join("")}
+        </div>`,
+      )
+      .join("");
+
+    const nonRoleKeys = schema.map((s) => s.key);
+    prefsCard.innerHTML = `<div class="keyIntro">
+      <div class="row">
+        <div class="grow">
+          <h2>${icon("ruler")} Workspace Preferences</h2>
+          <p>${db.demo ? "Demo preferences stay in memory for this session." : "Saved in .cad/settings.json for this workspace and synced live across Studio, CLI, and MCP."}</p>
+        </div>
+        <div class="actions">
+          ${btn("resetWorkspacePrefs", "Reset to defaults")}
+        </div>
+      </div>
+    </div>
+    ${rowsHtml}`;
+
+    click(
+      "#resetWorkspacePrefs",
+      async () => {
+        await resetSettings({ keys: nonRoleKeys });
+        renderWorkspacePrefs();
+        toast("Workspace preferences reset to defaults.");
+      },
+      prefsCard,
+    );
+
+    const schemaByKey = new Map(schema.map((item) => [item.key, item]));
+    all("[data-pref-key]", prefsCard).forEach((el) => {
+      el.onchange = async () => {
+        const key = el.dataset.prefKey;
+        const spec = schemaByKey.get(key);
+        if (!key || !spec) return;
+        let nextVal;
+        if (el.type === "checkbox") {
+          nextVal = Boolean(el.checked);
+        } else if (
+          el.type === "number" ||
+          typeof spec.default === "number" ||
+          spec.type === "int" ||
+          spec.type === "integer" ||
+          spec.type === "number" ||
+          spec.type === "float"
+        ) {
+          nextVal = Number(el.value);
+          if (!Number.isFinite(nextVal)) {
+            toast("Enter a valid number.");
+            renderWorkspacePrefs();
+            return;
+          }
+        } else {
+          nextVal = String(el.value ?? "").trim();
+        }
+        el.disabled = true;
+        try {
+          await updateSettings({ [key]: nextVal });
+          if (ticket !== getGeneration()) return;
+          renderWorkspacePrefs();
+          const titleText = PREF_KEY_LABELS[key] || label(key);
+          toast(`${titleText} updated.`);
+        } catch (err) {
+          if (ticket === getGeneration()) {
+            toast(err.message || "Could not update preference.");
+            renderWorkspacePrefs();
+          }
+        } finally {
+          if (el.isConnected) el.disabled = false;
+        }
+      };
+    });
+  };
 
   const loadAiConfig = async () => {
     if (!subCard) return;
@@ -1031,8 +1247,10 @@ export async function renderApiKeys(ticket, ctx) {
       }
     };
 
+    renderModelRolesRef = renderModelRoles;
     renderSubCard();
     renderModelRoles();
+    renderWorkspacePrefs();
   };
 
   const loadKeyStore = async () => {
@@ -1158,5 +1376,31 @@ export async function renderApiKeys(ticket, ctx) {
     all(".keyRow").forEach((row, i) => draw(row, data.providers[i]));
   };
 
+  const unsubSettings = onSettingsChange(({ changedKeys }) => {
+    if (ticket !== getGeneration()) return;
+    if (changedKeys.some((k) => k.startsWith("ai_roles."))) {
+      renderSubCard();
+      renderModelRolesRef();
+    }
+    if (changedKeys.some((k) => !k.startsWith("ai_roles."))) {
+      const focused = document.activeElement;
+      const editingInput =
+        focused &&
+        prefsCard?.contains(focused) &&
+        (focused.tagName === "INPUT" && focused.type !== "checkbox");
+      if (!editingInput) renderWorkspacePrefs();
+    }
+  });
+  views?.push({
+    dispose() {
+      unsubSettings();
+    },
+  });
+
+  if (!isSettingsHydrated()) {
+    await loadWorkspaceSettings({ demo: Boolean(db.demo) }).catch(() => null);
+    if (ticket !== getGeneration()) return;
+  }
+  renderWorkspacePrefs();
   await Promise.all([loadAiConfig(), loadKeyStore()]);
 }

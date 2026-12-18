@@ -397,9 +397,69 @@ header .sep {
   max-width: 980px;
 }
 .subEngineCard,
-.modelRolesCard {
+.modelRolesCard,
+.workspacePrefsCard {
   max-width: 980px;
   margin-bottom: 18px;
+}
+.prefGroup {
+  border-top: 1px solid var(--line);
+}
+.prefGroupHead {
+  margin: 0;
+  padding: 12px clamp(16px, 3vw, 28px) 4px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.prefRow {
+  padding: 14px clamp(16px, 3vw, 28px);
+  border-top: 1px solid var(--line);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 20px;
+}
+.prefGroup .prefRow:first-of-type {
+  border-top: 0;
+}
+.prefMeta {
+  flex: 1 1 260px;
+  min-width: 0;
+}
+.prefMeta h4 {
+  margin: 0;
+  font-size: 15px;
+}
+.prefMeta p {
+  margin: 3px 0 0;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+.prefControl {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex: 0 1 280px;
+  min-width: 185px;
+}
+.prefControl select,
+.prefControl input[type="text"],
+.prefControl input[type="number"] {
+  width: 100%;
+  min-height: 38px;
+  padding: 6px 10px;
+}
+.prefToggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13.5px;
+  font-weight: 500;
+  cursor: pointer;
 }
 .subEngineRow,
 .roleRow {
@@ -1457,10 +1517,12 @@ dialog .primary {
   }
   #subEnginesCard,
   #modelRolesCard,
+  #workspacePrefsCard,
   #keyStore,
   #keyStore .panel,
   .subEngineCard,
   .modelRolesCard,
+  .workspacePrefsCard,
   .card,
   .panel,
   .capStrip,

@@ -3,6 +3,13 @@
 
 import { api } from "./api.js";
 import {
+  getSetting,
+  isSettingsHydrated,
+  onSettingsChange,
+  resetSettings,
+  setSettingOptimistic,
+} from "./settings.js";
+import {
   $,
   btn,
   entries,
@@ -30,6 +37,7 @@ const DEFAULT_ROLES = {
   design_chat: { engine: "offline", model: null },
   design_image: { engine: "grounded3d", model: null },
   studio_cad: { engine: "offline", model: null },
+  design_vision: { engine: "offline", model: null },
 };
 
 const PREFIX_GROUP_LABELS = {
@@ -104,12 +112,21 @@ function normalizeRoleEntry(role, entry) {
 }
 
 export function getModelRoles() {
+  if (isSettingsHydrated()) {
+    return {
+      design_chat: normalizeRoleEntry("design_chat", getSetting("ai_roles.design_chat")),
+      design_image: normalizeRoleEntry("design_image", getSetting("ai_roles.design_image")),
+      studio_cad: normalizeRoleEntry("studio_cad", getSetting("ai_roles.studio_cad")),
+      design_vision: normalizeRoleEntry("design_vision", getSetting("ai_roles.design_vision")),
+    };
+  }
   const stored = readStorageJson(MODEL_ROLES_KEY, null);
   if (stored) {
     return {
       design_chat: normalizeRoleEntry("design_chat", stored.design_chat),
       design_image: normalizeRoleEntry("design_image", stored.design_image),
       studio_cad: normalizeRoleEntry("studio_cad", stored.studio_cad),
+      design_vision: normalizeRoleEntry("design_vision", stored.design_vision),
     };
   }
   let legacyEngine = "";
@@ -134,6 +151,7 @@ export function getModelRoles() {
     design_chat: chatEntry,
     design_image: { ...DEFAULT_ROLES.design_image },
     studio_cad: cadEntry,
+    design_vision: { ...DEFAULT_ROLES.design_vision },
   };
 }
 
@@ -162,6 +180,9 @@ export function setRoleConfig(role, engine, model = null) {
       else localStorage.removeItem(MODEL_PREF_KEY);
     } catch {}
   }
+  if (isSettingsHydrated()) {
+    setSettingOptimistic(`ai_roles.${role}`, entry);
+  }
   return entry;
 }
 
@@ -170,6 +191,7 @@ export function resetModelRoles() {
     design_chat: { ...DEFAULT_ROLES.design_chat },
     design_image: { ...DEFAULT_ROLES.design_image },
     studio_cad: { ...DEFAULT_ROLES.studio_cad },
+    design_vision: { ...DEFAULT_ROLES.design_vision },
   };
   writeStorageJson(MODEL_ROLES_KEY, fresh);
   try {
@@ -177,6 +199,9 @@ export function resetModelRoles() {
     localStorage.removeItem(MODEL_PREF_KEY);
   } catch {}
   agentPrefs.provider = "offline";
+  if (isSettingsHydrated()) {
+    resetSettings({ category: "ai_roles" }).catch(() => null);
+  }
   return fresh;
 }
 
@@ -231,14 +256,26 @@ export function cacheProbedModels(engineId, probeRes) {
 }
 
 function hasExplicitStudioPref() {
+  if (isSettingsHydrated()) {
+    const cadRole = getSetting("ai_roles.studio_cad");
+    if (cadRole?.engine && cadRole.engine !== "offline") return true;
+  }
   const stored = readStorageJson(MODEL_ROLES_KEY, null);
-  if (stored?.studio_cad?.engine) return true;
+  if (stored?.studio_cad?.engine && stored.studio_cad.engine !== "offline") return true;
   try {
     return Boolean(localStorage.getItem(ENGINE_PREF_KEY));
   } catch {
     return false;
   }
 }
+
+onSettingsChange(({ changedKeys }) => {
+  if (changedKeys.includes("ai_roles.studio_cad")) {
+    const pref = getRoleConfig("studio_cad");
+    agentPrefs.provider = pref.engine || "offline";
+    if (pref.model) agentPrefs.models[pref.engine] = pref.model;
+  }
+});
 
 export function getDefaultEnginePref() {
   return getRoleConfig("design_chat");

@@ -2,6 +2,7 @@
 // (1. Design -> 2. Form · Fit · Function -> 3. Instructions -> 4. Build).
 
 import { api, geo, isAbortError } from "../api.js";
+import { getSetting, onSettingsChange } from "../settings.js";
 import {
   cacheProbedModels,
   formatShortModelLabel,
@@ -99,6 +100,7 @@ function getSessionState(key, isDemo = false) {
             ? rawImgModel
             : null;
 
+    const defaultStartMode = getSetting("designer.default_start_mode", "3d");
     sessionCache.set(key, {
       loaded: false,
       providers: [...cachedProviders],
@@ -118,7 +120,7 @@ function getSessionState(key, isDemo = false) {
       originalProjectMeshes: null,
       originalProjectSpec: null,
       viewMode: "3d",
-      visualMode: "auto",
+      visualMode: defaultStartMode === "photoreal" ? "photoreal" : "auto",
       providerId: "",
       engineId: initEngine,
       engineModel: initModel,
@@ -768,7 +770,10 @@ async function renderDesignStage(p, ticket, ctx) {
     const draftText = prevInput ? prevInput.value : "";
     const hadInputFocus = Boolean(prevInput && document.activeElement === prevInput);
     const finishes = state.finishes || DEFAULT_FINISHES;
-    const finishInfo = resolveFinishInfo(state.spec, finishes);
+    const defaultFinishId = getSetting("designer.default_finish", "natural-birch");
+    const finishInfo =
+      resolveFinishInfo(state.spec, finishes) ||
+      lookupSingleFinish(defaultFinishId, "", finishes);
     const dimsText = formatSummaryDims(state.spec, state.previewMetrics, p, units);
     const toteText = formatToteSummary(state.spec, state.previewMetrics);
     const activeConcept =
@@ -1042,6 +1047,13 @@ async function renderDesignStage(p, ticket, ctx) {
           zen: true,
           preserveDrawingBuffer: true,
         });
+        if (viewer) {
+          viewer.act?.("edges", Boolean(getSetting("viewer.show_edges", true)));
+          viewer.act?.("keepouts", Boolean(getSetting("viewer.show_keepouts", true)));
+          viewer.act?.("hardware", Boolean(getSetting("viewer.show_hardware", true)));
+          const defCam = getSetting("viewer.default_camera", "iso");
+          if (defCam && defCam !== "iso") viewer.act?.(defCam);
+        }
       }
     };
     mount3d();
@@ -1612,11 +1624,16 @@ async function renderDesignStage(p, ticket, ctx) {
           : null;
         if (ticket !== getGeneration()) return;
 
+        const defaultFinish = getSetting("designer.default_finish", "natural-birch");
+        const initialSpec =
+          !state.spec && !p?.name && defaultFinish && defaultFinish !== "natural-birch"
+            ? { appearance: { frame_color: defaultFinish, panel_color: defaultFinish } }
+            : state.spec;
         const payload = {
           action: useAsync ? "start_prompt" : "prompt",
           message: trimmed,
           ...(p?.name ? { name: p.name } : {}),
-          ...(state.spec ? { spec: state.spec } : {}),
+          ...(initialSpec ? { spec: initialSpec } : {}),
           mode: effectiveMode,
           ...(useAsync
             ? {
@@ -1958,7 +1975,6 @@ async function renderDesignStage(p, ticket, ctx) {
 
   const onUnitsChange = (e) => {
     const next = e?.detail?.units === "in" ? "in" : "mm";
-    if (next === units) return;
     units = next;
     viewer?.act?.("units", units);
     const dimsEl = $("#zenPillDims", screen);
@@ -1967,6 +1983,48 @@ async function renderDesignStage(p, ticket, ctx) {
       if (dimsText) dimsEl.textContent = dimsText;
     }
   };
+  const unsubSettings = onSettingsChange(({ changedKeys }) => {
+    if (ticket !== getGeneration()) return;
+    if (
+      changedKeys.includes("ai_roles.design_chat") ||
+      changedKeys.includes("ai_roles.design_image")
+    ) {
+      syncZenRolesFromPrefs(state);
+      if (!state.busy) paintShell();
+    }
+    if (
+      changedKeys.includes("designer.default_start_mode") &&
+      !state.busy &&
+      !state.messages.length &&
+      !state.concepts.length
+    ) {
+      const startMode = getSetting("designer.default_start_mode", "3d");
+      state.visualMode = startMode === "photoreal" ? "photoreal" : "auto";
+      if (startMode !== "photoreal") state.viewMode = "3d";
+      paintShell();
+    }
+    if (
+      changedKeys.includes("designer.default_finish") &&
+      !state.busy &&
+      !state.spec
+    ) {
+      paintShell();
+    }
+    if (viewer && changedKeys.some((k) => k.startsWith("viewer."))) {
+      if (changedKeys.includes("viewer.show_edges")) {
+        viewer.act?.("edges", Boolean(getSetting("viewer.show_edges", true)));
+      }
+      if (changedKeys.includes("viewer.show_keepouts")) {
+        viewer.act?.("keepouts", Boolean(getSetting("viewer.show_keepouts", true)));
+      }
+      if (changedKeys.includes("viewer.show_hardware")) {
+        viewer.act?.("hardware", Boolean(getSetting("viewer.show_hardware", true)));
+      }
+      if (changedKeys.includes("viewer.default_camera")) {
+        viewer.act?.(getSetting("viewer.default_camera", "iso"));
+      }
+    }
+  });
   const onUndoKeyDown = (e) => {
     if (ticket !== getGeneration() || state.busy) return;
     if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
@@ -2008,6 +2066,7 @@ async function renderDesignStage(p, ticket, ctx) {
   window.addEventListener("keydown", onUndoKeyDown);
   views.push({
     dispose() {
+      unsubSettings();
       window.removeEventListener("cad-units-change", onUnitsChange);
       window.removeEventListener("keydown", onUndoKeyDown);
       if (state.activeTurnId) {
@@ -2067,6 +2126,14 @@ async function renderDesignStage(p, ticket, ctx) {
         }
         if (Array.isArray(statusRes.preview_meshes) && statusRes.preview_meshes.length) {
           state.previewMeshes = statusRes.preview_meshes;
+        }
+        if (
+          getSetting("designer.default_start_mode", "3d") === "photoreal" &&
+          !state.messages.length &&
+          state.concepts.some(isPhotorealConcept)
+        ) {
+          state.viewMode = "photoreal";
+          state.visualMode = "photoreal";
         }
       }
     } else {
@@ -2208,13 +2275,13 @@ async function renderFffStage(p, ticket, ctx) {
 
   let units = getUnits(p.units || ctx.db?.units);
   let viewer = null;
-  let showProps = true;
+  let showProps = Boolean(getSetting("designer.show_props", true));
   let measureActive = false;
   let lastMeasurement = null;
   let cutAxis = -1;
   let cutPercent = 50;
   let explodePercent = 0;
-  let activeCam = "iso";
+  let activeCam = getSetting("viewer.default_camera", "iso");
   let swatchBusy = false;
 
   const finishes = state.finishes || DEFAULT_FINISHES;
@@ -2285,7 +2352,12 @@ async function renderFffStage(p, ticket, ctx) {
       },
     });
     if (viewer) {
-      viewer.act("keepouts", showProps);
+      viewer.act("edges", Boolean(getSetting("viewer.show_edges", true)));
+      viewer.act(
+        "keepouts",
+        showProps && Boolean(getSetting("viewer.show_keepouts", true)),
+      );
+      viewer.act("hardware", Boolean(getSetting("viewer.show_hardware", true)));
       viewer.act("measure", measureActive);
       if (cutAxis >= 0) viewer.act("cut", { axis: cutAxis, percent: cutPercent });
       if (explodePercent > 0) viewer.act("explode", explodePercent);
@@ -2538,16 +2610,46 @@ async function renderFffStage(p, ticket, ctx) {
 
   const onUnitsChange = (e) => {
     const next = e?.detail?.units === "in" ? "in" : "mm";
-    if (next === units) return;
     units = next;
     viewer?.act?.("units", units);
     const stack = $("#zenVerifyStack", screen);
     if (stack) stack.innerHTML = renderCardsHtml();
     renderMeasureBanner();
   };
+  const unsubFffSettings = onSettingsChange(({ changedKeys }) => {
+    if (ticket !== getGeneration()) return;
+    if (changedKeys.includes("designer.show_props")) {
+      showProps = Boolean(getSetting("designer.show_props", true));
+      $("#zenFffPropsBtn", screen)?.setAttribute("aria-pressed", String(showProps));
+      mountViewer();
+      return;
+    }
+    if (viewer && changedKeys.some((k) => k.startsWith("viewer."))) {
+      if (changedKeys.includes("viewer.show_edges")) {
+        viewer.act("edges", Boolean(getSetting("viewer.show_edges", true)));
+      }
+      if (changedKeys.includes("viewer.show_keepouts")) {
+        viewer.act(
+          "keepouts",
+          showProps && Boolean(getSetting("viewer.show_keepouts", true)),
+        );
+      }
+      if (changedKeys.includes("viewer.show_hardware")) {
+        viewer.act("hardware", Boolean(getSetting("viewer.show_hardware", true)));
+      }
+      if (changedKeys.includes("viewer.default_camera")) {
+        activeCam = getSetting("viewer.default_camera", "iso");
+        all("[data-fff-cam]", screen).forEach((x) =>
+          x.setAttribute("aria-pressed", String(x.dataset.fffCam === activeCam)),
+        );
+        viewer.act(activeCam);
+      }
+    }
+  });
   window.addEventListener("cad-units-change", onUnitsChange);
   views.push({
     dispose() {
+      unsubFffSettings();
       window.removeEventListener("cad-units-change", onUnitsChange);
     },
   });
@@ -2821,15 +2923,11 @@ async function renderBuildStage(p, ticket, ctx) {
 
   const onUnitsChange = () => {
     if (ticket !== getGeneration() || !packetHost.isConnected) return;
-    const units = getUnits(p.units || ctx.db?.units);
-    const pBtn = $("#packetUnitsBtn", packetHost);
-    if (pBtn && (pBtn.getAttribute("aria-pressed") === "true") !== (units === "in")) {
-      renderPacket(p, ticket, zenHostCtx)
-        .then(hidePacketUnitBtn)
-        .catch((err) => {
-          if (!isAbortError(err)) toast(err.message);
-        });
-    }
+    renderPacket(p, ticket, zenHostCtx)
+      .then(hidePacketUnitBtn)
+      .catch((err) => {
+        if (!isAbortError(err)) toast(err.message);
+      });
   };
   window.addEventListener("cad-units-change", onUnitsChange);
   views.push({

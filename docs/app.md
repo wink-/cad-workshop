@@ -74,7 +74,7 @@ With the machine skill enabled, type `machine recommend render` in the Workshop 
 | Skills | Enable or disable built-in guidance for this browser session. Inspect the actual guide text. Selection changes assistant context only. It grants no extra permissions. |
 | Benchmarks | Download the [challenge pack](benchmarks.md), score agent submissions, review drawings, replay evidence and compare trial results. Save JSON reports before stopping the server. Use [Vision comparison](#compare-vision-reports-offline) for separate drawing qualification results. |
 | Fleet | Use **Inspect hardware** for CPU, memory, GPU, driver and [verified renderer](hardware.md) details. Use **Check availability** to plan a job and **Refresh queue** to monitor [local jobs](jobs.md). Run a local acceptance check, save its portable JSON, and import reports from other installations. Compare version, Python, dependency lock, engine fingerprint and measured results. Recheck each computer after updates. |
-| AI & keys | In a personal session, configure per-role model routing (**Visual Design**, **CAD Edits**, **Photoreal Image**), discover/probe **Subscription AI Engines** (**OpenCode ACP**, **Codex**), and [manage local BYO API keys](#manage-api-keys) one provider at a time. |
+| AI & keys | In a personal session, configure per-role model routing (**Visual Design**, **CAD Edits**, **Photoreal Image**, **Vision & Blueprint Reading**), **Workspace Preferences** (units, imperial precision, Designer start mode/finish/props, wood stock/kerf/trim, default printer profile, viewer overlays/camera), discover/probe **Subscription AI Engines** (**OpenCode ACP**, **Codex**), and [manage local BYO API keys](#manage-api-keys) one provider at a time. |
 
 The [manufacturing](manufacturing.md), [engineering](simulation.md) and [catalog](catalog-project.md) guides describe the data required for a real project. Verify physical fit, material properties, stock, loading, machine setup and professional requirements independently.
 
@@ -187,3 +187,20 @@ By default (`./cad start` without `--serve`), CAD Workshop stays strictly bound 
 - **Launch `--serve`**: run `./cad start --serve --bind 0.0.0.0 --port 8765 --public-origin https://cad.example.com --no-open` (plus repeatable `--trusted-proxy` and `--auth-header`, defaulting to `Tailscale-User-Login`).
 - **Sessions & multi-device sync**: passphrase logins at `/login` (`POST /auth/login`) issue `HttpOnly; SameSite=Lax` cookies (`Secure` over HTTPS or trusted `X-Forwarded-Proto: https`), reverse-proxy `Host`/`Origin`/`X-Forwarded-*` checks stay restricted to configured proxies and `--public-origin`, mutating endpoints acquire per-project write locks, and connected browsers receive live SSE updates over `/events` (with a **Sign out** control and live-sync badge in the header).
 - **Headless API key vault**: on headless Linux/Docker hosts without OS Keychain / Credential Manager, BYO keys remain fail-closed unless you opt into `CAD_VAULT_PASSPHRASE` (encrypted `.cad/vault.enc.json` at mode `0600`) or explicitly set `CAD_ALLOW_ENV_KEYS=1`. See [the deployment guide](../deploy/README.md).
+
+## Workspace settings & live sync
+
+Workspace preferences and model role assignments are stored in `.cad/settings.json` inside the active personal workspace (in `--demo`, changes stay in session memory and never touch `.cad/settings.json` on disk):
+
+- **Studio UI**: open **System → AI & keys** to edit **Model Roles** (**Visual Design & Ideation**, **CAD Edits & Engineering Q&A**, **Photoreal Concept Images**, **Vision & Blueprint Reading**) and **Workspace Preferences** (display units, `1/8"` / `1/16"` / `1/32"` imperial precision, Designer start mode, default finish, prop visibility, woodworking stock preset/kerf/trim, default printer profile, and 3D viewport overlays/camera).
+- **CLI**: inspect and update the same schema from the terminal:
+
+```text
+cad settings list [--category CAT] [--json]
+cad settings get KEY [--json]
+cad settings set KEY VALUE [--json]
+cad settings reset [KEY ...] [--category CAT] [--json]
+```
+
+- **MCP (`cad mcp --studio`)**: exposes read-only `list_settings` by default; pass `--allow-settings` (or `--allow-actions`) to enable `set_settings` (with `dry_run` preview) and `reset_settings`.
+- **Live SSE sync**: both local loopback sessions (authenticated `GET /events` via `Authorization: Bearer`) and `--serve` sessions watch `.cad/settings.json` and push `settings_changed` events immediately so Studio tabs update live without losing unsaved chat drafts.

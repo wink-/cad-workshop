@@ -51,6 +51,15 @@ def _get_engines():
     return _engines
 
 
+def _get_settings():
+    try:
+        from .. import settings as settings_mod
+
+        return settings_mod
+    except ImportError:
+        return None
+
+
 class _FallbackTurnManager:
     """In-memory bounded turn manager used if workshop.intelligence.engines is absent."""
 
@@ -268,6 +277,7 @@ STATIC = {
     "/viewer.js": ("viewer.js", "text/javascript"),
     "/js/agent.js": ("js/agent.js", "text/javascript"),
     "/js/api.js": ("js/api.js", "text/javascript"),
+    "/js/settings.js": ("js/settings.js", "application/javascript"),
     "/js/shared.js": ("js/shared.js", "text/javascript"),
     "/js/table.js": ("js/table.js", "text/javascript"),
     "/js/ui.js": ("js/ui.js", "text/javascript"),
@@ -519,6 +529,8 @@ class Session:
         self.concept_images = {}
         self.turns = _make_turn_manager()
         self.cloud_runs = {}
+        self.demo_settings = None
+        self.demo_settings_version = 1
         self.lock = threading.Lock()
         self.secret = secrets.token_urlsafe(32)
         self.serve = False
@@ -902,6 +914,8 @@ class Session:
             }
         if op == "station-profile":
             return self.dispatch_station_profile(q)
+        if op == "settings":
+            return self._handle_settings(q)
         if op == "agent":
             from ..intelligence import agent
 
@@ -1407,6 +1421,158 @@ class Session:
                 }
             return {"text": assistant.chat(info, q, self.model)}
         raise ValueError("Unknown action.")
+
+    def _ensure_demo_settings(self, settings_mod):
+        if self.demo_settings is None:
+            self.demo_settings = {
+                entry["key"]: copy.deepcopy(entry["default"])
+                for entry in settings_mod.schema_info()
+            }
+            self.demo_settings_version = 1
+        return self.demo_settings
+
+    def _handle_settings(self, q):
+        settings_mod = _get_settings()
+        require(settings_mod is not None, "Workspace settings are unavailable.")
+        action = q.get("action")
+        require(
+            isinstance(action, str) and action in ("get", "set", "reset"),
+            "Choose a settings action.",
+        )
+        if action == "get":
+            require(
+                q.keys() <= {"op", "action", "category"},
+                "Unexpected settings options.",
+            )
+            category = q.get("category")
+            if category is not None:
+                require(
+                    isinstance(category, str) and bool(category.strip()),
+                    "Choose a valid settings category.",
+                )
+            if not self.demo:
+                return settings_mod.describe(self.home, category=category)
+            schema = settings_mod.schema_info(category=category)
+            if category is not None:
+                require(bool(schema), f"Unknown settings category: {category}.")
+            current = self._ensure_demo_settings(settings_mod)
+            allowed_keys = {entry["key"] for entry in schema}
+            filtered = {
+                k: copy.deepcopy(v)
+                for k, v in current.items()
+                if k in allowed_keys
+            }
+            return {
+                "settings": filtered,
+                "schema": schema,
+                "version": self.demo_settings_version,
+            }
+
+        if action == "set":
+            require(
+                q.keys() <= {"op", "action", "patch", "dry_run"},
+                "Unexpected settings update options.",
+            )
+            patch = q.get("patch")
+            require(isinstance(patch, dict), "Supply a settings patch object.")
+            dry_run = q.get("dry_run", False)
+            require(isinstance(dry_run, bool), "dry_run must be a boolean.")
+            if not self.demo:
+                res = settings_mod.update(patch, root=self.home, dry_run=dry_run)
+                if not dry_run and res.get("changed"):
+                    self._publish_event(
+                        "settings_changed",
+                        {"changed": res["changed"], "settings": res["settings"]},
+                    )
+                return res
+
+            current = self._ensure_demo_settings(settings_mod)
+            with TemporaryDirectory() as tmp_dir:
+                validated = settings_mod.update(
+                    patch, root=Path(tmp_dir), dry_run=True
+                )
+            validated_settings = validated.get("settings", {})
+            next_settings = copy.deepcopy(current)
+            changed = {}
+            for k in patch:
+                if k in validated_settings:
+                    before = copy.deepcopy(current.get(k))
+                    after = copy.deepcopy(validated_settings[k])
+                    if before != after:
+                        changed[k] = {"before": before, "after": after}
+                    next_settings[k] = after
+            if not dry_run:
+                self.demo_settings = next_settings
+                if changed:
+                    self.demo_settings_version += 1
+                    self._publish_event(
+                        "settings_changed",
+                        {
+                            "changed": changed,
+                            "settings": copy.deepcopy(self.demo_settings),
+                        },
+                    )
+            return {
+                "changed": changed,
+                "settings": copy.deepcopy(next_settings),
+                "dry_run": dry_run,
+            }
+
+        require(
+            q.keys() <= {"op", "action", "keys", "category"},
+            "Unexpected settings reset options.",
+        )
+        keys = q.get("keys")
+        category = q.get("category")
+        if keys is not None:
+            require(
+                isinstance(keys, list) and all(isinstance(k, str) for k in keys),
+                "keys must be a list of setting names.",
+            )
+        if category is not None:
+            require(
+                isinstance(category, str) and bool(category.strip()),
+                "Choose a valid settings category.",
+            )
+        if not self.demo:
+            res = settings_mod.reset(keys=keys, category=category, root=self.home)
+            if res.get("changed"):
+                self._publish_event(
+                    "settings_changed",
+                    {"changed": res["changed"], "settings": res["settings"]},
+                )
+            return res
+
+        current = self._ensure_demo_settings(settings_mod)
+        all_schema = settings_mod.schema_info()
+        by_key = {entry["key"]: entry for entry in all_schema}
+        if category is not None:
+            cat_keys = {
+                entry["key"] for entry in all_schema if entry["category"] == category
+            }
+            require(bool(cat_keys), f"Unknown settings category: {category}.")
+        else:
+            cat_keys = set(by_key.keys())
+        if keys is not None:
+            for k in keys:
+                require(k in by_key, f"Unknown setting key: {k}.")
+            target_keys = set(keys) & cat_keys if category is not None else set(keys)
+        else:
+            target_keys = cat_keys
+        changed = {}
+        for k in target_keys:
+            before = copy.deepcopy(current.get(k))
+            after = copy.deepcopy(by_key[k]["default"])
+            if before != after:
+                changed[k] = {"before": before, "after": after}
+            current[k] = after
+        if changed:
+            self.demo_settings_version += 1
+            self._publish_event(
+                "settings_changed",
+                {"changed": changed, "settings": copy.deepcopy(current)},
+            )
+        return {"changed": changed, "settings": copy.deepcopy(current)}
 
     def _handle_cloud_jobs(self, q, projects_mod):
         """Dispatch approval-gated cloud GPU operations for the local Studio UI."""
@@ -2561,6 +2727,8 @@ class Handler(BaseHTTPRequestHandler):
     def _handle_events(self):
         session = self.server.session
         hub = session.event_hub
+        if hub is None:
+            return self.send_data(503, {"error": "Event stream unavailable."})
         try:
             q = hub.subscribe()
         except (ValueError, RuntimeError):
@@ -2574,6 +2742,13 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Cross-Origin-Resource-Policy", "same-origin")
         self.end_headers()
         self.close_connection = True
+        settings_mod = _get_settings()
+        last_settings_mtime = None
+        if not session.demo and settings_mod is not None:
+            try:
+                last_settings_mtime = settings_mod.settings_mtime_ns(session.home)
+            except (ValueError, OSError):
+                last_settings_mtime = None
         try:
             self.wfile.write(b'event: connected\ndata: {"ok": true}\n\n')
             self.wfile.flush()
@@ -2589,7 +2764,46 @@ class Handler(BaseHTTPRequestHandler):
                     self.wfile.write(frame)
                     self.wfile.flush()
                     last_beat = time.monotonic()
+                    if (
+                        event_type == "settings_changed"
+                        and not session.demo
+                        and settings_mod is not None
+                    ):
+                        try:
+                            last_settings_mtime = settings_mod.settings_mtime_ns(
+                                session.home
+                            )
+                        except (ValueError, OSError):
+                            pass
                 except queue.Empty:
+                    if not session.demo and settings_mod is not None:
+                        try:
+                            cur_mtime = settings_mod.settings_mtime_ns(session.home)
+                        except (ValueError, OSError):
+                            cur_mtime = last_settings_mtime
+                        if cur_mtime != last_settings_mtime:
+                            last_settings_mtime = cur_mtime
+                            try:
+                                loaded = settings_mod.load(session.home)
+                            except (ValueError, OSError):
+                                loaded = None
+                            if loaded is not None:
+                                payload = json.dumps(
+                                    {
+                                        "changed": {},
+                                        "settings": loaded,
+                                        "source": "external",
+                                    },
+                                    allow_nan=False,
+                                    ensure_ascii=True,
+                                )
+                                frame = (
+                                    f"event: settings_changed\ndata: {payload}\n\n"
+                                ).encode("utf-8")
+                                self.wfile.write(frame)
+                                self.wfile.flush()
+                                last_beat = time.monotonic()
+                                continue
                     now = time.monotonic()
                     if now - last_beat >= heartbeat_s:
                         self.wfile.write(b": heartbeat\n\n")
@@ -2718,6 +2932,16 @@ class Handler(BaseHTTPRequestHandler):
                         "demo": self.server.session.demo,
                     },
                 )
+            if path == "/events":
+                auth_header = self.headers.get("Authorization", "")
+                origins = self.headers.get_all("Origin")
+                if origins and origins != ["http://" + self.server.host]:
+                    return self.send_data(403, {"error": "Untrusted Origin header."})
+                if not auth_header.isascii() or not secrets.compare_digest(
+                    auth_header, "Bearer " + self.server.session.secret
+                ):
+                    return self.send_data(401, {"error": "Authentication required."})
+                return self._handle_events()
             if self.path not in STATIC:
                 return self.send_data(404, {})
             return self._serve_static(self.path)
@@ -2903,6 +3127,10 @@ class Server(ThreadingHTTPServer):
                 self.bind == "127.0.0.1",
                 "Pass --serve to bind beyond loopback 127.0.0.1.",
             )
+            auth_mod = _auth()
+            if session.event_hub is None:
+                session.event_hub = auth_mod.EventHub()
+            self.daemon_threads = True
             super().__init__(("127.0.0.1", port), Handler)
             self.session = session
             self.host = f"127.0.0.1:{self.server_port}"
