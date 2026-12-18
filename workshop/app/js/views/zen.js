@@ -2,12 +2,21 @@
 // (1. Design -> 2. Form · Fit · Function -> 3. Instructions -> 4. Build).
 
 import { api, geo, isAbortError } from "../api.js";
+import {
+  cacheProbedModels,
+  formatShortModelLabel,
+  getCachedProbedModels,
+  getRoleConfig,
+  renderModelOptionsHtml,
+  setRoleConfig,
+} from "../agent.js";
 import { showMesh } from "../shared.js";
 import {
   $,
   all,
   btn,
   click,
+  closeDialog,
   download,
   esc,
   fmtDims,
@@ -16,7 +25,9 @@ import {
   icon,
   label,
   note,
+  openDialog,
   svgURL,
+  tiny,
   toast,
 } from "../ui.js";
 import { renderPacket } from "./packet.js";
@@ -30,6 +41,9 @@ const STARTER_CHIPS = [
 
 const DEFAULT_FINISHES = [
   { id: "natural-birch", label: "Natural Birch", hex: "#d9be96" },
+  { id: "warm-oak", label: "Warm Oak", hex: "#c49a6c" },
+  { id: "walnut", label: "Walnut", hex: "#5c3d28" },
+  { id: "pine", label: "Pine", hex: "#e0c292" },
   { id: "white", label: "White", hex: "#f2f1ed" },
   { id: "slate-blue", label: "Slate Blue", hex: "#4b6b88" },
   { id: "blue", label: "Blue", hex: "#2f5d8a" },
@@ -38,20 +52,59 @@ const DEFAULT_FINISHES = [
   { id: "matte-black", label: "Matte Black", hex: "#22252a" },
 ];
 
+const FINISH_HEX_OVERRIDES = {
+  walnut: "#5c3d28",
+  "off-white": "#ebe7dc",
+  "light-gray": "#b8c0c4",
+  charcoal: "#3a4046",
+  "cobalt-blue": "#2457a6",
+  teal: "#2a7b76",
+  "forest-green": "#2c5545",
+  terracotta: "#b85d43",
+  red: "#9e3229",
+  yellow: "#d4a22a",
+};
+
 const sessionCache = new Map();
+let cachedEngines = [];
+let cachedProviders = [];
 let promotedHandOff = null;
 
 function sessionKeyFor(p) {
   return p?.name ? `project:${p.name}` : "__new__";
 }
 
-function getSessionState(key) {
+function getSessionState(key, isDemo = false) {
   if (!sessionCache.has(key)) {
+    const chatRole = getRoleConfig("design_chat");
+    const imgRole = getRoleConfig("design_image");
+    const initEngine =
+      !isDemo && chatRole?.engine && chatRole.engine !== "offline"
+        ? chatRole.engine
+        : "offline";
+    const initModel =
+      initEngine !== "offline" ? chatRole?.model || null : null;
+    const initImageProvider =
+      !isDemo &&
+      (imgRole?.engine === "gemini" || imgRole?.engine === "openai")
+        ? imgRole.engine
+        : "grounded3d";
+    const rawImgModel = imgRole?.model || null;
+    const initImageModel =
+      initImageProvider === "gemini" && rawImgModel === "gemini-nano-banana-2.1"
+        ? "gemini-nano-banana-3"
+        : initImageProvider === "openai" && rawImgModel === "gpt-image-1"
+          ? "gpt-image-2.6-flare"
+          : initImageProvider !== "grounded3d"
+            ? rawImgModel
+            : null;
+
     sessionCache.set(key, {
       loaded: false,
-      providers: [],
+      providers: [...cachedProviders],
+      engines: [...cachedEngines],
       defaultMode: "auto",
-      demo: false,
+      demo: Boolean(isDemo),
       finishes: DEFAULT_FINISHES,
       props: [],
       spec: null,
@@ -59,14 +112,346 @@ function getSessionState(key) {
       previewMetrics: null,
       concepts: [],
       activeConceptId: null,
+      pendingThumbConceptId: null,
+      undoStack: [],
+      redoStack: [],
+      originalProjectMeshes: null,
+      originalProjectSpec: null,
       viewMode: "3d",
       visualMode: "auto",
       providerId: "",
+      engineId: initEngine,
+      engineModel: initModel,
+      imageProvider: initImageProvider,
+      imageModel: initImageModel,
+      engineInitialized: false,
+      liveStatus: "",
+      liveStreamText: "",
+      liveAsync: false,
+      activeTurnId: null,
+      stopRequested: false,
       messages: [],
       busy: false,
     });
   }
   return sessionCache.get(key);
+}
+
+function cloneJson(val, fallback = null) {
+  if (val === null || val === undefined) return fallback;
+  try {
+    return JSON.parse(JSON.stringify(val));
+  } catch {
+    return fallback;
+  }
+}
+
+function cloneSpec(spec) {
+  if (!spec || typeof spec !== "object") return null;
+  return cloneJson(spec, null);
+}
+
+function cloneConceptList(list) {
+  if (!Array.isArray(list)) return [];
+  return list.map((c) => {
+    if (!c || typeof c !== "object") return c;
+    return {
+      ...c,
+      ...(c.spec ? { spec: cloneSpec(c.spec) } : {}),
+      ...(c.preview_metrics
+        ? { preview_metrics: cloneJson(c.preview_metrics, null) }
+        : {}),
+    };
+  });
+}
+
+function cloneMessageList(list) {
+  if (!Array.isArray(list)) return [];
+  return cloneJson(list, []);
+}
+
+function cloneSnapshotList(list) {
+  if (!Array.isArray(list)) return [];
+  return list.map((snap) =>
+    snap && typeof snap === "object"
+      ? {
+          ...snap,
+          spec: cloneSpec(snap.spec),
+          previewMetrics: cloneJson(snap.previewMetrics, null),
+          concepts: cloneConceptList(snap.concepts),
+          messages: cloneMessageList(snap.messages),
+        }
+      : snap,
+  );
+}
+
+function copyStateForPromotedProject(sourceState, targetState) {
+  Object.assign(targetState, {
+    loaded: true,
+    providers: cloneJson(sourceState.providers, []),
+    engines: cloneJson(sourceState.engines, []),
+    defaultMode: sourceState.defaultMode || "auto",
+    demo: Boolean(sourceState.demo),
+    finishes: cloneJson(sourceState.finishes, DEFAULT_FINISHES),
+    props: cloneJson(sourceState.props, []),
+    spec: cloneSpec(sourceState.spec),
+    previewMeshes: sourceState.previewMeshes || null,
+    previewMetrics: cloneJson(sourceState.previewMetrics, null),
+    concepts: cloneConceptList(sourceState.concepts),
+    activeConceptId: sourceState.activeConceptId ?? null,
+    pendingThumbConceptId: sourceState.pendingThumbConceptId ?? null,
+    undoStack: cloneSnapshotList(sourceState.undoStack),
+    redoStack: cloneSnapshotList(sourceState.redoStack),
+    originalProjectMeshes: sourceState.originalProjectMeshes || null,
+    originalProjectSpec: cloneSpec(sourceState.originalProjectSpec),
+    viewMode: sourceState.viewMode || "3d",
+    visualMode: sourceState.visualMode || "auto",
+    providerId: sourceState.providerId || "",
+    engineId: sourceState.engineId || "offline",
+    engineModel: sourceState.engineModel ?? null,
+    imageProvider: sourceState.imageProvider || "grounded3d",
+    imageModel: sourceState.imageModel ?? null,
+    engineInitialized: Boolean(sourceState.engineInitialized),
+    liveStatus: "",
+    liveStreamText: "",
+    liveAsync: false,
+    activeTurnId: null,
+    stopRequested: false,
+    messages: cloneMessageList(sourceState.messages),
+    busy: false,
+  });
+}
+
+function resetBusyFlags(state) {
+  if (!state) return;
+  state.busy = false;
+  state.liveAsync = false;
+  state.activeTurnId = null;
+  state.stopRequested = false;
+  state.liveStatus = "";
+  state.liveStreamText = "";
+}
+
+function captureSnapshot(state) {
+  return {
+    spec: cloneSpec(state.spec),
+    previewMeshes: state.previewMeshes,
+    previewMetrics: state.previewMetrics,
+    concepts: cloneConceptList(state.concepts),
+    activeConceptId: state.activeConceptId,
+    viewMode: state.viewMode,
+    visualMode: state.visualMode || "auto",
+    messages: cloneMessageList(state.messages),
+  };
+}
+
+function restoreSnapshot(state, snap) {
+  if (!snap) return;
+  state.spec = cloneSpec(snap.spec);
+  state.previewMeshes = snap.previewMeshes ?? null;
+  state.previewMetrics = snap.previewMetrics ?? null;
+  state.concepts = cloneConceptList(snap.concepts);
+  state.activeConceptId = snap.activeConceptId ?? null;
+  state.viewMode = snap.viewMode === "photoreal" ? "photoreal" : "3d";
+  state.visualMode =
+    snap.visualMode || (state.viewMode === "photoreal" ? "photoreal" : "auto");
+  state.messages = cloneMessageList(snap.messages);
+}
+
+function pushUndoSnapshot(state, snap) {
+  if (!snap) return;
+  state.undoStack.push(snap);
+  if (state.undoStack.length > 30) state.undoStack.shift();
+  state.redoStack = [];
+}
+
+function isPhotorealConcept(concept) {
+  return Boolean(
+    concept &&
+      concept.mode === "photoreal" &&
+      safeImageUrl(concept.image_data_url),
+  );
+}
+
+function modelIdOf(m) {
+  return typeof m === "string" ? m : String(m?.id || m?.name || "");
+}
+
+function modelLabelOf(m) {
+  return typeof m === "string" ? m : String(m?.name || m?.id || "");
+}
+
+function isSubEngine(eng) {
+  const id = typeof eng === "string" ? eng : eng?.id;
+  return (
+    id === "opencode" ||
+    id === "codex" ||
+    eng?.category === "subscription" ||
+    eng?.auth_route === "subscription"
+  );
+}
+
+function zenEngineOptions(state) {
+  const byId = new Map();
+  byId.set("offline", {
+    id: "offline",
+    name: "Offline",
+    category: "local",
+    auth_route: "Local",
+    installed: true,
+    ready: true,
+    remote: false,
+    models: [],
+    default_model: null,
+    detail: "Deterministic local CAD builder — no model or network calls.",
+  });
+
+  for (const eng of state.engines || []) {
+    if (!eng?.id || eng.id === "offline") continue;
+    const hydrated = { ...eng };
+    if (
+      !state.demo &&
+      isSubEngine(hydrated) &&
+      hydrated.installed &&
+      hydrated.ready
+    ) {
+      const cached = getCachedProbedModels(hydrated.id);
+      if (
+        (!Array.isArray(hydrated.models) || !hydrated.models.length) &&
+        cached.models.length
+      ) {
+        hydrated.models = cached.models;
+        if (!hydrated.default_model) hydrated.default_model = cached.default_model;
+      }
+      if (Object.keys(cached.labels).length) {
+        hydrated.model_labels = {
+          ...cached.labels,
+          ...(hydrated.model_labels || {}),
+        };
+      }
+    }
+    byId.set(hydrated.id, hydrated);
+  }
+
+  for (const prov of state.providers || []) {
+    if (!prov?.id || prov.id === "offline" || prov.id === "grounded3d") continue;
+    if (byId.has(prov.id)) {
+      const existing = byId.get(prov.id);
+      byId.set(prov.id, {
+        ...prov,
+        ...existing,
+        ...(prov.model_labels || existing.model_labels
+          ? {
+              model_labels: {
+                ...(prov.model_labels || {}),
+                ...(existing.model_labels || {}),
+              },
+            }
+          : {}),
+      });
+      continue;
+    }
+    if (prov.ready || isSubEngine(prov)) {
+      byId.set(prov.id, { ...prov });
+    }
+  }
+
+  return [...byId.values()];
+}
+
+function isZenEngineSelectable(eng, state) {
+  if (!eng) return false;
+  if (eng.id === "offline") return true;
+  if (state.demo && eng.remote) return false;
+  return Boolean(eng.ready);
+}
+
+function engineRouteLabel(eng) {
+  if (!eng || eng.id === "offline") return "Local";
+  if (eng.id === "codex") return "ChatGPT Sub";
+  if (eng.id === "opencode" || isSubEngine(eng)) return "Subscription";
+  if (eng.id === "ollama") return "Local AI";
+  return "API key";
+}
+
+function engineDisplayName(eng, id) {
+  if (id === "offline") return "Offline";
+  if (id === "opencode") return "OpenCode";
+  if (id === "codex") return "Codex";
+  if (id === "ollama") return eng?.name || "Ollama";
+  return eng?.name || label(id);
+}
+
+function enginePillLabel(state) {
+  const id = state.engineId || "offline";
+  if (id === "offline") return "Offline";
+  const opt = zenEngineOptions(state).find((x) => x.id === id);
+  const name = engineDisplayName(opt, id);
+  const cachedLabels = !state.demo ? getCachedProbedModels(id).labels : {};
+  const labelsMap = {
+    ...(cachedLabels || {}),
+    ...(opt?.model_labels || {}),
+  };
+  const shortMod = state.engineModel
+    ? formatShortModelLabel(state.engineModel, labelsMap)
+    : "";
+  if (shortMod) return `${name} · ${shortMod}`;
+  if (id === "opencode") return "OpenCode · Subscription";
+  if (id === "codex") return "Codex · ChatGPT Sub";
+  if (id === "ollama") return `${name} · Local`;
+  return `${name} · ${engineRouteLabel(opt)}`;
+}
+
+function syncZenRolesFromPrefs(state) {
+  state.engineInitialized = true;
+  const chatRole = getRoleConfig("design_chat");
+  if (!chatRole.engine || chatRole.engine === "offline" || state.demo) {
+    state.engineId = "offline";
+    state.engineModel = null;
+  } else if (!Array.isArray(state.engines) || !state.engines.length) {
+    state.engineId = chatRole.engine;
+    state.engineModel = chatRole.model || null;
+  } else {
+    const match = zenEngineOptions(state).find((x) => x.id === chatRole.engine);
+    if (match && isZenEngineSelectable(match, state)) {
+      state.engineId = match.id;
+      const ids = (match.models || []).map(modelIdOf).filter(Boolean);
+      state.engineModel =
+        chatRole.model && (!ids.length || ids.includes(chatRole.model))
+          ? chatRole.model
+          : match.default_model || ids[0] || chatRole.model || null;
+    } else {
+      state.engineId = "offline";
+      state.engineModel = null;
+    }
+  }
+
+  const imgRole = getRoleConfig("design_image");
+  const imgProviders = Array.isArray(state.providers) ? state.providers : [];
+  if ((imgRole.engine === "gemini" || imgRole.engine === "openai") && !state.demo) {
+    const pMatch = imgProviders.find((pr) => pr && pr.id === imgRole.engine);
+    if (!imgProviders.length) {
+      state.imageProvider = imgRole.engine;
+      state.imageModel =
+        imgRole.engine === "gemini" && imgRole.model === "gemini-nano-banana-2.1"
+          ? "gemini-nano-banana-3"
+          : imgRole.engine === "openai" && imgRole.model === "gpt-image-1"
+            ? "gpt-image-2.6-flare"
+            : imgRole.model || null;
+      return;
+    }
+    if (pMatch?.ready) {
+      state.imageProvider = pMatch.id;
+      const pModels = Array.isArray(pMatch.models) ? pMatch.models : [];
+      state.imageModel =
+        imgRole.model && (!pModels.length || pModels.includes(imgRole.model))
+          ? imgRole.model
+          : pMatch.default_model || pModels[0] || null;
+      return;
+    }
+  }
+  state.imageProvider = "grounded3d";
+  state.imageModel = null;
 }
 
 function safeImageUrl(url) {
@@ -96,7 +481,11 @@ function normalizeFinishes(raw) {
     for (const id of preferredIds) {
       if (typeof raw[id] === "string") {
         const match = DEFAULT_FINISHES.find((f) => f.id === id);
-        out.push({ id, label: match?.label || label(id), hex: raw[id] });
+        out.push({
+          id,
+          label: match?.label || label(id),
+          hex: FINISH_HEX_OVERRIDES[id] || raw[id],
+        });
       }
     }
     return out.length ? out : DEFAULT_FINISHES;
@@ -104,10 +493,17 @@ function normalizeFinishes(raw) {
   if (!Array.isArray(raw) || !raw.length) return DEFAULT_FINISHES;
   return raw.map((item) => {
     if (typeof item === "string") {
+      const low = item.toLowerCase();
       const match = DEFAULT_FINISHES.find(
-        (f) => f.id === item.toLowerCase() || f.label.toLowerCase() === item.toLowerCase(),
+        (f) => f.id === low || f.label.toLowerCase() === low,
       );
-      return match || { id: item.toLowerCase().replace(/\s+/g, "-"), label: item, hex: "#9aa5a0" };
+      return (
+        match || {
+          id: low.replace(/\s+/g, "-"),
+          label: item,
+          hex: FINISH_HEX_OVERRIDES[low] || "#9aa5a0",
+        }
+      );
     }
     const id = String(item.id || item.name || item.label || "").toLowerCase();
     const lbl = String(item.label || item.name || item.id || "Finish");
@@ -117,34 +513,43 @@ function normalizeFinishes(raw) {
     return {
       id: id || lbl.toLowerCase().replace(/\s+/g, "-"),
       label: lbl,
-      hex: String(item.hex || item.color || fallback?.hex || "#9aa5a0"),
+      hex: String(
+        FINISH_HEX_OVERRIDES[id] ||
+          item.hex ||
+          item.color ||
+          fallback?.hex ||
+          "#9aa5a0",
+      ),
     };
   });
 }
 
-function resolveFinishInfo(spec, finishes = DEFAULT_FINISHES, appearance = null) {
-  const app = appearance || spec?.appearance || null;
-  const raw =
-    app?.frame_color ||
-    app?.panel_color ||
-    app?.accent_color ||
-    app?.color ||
-    app?.label ||
-    spec?.paint ||
-    spec?.color ||
-    "";
-  const hexExplicit =
-    app?.hex || spec?.finish_hex || spec?.color_hex || "";
+function lookupSingleFinish(raw, hexExplicit = "", finishes = DEFAULT_FINISHES) {
   if (!raw && !hexExplicit) return null;
-  const key = String(raw).trim().toLowerCase();
+  const key = String(raw || "").trim().toLowerCase();
   const exact = finishes.find(
     (f) => f.id === key || f.label.toLowerCase() === key,
   );
-  if (exact) return exact;
+  if (exact) {
+    return FINISH_HEX_OVERRIDES[exact.id]
+      ? { ...exact, hex: FINISH_HEX_OVERRIDES[exact.id] }
+      : exact;
+  }
+  const defExact = DEFAULT_FINISHES.find(
+    (f) => f.id === key || f.label.toLowerCase() === key,
+  );
+  if (defExact) return defExact;
   const matched = finishes.find(
     (f) => key && f.label.toLowerCase().includes(key),
   );
   if (matched) return matched;
+  if (FINISH_HEX_OVERRIDES[key]) {
+    return {
+      id: key,
+      label: label(key),
+      hex: FINISH_HEX_OVERRIDES[key],
+    };
+  }
   if (hexExplicit || raw) {
     return {
       id: key || "custom",
@@ -153,6 +558,45 @@ function resolveFinishInfo(spec, finishes = DEFAULT_FINISHES, appearance = null)
     };
   }
   return null;
+}
+
+function resolveFinishInfo(spec, finishes = DEFAULT_FINISHES, appearance = null) {
+  const app = appearance || spec?.appearance || null;
+  const frameRaw = app?.frame_color || "";
+  const panelRaw = app?.panel_color || "";
+  if (frameRaw && panelRaw) {
+    const frameInfo = lookupSingleFinish(frameRaw, "", finishes);
+    const panelInfo = lookupSingleFinish(panelRaw, "", finishes);
+    if (frameInfo && panelInfo && frameInfo.id !== panelInfo.id) {
+      return {
+        id: `${frameInfo.id}--${panelInfo.id}`,
+        label: `${frameInfo.label} · ${panelInfo.label}`,
+        hex: frameInfo.hex,
+        secondaryHex: panelInfo.hex,
+      };
+    }
+  }
+  const raw =
+    frameRaw ||
+    panelRaw ||
+    app?.accent_color ||
+    app?.color ||
+    app?.label ||
+    spec?.paint ||
+    spec?.color ||
+    "";
+  const hexExplicit =
+    app?.hex || spec?.finish_hex || spec?.color_hex || "";
+  return lookupSingleFinish(raw, hexExplicit, finishes);
+}
+
+function renderSwatchDotsHtml(finishInfo) {
+  if (!finishInfo) return "";
+  return `<span class="zenSwatchDot" data-swatch-hex="${esc(finishInfo.hex)}"></span>${
+    finishInfo.secondaryHex
+      ? `<span class="zenSwatchDot" data-swatch-hex="${esc(finishInfo.secondaryHex)}"></span>`
+      : ""
+  }`;
 }
 
 function applySwatchColors(root) {
@@ -213,10 +657,63 @@ function captureCanvasPng(canvas, viewer, units) {
     viewer?.act?.("units", units);
     const dataUrl = canvas.toDataURL("image/png");
     if (typeof dataUrl === "string" && dataUrl.startsWith("data:image/png")) {
-      return dataUrl;
+      if (dataUrl.length <= 1_200_000) return dataUrl;
+      const jpgUrl = canvas.toDataURL("image/jpeg", 0.9);
+      if (typeof jpgUrl === "string" && jpgUrl.startsWith("data:image/jpeg")) {
+        return jpgUrl;
+      }
     }
   } catch {}
   return null;
+}
+
+function shrinkDataUrlForUpload(dataUrl, maxLen = 1_200_000) {
+  if (typeof dataUrl !== "string" || !dataUrl) return Promise.resolve(null);
+  if (dataUrl.length <= maxLen) return Promise.resolve(dataUrl);
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const w = img.naturalWidth || img.width || 1024;
+        const h = img.naturalHeight || img.height || 768;
+        const scale = Math.min(1, 1536 / Math.max(w, h));
+        const cw = Math.max(1, Math.round(w * scale));
+        const ch = Math.max(1, Math.round(h * scale));
+        const c = document.createElement("canvas");
+        c.width = cw;
+        c.height = ch;
+        const g = c.getContext("2d");
+        if (!g) {
+          resolve(null);
+          return;
+        }
+        g.drawImage(img, 0, 0, cw, ch);
+        const jpg = c.toDataURL("image/jpeg", 0.85);
+        resolve(typeof jpg === "string" && jpg.length <= maxLen ? jpg : null);
+      } catch {
+        resolve(null);
+      }
+    };
+    img.onerror = () => resolve(null);
+    img.src = dataUrl;
+  });
+}
+
+function isPhotorealChatActive(state, activePhotorealConcept) {
+  return Boolean(
+    state.viewMode === "photoreal" &&
+      isPhotorealConcept(activePhotorealConcept) &&
+      state.visualMode !== "grounded3d" &&
+      state.visualMode !== "3d",
+  );
+}
+
+function visibleLiveText(streamText, liveStatus) {
+  const raw = String(streamText || "").trimStart();
+  if (!raw || raw.startsWith("{") || raw.startsWith("```")) {
+    return liveStatus || "Thinking…";
+  }
+  return streamText;
 }
 
 function formatRichText(text) {
@@ -237,11 +734,34 @@ function renderMissingProjectCard(stageId, titleText, bodyText, actionHtml) {
 // ---------- Stage 1: Design ----------
 
 async function renderDesignStage(p, ticket, ctx) {
-  const { screen, views, getGeneration, removeView, setCurrentProject, setZenStage } = ctx;
+  const { screen, views, getGeneration, removeView, setCurrentProject, setZenStage, go } = ctx;
   const key = sessionKeyFor(p);
-  const state = getSessionState(key);
+  const state = getSessionState(key, Boolean(ctx.db?.demo));
+  resetBusyFlags(state);
   let units = getUnits(p?.units || ctx.db?.units);
   let viewer = null;
+
+  const updateZenLiveUi = () => {
+    const statusEl = $("#zenComposerStatus", screen);
+    if (statusEl && (state.liveStatus || state.busy)) {
+      statusEl.textContent =
+        state.liveStatus ||
+        (state.busy ? "Updating design…" : "");
+    }
+    const liveEl = $("#zenLiveBubbleText", screen);
+    if (liveEl) {
+      liveEl.innerHTML = formatRichText(
+        visibleLiveText(state.liveStreamText, state.liveStatus),
+      );
+      const threadEl = $("#zenThread", screen);
+      if (threadEl) threadEl.scrollTop = threadEl.scrollHeight;
+    }
+    const stopBtn = $("#zenStopBtn", screen);
+    if (stopBtn) {
+      stopBtn.disabled = Boolean(state.stopRequested || !state.activeTurnId);
+      stopBtn.textContent = state.stopRequested ? "Stopping…" : "Stop";
+    }
+  };
 
   const paintShell = () => {
     const prevInput = $("#zenChatInput", screen);
@@ -253,40 +773,91 @@ async function renderDesignStage(p, ticket, ctx) {
     const toteText = formatToteSummary(state.spec, state.previewMetrics);
     const activeConcept =
       state.concepts.find((c) => c.id === state.activeConceptId) ||
-      [...state.concepts].reverse().find((c) => safeImageUrl(c.image_data_url)) ||
       state.concepts[state.concepts.length - 1] ||
       null;
-    const activeImage = safeImageUrl(activeConcept?.image_data_url);
+    const activePhotorealConcept = isPhotorealConcept(activeConcept)
+      ? activeConcept
+      : [...state.concepts].reverse().find(isPhotorealConcept) || null;
+    const activeImage = activePhotorealConcept
+      ? safeImageUrl(activePhotorealConcept.image_data_url)
+      : "";
     const canPhotorealView = Boolean(activeImage);
     const showPhotoreal = state.viewMode === "photoreal" && canPhotorealView;
+    const editingPhotoreal = isPhotorealChatActive(state, activePhotorealConcept);
+    const canUndo = state.undoStack.length > 0 && !state.busy;
+    const canRedo = state.redoStack.length > 0 && !state.busy;
+    const canReset3d = Boolean(
+      state.originalProjectMeshes?.length &&
+        state.previewMeshes &&
+        state.previewMeshes !== state.originalProjectMeshes,
+    );
     const photorealReady = hasPhotorealProvider(state);
+    const activeImgProv =
+      state.imageProvider && state.imageProvider !== "grounded3d"
+        ? (state.providers || []).find((pr) => pr?.id === state.imageProvider)
+        : null;
+    const renderBtnText = showPhotoreal ? "Re-render from 3D" : "Render realistic";
+    const photoBtnTitle = activeImgProv
+      ? `${renderBtnText} using ${activeImgProv.name}${state.imageModel ? ` · ${state.imageModel}` : ""}`
+      : renderBtnText;
+    const composerPlaceholder = editingPhotoreal
+      ? "Describe what to fix or change in this photorealistic view…"
+      : "Describe what you want to build or change…";
+    const idleHint = editingPhotoreal
+      ? "Editing Photoreal view · switch to 3D Studio to edit CAD geometry"
+      : "";
     const canPromote = Boolean(state.spec || p?.digest);
+    const pillText = enginePillLabel(state);
+    const pillTitle =
+      state.engineModel &&
+      !pillText.toLowerCase().includes(String(state.engineModel).toLowerCase())
+        ? `${pillText} · ${state.engineModel}`
+        : pillText;
 
-    screen.innerHTML = `<div class="zenWorkspace" id="zenStagePanel" role="tabpanel" aria-labelledby="zenTab-design">
+    const hasMessages = Boolean(
+      state.messages.length ||
+        (state.busy &&
+          (state.engineId !== "offline" ||
+            state.liveAsync ||
+            state.activeTurnId)),
+    );
+
+    screen.innerHTML = `<div class="zenWorkspace zenDesignMode" id="zenStagePanel" role="tabpanel" aria-labelledby="zenTab-design">
       <div class="zenDesignGrid">
         <section class="zenStageCard" aria-label="Visual preview">
           <div class="zenViewportWrap">
-            <div class="zenSummaryPill" id="zenSummaryPill">
-              <span class="zenPillTitle">${esc(p?.title || (p?.name ? label(p.name) : "New concept"))}</span>
-              ${dimsText ? `<span class="zenPillMeta" id="zenPillDims">${esc(dimsText)}</span>` : `<span class="zenPillMeta" id="zenPillDims">Describe dimensions or storage</span>`}
-              ${toteText ? `<span class="zenPillMeta">${esc(toteText)}</span>` : ""}
-              ${
-                finishInfo
-                  ? `<span class="zenPillFinish"><span class="zenSwatchDot" data-swatch-hex="${esc(finishInfo.hex)}"></span>${esc(finishInfo.label)}</span>`
-                  : ""
-              }
-            </div>
-
-            <div class="zenViewportTopRight">
-              <div class="zenViewSwitch" role="group" aria-label="Preview mode">
-                <button type="button" id="zenMode3dBtn" aria-pressed="${!showPhotoreal}">3D Studio</button>
-                <button type="button" id="zenModePhotoBtn" aria-pressed="${showPhotoreal}" ${canPhotorealView ? "" : "disabled"}>Photoreal</button>
+            <div class="zenViewportTopBar">
+              <div class="zenSummaryPill" id="zenSummaryPill">
+                <span class="zenPillTitle">${esc(p?.title || (p?.name ? label(p.name) : "New concept"))}</span>
+                ${dimsText ? `<span class="zenPillMeta" id="zenPillDims">${esc(dimsText)}</span>` : `<span class="zenPillMeta" id="zenPillDims">Describe dimensions or storage</span>`}
+                ${toteText ? `<span class="zenPillMeta">${esc(toteText)}</span>` : ""}
+                ${
+                  finishInfo
+                    ? `<span class="zenPillFinish">${renderSwatchDotsHtml(finishInfo)}${esc(finishInfo.label)}</span>`
+                    : ""
+                }
               </div>
-              ${
-                photorealReady
-                  ? `<button type="button" id="zenRenderRealisticBtn" class="zenRenderBtn" ${state.busy ? "disabled" : ""}>${icon("assistant")}<span>Render realistic</span></button>`
-                  : ""
-              }
+
+              <div class="zenViewportTopRight">
+                <div class="zenHistorySwitch" role="group" aria-label="Undo and redo">
+                  <button type="button" id="zenUndoBtn" title="Undo (Ctrl+Z)" ${canUndo ? "" : "disabled"}>Undo</button>
+                  <button type="button" id="zenRedoBtn" title="Redo (Ctrl+Y)" ${canRedo ? "" : "disabled"}>Redo</button>
+                </div>
+                ${
+                  canReset3d
+                    ? `<button type="button" id="zenReset3dBtn" class="zenResetBtn" title="Restore original built 3D model" ${state.busy ? "disabled" : ""}>Reset 3D</button>`
+                    : ""
+                }
+                <div class="zenViewSwitch" role="group" aria-label="Preview mode">
+                  <button type="button" id="zenMode3dBtn" aria-pressed="${!showPhotoreal}">3D Studio</button>
+                  <button type="button" id="zenModePhotoBtn" aria-pressed="${showPhotoreal}" ${canPhotorealView ? "" : "disabled"}>Photoreal</button>
+                </div>
+                ${
+                  photorealReady
+                    ? `<button type="button" id="zenRenderRealisticBtn" class="zenRenderBtn" title="${esc(photoBtnTitle)}" ${state.busy ? "disabled" : ""}>${icon("assistant")}<span>${esc(renderBtnText)}</span></button>`
+                    : ""
+                }
+              </div>
             </div>
 
             <div class="zenCanvasHost" id="zenCanvasHost">
@@ -315,18 +886,19 @@ async function renderDesignStage(p, ticket, ctx) {
             }
           </div>
 
-          <div class="zenConceptStripWrap">
-            <div class="zenConceptStripHead">
-              <span>Concept history</span>
-              <small>${state.concepts.length} saved</small>
-            </div>
-            <div class="zenConceptStrip" id="zenConceptStrip" role="list">
-              ${
-                state.concepts.length
-                  ? state.concepts
+          ${
+            state.concepts.length
+              ? `<div class="zenConceptStripWrap">
+                  <div class="zenConceptStripHead">
+                    <span>Concept history</span>
+                    <small>${state.concepts.length} saved</small>
+                  </div>
+                  <div class="zenConceptStrip" id="zenConceptStrip" role="list">
+                    ${state.concepts
                       .map((c, idx) => {
                         const imgUrl = safeImageUrl(c.image_data_url);
                         const isActive = c.id === activeConcept?.id;
+                        const cFinish = resolveFinishInfo(c.spec, finishes);
                         return `<button type="button" role="listitem" class="zenConceptCard ${isActive ? "isActive" : ""}" data-concept-id="${esc(c.id)}">
                           <span class="zenConceptThumb">
                             ${
@@ -336,44 +908,38 @@ async function renderDesignStage(p, ticket, ctx) {
                             }
                           </span>
                           <span class="zenConceptMeta">
-                            <strong>${esc(c.label || `Concept ${idx + 1}`)}</strong>
+                            <strong class="zenConceptTitle">${renderSwatchDotsHtml(cFinish)}<span>${esc(c.label || `Concept ${idx + 1}`)}</span></strong>
                             <small>${esc(c.mode === "photoreal" ? "Photoreal" : "3D Studio")}</small>
                           </span>
                         </button>`;
                       })
-                      .join("")
-                  : `<p class="zenConceptEmpty">Each prompt saves a visual checkpoint here so you can compare ideas effortlessly.</p>`
-              }
-            </div>
-          </div>
+                      .join("")}
+                  </div>
+                </div>`
+              : ""
+          }
         </section>
 
         <section class="zenChatCard" aria-label="Design conversation">
           <div class="zenChatHeader">
-            <div>
+            <div class="zenChatHeaderTop">
               <h1>Design your build</h1>
-              <p>Shape proportions, storage capacity, hardware, and finish in plain words.</p>
+              ${
+                !p?.name && (state.messages.length || state.concepts.length)
+                  ? `<button type="button" id="zenClearDraftBtn" class="zenClearDraftBtn" ${state.busy ? "disabled" : ""}>New draft</button>`
+                  : ""
+              }
             </div>
-            <div class="zenVisualModeWrap">
-              <label class="visually-hidden" for="zenVisualMode">Visual output mode</label>
-              <select id="zenVisualMode" aria-label="Visual mode">
-                <option value="auto" ${state.visualMode === "auto" ? "selected" : ""}>Auto</option>
-                <option value="3d" ${state.visualMode === "3d" ? "selected" : ""}>3D Studio</option>
-                <option value="photoreal" ${state.visualMode === "photoreal" ? "selected" : ""}>Photoreal AI</option>
-              </select>
-            </div>
-          </div>
-
-          <div class="zenStarterChips" aria-label="Starter ideas">
-            ${STARTER_CHIPS.map(
-              (chip) =>
-                `<button type="button" class="zenChip" data-zen-chip="${esc(chip)}" ${state.busy ? "disabled" : ""}>${esc(chip)}</button>`,
-            ).join("")}
+            ${
+              !hasMessages
+                ? `<p>Shape proportions, storage capacity, hardware, and finish in plain words.</p>`
+                : ""
+            }
           </div>
 
           <div class="zenThread" id="zenThread" aria-live="polite">
             ${
-              state.messages.length
+              hasMessages
                 ? state.messages
                     .map((msg) => {
                       const isUser = msg.role === "user";
@@ -384,7 +950,7 @@ async function renderDesignStage(p, ticket, ctx) {
                           <div class="zenMsgText">${formatRichText(msg.text)}</div>
                           ${
                             swatch
-                              ? `<div class="zenMsgSwatch"><span class="zenSwatchDot" data-swatch-hex="${esc(swatch.hex)}"></span><span>${esc(swatch.label)}</span></div>`
+                              ? `<div class="zenMsgSwatch">${renderSwatchDotsHtml(swatch)}<span>${esc(swatch.label)}</span></div>`
                               : ""
                           }
                           ${
@@ -400,19 +966,50 @@ async function renderDesignStage(p, ticket, ctx) {
                         </div>
                       </article>`;
                     })
-                    .join("")
+                    .join("") +
+                  (state.busy && (state.engineId !== "offline" || state.liveAsync || state.activeTurnId)
+                    ? `<article class="zenMsg isAssistant isPending" id="zenLiveMsg">
+                        <div class="zenMsgBubble">
+                          <div class="zenMsgText" id="zenLiveBubbleText">${formatRichText(visibleLiveText(state.liveStreamText, state.liveStatus))}</div>
+                        </div>
+                      </article>`
+                    : "")
                 : `<div class="zenThreadEmpty">
-                    <p>Tell me what you're making and what it needs to hold or fit. I'll update the 3D model and keep dimensions grounded for shop fabrication.</p>
+                    <p>Tell me what you're making and what it needs to hold or fit. Dimensions stay grounded for shop fabrication.</p>
+                    <div class="zenStarterChips" aria-label="Starter ideas">
+                      ${STARTER_CHIPS.map(
+                        (chip) =>
+                          `<button type="button" class="zenChip" data-zen-chip="${esc(chip)}" ${state.busy ? "disabled" : ""}>${esc(chip)}</button>`,
+                      ).join("")}
+                    </div>
                   </div>`
             }
           </div>
 
           <form id="zenChatForm" class="zenComposer">
             <label for="zenChatInput" class="visually-hidden">Describe your design or ask for a change</label>
-            <textarea id="zenChatInput" rows="2" maxlength="2000" placeholder="Describe what you want to build or change…" spellcheck="true" ${state.busy ? "disabled" : ""}></textarea>
+            <textarea id="zenChatInput" rows="2" maxlength="2000" placeholder="${esc(composerPlaceholder)}" spellcheck="true" ${state.busy ? "disabled" : ""}></textarea>
+            <span class="zenComposerHint" id="zenComposerStatus" role="status">${esc(state.liveStatus || (state.busy ? "Updating design…" : idleHint))}</span>
             <div class="zenComposerActions">
-              <span class="zenComposerHint" id="zenComposerStatus" role="status">${state.busy ? "Updating design…" : "Enter to send · Shift+Enter for new line"}</span>
-              <button type="submit" id="zenSendBtn" class="zenSendBtn" ${state.busy ? "disabled" : ""}>${icon("send")}<span>Send</span></button>
+              <div class="zenComposerMeta">
+                <button type="button" id="zenEnginePill" class="zenEnginePill" aria-haspopup="dialog" aria-label="AI engine: ${esc(pillText)}" title="${esc(pillTitle)}" ${state.busy ? "disabled" : ""}>${icon("assistant")}<span>${esc(pillText)}</span></button>
+                <div class="zenVisualModeWrap">
+                  <label class="visually-hidden" for="zenVisualMode">Visual output mode</label>
+                  <select id="zenVisualMode" aria-label="Visual mode">
+                    <option value="auto" ${state.visualMode === "auto" ? "selected" : ""}>Auto</option>
+                    <option value="grounded3d" ${state.visualMode === "grounded3d" || state.visualMode === "3d" ? "selected" : ""}>3D Studio</option>
+                    <option value="photoreal" ${state.visualMode === "photoreal" ? "selected" : ""}>Photoreal AI</option>
+                  </select>
+                </div>
+              </div>
+              <div class="row">
+                ${
+                  state.busy && (state.engineId !== "offline" || state.liveAsync || state.activeTurnId)
+                    ? `<button type="button" id="zenStopBtn" class="zenStopBtn" ${state.stopRequested || !state.activeTurnId ? "disabled" : ""}>${state.stopRequested ? "Stopping…" : "Stop"}</button>`
+                    : ""
+                }
+                <button type="submit" id="zenSendBtn" class="zenSendBtn" ${state.busy ? "disabled" : ""}>${icon("send")}<span>${editingPhotoreal ? "Edit photo" : "Send"}</span></button>
+              </div>
             </div>
           </form>
 
@@ -449,14 +1046,123 @@ async function renderDesignStage(p, ticket, ctx) {
     };
     mount3d();
 
+    const thumbConceptId = state.pendingThumbConceptId;
+    if (
+      thumbConceptId &&
+      !showPhotoreal &&
+      viewer &&
+      $("#zenCanvas", screen) &&
+      state.concepts.some((c) => c.id === thumbConceptId)
+    ) {
+      state.pendingThumbConceptId = null;
+      requestAnimationFrame(() => {
+        if (ticket !== getGeneration() || !viewer) return;
+        const cEl = $("#zenCanvas", screen);
+        if (!cEl || !cEl.isConnected) return;
+        let thumbUrl = "";
+        try {
+          viewer.act?.("units", units);
+          const png = viewer.snapshot?.("image/png") || "";
+          if (png && png.length <= 1_200_000) {
+            thumbUrl = png;
+          } else {
+            thumbUrl =
+              viewer.snapshot?.("image/jpeg") ||
+              captureCanvasPng(cEl, viewer, units) ||
+              "";
+          }
+        } catch {
+          thumbUrl = captureCanvasPng(cEl, viewer, units) || "";
+        }
+        const safeThumb = safeImageUrl(thumbUrl);
+        if (!safeThumb) return;
+        const targetConcept = state.concepts.find((c) => c.id === thumbConceptId);
+        if (targetConcept) targetConcept.image_data_url = safeThumb;
+        const cardThumb = $(
+          `.zenConceptCard[data-concept-id="${CSS.escape(thumbConceptId)}"] .zenConceptThumb`,
+          screen,
+        );
+        if (cardThumb) {
+          cardThumb.innerHTML = `<img src="${esc(safeThumb)}" alt="">`;
+        }
+      });
+    }
+
+    const activeConceptCard = $(
+      "#zenConceptStrip .zenConceptCard.isActive",
+      screen,
+    );
+    if (activeConceptCard) {
+      requestAnimationFrame(() => {
+        activeConceptCard.scrollIntoView?.({
+          behavior: "smooth",
+          inline: "nearest",
+          block: "nearest",
+        });
+      });
+    }
+
     all("[data-zen-cam]", screen).forEach((b) => {
       b.onclick = () => viewer?.act?.(b.dataset.zenCam);
     });
+
+    const performUndo = () => {
+      if (state.busy || !state.undoStack.length) return;
+      const snap = state.undoStack.pop();
+      const redoSnap = captureSnapshot(state);
+      const curConcept =
+        state.concepts.find((c) => c.id === state.activeConceptId) ||
+        state.concepts[state.concepts.length - 1] ||
+        null;
+      if (isPhotorealConcept(curConcept) && redoSnap.viewMode === "3d") {
+        redoSnap.viewMode = "photoreal";
+        redoSnap.visualMode = "photoreal";
+      }
+      state.redoStack.push(redoSnap);
+      restoreSnapshot(state, snap);
+      paintShell();
+    };
+
+    const performRedo = () => {
+      if (state.busy || !state.redoStack.length) return;
+      const snap = state.redoStack.pop();
+      state.undoStack.push(captureSnapshot(state));
+      if (state.undoStack.length > 30) state.undoStack.shift();
+      restoreSnapshot(state, snap);
+      paintShell();
+    };
+
+    click("#zenUndoBtn", performUndo, screen);
+    click("#zenRedoBtn", performRedo, screen);
+    click(
+      "#zenClearDraftBtn",
+      () => {
+        if (state.busy || p?.name) return;
+        sessionCache.delete("__new__");
+        setZenStage("design");
+      },
+      screen,
+    );
+    click(
+      "#zenReset3dBtn",
+      () => {
+        if (state.busy || !state.originalProjectMeshes?.length) return;
+        pushUndoSnapshot(state, captureSnapshot(state));
+        state.previewMeshes = state.originalProjectMeshes;
+        state.spec = cloneSpec(state.originalProjectSpec) || state.spec;
+        state.viewMode = "3d";
+        if (state.visualMode === "photoreal") state.visualMode = "grounded3d";
+        paintShell();
+        toast("Restored original project 3D model.");
+      },
+      screen,
+    );
 
     click(
       "#zenMode3dBtn",
       () => {
         state.viewMode = "3d";
+        if (state.visualMode === "photoreal") state.visualMode = "grounded3d";
         paintShell();
       },
       screen,
@@ -465,9 +1171,301 @@ async function renderDesignStage(p, ticket, ctx) {
     click(
       "#zenModePhotoBtn",
       () => {
-        if (!canPhotorealView) return;
+        if (!canPhotorealView || !activePhotorealConcept) return;
         state.viewMode = "photoreal";
+        state.visualMode = "photoreal";
+        state.activeConceptId = activePhotorealConcept.id;
         paintShell();
+      },
+      screen,
+    );
+
+    const openZenEngineDialog = () => {
+      let options = zenEngineOptions(state);
+      let draftEngine = options.some(
+        (o) => o.id === state.engineId && isZenEngineSelectable(o, state),
+      )
+        ? state.engineId
+        : "offline";
+      let draftModel = state.engineModel || "";
+
+      const imgProviders = [
+        {
+          id: "grounded3d",
+          name: "3D Studio only (Off)",
+          ready: true,
+          models: [],
+          default_model: "",
+        },
+        ...(state.providers || []).filter(
+          (pr) => pr && (pr.id === "gemini" || pr.id === "openai"),
+        ),
+      ];
+      let draftImageProvider = imgProviders.some(
+        (pr) =>
+          pr.id === state.imageProvider &&
+          (pr.id === "grounded3d" || (!state.demo && pr.ready)),
+      )
+        ? state.imageProvider
+        : "grounded3d";
+      let draftImageModel = state.imageModel || "";
+      let probingId = "";
+      let probeNote = "";
+
+      const renderDlgContent = () => {
+        options = zenEngineOptions(state);
+        const selectedOpt =
+          options.find((o) => o.id === draftEngine) || options[0];
+        const rawModels = Array.isArray(selectedOpt?.models)
+          ? selectedOpt.models
+          : [];
+        const modelIds = rawModels.map(modelIdOf).filter(Boolean);
+        if (modelIds.length && !modelIds.includes(draftModel)) {
+          draftModel = selectedOpt?.default_model || modelIds[0] || "";
+        } else if (!modelIds.length && selectedOpt?.id === "offline") {
+          draftModel = "";
+        }
+        const canLoadSubModels =
+          isSubEngine(selectedOpt) &&
+          !state.demo &&
+          selectedOpt?.ready &&
+          !modelIds.length;
+
+        const selectedImgOpt =
+          imgProviders.find((x) => x.id === draftImageProvider) || imgProviders[0];
+        const imgModels = Array.isArray(selectedImgOpt?.models)
+          ? selectedImgOpt.models.filter((m) => m && m !== "grounded-3d")
+          : [];
+        if (imgModels.length && !imgModels.includes(draftImageModel)) {
+          draftImageModel = selectedImgOpt?.default_model || imgModels[0] || "";
+        } else if (!imgModels.length) {
+          draftImageModel = "";
+        }
+
+        return `<div class="row">
+          <h1 class="dialogTitle" id="zenEngineDlgTitle">AI models for Visual Designer</h1>
+          <div class="grow"></div>
+          ${tiny("zenEngineDlgClose", "Close", "close")}
+        </div>
+        <p>Pick one engine &amp; model for design chat and one for photoreal concept images.</p>
+        <div class="engineDialogSection">
+          <h2 class="engineDialogSectionTitle">Design chat &amp; 3D layout</h2>
+          <div class="engineDialogList" role="radiogroup" aria-label="Design chat engine">
+            ${options
+              .map((opt) => {
+                const selectable = isZenEngineSelectable(opt, state);
+                const isSelected = opt.id === draftEngine;
+                const statusText =
+                  opt.id === "offline"
+                    ? "Ready"
+                    : state.demo && opt.remote
+                      ? "Personal only"
+                      : opt.ready
+                        ? "Ready"
+                        : opt.installed
+                          ? "Sign in required"
+                          : "Not detected";
+                return `<button type="button" class="engineDialogOption${isSelected ? " isSelected" : ""}" role="radio" aria-checked="${isSelected}" data-pick-engine="${esc(opt.id)}" ${selectable ? "" : "disabled"}>
+                  <div class="row">
+                    <strong>${esc(opt.name || label(opt.id))}</strong>
+                    <span class="routeTag">${esc(engineRouteLabel(opt))}</span>
+                    ${opt.installed && opt.version ? `<span class="tag good">v${esc(opt.version)}</span>` : ""}
+                    <span class="grow"></span>
+                    <span class="tag ${selectable ? "good" : "emptyKey"}">${esc(statusText)}</span>
+                  </div>
+                  <p>${esc(opt.detail || opt.setup_hint || "")}</p>
+                </button>`;
+              })
+              .join("")}
+          </div>
+          ${
+            canLoadSubModels
+              ? `<div class="engineDialogInlineRow">
+                  <button type="button" id="zenDlgLoadModels" class="loadModelsBtn" ${probingId ? "disabled" : ""}>${icon("refresh")}<span>${probingId ? "Loading models…" : `Connect &amp; list ${engineDisplayName(selectedOpt, selectedOpt.id)} models`}</span></button>
+                </div>`
+              : ""
+          }
+          ${probeNote ? `<p class="keyResult" role="status">${esc(probeNote)}</p>` : ""}
+          ${
+            modelIds.length
+              ? `<label class="engineDialogModel">Chat model
+                  <select id="zenEngineModelSelect" aria-label="Engine model">${renderModelOptionsHtml(
+                    selectedOpt.id,
+                    rawModels,
+                    draftModel,
+                    {
+                      ...(!state.demo ? getCachedProbedModels(selectedOpt.id).labels : {}),
+                      ...(selectedOpt.model_labels || {}),
+                    },
+                  )}</select>
+                </label>`
+              : ""
+          }
+        </div>
+        <div class="engineDialogSection">
+          <h2 class="engineDialogSectionTitle">Photoreal concept images</h2>
+          <div class="engineDialogInlineRow">
+            <select id="zenImageProviderSelect" aria-label="Photoreal image provider">
+              ${imgProviders
+                .map((pr) => {
+                  const selectable =
+                    pr.id === "grounded3d" || (!state.demo && Boolean(pr.ready));
+                  const suffix =
+                    pr.id === "grounded3d"
+                      ? "Off"
+                      : state.demo
+                        ? "Personal only"
+                        : pr.ready
+                          ? "Key saved"
+                          : "No key";
+                  return `<option value="${esc(pr.id)}" ${pr.id === draftImageProvider ? "selected" : ""} ${selectable ? "" : "disabled"}>${esc(pr.name)} · ${esc(suffix)}</option>`;
+                })
+                .join("")}
+            </select>
+            ${
+              imgModels.length
+                ? `<select id="zenImageModelSelect" aria-label="Photoreal image model">${renderModelOptionsHtml(
+                    draftImageProvider,
+                    imgModels,
+                    draftImageModel,
+                    selectedImgOpt?.model_labels || {},
+                  )}</select>`
+                : ""
+            }
+          </div>
+        </div>
+        <div class="row dialogActions">
+          <button type="button" id="zenEngineKeysBtn" class="jumpBtn">${icon("keys")}<span>AI &amp; keys</span></button>
+          <span class="grow"></span>
+          ${btn("zenEngineCancelBtn", "Cancel")}
+          ${btn("zenEngineApplyBtn", "Apply", "check", "primary")}
+        </div>`;
+      };
+
+      const dlg = openDialog(renderDlgContent(), {
+        closedBy: "any",
+        labelledBy: "zenEngineDlgTitle",
+        focusSelector: ".engineDialogOption.isSelected, .engineDialogOption",
+      });
+      if (!dlg) return;
+
+      const wireDlg = () => {
+        $("#zenEngineDlgClose", dlg)?.addEventListener("click", () =>
+          closeDialog("cancel"),
+        );
+        $("#zenEngineCancelBtn", dlg)?.addEventListener("click", () =>
+          closeDialog("cancel"),
+        );
+        $("#zenEngineKeysBtn", dlg)?.addEventListener("click", () => {
+          closeDialog("keys");
+          go?.("keys");
+        });
+        $("#zenEngineApplyBtn", dlg)?.addEventListener("click", () => {
+          const finalChatModel =
+            draftEngine === "offline" ? null : draftModel || null;
+          const finalImgModel =
+            draftImageProvider === "grounded3d" ? null : draftImageModel || null;
+          setRoleConfig("design_chat", draftEngine, finalChatModel);
+          setRoleConfig("design_image", draftImageProvider, finalImgModel);
+          state.engineId = draftEngine;
+          state.engineModel = finalChatModel;
+          state.imageProvider = draftImageProvider;
+          state.imageModel = finalImgModel;
+          closeDialog("apply");
+          paintShell();
+        });
+        $("#zenEngineModelSelect", dlg)?.addEventListener("change", (e) => {
+          draftModel = e.target.value;
+        });
+        $("#zenImageProviderSelect", dlg)?.addEventListener("change", (e) => {
+          draftImageProvider = e.target.value;
+          const nextImgOpt = imgProviders.find((x) => x.id === draftImageProvider);
+          draftImageModel =
+            draftImageProvider === "grounded3d"
+              ? ""
+              : nextImgOpt?.default_model || nextImgOpt?.models?.[0] || "";
+          dlg.innerHTML = renderDlgContent();
+          wireDlg();
+          $("#zenImageProviderSelect", dlg)?.focus();
+        });
+        $("#zenImageModelSelect", dlg)?.addEventListener("change", (e) => {
+          draftImageModel = e.target.value;
+        });
+        $("#zenDlgLoadModels", dlg)?.addEventListener("click", async () => {
+          if (probingId) return;
+          probingId = draftEngine;
+          probeNote = "Loading models…";
+          dlg.innerHTML = renderDlgContent();
+          wireDlg();
+          try {
+            const res = await api("agent", {
+              action: "models",
+              provider: probingId,
+            });
+            if (res?.ok) {
+              cacheProbedModels(probingId, res);
+              const row = (state.engines || []).find((x) => x && x.id === probingId);
+              if (row) {
+                row.models = Array.isArray(res.models) ? res.models : [];
+                row.model_labels = res.model_labels || {};
+                row.default_model = res.default_model || row.models[0] || "";
+                row.ready = true;
+              }
+              draftModel =
+                res.default_model || modelIdOf(res.models?.[0]) || draftModel;
+              probeNote =
+                res.detail || `Loaded ${res.models?.length || 0} models.`;
+            } else {
+              probeNote = res?.detail || "Could not load models.";
+            }
+          } catch (err) {
+            probeNote = err.message || "Could not load models.";
+          } finally {
+            probingId = "";
+            if (dlg.isConnected) {
+              dlg.innerHTML = renderDlgContent();
+              wireDlg();
+              $("#zenEngineModelSelect", dlg)?.focus();
+            }
+          }
+        });
+        all("[data-pick-engine]", dlg).forEach((optBtn) => {
+          optBtn.addEventListener("click", () => {
+            const nextId = optBtn.dataset.pickEngine;
+            const nextOpt = options.find((o) => o.id === nextId);
+            if (!nextOpt || !isZenEngineSelectable(nextOpt, state)) return;
+            draftEngine = nextId;
+            probeNote = "";
+            draftModel =
+              nextOpt.default_model || modelIdOf(nextOpt.models?.[0]) || "";
+            dlg.innerHTML = renderDlgContent();
+            wireDlg();
+            $(`[data-pick-engine="${nextId}"]`, dlg)?.focus();
+          });
+        });
+      };
+      wireDlg();
+    };
+
+    click("#zenEnginePill", openZenEngineDialog, screen);
+
+    click(
+      "#zenStopBtn",
+      async () => {
+        if (!state.activeTurnId || state.stopRequested) return;
+        state.stopRequested = true;
+        state.liveStatus = "Stopping…";
+        updateZenLiveUi();
+        try {
+          await api(
+            "designer",
+            { action: "interrupt", turn_id: state.activeTurnId },
+            null,
+            { global: true },
+          );
+        } catch (err) {
+          if (!isAbortError(err)) toast(err.message);
+        }
       },
       screen,
     );
@@ -476,69 +1474,335 @@ async function renderDesignStage(p, ticket, ctx) {
     if (modeSelect) {
       modeSelect.onchange = () => {
         state.visualMode = modeSelect.value;
+        paintShell();
       };
     }
 
-    const runPrompt = async (message, modeOverride = null) => {
+    const applyDesignerRes = (
+      res,
+      effectiveMode,
+      fallbackText = "",
+      beforeSnap = null,
+    ) => {
+      if (beforeSnap) pushUndoSnapshot(state, beforeSnap);
+      if (res?.spec) state.spec = res.spec;
+      if (Array.isArray(res?.preview_meshes) && res.preview_meshes.length) {
+        state.previewMeshes = res.preview_meshes;
+      }
+      if (res?.preview_metrics) state.previewMetrics = res.preview_metrics;
+
+      if (res?.concept) {
+        const isPhotoRes =
+          safeImageUrl(res.concept.image_data_url) &&
+          (effectiveMode === "photoreal" || res.concept.mode === "photoreal");
+        const storedConcept = {
+          ...res.concept,
+          ...(isPhotoRes ? {} : { image_data_url: "" }),
+          spec: cloneSpec(state.spec),
+          ...(Array.isArray(res?.preview_meshes) && res.preview_meshes.length
+            ? {
+                preview_meshes: res.preview_meshes,
+                preview_metrics: res.preview_metrics || null,
+              }
+            : state.previewMeshes?.length
+              ? {
+                  preview_meshes: state.previewMeshes,
+                  preview_metrics: state.previewMetrics || null,
+                }
+              : {}),
+        };
+        const existsIdx = state.concepts.findIndex(
+          (c) => c.id === storedConcept.id,
+        );
+        if (existsIdx >= 0) state.concepts[existsIdx] = storedConcept;
+        else state.concepts.push(storedConcept);
+        state.activeConceptId = storedConcept.id;
+        if (isPhotoRes) {
+          state.viewMode = "photoreal";
+          state.visualMode = "photoreal";
+        } else if (state.previewMeshes?.length) {
+          state.viewMode = "3d";
+          state.pendingThumbConceptId = storedConcept.id;
+        }
+      }
+
+      const swatch = resolveFinishInfo(res?.spec || state.spec, state.finishes);
+      state.messages.push({
+        role: "assistant",
+        text:
+          res?.reply ||
+          res?.text ||
+          res?.content ||
+          fallbackText ||
+          "Updated design preview.",
+        swatch,
+        toml: res?.toml_preview || "",
+        warnings: res?.warnings || [],
+      });
+    };
+
+    const runPrompt = async (
+      message,
+      modeOverride = null,
+      { engineOverride = null, freshFrom3d = false } = {},
+    ) => {
       const trimmed = String(message || "").trim();
       if (!trimmed || state.busy) return;
-      const effectiveMode = modeOverride || state.visualMode || "auto";
+      const activeConceptNow =
+        state.concepts.find((c) => c.id === state.activeConceptId) ||
+        state.concepts[state.concepts.length - 1] ||
+        null;
+      const activePhotoNow = isPhotorealConcept(activeConceptNow)
+        ? activeConceptNow
+        : [...state.concepts].reverse().find(isPhotorealConcept) || null;
+      const editingPhotoreal =
+        !modeOverride &&
+        !freshFrom3d &&
+        isPhotorealChatActive(state, activePhotoNow);
+      const rawMode =
+        modeOverride ||
+        (editingPhotoreal ? "photoreal" : state.visualMode || "auto");
+      const effectiveMode = rawMode === "3d" ? "grounded3d" : rawMode;
       const canvas = $("#zenCanvas", screen);
       const referencePng = captureCanvasPng(canvas, viewer, units);
-      const prevConcept = [...state.concepts]
-        .reverse()
-        .find((c) => safeImageUrl(c.image_data_url));
+      const usePreviousImage =
+        effectiveMode === "photoreal" &&
+        !freshFrom3d &&
+        Boolean(activePhotoNow && safeImageUrl(activePhotoNow.image_data_url));
+      const activeEngine =
+        engineOverride ||
+        (editingPhotoreal ? "offline" : state.engineId || "offline");
+      const activeModel =
+        activeEngine !== state.engineId ? null : state.engineModel;
+      const useAsync =
+        activeEngine !== "offline" || effectiveMode === "photoreal";
+      const chosenImageProvider =
+        state.imageProvider === "gemini" || state.imageProvider === "openai"
+          ? state.imageProvider
+          : null;
+      const photoParams =
+        effectiveMode === "photoreal"
+          ? {
+              ...(chosenImageProvider ? { provider: chosenImageProvider } : {}),
+              ...(chosenImageProvider && state.imageModel
+                ? { model: state.imageModel }
+                : {}),
+            }
+          : {};
 
+      const beforeSnap = captureSnapshot(state);
       state.messages.push({ role: "user", text: trimmed });
       state.busy = true;
+      state.liveAsync = useAsync;
+      state.activeTurnId = null;
+      state.stopRequested = false;
+      state.liveStreamText = "";
+      state.liveStatus = editingPhotoreal
+        ? "Editing photorealistic view…"
+        : effectiveMode === "photoreal"
+          ? "Starting photoreal render…"
+          : activeEngine === "offline"
+            ? "Updating design…"
+            : `Starting ${enginePillLabel(state)}…`;
       paintShell();
 
       try {
-        const res = await api(
-          "designer",
-          {
-            action: "prompt",
-            message: trimmed,
-            ...(p?.name ? { name: p.name } : {}),
-            ...(state.spec ? { spec: state.spec } : {}),
-            mode: effectiveMode,
-            ...(state.providerId ? { provider: state.providerId } : {}),
-            ...(prevConcept?.image_data_url
-              ? { previous_image_data_url: prevConcept.image_data_url }
-              : {}),
-            ...(referencePng ? { reference_png: referencePng } : {}),
-          },
-          null,
-          { abortKey: "zen:prompt" },
-        );
+        const previousUploadUrl = usePreviousImage
+          ? await shrinkDataUrlForUpload(activePhotoNow.image_data_url)
+          : null;
         if (ticket !== getGeneration()) return;
 
-        if (res.spec) state.spec = res.spec;
-        if (Array.isArray(res.preview_meshes) && res.preview_meshes.length) {
-          state.previewMeshes = res.preview_meshes;
-        }
-        if (res.preview_metrics) state.previewMetrics = res.preview_metrics;
+        const payload = {
+          action: useAsync ? "start_prompt" : "prompt",
+          message: trimmed,
+          ...(p?.name ? { name: p.name } : {}),
+          ...(state.spec ? { spec: state.spec } : {}),
+          mode: effectiveMode,
+          ...(useAsync
+            ? {
+                engine: activeEngine,
+                ...(activeModel ? { engine_model: activeModel } : {}),
+              }
+            : {}),
+          ...photoParams,
+          ...(usePreviousImage && activePhotoNow?.id
+            ? { previous_concept_id: activePhotoNow.id }
+            : {}),
+          ...(previousUploadUrl
+            ? { previous_image_data_url: previousUploadUrl }
+            : {}),
+          ...(!usePreviousImage && referencePng
+            ? { reference_png: referencePng }
+            : {}),
+        };
 
-        if (res.concept) {
-          const existsIdx = state.concepts.findIndex((c) => c.id === res.concept.id);
-          if (existsIdx >= 0) state.concepts[existsIdx] = res.concept;
-          else state.concepts.push(res.concept);
-          state.activeConceptId = res.concept.id;
-          if (safeImageUrl(res.concept.image_data_url) && (effectiveMode === "photoreal" || res.concept.mode === "photoreal")) {
-            state.viewMode = "photoreal";
-          } else if (state.previewMeshes?.length) {
-            state.viewMode = "3d";
+        if (!useAsync) {
+          const res = await api("designer", payload, null, {
+            abortKey: "zen:prompt",
+          });
+          if (ticket !== getGeneration()) return;
+          applyDesignerRes(res, effectiveMode, "", beforeSnap);
+          return;
+        }
+
+        const startRes = await api("designer", payload, null, {
+          abortKey: "zen:prompt",
+        });
+        if (ticket !== getGeneration()) {
+          if (startRes?.turn_id) {
+            api(
+              "designer",
+              { action: "interrupt", turn_id: startRes.turn_id },
+              null,
+              { global: true },
+            ).catch(() => {});
+          }
+          return;
+        }
+        if (!startRes?.turn_id) {
+          applyDesignerRes(startRes, effectiveMode, "", beforeSnap);
+          return;
+        }
+
+        const turnId = startRes.turn_id;
+        state.activeTurnId = turnId;
+        state.liveStatus = `${enginePillLabel(state)} is working…`;
+        updateZenLiveUi();
+
+        let cursor = 0;
+        while (ticket === getGeneration()) {
+          await new Promise((resolve) => setTimeout(resolve, 250));
+          if (ticket !== getGeneration()) {
+            api(
+              "designer",
+              { action: "interrupt", turn_id: turnId },
+              null,
+              { global: true },
+            ).catch(() => {});
+            return;
+          }
+          const evRes = await api(
+            "designer",
+            { action: "events", turn_id: turnId, cursor },
+            null,
+            { abortKey: `zen:events:${turnId}` },
+          );
+          if (ticket !== getGeneration()) {
+            api(
+              "designer",
+              { action: "interrupt", turn_id: turnId },
+              null,
+              { global: true },
+            ).catch(() => {});
+            return;
+          }
+          if (Number.isFinite(evRes?.cursor)) cursor = evRes.cursor;
+          let changed = false;
+          for (const ev of evRes?.events || []) {
+            if (typeof ev === "string") {
+              if (ev) {
+                state.liveStreamText += ev;
+                changed = true;
+              }
+              continue;
+            }
+            if (!ev || typeof ev !== "object") continue;
+            const evType = String(ev.type || ev.kind || "").toLowerCase();
+            if (
+              evType === "status" ||
+              evType === "progress" ||
+              evType === "thinking" ||
+              evType === "tool"
+            ) {
+              const nextStatus =
+                ev.text || ev.message || ev.detail || ev.status || "";
+              if (nextStatus && nextStatus !== state.liveStatus) {
+                state.liveStatus = nextStatus;
+                changed = true;
+              }
+            } else if (
+              evType === "delta" ||
+              evType === "text" ||
+              evType === "chunk" ||
+              evType === "assistant_delta" ||
+              evType === "message_delta" ||
+              typeof ev.delta === "string"
+            ) {
+              const chunk = ev.delta ?? ev.text ?? ev.content ?? "";
+              if (chunk) {
+                state.liveStreamText += chunk;
+                changed = true;
+              }
+            } else if (typeof ev.text === "string" && ev.text) {
+              state.liveStreamText += ev.text;
+              changed = true;
+            } else if (typeof ev.content === "string" && ev.content) {
+              state.liveStreamText += ev.content;
+              changed = true;
+            } else if (typeof ev.message === "string" && ev.message) {
+              if (ev.message !== state.liveStatus) {
+                state.liveStatus = ev.message;
+                changed = true;
+              }
+            }
+          }
+          if (changed) updateZenLiveUi();
+
+          const st = evRes?.status || "running";
+          if (st === "done") {
+            applyDesignerRes(
+              evRes.result || {},
+              effectiveMode,
+              state.liveStreamText,
+              beforeSnap,
+            );
+            return;
+          }
+          if (st === "cancelled") {
+            const partial = evRes.result || {};
+            const partialText =
+              partial.reply ||
+              partial.text ||
+              partial.content ||
+              state.liveStreamText;
+            if (
+              partial.spec ||
+              (Array.isArray(partial.preview_meshes) &&
+                partial.preview_meshes.length) ||
+              partial.concept
+            ) {
+              applyDesignerRes(
+                {
+                  ...partial,
+                  reply: partialText
+                    ? `${partialText}\n\n(Stopped.)`
+                    : "Stopped.",
+                },
+                effectiveMode,
+                "",
+                beforeSnap,
+              );
+            } else {
+              state.messages.push({
+                role: "assistant",
+                text: partialText ? `${partialText}\n\n(Stopped.)` : "Stopped.",
+              });
+            }
+            return;
+          }
+          if (st === "error") {
+            const errMsg =
+              evRes.error ||
+              evRes.result?.error ||
+              "Could not update the design.";
+            state.messages.push({
+              role: "assistant",
+              text: errMsg,
+            });
+            toast(errMsg);
+            return;
           }
         }
-
-        const swatch = resolveFinishInfo(res.spec || state.spec, state.finishes);
-        state.messages.push({
-          role: "assistant",
-          text: res.reply || "Updated design preview.",
-          swatch,
-          toml: res.toml_preview || "",
-          warnings: res.warnings || [],
-        });
       } catch (err) {
         if (!isAbortError(err)) {
           state.messages.push({
@@ -549,6 +1813,11 @@ async function renderDesignStage(p, ticket, ctx) {
         }
       } finally {
         state.busy = false;
+        state.liveAsync = false;
+        state.activeTurnId = null;
+        state.stopRequested = false;
+        state.liveStatus = "";
+        state.liveStreamText = "";
         if (ticket === getGeneration()) {
           paintShell();
           $("#zenChatInput", screen)?.focus();
@@ -561,8 +1830,8 @@ async function renderDesignStage(p, ticket, ctx) {
     if (inputEl && formEl) {
       inputEl.addEventListener("keydown", (event) => {
         if (event.key === "Enter" && !event.shiftKey) {
-          if (event.isComposing || event.keyCode === 229) return;
           event.preventDefault();
+          if (event.isComposing || event.keyCode === 229) return;
           formEl.requestSubmit();
         }
       });
@@ -581,20 +1850,41 @@ async function renderDesignStage(p, ticket, ctx) {
 
     click(
       "#zenRenderRealisticBtn",
-      () => runPrompt("Render a photorealistic studio view of this design", "photoreal"),
+      () =>
+        runPrompt("Render a photorealistic studio view of this design", "photoreal", {
+          engineOverride: "offline",
+          freshFrom3d: true,
+        }),
       screen,
     );
 
     all("[data-concept-id]", screen).forEach((cardBtn) => {
       cardBtn.onclick = () => {
+        if (state.busy) return;
         const concept = state.concepts.find((c) => c.id === cardBtn.dataset.conceptId);
         if (!concept) return;
+        const targetViewMode = isPhotorealConcept(concept) ? "photoreal" : "3d";
+        if (
+          concept.id === state.activeConceptId &&
+          state.viewMode === targetViewMode
+        ) {
+          return;
+        }
+        pushUndoSnapshot(state, captureSnapshot(state));
         state.activeConceptId = concept.id;
-        if (concept.spec) state.spec = concept.spec;
+        if (concept.spec) state.spec = cloneSpec(concept.spec);
         if (Array.isArray(concept.preview_meshes) && concept.preview_meshes.length) {
           state.previewMeshes = concept.preview_meshes;
         }
-        state.viewMode = safeImageUrl(concept.image_data_url) ? "photoreal" : "3d";
+        if (concept.preview_metrics) {
+          state.previewMetrics = concept.preview_metrics;
+        }
+        state.viewMode = targetViewMode;
+        if (targetViewMode === "photoreal") {
+          state.visualMode = "photoreal";
+        } else if (state.visualMode === "photoreal") {
+          state.visualMode = "grounded3d";
+        }
         paintShell();
       };
     });
@@ -613,6 +1903,10 @@ async function renderDesignStage(p, ticket, ctx) {
         const statusEl = $("#zenComposerStatus", screen);
         if (statusEl) statusEl.textContent = "Building verified CAD model…";
         state.busy = true;
+        const conceptsForPromote = state.concepts.map((item) => {
+          const { preview_meshes: _pm, preview_metrics: _pk, ...cleanItem } = item || {};
+          return cleanItem;
+        });
         try {
           const res = await api(
             "designer",
@@ -620,7 +1914,7 @@ async function renderDesignStage(p, ticket, ctx) {
               action: "promote",
               spec: state.spec,
               ...(p?.name ? { name: p.name } : {}),
-              ...(state.concepts.length ? { concepts: state.concepts } : {}),
+              ...(conceptsForPromote.length ? { concepts: conceptsForPromote } : {}),
             },
             null,
             { abortKey: "zen:promote" },
@@ -629,21 +1923,30 @@ async function renderDesignStage(p, ticket, ctx) {
           if (res?.project) {
             const nextKey = sessionKeyFor(res.project);
             if (nextKey !== key) {
-              const targetState = getSessionState(nextKey);
-              Object.assign(targetState, state, { loaded: true });
+              const targetState = getSessionState(nextKey, Boolean(state.demo));
+              copyStateForPromotedProject(state, targetState);
+              if (key === "__new__") {
+                sessionCache.delete("__new__");
+              }
             }
             promotedHandOff = {
               name: res.project.name,
               mesh: res.mesh || null,
               fff: res.fff || null,
             };
+            resetBusyFlags(state);
             setCurrentProject(res.project, { refreshNav: false });
             await setZenStage("fff");
           }
+        } catch (err) {
+          if (!isAbortError(err) && ticket === getGeneration()) {
+            toast(err.message || "Could not verify design.");
+          }
         } finally {
-          state.busy = false;
-          if (ticket === getGeneration() && statusEl && statusEl.isConnected) {
-            statusEl.textContent = "Enter to send · Shift+Enter for new line";
+          resetBusyFlags(state);
+          if (ticket === getGeneration()) {
+            if (statusEl && statusEl.isConnected) statusEl.textContent = "";
+            paintShell();
           }
         }
       },
@@ -664,50 +1967,123 @@ async function renderDesignStage(p, ticket, ctx) {
       if (dimsText) dimsEl.textContent = dimsText;
     }
   };
+  const onUndoKeyDown = (e) => {
+    if (ticket !== getGeneration() || state.busy) return;
+    if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+    const active = document.activeElement;
+    if (
+      active &&
+      (active.isContentEditable ||
+        ((active.tagName === "INPUT" || active.tagName === "TEXTAREA") &&
+          String(active.value || "").length > 0))
+    ) {
+      return;
+    }
+    const k = String(e.key || "").toLowerCase();
+    if (k === "z" && !e.shiftKey && state.undoStack.length) {
+      e.preventDefault();
+      const snap = state.undoStack.pop();
+      const redoSnap = captureSnapshot(state);
+      const curConcept =
+        state.concepts.find((c) => c.id === state.activeConceptId) ||
+        state.concepts[state.concepts.length - 1] ||
+        null;
+      if (isPhotorealConcept(curConcept) && redoSnap.viewMode === "3d") {
+        redoSnap.viewMode = "photoreal";
+        redoSnap.visualMode = "photoreal";
+      }
+      state.redoStack.push(redoSnap);
+      restoreSnapshot(state, snap);
+      paintShell();
+    } else if (((k === "z" && e.shiftKey) || k === "y") && state.redoStack.length) {
+      e.preventDefault();
+      const snap = state.redoStack.pop();
+      state.undoStack.push(captureSnapshot(state));
+      if (state.undoStack.length > 30) state.undoStack.shift();
+      restoreSnapshot(state, snap);
+      paintShell();
+    }
+  };
   window.addEventListener("cad-units-change", onUnitsChange);
+  window.addEventListener("keydown", onUndoKeyDown);
   views.push({
     dispose() {
       window.removeEventListener("cad-units-change", onUnitsChange);
+      window.removeEventListener("keydown", onUndoKeyDown);
+      if (state.activeTurnId) {
+        api(
+          "designer",
+          { action: "interrupt", turn_id: state.activeTurnId },
+          null,
+          { global: true },
+        ).catch(() => {});
+      }
+      resetBusyFlags(state);
     },
   });
 
-  if (!state.loaded) {
-    try {
-      const [statusRes, meshRes] = await Promise.all([
-        api(
-          "designer",
-          { action: "status", ...(p?.name ? { name: p.name } : {}) },
-          null,
-          { abortKey: "zen:status" },
-        ).catch(() => null),
-        p?.digest && !state.previewMeshes?.length
-          ? geo(p, false, { abortKey: "zen:mesh" }).catch(() => null)
-          : Promise.resolve(null),
-      ]);
-      if (ticket !== getGeneration()) return;
-      state.loaded = true;
-      if (statusRes) {
-        state.providers = Array.isArray(statusRes.providers) ? statusRes.providers : [];
-        state.defaultMode = statusRes.default_mode || "auto";
-        state.demo = Boolean(statusRes.demo);
-        state.finishes = normalizeFinishes(statusRes.finishes);
-        state.props = Array.isArray(statusRes.props) ? statusRes.props : [];
+  try {
+    const firstLoad = !state.loaded;
+    const [statusRes, meshRes] = await Promise.all([
+      api(
+        "designer",
+        { action: "status", ...(p?.name ? { name: p.name } : {}) },
+        null,
+        { abortKey: "zen:status" },
+      ).catch(() => null),
+      firstLoad && p?.digest && !state.previewMeshes?.length
+        ? geo(p, false, { abortKey: "zen:mesh" }).catch(() => null)
+        : Promise.resolve(null),
+    ]);
+    if (ticket !== getGeneration()) return;
+    state.loaded = true;
+    if (statusRes) {
+      const sameProject =
+        !p?.name ||
+        !statusRes.project?.name ||
+        statusRes.project.name === p.name;
+      state.providers = Array.isArray(statusRes.providers) ? statusRes.providers : [];
+      state.engines = Array.isArray(statusRes.engines) ? statusRes.engines : [];
+      if (!statusRes.demo) {
+        if (state.providers.length) cachedProviders = [...state.providers];
+        if (state.engines.length) cachedEngines = [...state.engines];
+      }
+      state.defaultMode = statusRes.default_mode || "auto";
+      state.demo = Boolean(statusRes.demo);
+      state.finishes = normalizeFinishes(statusRes.finishes);
+      state.props = Array.isArray(statusRes.props) ? statusRes.props : [];
+      syncZenRolesFromPrefs(state);
+      if (firstLoad && sameProject) {
         if (statusRes.spec && !state.spec) state.spec = statusRes.spec;
-        if (Array.isArray(statusRes.concepts) && statusRes.concepts.length && !state.concepts.length) {
-          state.concepts = statusRes.concepts;
-          state.activeConceptId = statusRes.concepts[statusRes.concepts.length - 1]?.id || null;
+        if (
+          p?.name &&
+          Array.isArray(statusRes.concepts) &&
+          statusRes.concepts.length &&
+          !state.concepts.length
+        ) {
+          state.concepts = cloneConceptList(statusRes.concepts);
+          state.activeConceptId =
+            state.concepts[state.concepts.length - 1]?.id || null;
         }
         if (Array.isArray(statusRes.preview_meshes) && statusRes.preview_meshes.length) {
           state.previewMeshes = statusRes.preview_meshes;
         }
       }
-      if (Array.isArray(meshRes) && meshRes.length && !state.previewMeshes?.length) {
+    } else {
+      syncZenRolesFromPrefs(state);
+    }
+    if (Array.isArray(meshRes) && meshRes.length) {
+      if (!state.originalProjectMeshes) {
+        state.originalProjectMeshes = meshRes;
+        state.originalProjectSpec = cloneSpec(state.spec);
+      }
+      if (!state.previewMeshes?.length) {
         state.previewMeshes = meshRes;
       }
-      paintShell();
-    } catch (err) {
-      if (!isAbortError(err) && ticket === getGeneration()) toast(err.message);
     }
+    paintShell();
+  } catch (err) {
+    if (!isAbortError(err) && ticket === getGeneration()) toast(err.message);
   }
 }
 
@@ -1056,7 +2432,10 @@ async function renderFffStage(p, ticket, ctx) {
       () => {
         measureActive = !measureActive;
         $("#zenFffMeasureBtn", screen)?.setAttribute("aria-pressed", String(measureActive));
-        if (!measureActive) lastMeasurement = null;
+        if (!measureActive) {
+          lastMeasurement = null;
+          viewer?.act?.("measure-clear");
+        }
         viewer?.act?.("measure", measureActive);
         renderMeasureBanner();
       },
@@ -1069,6 +2448,7 @@ async function renderFffStage(p, ticket, ctx) {
         lastMeasurement = null;
         measureActive = false;
         $("#zenFffMeasureBtn", screen)?.setAttribute("aria-pressed", "false");
+        viewer?.act?.("measure-clear");
         viewer?.act?.("measure", false);
         renderMeasureBanner();
       },
@@ -1115,7 +2495,7 @@ async function renderFffStage(p, ticket, ctx) {
               message: `Paint it ${finishLabel}`,
               name: p.name,
               ...(state.spec ? { spec: state.spec } : {}),
-              mode: "3d",
+              mode: "grounded3d",
             },
             null,
             { abortKey: "zen:prompt" },
@@ -1394,7 +2774,7 @@ async function renderInstructionsStage(p, ticket, ctx) {
 // ---------- Stage 4: Build ----------
 
 async function renderBuildStage(p, ticket, ctx) {
-  const { screen, views, getGeneration, setZenStage, refresh } = ctx;
+  const { screen, views, getGeneration, setZenStage, refresh, go } = ctx;
 
   if (!p?.name) {
     screen.innerHTML = renderMissingProjectCard(
@@ -1410,12 +2790,18 @@ async function renderBuildStage(p, ticket, ctx) {
   screen.innerHTML = `<div class="zenWorkspace zenBuildStage" id="zenStagePanel" role="tabpanel" aria-labelledby="zenTab-build">
     <div class="zenBuildTopBar noPrint">
       <button type="button" id="zenBackInstrBtn" class="zenSecondaryBtn">← Back to Instructions</button>
-      <span class="zenBuildNote">Shop floor checklists, cut plans, and live stock recalibration</span>
+      <span class="zenBuildNote">Shop floor checklists, cut list, hardware schedule, and printable shop packet</span>
+      <div class="zenBuildActions">
+        <button type="button" id="zenBuildCutPlanBtn" class="zenSecondaryBtn">Cut plan &amp; nesting</button>
+        <button type="button" id="zenBuildEditDimsBtn" class="zenSecondaryBtn">Edit dimensions</button>
+      </div>
     </div>
     <div class="zenPacketHost" id="zenPacketHost"></div>
   </div>`;
 
   click("#zenBackInstrBtn", () => setZenStage("instructions"), screen);
+  click("#zenBuildCutPlanBtn", () => go?.("materials", p.name), screen);
+  click("#zenBuildEditDimsBtn", () => go?.("design", p.name), screen);
 
   const packetHost = $("#zenPacketHost", screen);
   const zenHostCtx = {
@@ -1425,16 +2811,24 @@ async function renderBuildStage(p, ticket, ctx) {
       refresh(projName, dest === "packet" ? "zen" : dest, force),
   };
 
+  const hidePacketUnitBtn = () => {
+    const pBtn = $("#packetUnitsBtn", packetHost);
+    if (pBtn) pBtn.hidden = true;
+  };
+
   await renderPacket(p, ticket, zenHostCtx);
+  hidePacketUnitBtn();
 
   const onUnitsChange = () => {
     if (ticket !== getGeneration() || !packetHost.isConnected) return;
     const units = getUnits(p.units || ctx.db?.units);
     const pBtn = $("#packetUnitsBtn", packetHost);
     if (pBtn && (pBtn.getAttribute("aria-pressed") === "true") !== (units === "in")) {
-      renderPacket(p, ticket, zenHostCtx).catch((err) => {
-        if (!isAbortError(err)) toast(err.message);
-      });
+      renderPacket(p, ticket, zenHostCtx)
+        .then(hidePacketUnitBtn)
+        .catch((err) => {
+          if (!isAbortError(err)) toast(err.message);
+        });
     }
   };
   window.addEventListener("cad-units-change", onUnitsChange);

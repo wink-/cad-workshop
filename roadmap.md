@@ -58,6 +58,21 @@ Loopback `127.0.0.1` remains the zero-config default for `./cad start`, alongsid
 1. **Wood `[appearance]` & 3D Tote Props (`workshop/wood/appearance.py`, `workshop/wood/hardware_meshes.py`, `workshop/app/viewer.js`)**:
    - Added `[appearance]` paint/finish presets and solid-shaded black/yellow 3D tote prop silhouettes (`27-gal`, `17-gal`, `12-gal`) inside `[[keepouts]]` bounds, propagated identically through `_preview_wood()`, `projects.mesh()`, and `viewer_meshes()`, plus Zen studio shading and `snapshot()` support in `viewer.js`.
 2. **Designer Backend & Guide API (`workshop/intelligence/designer.py`, `workshop/app/__init__.py`)**:
-   - Added `POST /api` `op = "designer"` (`status`, `prompt`, `promote`, `fff`, `instructions`) translating natural-language storage/finish prompts into clash-free `design.toml` builds, optional personal-session photoreal renders/edits (`gemini-nano-banana-2.1`/`3`, `gpt-image-1`), 3-pillar Form/Fit/Function checks, and concise Build Guides.
+   - Added `POST /api` `op = "designer"` (`status`, `prompt`, `promote`, `fff`, `instructions`) translating natural-language storage/finish prompts into clash-free `design.toml` builds, optional personal-session photoreal renders/edits (`gemini-nano-banana-3`, `gpt-image-2.6-flare`), 3-pillar Form/Fit/Function checks, and concise Build Guides.
 3. **Zen 4-Stage UI & Studio Polish (`workshop/app/js/views/zen.js`, `workshop/app/app.js`, `workshop/app/js/views/packet.js`, `workshop/app/style.css`)**:
    - Built the minimalist `1. Design → 2. Form · Fit · Function → 3. Instructions → 4. Build` workflow with an **Advanced Studio** toggle, CSP-clean `review.svg` `<img>` rendering, and optical alignment fixes across `#bar`.
+
+---
+
+## Step 6 · Completed: Flexible AI agents in Studio
+
+1. **Pure-Python Subscription Engines (`workshop/intelligence/acp.py`, `workshop/intelligence/codex_engine.py`, `workshop/intelligence/engines.py`)**:
+   - Added zero-Node stdio adapters for **OpenCode ACP** (`opencode acp`) and native **Codex** (`codex app-server --listen stdio://`), passive CLI discovery (`discover_engines`), on-demand model probing (`probe_engine_models`), bounded `TurnManager` streaming/cancellation, empty-temp-dir sandboxing with strict refusal of reverse tool/permission requests, and Windows/POSIX process-tree cleanup (`terminate_process_tree`).
+2. **Zen Designer & Advanced Studio Backend Wiring (`workshop/intelligence/agent.py`, `workshop/intelligence/designer.py`, `workshop/app/__init__.py`)**:
+   - Wired subscription engines into both **Advanced Studio** (`op = "agent"` `options`, `models`, `prepare`, `start`, `events`, `interrupt` + `run_subscription`) and **Zen Visual Designer** (`op = "designer"` `status`, `prompt`, `start_prompt`, `events`, `interrupt` + `interpret_with_engine`) with non-blocking turn control outside `session.lock`, strict JSON output gating (`parse_reply` / `normalize_spec`), and `--demo` session isolation.
+3. **Unified Studio Engine Controls (`workshop/app/js/views/engineering.js`, `workshop/app/js/agent.js`, `workshop/app/js/views/zen.js`, `workshop/app/js/ui.js`)**:
+   - Surfaced **Subscription AI Engines** in **AI & keys** with model probing and saved defaults, engine selection + live streaming + **Stop** controls in both Advanced Studio and Zen Designer, and full verification in `tests/test_studio_engines.py` and `tests/test_subscription_integration.py`.
+4. **Model Roles, Server Lifecycle & Zen QA Polish (`workshop/app/lifecycle.py`, `workshop/wood/`, `workshop/app/js/`)**:
+   - Added per-role model routing in **AI & keys** (`design_chat`, `studio_cad`, `design_image`), workspace-scoped `./cad stop` / `./cad restart` / `./cad start --restart -d` server lifecycle commands, updated photoreal models (`gemini-nano-banana-3`, `gpt-image-2.6-flare`), oversized back-panel splitting (`cases.py`) & two-tone wood `review.svg` finishes (`frame.py`, `appearance.py`, `sheet.py`), and project-scoped Zen drafts with Photoreal Undo/Redo.
+
+See the [Studio agent implementation plan](docs/studio-agent-plan.md) for architecture, sandbox boundaries, output gating, and rollback details.

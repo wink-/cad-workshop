@@ -97,13 +97,13 @@ const r=canvas?.getBoundingClientRect?.(),rw=r?.width||canvas?.clientWidth||canv
 if(!rw||!rh)return null;const ratio=min(drag?1:globalThis.devicePixelRatio||1,2,1800/rw,1450/rh);
 return{w:max(1,round(rw*ratio)),h:max(1,round(rh*ratio)),ratio};
 };
-let prog=null,buf=null,uL={},tc=0,lc=0,cc=0,rc=0,gtc=0,glc=0,trc=0;
+let prog=null,buf=null,uL={},tc=0,lc=0,cc=0,rc=0,gtc=0,shc=0,glc=0,trc=0;
 const u3=(k,v)=>gl.uniform3f(uL[k],...v),u2=(k,x,y)=>gl.uniform2f(uL[k],x,y),u1=(k,v)=>gl.uniform1f(uL[k],v);
 if(gl){
 prog=gl.createProgram();
 const sh=(t,s)=>{const o=gl.createShader(t);gl.shaderSource(o,s);gl.compileShader(o);if(!gl.getShaderParameter(o,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(o));gl.attachShader(prog,o);};
 sh(gl.VERTEX_SHADER,`attribute vec3 position,color;attribute float part;uniform vec3 right,up,eye,normal;uniform vec2 scale,pan;uniform float selected,selectedB,limit;uniform bool picking;varying float distanceToCut;varying vec3 tint;void main(){distanceToCut=dot(position,normal)-limit;gl_Position=vec4(dot(position,right)*scale.x+pan.x,dot(position,up)*scale.y+pan.y,-dot(position,eye)*0.48,1.);tint=picking?vec3(mod(part,256.),floor(part/256.),0.)/255.:(part>0.&&part==selected?mix(color,vec3(0.05,0.8,0.68),0.64):(part>0.&&part==selectedB?mix(color,vec3(0.95,0.58,0.14),0.64):color));}`);
-sh(gl.FRAGMENT_SHADER,`precision highp float;uniform float alpha;varying vec3 tint;varying float distanceToCut;void main(){if(distanceToCut>0.)discard;gl_FragColor=vec4(tint,alpha);}`);
+sh(gl.FRAGMENT_SHADER,`precision highp float;uniform float alpha;varying vec3 tint;varying float distanceToCut;void main(){if(distanceToCut>0.)discard;gl_FragColor=vec4(tint*alpha,alpha);}`);
 gl.linkProgram(prog);if(!gl.getProgramParameter(prog,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(prog));
 gl.useProgram(prog);gl.enable(gl.DEPTH_TEST);gl.disable(gl.DITHER);
 for(const n of["right","up","eye","normal","scale","pan","selected","selectedB","limit","picking","alpha"])uL[n]=gl.getUniformLocation(prog,n);
@@ -131,17 +131,19 @@ const u=(th-p[cutAx])/(q[cutAx]-p[cutAx]),pt=[0,1,2].map(k=>p[k]+(q[k]-p[k])*u);
 }
 if(cr.length>=2)cO.push(...cr[0],.96,.29,.06,i+1,...cr[1],.96,.29,.06,i+1);
 }
-const[nx,ny,nz]=cross(sub(b,a),sub(c,a)),nl=hypot(nx,ny,nz)||1;
-const shd=zen?.76+.24*(.5+.5*(nx*.18-ny*.55+nz*.81)/nl)+.03*max(0,nz/nl):.68+.32*abs((nx*.13-ny*.5+nz*.85)/nl);
-const cr=clamp(bc[0]*shd*(zen?1.02:1),0,1),cg=clamp(bc[1]*shd,0,1),cb=clamp(bc[2]*shd*(zen?.96:1),0,1);
+const[nx,ny,nz]=cross(sub(b,a),sub(c,a)),nl=hypot(nx,ny,nz)||1,lum=bc[0]*.3+bc[1]*.59+bc[2]*.11,dk=lum<.24,wt=zen&&!dk,dt=(nx*.18-ny*.55+nz*.81)/nl;
+const shd=zen?(dk?.74+.38*(.5+.5*dt):.76+.24*(.5+.5*dt)+.03*max(0,nz/nl)):.68+.32*abs((nx*.13-ny*.5+nz*.85)/nl);
+const ab=dk?bc.map(v=>max(v,.13)):bc,cr=clamp(ab[0]*shd*(wt?1.02:1),0,1),cg=clamp(ab[1]*shd,0,1),cb=clamp(ab[2]*shd*(wt?.96:1),0,1);
 for(let k=0;k<3;k++)fO.push(...vs[t[k]],cr,cg,cb,i+1);
 }
 const pen=ko?[.71,.28,.03]:zen?[.18,.21,.22]:[.12,.23,.25];
 for(const e of eCache[i]){const p=vs[e[0]],q=vs[e[1]];if(p&&q)lO.push(...p,...pen,i+1,...q,...pen,i+1);}
 });
+shc=0;
 if(zen&&ptN){
 const pd=.2,x0=(boundsMm[0][0]-center[0])/radius-pd,x1=(boundsMm[0][1]-center[0])/radius+pd,y0=(boundsMm[1][0]-center[1])/radius-pd,y1=(boundsMm[1][1]-center[1])/radius+pd,zf=(boundsMm[2][0]-center[2])/radius-.002,sc=[.55,.54,.5];
 for(const p of[[x0,y0,zf],[x1,y0,zf],[x1,y1,zf],[x0,y0,zf],[x1,y1,zf],[x0,y1,zf]])GF.push(...p,...sc,0);
+shc=6;
 }
 gfA=visKo?.22:.11;
 if(mPair){
@@ -173,8 +175,9 @@ if(cc)gl.drawArrays(gl.LINES,off,cc);off+=cc;
 if(rc){u3("normal",[0,0,0]);u1("limit",1);gl.drawArrays(gl.LINES,off,rc);}off+=rc;
 if(gtc||glc){
 u3("normal",[+(cutAx===0),+(cutAx===1),+(cutAx===2)]);u1("limit",th);
-gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);gl.depthMask(false);
-if(gtc){u1("alpha",gfA);gl.drawArrays(gl.TRIANGLES,off,gtc);}
+gl.enable(gl.BLEND);gl.blendFunc(gl.ONE??1,gl.ONE_MINUS_SRC_ALPHA);gl.depthMask(false);
+if(gtc>shc){u1("alpha",.22);gl.drawArrays(gl.TRIANGLES,off,gtc-shc);}
+if(shc){u1("alpha",.11);gl.drawArrays(gl.TRIANGLES,off+gtc-shc,shc);}
 if(glc){u1("alpha",.85);gl.drawArrays(gl.LINES,off+gtc,glc);}
 gl.depthMask(true);gl.disable(gl.BLEND);u1("alpha",1);
 }
@@ -289,7 +292,8 @@ else if(key==="edges")edges=isB(val)?val:!edges;
 else if(key==="in"||key==="out")scale=clamp(scale*(key==="in"?1.2:1/1.2),.25,8);
 else if(key==="keepouts"){showKo=isB(val)?val:!showKo;rb=1;}
 else if(key==="hardware"){showHw=isB(val)?val:!showHw;rb=1;}
-else if(key==="measure"){measMode=isB(val)?val:!measMode;selB=0;mPair=null;emitM();rb=1;}
+else if(key==="measure"){measMode=isB(val)?val:!measMode;if(!measMode)sel=0;selB=0;mPair=null;emitS();emitM();rb=1;}
+else if(key==="measure-clear"){sel=0;selB=0;mPair=null;emitS();emitM();rb=1;}
 else if(key==="cut"){if(val&&typeof val==="object"){if(val.axis!==undefined)cutAx=clamp(N(val.axis)|0,-1,2);if(val.percent!==undefined)cutPct=clamp(N(val.percent)||0,0,100);}else cutAx=typeof val==="number"?clamp(val|0,-1,2):-1;rb=1;}
 else if(key==="explode"){expPct=clamp(N(val)||0,0,100);rb=1;}
 else if(key==="units"){units=val==="in"?"in":"mm";if(sel)emitS();if(mPair)emitM();}

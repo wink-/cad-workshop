@@ -169,14 +169,14 @@ def resolve_piece_color(piece, appearance: dict | None) -> list[float] | None:
         "custom-board",
     )
 
-    if is_front:
+    if is_frame:
+        spec = appearance.get("frame_color") or appearance.get("panel_color")
+    elif is_front:
         spec = (
             appearance.get("accent_color")
             or appearance.get("panel_color")
             or appearance.get("frame_color")
         )
-    elif is_frame:
-        spec = appearance.get("frame_color") or appearance.get("panel_color")
     else:
         spec = appearance.get("panel_color") or appearance.get("frame_color")
 

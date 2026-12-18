@@ -27,13 +27,13 @@ Open this repository in Antigravity, OpenAI Codex, Claude Code, or any MCP-compa
 
 ## Interface 2 · Open the Web Studio & Built-in AI Agent
 
-Run `./cad start` (or `./cad start --demo` for disposable sample designs) to start the zero-Node loopback browser Studio (`workshop/app/js/`):
+Run `./cad start` (or `./cad stop` / `./cad restart` to manage the background workspace server, and `./cad start --demo` for disposable sample designs) to start the zero-Node loopback browser Studio (`workshop/app/js/`):
 
-- **Zen Visual Designer & 4-Stage Flow (`1. Design → 2. Form · Fit · Function → 3. Instructions → 4. Build`)**: Studio opens into a calm visual workspace (`workshop/app/js/views/zen.js`) with an agent chatbox for shaping proportions, storage totes, and paint finishes (grounded 3D Studio preview offline, or optional photorealistic concept generation/editing via BYO Gemini Nano Banana `gemini-nano-banana-2.1`/`3` or OpenAI `gpt-image-1`), 3-pillar **Form · Fit · Function** validation, a print-ready **Build Guide**, the interactive **Shop Packet**, and an **Advanced Studio** toggle for the full 12-tab engineering rail.
+- **Zen Visual Designer & 4-Stage Flow (`1. Design → 2. Form · Fit · Function → 3. Instructions → 4. Build`)**: Studio opens into a calm visual workspace (`workshop/app/js/views/zen.js`) with an agent chatbox for shaping proportions, storage totes, and paint finishes (grounded 3D Studio preview offline, or optional photorealistic concept generation/editing via BYO Gemini Nano Banana `gemini-nano-banana-3` or OpenAI `gpt-image-2.6-flare`), 3-pillar **Form · Fit · Function** validation, a print-ready **Build Guide**, the interactive **Shop Packet**, and an **Advanced Studio** toggle for the full 12-tab engineering rail.
 - **Unified WebGL 3D & Drawing Inspection**: inspect solid assemblies in the shared WebGL 1.0 viewport (with automatic 2D CPU fallback, GPU part picking, cutaway section planes, explode spread, keep-outs/hardware toggles, and 3D click-to-measure), plus 2D DXFs, scaled PDF sheets, revision diffs, material takeoffs, and manufacturing packages.
 - **Integrated Shop Packet Tab**: inspect inline `review.svg`, sortable/filterable Cut List, Panels, Hardware, and Keep-outs tables, Imperial (`1/16"`) / Metric (`mm`) toggling, persistent shop checklists, print views, and allowlisted HTML downloads directly inside Studio (alongside standalone `./cad view NAME`).
 - **Fast Geometry-Only Previews**: live parameter edits use geometry-only builds and a content-addressed sub-part/revision cache under `.cad/cache/` for snappy interactive feedback, while **Save revision** always runs the full deterministic build and SHA-256 verification. Non-blocking `station-profile` probing keeps Projects thumbnails and 3D views responsive on startup.
-- **Built-in AI Agent (BYO Key, Local Ollama, or Offline)**: bring your own API key in **System → API keys** (or `cad ai keys set PROVIDER`) for **OpenAI**, **Google Gemini**, **Anthropic**, or **OpenRouter**; connect a trusted **Local Ollama** model (`127.0.0.1:11434`); or use deterministic **Offline** commands (`set width to 88`, `machine recommend render`, starter creation) with no external calls.
+- **Built-in AI Agent & Model Routing (Subscription, BYO Key, Local Ollama, or Offline)**: configure per-role defaults in **System → AI & keys** (**Visual Design**, **CAD Edits**, **Photoreal Image**) for **Subscription AI Engines** (**OpenCode ACP** and native **Codex** over sandboxed stdio), BYO API keys (**OpenAI**, **Google Gemini**, **Anthropic**, **OpenRouter** saved via OS credential store / CLI `cad ai keys set PROVIDER`), **Local Ollama** (`127.0.0.1:11434`), or deterministic **Offline** commands (`set width to 88`, `machine recommend render`, starter creation) with no external calls.
 
 ## Machine-Aware Capabilities
 
@@ -48,7 +48,7 @@ CAD Workshop runs Core Python CAD everywhere and adapts cleanly when optional de
 | **Manufacturing & Slicing** | Verified STEP, 3MF, STL, DXF, router templates & ZIP packages | PrusaSlicer handoff | `./cad apps print --install` |
 | **Enclosure Editing** | STL mesh inspection & multi-part 3MF validation | Isolated OpenSCAD runtime (`scad_runtime`) | [Compiler setup](docs/scad-runtime.md) |
 | **Electronics & PCB** | `.kicad_pcb` parser, enclosure generator, IPC-2221 trace sizing & MNA circuit solver | KiCad CLI & ngspice cross-check | `./cad apps electronics --install` |
-| **AI Agent & Assistant** | Offline commands, cross-agent manifests & MCP Apps 3D preview | BYO API keys, Local Ollama, Codex CLI, Claude Code | `./cad status` / **System → API keys** |
+| **AI Agent & Assistant** | Offline commands, cross-agent manifests & MCP Apps 3D preview | OpenCode ACP, Codex, BYO API keys, Local Ollama, Claude Code | `./cad status` / **System → AI & keys** |
 
 ## Curated Engineering Domains
 

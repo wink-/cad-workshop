@@ -100,6 +100,15 @@ def frame(b, data):
             Piece(name, origin, size, cfg["material"], "board", axes, "width", role)
         )
 
+    caster_spans = (
+        [
+            (p.origin[0], p.origin[0] + p.size[0])
+            for p in b.job.pieces
+            if p.role == "caster-block"
+        ]
+        if casters
+        else []
+    )
     rails = []
     for end, y in rows:
         rails.append(
@@ -112,11 +121,28 @@ def frame(b, data):
             )
         )
         for i, x in enumerate(posts, 1):
+            idx = i - 1
+            is_interior = 0 < idx < len(posts) - 1
+            has_caster = any(x < cx1 and x + wide > cx0 for cx0, cx1 in caster_spans)
+            has_lower_rail = is_interior and (
+                bays[idx - 1] != "open" or bays[idx] != "open"
+            )
+            post_z0 = (
+                sill
+                if (
+                    casters
+                    and is_interior
+                    and not has_caster
+                    and sill > leg_z0
+                    and has_lower_rail
+                )
+                else leg_z0
+            )
             board(
                 f"post-{i:02}-{end}",
                 "leg",
-                (x, y, leg_z0),
-                (wide, narrow, rail_z - leg_z0),
+                (x, y, post_z0),
+                (wide, narrow, rail_z - post_z0),
                 (2, 1, 0),
             )
 

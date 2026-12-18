@@ -222,11 +222,11 @@ function syncZenUnitsBar(units = getUnits(db?.units)) {
 }
 
 function zenBrandSvg() {
-  return `<svg width="26" height="26" viewBox="0 0 36 36" fill="none" aria-hidden="true">
-    <path d="m18 1 15 8.5-15 8.7L3 9.5Z" fill="#0f766e" />
-    <path d="M3 12.6 16.5 20v15L3 27Z" fill="#149689" />
-    <path d="M33 12.6 19.5 20v15L33 27Z" fill="#52bcae" />
-    <path d="m11 9.5 7-4 7 4-7 4Z" fill="#f6f5f0" />
+  return `<svg width="24" height="24" viewBox="0 0 36 36" fill="none" aria-hidden="true">
+    <path d="m18 1 15 8.5-15 8.7L3 9.5Z" fill="#1e5f56" />
+    <path d="M3 12.6 16.5 20v15L3 27Z" fill="#2d7b70" />
+    <path d="M33 12.6 19.5 20v15L33 27Z" fill="#6ba89e" />
+    <path d="m11 9.5 7-4 7 4-7 4Z" fill="#f5f3ee" />
   </svg>`;
 }
 

@@ -53,6 +53,8 @@ from .wood import FAMILIES, templates
 ROOT_EPILOG = """Quick start:
   ./cad start                      Open the Web Studio and built-in AI assistant
   ./cad start --demo               Try disposable sample projects in the browser
+  ./cad stop                       Stop the running local Web Studio server
+  ./cad restart [--background]     Restart the local Web Studio cleanly
   ./cad status [--json]            Inspect workspace, skills, and station capabilities
   ./cad new <kind> <name>          Create a local design (part, custom, cabinet, wood, plan, building, architecture, profile)
   ./cad mcp --studio --config      Print read-only MCP config for external AI agents
@@ -176,6 +178,49 @@ def main():
         "--no-open",
         action="store_true",
         help="print the session link without opening a browser",
+    )
+    start.add_argument(
+        "--restart",
+        action="store_true",
+        help="stop any running server for this workspace before starting",
+    )
+    start.add_argument(
+        "-d",
+        "--background",
+        action="store_true",
+        help="start detached in the background and print the session link",
+    )
+    stop_p = sub.add_parser(
+        "stop", help="stop the running local CAD Workshop Web Studio server"
+    )
+    stop_p.add_argument(
+        "--json", action="store_true", help="print a machine-readable report"
+    )
+    restart_p = sub.add_parser(
+        "restart", help="restart the running local CAD Workshop Web Studio server"
+    )
+    restart_p.add_argument(
+        "-d",
+        "--background",
+        action="store_true",
+        help="start detached in the background and print the session link",
+    )
+    restart_p.add_argument(
+        "--port", type=int, default=0, help="override port (defaults to prior port or auto)"
+    )
+    restart_p.add_argument(
+        "--project", help="override Design startup project name"
+    )
+    restart_p.add_argument(
+        "--model", help="override Ollama chat model"
+    )
+    restart_p.add_argument(
+        "--no-open",
+        action="store_true",
+        help="print the session link without opening a browser",
+    )
+    restart_p.add_argument(
+        "--json", action="store_true", help="print JSON startup metadata (use with --background)"
     )
     doctor = sub.add_parser(
         "doctor", help="verify the runtime and rebuild a temporary CAD sample"
@@ -334,6 +379,10 @@ def main():
             print(f"CAD Workshop ({mode}) · {summary}", flush=True)
         args.open = not args.no_open
         return app.run(args)
+    if args.command == "stop":
+        return app.stop_command(args)
+    if args.command == "restart":
+        return app.restart_command(args)
     if args.command == "example":
         if args.kind == "manufacturing":
             if args.study or args.native:

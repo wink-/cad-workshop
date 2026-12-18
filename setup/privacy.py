@@ -65,6 +65,7 @@ FIXED = {
     "workshop/app/js/views/fleet.js",
     "workshop/app/js/views/home.js",
     "workshop/app/js/views/packet.js",
+    "workshop/app/js/views/zen.js",
     "projects/README.md",
     "profiles/README.md",
     "profiles/print/generic-pla.toml",

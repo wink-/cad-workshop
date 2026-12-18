@@ -116,7 +116,7 @@ export const navNames = {
   skills: "Skills",
   fleet: "Fleet",
   benchmarks: "Benchmarks",
-  keys: "API keys",
+  keys: "AI & keys",
 };
 
 export const paths = {

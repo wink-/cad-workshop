@@ -255,6 +255,7 @@ function bindViewerControls({ getViewer, onUnitsChange }) {
 
   click("#clearMeasure", () => {
     lastMeasurement = null;
+    actSafe("measure-clear");
     if (measureActive) {
       actSafe("measure", false);
       measureActive = false;
@@ -1007,10 +1008,12 @@ export async function renderDesign(p, ticket, ctx) {
   });
 
   inputs.forEach((i) => (i.oninput = change));
-  click("#revert", () => {
-    for (const el of inputs) el.value = p.parameters[el.dataset.key];
-    change();
-  });
+  if ($("#revert")) {
+    $("#revert").onclick = () => {
+      for (const el of inputs) el.value = p.parameters[el.dataset.key];
+      change();
+    };
+  }
   click("#save", async () => {
     inputs.forEach((i) => (i.disabled = true));
     $("#revert").disabled = true;
@@ -1022,7 +1025,7 @@ export async function renderDesign(p, ticket, ctx) {
     } finally {
       inputs.forEach((i) => (i.disabled = false));
       if (ticket === getGeneration()) {
-        $("#revert").disabled = false;
+        $("#revert").disabled = !Object.keys(changes()).length;
         $("#question").disabled = false;
       }
     }

@@ -2,6 +2,8 @@
 
 from html import escape
 
+from .appearance import resolve_piece_color
+
 
 def sheet(job, d):
     w, depth, h = [d[k + "_mm"] for k in ("width", "depth", "height")]
@@ -21,6 +23,8 @@ def sheet(job, d):
     if casters:
         lo[2] = min(lo[2], -mounted_h)
     spans = [hi[i] - lo[i] for i in range(3)]
+    appearance = getattr(job, "appearance", None)
+    use_appearance = isinstance(appearance, dict) and bool(appearance)
     ink = "#153b40"
     page = [
         '<svg xmlns="http://www.w3.org/2000/svg" width="1320" height="900" viewBox="0 0 1320 900">',
@@ -80,8 +84,17 @@ def sheet(job, d):
                 color = "#b2d4cb"
             if "back" in p.id or p.role == "caster-block":
                 color = "#d0dcdf"
+            stroke_color = ink
+            if use_appearance and p.role != "caster-block":
+                rgb = resolve_piece_color(p, appearance)
+                if rgb is not None:
+                    r, g, b_val = rgb
+                    color = f"#{round(r * 255):02x}{round(g * 255):02x}{round(b_val * 255):02x}"
+                    luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b_val
+                    if luminance < 0.25:
+                        stroke_color = "#cbd5e1"
             page.append(
-                f'<rect x="{u:g}" y="{v:g}" width="{p.size[a] * scale:g}" height="{p.size[b] * scale:g}" fill="{color}" stroke="{ink}" stroke-width="1.1"/>'
+                f'<rect x="{u:g}" y="{v:g}" width="{p.size[a] * scale:g}" height="{p.size[b] * scale:g}" fill="{color}" stroke="{stroke_color}" stroke-width="1.1"/>'
             )
             face = "xyz"[c] + ("-" if reverse else "+")
             for op in job.operations:

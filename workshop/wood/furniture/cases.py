@@ -1,6 +1,7 @@
 """Butt-jointed case modules with removable shelves, doors or drawer boxes."""
 
 import itertools
+import math
 
 from ...parts.catalog import require
 
@@ -269,15 +270,29 @@ def cabinet(b, name, style, origin, size):
                 b.drill(panel, ref + "-clear", outward, uv, 4.5, t, "through")
                 b.drill(shelf, hand + "-" + edge, outward, (u, t / 2), 3, 25)
                 b.fitting(panel, ref + "-screw", "case-screw", outward, uv)
-    b.sheet(
-        name + "-back",
-        "back",
-        (x, front + d - back, z),
-        (w, back, h),
-        1,
-        material=b.case["back_material"],
-        grain="none",
-    )
+    if w <= 2400:
+        b.sheet(
+            name + "-back",
+            "back",
+            (x, front + d - back, z),
+            (w, back, h),
+            1,
+            material=b.case["back_material"],
+            grain="none",
+        )
+    else:
+        n_backs = math.ceil(w / 2400)
+        panel_w = w / n_backs
+        for i in range(1, n_backs + 1):
+            b.sheet(
+                f"{name}-back-{i:02}",
+                "back",
+                (x + (i - 1) * panel_w, front + d - back, z),
+                (panel_w, back, h),
+                1,
+                material=b.case["back_material"],
+                grain="none",
+            )
     if style == "drawers":
         drawers(b, name, sides, front)
     else:

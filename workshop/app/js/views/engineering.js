@@ -2,6 +2,16 @@
 
 import { api } from "../api.js";
 import {
+  cacheProbedModels,
+  getCachedProbedModels,
+  getModelRoles,
+  getRoleConfig,
+  renderModelOptionsHtml,
+  resetModelRoles,
+  setAgentState,
+  setRoleConfig,
+} from "../agent.js";
+import {
   bindExports,
   bindValidation,
   downloads,
@@ -419,124 +429,734 @@ export async function renderApiKeys(ticket, ctx) {
   const { screen, db, getGeneration, refreshStudioMeta } = ctx;
   screen.innerHTML =
     title(
-      "API keys",
-      "Manage provider access for your user account on this computer.",
-    ) + '<div id="keyStore" role="status"></div>';
-  const store = $("#keyStore");
-  if (db.demo) {
-    store.innerHTML = note(
-      "API keys are disabled in the demo. Start cad app --open in your personal workspace to manage keys.",
-    );
-    return;
-  }
-  store.textContent = "Checking the system credential store…";
-  let data;
-  try {
-    data = await api("api-keys", { action: "list" });
-  } catch (e) {
-    store.innerHTML = note(e.message);
-    return;
-  }
-  if (ticket !== getGeneration()) return;
-  store.removeAttribute("role");
-  store.innerHTML = `<section class="panel keyList">
-    <div class="keyIntro"><h2>${icon("keys")} ${esc(data.store)}</h2>
-    <p>Saving stays local. Test sends the saved key to the provider shown below for a read-only access check. No prompts, drawings or model calls are involved.</p></div>
-    ${data.providers.map((p) => `<section class="keyRow" aria-label="${esc(p.name)}"></section>`).join("")}
-    </section>
-    <p class="keyHint">A successful test confirms access to the check endpoint. Model permissions, available credit and spending limits are separate. Removing a local key leaves it active at the provider.</p>
-    ${data.gemini_override ? note("Gemini trials use GEMINI_API_KEY from the environment. Test always checks the saved key.") : ""}`;
+      "AI Engines & API keys",
+      "Connect local AI subscriptions, choose which engine and model handles each job, and manage API keys on this computer.",
+    ) +
+    '<section id="subEnginesCard" class="panel subEngineCard" aria-label="Subscription AI Engines"></section>' +
+    '<section id="modelRolesCard" class="panel modelRolesCard" aria-label="Model Roles"></section>' +
+    '<div id="keyStore" role="status"></div>';
 
-  function draw(row, item, message = "") {
-    const { name, provider, saved } = item;
-    row.innerHTML = `<div class="row"><div class="grow">
-      <div class="row"><h2>${esc(name)}</h2><span class="tag ${saved ? "good" : "emptyKey"}">${saved ? "Saved" : "Not saved"}</span></div>
-      <p>${esc(item.host)}</p></div>
-      <div class="actions">
-      ${saved ? btn("test-" + provider, "Test", "check", "primary") : ""}
-      ${btn("set-" + provider, saved ? "Replace" : "Add key", saved ? "" : "plus")}
-      ${saved ? btn("remove-" + provider, "Remove", "", "removeKey") : ""}
-      </div></div><p class="keyResult" role="status">${esc(message)}</p>`;
-    const status = row.querySelector(".keyResult");
-    async function change(action, params = {}) {
-      const result = await api("api-keys", { action, provider, ...params });
-      if (ticket !== getGeneration()) return;
-      item.saved = result.saved;
-      draw(
-        row,
-        item,
-        result.saved
-          ? "Saved locally. Choose Test to check access."
-          : "Local copy removed.",
-      );
-      if (action === "set" || action === "remove") refreshStudioMeta();
+  const subCard = $("#subEnginesCard");
+  const rolesCard = $("#modelRolesCard");
+  const store = $("#keyStore");
+
+  const defaultEngineStubs = [
+    {
+      id: "opencode",
+      name: "OpenCode (ACP)",
+      category: "subscription",
+      auth_route: "Subscription",
+      installed: false,
+      ready: false,
+      version: "",
+      models: [],
+      model_labels: {},
+      default_model: null,
+      detail: "Connects via your local OpenCode subscription login.",
+      setup_hint: "Install OpenCode and sign in locally to connect.",
+    },
+    {
+      id: "codex",
+      name: "Codex (App Server)",
+      category: "subscription",
+      auth_route: "Subscription",
+      installed: false,
+      ready: false,
+      version: "",
+      models: [],
+      model_labels: {},
+      default_model: null,
+      detail: "Connects via your local ChatGPT Codex subscription login.",
+      setup_hint: "Install Codex CLI and sign in locally to connect.",
+    },
+  ];
+
+  const defaultImageProviders = [
+    {
+      id: "grounded3d",
+      name: "3D Studio only (Off)",
+      remote: false,
+      ready: true,
+      saved: true,
+      models: ["grounded-3d"],
+      default_model: "grounded-3d",
+    },
+    {
+      id: "gemini",
+      name: "Gemini Nano Banana",
+      remote: true,
+      ready: false,
+      saved: false,
+      models: ["gemini-nano-banana-3"],
+      default_model: "gemini-nano-banana-3",
+    },
+    {
+      id: "openai",
+      name: "OpenAI Image",
+      remote: true,
+      ready: false,
+      saved: false,
+      models: [
+        "gpt-image-2.6-flare",
+        "gpt-image-2.6-sunburst",
+        "gpt-image-2.5-flare",
+        "gpt-image-2.5-sunburst",
+      ],
+      default_model: "gpt-image-2.6-flare",
+    },
+  ];
+
+  const subTitleFor = (eng) => {
+    if (eng.id === "opencode") return "OpenCode (ACP)";
+    if (eng.id === "codex") return "Codex (App Server)";
+    return eng.name || eng.id;
+  };
+
+  const shortEngineName = (eng) => {
+    if (eng.id === "opencode") return "OpenCode";
+    if (eng.id === "codex") return "Codex";
+    if (eng.id === "offline") return "Offline commands";
+    return eng.name || eng.id;
+  };
+
+  const routeLabelFor = (eng) => {
+    const raw = String(eng.auth_route || "").trim();
+    if (!raw || /^subscription$/i.test(raw)) return "Subscription";
+    return raw;
+  };
+
+  const modelIdOf = (m) =>
+    typeof m === "string" ? m : String(m?.id || m?.name || "");
+
+  let allEngines = [];
+  let subEngines = [];
+  let imageProviders = [...defaultImageProviders];
+  const probeState = {};
+
+  const applyProbeResult = (engineId, res) => {
+    if (!res) return;
+    const list = Array.isArray(res.models) ? res.models : [];
+    const labels =
+      res.model_labels && typeof res.model_labels === "object"
+        ? { ...res.model_labels }
+        : {};
+    if (res.ok) cacheProbedModels(engineId, res);
+    probeState[engineId] = {
+      ok: Boolean(res.ok),
+      models: list,
+      model_labels: labels,
+      default_model: res.default_model || modelIdOf(list[0]) || null,
+      detail:
+        res.detail ||
+        (res.ok
+          ? `Connected · ${list.length} model${list.length === 1 ? "" : "s"} available.`
+          : "Could not list models."),
+    };
+    const subMatch = subEngines.find((x) => x.id === engineId);
+    if (subMatch && res.ok) {
+      subMatch.ready = true;
+      subMatch.models = list;
+      subMatch.model_labels = labels;
+      if (res.default_model) subMatch.default_model = res.default_model;
     }
-    click("#set-" + provider, () => {
-      const html = `<div class="row"><h1 class="dialogTitle" id="keyDlgTitle">${saved ? "Replace" : "Add"} ${esc(name)} key</h1>
-        <div class="grow"></div>${tiny("cancel", "Cancel", "close")}</div>
-        <p>${saved ? "Saving replaces the existing local key." : "The key stays in " + esc(data.store) + "."} It won't be displayed again.</p>
-        <label>API key<input type="password" autocomplete="off" id="newKey" autocapitalize="none" spellcheck="false" required autofocus></label>
-        <p id="dialogError" role="alert"></p>
-        ${btn("saveKey", saved ? "Replace key" : "Save key", "", "primary")}`;
-      let locked = false;
-      const dlg = openDialog(html, {
-        closedBy: "closerequest",
-        labelledBy: "keyDlgTitle",
-        focusSelector: "#newKey",
-        onCancel: (e) => {
-          if (locked) e.preventDefault();
-        },
-        onClose: () => {
-          const inp = $("#newKey");
-          if (inp) inp.value = "";
-        },
-      });
-      const input = $("#newKey");
-      click("#cancel", () => closeDialog());
-      click("#saveKey", async () => {
-        if (!input.reportValidity()) return;
-        const pending = change("set", { key: input.value });
-        input.value = "";
-        locked = true;
-        input.disabled = $("#cancel").disabled = true;
-        try {
-          await pending;
-          closeDialog("saved");
-        } finally {
-          locked = false;
-          if (dlg?.isConnected) {
-            input.disabled = $("#cancel").disabled = false;
+    const allMatch = allEngines.find((x) => x.id === engineId);
+    if (allMatch && res.ok) {
+      allMatch.ready = true;
+      allMatch.models = list;
+      allMatch.model_labels = labels;
+      if (res.default_model) allMatch.default_model = res.default_model;
+    }
+  };
+
+  const renderModelRoles = () => {
+    if (!rolesCard || ticket !== getGeneration()) return;
+    const roles = getModelRoles();
+    const chatRoleSpecs = [
+      {
+        id: "design_chat",
+        title: "Visual Design & Ideation",
+        desc: "Zen Stage 1 chat, layout suggestions, and finish/size updates.",
+      },
+      {
+        id: "studio_cad",
+        title: "CAD Edits & Engineering Q&A",
+        desc: "Advanced Studio assistant in Projects and Design.",
+      },
+    ];
+
+    const engineOptionSuffix = (eng) => {
+      if (eng.id === "offline") return "Local";
+      if (eng.id === "ollama") return eng.ready ? "Local AI" : "Not detected";
+      if (eng.id === "opencode" || eng.id === "codex" || eng.category === "subscription") {
+        if (db.demo) return "Personal only";
+        if (!eng.installed) return "Not detected";
+        if (!eng.ready) return "Sign in required";
+        return eng.id === "codex" ? "ChatGPT Sub" : "Subscription";
+      }
+      if (db.demo) return "Personal only";
+      return eng.ready ? "Key saved" : "No key";
+    };
+
+    const isChatEngineSelectable = (eng) => {
+      if (!eng) return false;
+      if (eng.id === "offline") return true;
+      if (db.demo && eng.remote) return false;
+      return Boolean(eng.ready);
+    };
+
+    const chatRowsHtml = chatRoleSpecs
+      .map((spec) => {
+        const cur = roles[spec.id] || { engine: "offline", model: null };
+        const selectedEng =
+          allEngines.find((e) => e.id === cur.engine) ||
+          allEngines[0] || { id: "offline", models: [] };
+        const isSub =
+          selectedEng.id === "opencode" ||
+          selectedEng.id === "codex" ||
+          selectedEng.category === "subscription";
+        const ps = probeState[selectedEng.id];
+        const models =
+          (ps?.models?.length ? ps.models : null) ||
+          (Array.isArray(selectedEng.models) ? selectedEng.models : []);
+        const cached = getCachedProbedModels(selectedEng.id);
+        const labelsMap = {
+          ...(cached.labels || {}),
+          ...(selectedEng.model_labels || {}),
+          ...(ps?.model_labels || {}),
+        };
+        const modelIds = models.map(modelIdOf).filter(Boolean);
+        const selectedModel =
+          cur.model && modelIds.includes(cur.model)
+            ? cur.model
+            : ps?.default_model || selectedEng.default_model || modelIds[0] || "";
+        const needsProbe =
+          isSub && !db.demo && selectedEng.ready && !modelIds.length;
+
+        let statusHint = "";
+        if (needsProbe) {
+          statusHint = `Click Load models to choose a specific ${shortEngineName(selectedEng)} model (uses ${shortEngineName(selectedEng)} default until loaded).`;
+        } else if (selectedEng.id !== "offline" && !isChatEngineSelectable(selectedEng)) {
+          statusHint = db.demo
+            ? "Disabled in --demo mode; offline commands will be used."
+            : selectedEng.setup_hint || selectedEng.detail || "Configure this provider first.";
+        }
+
+        return `<section class="roleRow" aria-label="${esc(spec.title)}">
+          <div class="roleMeta">
+            <h3>${esc(spec.title)}</h3>
+            <p>${esc(spec.desc)}</p>
+            ${statusHint ? `<p class="roleHint" role="status">${esc(statusHint)}</p>` : ""}
+          </div>
+          <div class="roleControls">
+            <select id="roleEngine-${esc(spec.id)}" aria-label="${esc(spec.title)} engine">
+              ${allEngines
+                .map((eng) => {
+                  const ok = isChatEngineSelectable(eng) || eng.id === selectedEng.id;
+                  return `<option value="${esc(eng.id)}" ${eng.id === selectedEng.id ? "selected" : ""} ${ok ? "" : "disabled"}>${esc(shortEngineName(eng))} · ${esc(engineOptionSuffix(eng))}</option>`;
+                })
+                .join("")}
+            </select>
+            ${
+              selectedEng.id === "ollama"
+                ? `<input id="roleOllama-${esc(spec.id)}" type="text" value="${esc(cur.model || selectedEng.default_model || "qwen3:4b")}" placeholder="qwen3:4b" aria-label="${esc(spec.title)} Ollama model" spellcheck="false" autocomplete="off">`
+                : modelIds.length
+                  ? `<select id="roleModel-${esc(spec.id)}" aria-label="${esc(spec.title)} model">${renderModelOptionsHtml(selectedEng.id, models, selectedModel, labelsMap)}</select>`
+                  : ""
+            }
+            ${
+              needsProbe
+                ? `<button type="button" id="roleLoad-${esc(spec.id)}" class="loadModelsBtn" data-probe-engine="${esc(selectedEng.id)}">${icon("refresh")}<span>Load models</span></button>`
+                : ""
+            }
+          </div>
+        </section>`;
+      })
+      .join("");
+
+    const imgCur = roles.design_image || { engine: "grounded3d", model: null };
+    const selectedImgProv =
+      imageProviders.find((x) => x.id === imgCur.engine) || imageProviders[0];
+    const imgModels = Array.isArray(selectedImgProv?.models)
+      ? selectedImgProv.models.filter((m) => m && m !== "grounded-3d")
+      : [];
+    const selectedImgModel =
+      imgCur.model && imgModels.includes(imgCur.model)
+        ? imgCur.model
+        : selectedImgProv?.default_model || imgModels[0] || "";
+    const imgSelectable = (prov) =>
+      prov.id === "grounded3d" || (!db.demo && Boolean(prov.ready));
+    const imgNeedsKey =
+      selectedImgProv.id !== "grounded3d" && !imgSelectable(selectedImgProv);
+
+    const imageRowHtml = `<section class="roleRow" aria-label="Photoreal Concept Images">
+      <div class="roleMeta">
+        <h3>Photoreal Concept Images</h3>
+        <p>Zen Designer "Render realistic" studio images &amp; visual edits.</p>
+        ${
+          imgNeedsKey
+            ? `<p class="roleHint" role="status">${db.demo ? "Photoreal providers require a personal session without --demo." : `Save a ${esc(selectedImgProv.name)} key below to enable photoreal renders.`}</p>`
+            : ""
+        }
+      </div>
+      <div class="roleControls">
+        <select id="roleEngine-design_image" aria-label="Photoreal image provider">
+          ${imageProviders
+            .map((prov) => {
+              const suffix =
+                prov.id === "grounded3d"
+                  ? "Local 3D"
+                  : db.demo
+                    ? "Personal only"
+                    : prov.ready
+                      ? "Key saved"
+                      : "No key";
+              const ok = imgSelectable(prov) || prov.id === selectedImgProv.id;
+              return `<option value="${esc(prov.id)}" ${prov.id === selectedImgProv.id ? "selected" : ""} ${ok ? "" : "disabled"}>${esc(prov.name)} · ${esc(suffix)}</option>`;
+            })
+            .join("")}
+        </select>
+        ${
+          selectedImgProv.id !== "grounded3d" && imgModels.length
+            ? `<select id="roleModel-design_image" aria-label="Photoreal image model">${renderModelOptionsHtml(selectedImgProv.id, imgModels, selectedImgModel)}</select>`
+            : ""
+        }
+      </div>
+    </section>`;
+
+    rolesCard.innerHTML = `<div class="keyIntro">
+      <div class="row">
+        <div class="grow">
+          <h2>${icon("design")} Model Roles</h2>
+          <p>Pick which AI engine and model handles each workflow across CAD Workshop.</p>
+        </div>
+        <div class="actions">
+          ${btn("resetAllRoles", "Reset all to Offline")}
+        </div>
+      </div>
+    </div>
+    ${chatRowsHtml}
+    ${imageRowHtml}`;
+
+    click(
+      "#resetAllRoles",
+      () => {
+        resetModelRoles();
+        refreshStudioMeta?.();
+        renderSubCard();
+        renderModelRoles();
+        toast("All model roles reset to Offline.");
+      },
+      rolesCard,
+    );
+
+    for (const spec of chatRoleSpecs) {
+      const engSel = $("#roleEngine-" + spec.id, rolesCard);
+      if (engSel) {
+        engSel.onchange = () => {
+          const nextEng = engSel.value;
+          const engObj = allEngines.find((x) => x.id === nextEng);
+          const ps = probeState[nextEng];
+          const avail = ps?.models?.length ? ps.models : engObj?.models || [];
+          const nextModel =
+            nextEng === "offline"
+              ? null
+              : ps?.default_model ||
+                engObj?.default_model ||
+                modelIdOf(avail[0]) ||
+                (nextEng === "ollama" ? "qwen3:4b" : null);
+          setRoleConfig(spec.id, nextEng, nextModel);
+          refreshStudioMeta?.();
+          renderSubCard();
+          renderModelRoles();
+          toast(`${spec.title} updated to ${shortEngineName(engObj || { id: nextEng })}.`);
+        };
+      }
+      const modSel = $("#roleModel-" + spec.id, rolesCard);
+      if (modSel) {
+        modSel.onchange = () => {
+          const engId = $("#roleEngine-" + spec.id, rolesCard)?.value || "offline";
+          setRoleConfig(spec.id, engId, modSel.value);
+          refreshStudioMeta?.();
+          renderSubCard();
+          toast(`${spec.title} model set to ${modSel.value}.`);
+        };
+      }
+      const olInput = $("#roleOllama-" + spec.id, rolesCard);
+      if (olInput) {
+        olInput.onchange = () => {
+          setRoleConfig(spec.id, "ollama", olInput.value.trim() || "qwen3:4b");
+          refreshStudioMeta?.();
+        };
+      }
+      const loadBtn = $("#roleLoad-" + spec.id, rolesCard);
+      if (loadBtn) {
+        loadBtn.onclick = async () => {
+          const targetEng = loadBtn.dataset.probeEngine;
+          if (!targetEng) return;
+          loadBtn.disabled = true;
+          loadBtn.textContent = "Loading…";
+          try {
+            const res = await api("agent", { action: "models", provider: targetEng });
+            if (ticket !== getGeneration()) return;
+            applyProbeResult(targetEng, res);
+            if (res?.ok) {
+              const cur = getRoleConfig(spec.id);
+              const defModel =
+                cur.model && res.models?.includes(cur.model)
+                  ? cur.model
+                  : res.default_model || modelIdOf(res.models?.[0]) || null;
+              setRoleConfig(spec.id, targetEng, defModel);
+            }
+            refreshStudioMeta?.();
+            renderSubCard();
+            renderModelRoles();
+          } catch (err) {
+            if (ticket === getGeneration()) toast(err.message);
           }
+        };
+      }
+    }
+
+    const imgEngSel = $("#roleEngine-design_image", rolesCard);
+    if (imgEngSel) {
+      imgEngSel.onchange = () => {
+        const nextEng = imgEngSel.value;
+        const provObj = imageProviders.find((x) => x.id === nextEng);
+        const nextMod =
+          nextEng === "grounded3d"
+            ? null
+            : provObj?.default_model || provObj?.models?.[0] || null;
+        setRoleConfig("design_image", nextEng, nextMod);
+        renderModelRoles();
+        toast(`Photoreal Concept Images set to ${provObj?.name || nextEng}.`);
+      };
+    }
+    const imgModSel = $("#roleModel-design_image", rolesCard);
+    if (imgModSel) {
+      imgModSel.onchange = () => {
+        const engId = $("#roleEngine-design_image", rolesCard)?.value || "grounded3d";
+        setRoleConfig("design_image", engId, imgModSel.value);
+        toast(`Photoreal image model set to ${imgModSel.value}.`);
+      };
+    }
+  };
+
+  let renderSubCard = () => {};
+
+  const loadAiConfig = async () => {
+    if (!subCard) return;
+    subCard.innerHTML = `<div class="keyIntro"><h2>${icon("assistant")} Subscription AI Engines</h2><p>Checking installed subscription engines…</p></div>`;
+    let opts = null;
+    let designerStatus = null;
+    try {
+      [opts, designerStatus] = await Promise.all([
+        api("agent", { action: "options" }),
+        api("designer", { action: "status" }).catch(() => null),
+      ]);
+      if (ticket !== getGeneration()) return;
+      setAgentState(opts);
+    } catch (e) {
+      if (ticket !== getGeneration()) return;
+      subCard.innerHTML = `<div class="keyIntro"><h2>${icon("assistant")} Subscription AI Engines</h2></div><div class="subEngineRow">${note(e.message)}</div>`;
+      return;
+    }
+
+    const rawList = [
+      ...(Array.isArray(opts?.engines) ? opts.engines : []),
+      ...(Array.isArray(opts?.providers) ? opts.providers : []),
+    ];
+
+    const byId = new Map();
+    for (const item of rawList) {
+      if (!item?.id) continue;
+      let merged = { ...(byId.get(item.id) || {}), ...item };
+      if (
+        !db.demo &&
+        (merged.id === "opencode" || merged.id === "codex" || merged.category === "subscription") &&
+        merged.installed &&
+        merged.ready
+      ) {
+        const cached = getCachedProbedModels(merged.id);
+        if ((!Array.isArray(merged.models) || !merged.models.length) && cached.models.length) {
+          merged.models = cached.models;
+          if (!merged.default_model) merged.default_model = cached.default_model;
+        }
+        if (
+          (!merged.model_labels || !Object.keys(merged.model_labels).length) &&
+          Object.keys(cached.labels).length
+        ) {
+          merged.model_labels = { ...cached.labels };
+        }
+      }
+      if (byId.get(item.id)?.model_labels || merged.model_labels) {
+        merged.model_labels = {
+          ...(byId.get(item.id)?.model_labels || {}),
+          ...(merged.model_labels || {}),
+        };
+      }
+      byId.set(item.id, merged);
+    }
+    allEngines = [...byId.values()];
+
+    subEngines = defaultEngineStubs.map((stub) => {
+      const match = byId.get(stub.id);
+      return match ? { ...stub, ...match } : stub;
+    });
+    for (const item of allEngines) {
+      if (
+        item?.id &&
+        item.category === "subscription" &&
+        !subEngines.some((e) => e.id === item.id)
+      ) {
+        subEngines.push(item);
+      }
+    }
+
+    if (Array.isArray(designerStatus?.providers) && designerStatus.providers.length) {
+      imageProviders = defaultImageProviders.map((def) => {
+        const match = designerStatus.providers.find((x) => x && x.id === def.id);
+        if (!match) return def;
+        return {
+          ...def,
+          ...match,
+          name: def.id === "grounded3d" ? "3D Studio only (Off)" : match.name || def.name,
+        };
+      });
+    }
+
+    for (const eng of subEngines) {
+      const models = Array.isArray(eng.models) ? eng.models : [];
+      const cached = !db.demo ? getCachedProbedModels(eng.id) : { labels: {} };
+      const mergedLabels = {
+        ...(cached.labels || {}),
+        ...(eng.model_labels || {}),
+      };
+      if (!probeState[eng.id]) {
+        probeState[eng.id] = {
+          ok: Boolean(eng.ready),
+          models,
+          model_labels: mergedLabels,
+          default_model: eng.default_model || null,
+          detail:
+            models.length > 0
+              ? `${models.length} model${models.length === 1 ? "" : "s"} loaded.`
+              : "",
+        };
+      }
+    }
+
+    renderSubCard = () => {
+      if (!subCard || ticket !== getGeneration()) return;
+      const roles = getModelRoles();
+
+      subCard.innerHTML = `<div class="keyIntro">
+        <div class="row">
+          <div class="grow">
+            <h2>${icon("assistant")} Subscription AI Engines</h2>
+            <p>Connect your local OpenCode or Codex subscription login to load available models, then assign them in Model Roles below.</p>
+          </div>
+        </div>
+        ${
+          db.demo
+            ? note(
+                "Subscription engine probing is disabled in --demo. Start cad app --open in your personal workspace to connect.",
+              )
+            : ""
+        }
+      </div>
+      ${subEngines
+        .map((eng) => {
+          const ps = probeState[eng.id] || {};
+          const models = Array.isArray(ps.models) ? ps.models : [];
+          const modelIds = models.map(modelIdOf).filter(Boolean);
+          const inUse =
+            roles.design_chat.engine === eng.id ||
+            roles.studio_cad.engine === eng.id;
+          return `<section class="subEngineRow" aria-label="${esc(subTitleFor(eng))}">
+            <div class="row">
+              <div class="grow">
+                <div class="row">
+                  <h2>${esc(subTitleFor(eng))}</h2>
+                  <span class="tag ${eng.installed ? "good" : "emptyKey"}">${eng.installed ? "Installed" : "Not detected"}</span>
+                  ${eng.version ? `<span class="tag emptyKey">v${esc(eng.version)}</span>` : ""}
+                  <span class="routeTag">${esc(routeLabelFor(eng))}</span>
+                  ${modelIds.length ? `<span class="tag good">${modelIds.length} model${modelIds.length === 1 ? "" : "s"}</span>` : ""}
+                  ${inUse ? '<span class="tag good">Active in roles</span>' : ""}
+                </div>
+                <p>${esc(eng.detail || eng.setup_hint || "")}</p>
+                ${
+                  !eng.installed && eng.setup_hint && eng.setup_hint !== eng.detail
+                    ? `<p class="minor">${esc(eng.setup_hint)}</p>`
+                    : ""
+                }
+              </div>
+              <div class="actions">
+                <button type="button" id="probe-${esc(eng.id)}" class="${modelIds.length ? "" : "primary"}" ${db.demo ? "disabled" : ""}>${icon("refresh")}<span>${modelIds.length ? "Refresh models" : "Connect & list models"}</span></button>
+              </div>
+            </div>
+            <p class="keyResult${ps.ok ? " accepted" : ""}" id="probeMsg-${esc(eng.id)}" role="status">${esc(ps.detail || "")}</p>
+          </section>`;
+        })
+        .join("")}`;
+
+      for (const eng of subEngines) {
+        click(
+          "#probe-" + eng.id,
+          async () => {
+            const btnEl = $("#probe-" + eng.id, subCard);
+            const msgEl = $("#probeMsg-" + eng.id, subCard);
+            if (btnEl) btnEl.disabled = true;
+            if (msgEl) {
+              msgEl.className = "keyResult";
+              msgEl.textContent = `Connecting to ${subTitleFor(eng)}…`;
+            }
+            try {
+              const res = await api("agent", {
+                action: "models",
+                provider: eng.id,
+              });
+              if (ticket !== getGeneration()) return;
+              applyProbeResult(eng.id, res);
+              refreshStudioMeta?.();
+              renderSubCard();
+              renderModelRoles();
+            } catch (err) {
+              if (ticket !== getGeneration()) return;
+              if (btnEl) btnEl.disabled = false;
+              if (msgEl) msgEl.textContent = err.message || "Could not list models.";
+            }
+          },
+          subCard,
+        );
+      }
+    };
+
+    renderSubCard();
+    renderModelRoles();
+  };
+
+  const loadKeyStore = async () => {
+    if (!store) return;
+    if (db.demo) {
+      store.innerHTML = note(
+        "API keys are disabled in the demo. Start cad app --open in your personal workspace to manage keys.",
+      );
+      return;
+    }
+    store.textContent = "Checking the system credential store…";
+    let data;
+    try {
+      data = await api("api-keys", { action: "list" });
+    } catch (e) {
+      store.innerHTML = note(e.message);
+      return;
+    }
+    if (ticket !== getGeneration()) return;
+    store.removeAttribute("role");
+    store.innerHTML = `<section class="panel keyList">
+      <div class="keyIntro"><h2>${icon("keys")} ${esc(data.store)}</h2>
+      <p>Saving stays local. Test sends the saved key to the provider shown below for a read-only access check. No prompts, drawings or model calls are involved.</p></div>
+      ${data.providers.map((p) => `<section class="keyRow" aria-label="${esc(p.name)}"></section>`).join("")}
+      </section>
+      <p class="keyHint">A successful test confirms access to the check endpoint. Model permissions, available credit and spending limits are separate. Removing a local key leaves it active at the provider.</p>
+      ${data.gemini_override ? note("Gemini trials use GEMINI_API_KEY from the environment. Test always checks the saved key.") : ""}`;
+
+    function draw(row, item, message = "") {
+      const { name, provider, saved } = item;
+      row.innerHTML = `<div class="row"><div class="grow">
+        <div class="row"><h2>${esc(name)}</h2><span class="tag ${saved ? "good" : "emptyKey"}">${saved ? "Saved" : "Not saved"}</span></div>
+        <p>${esc(item.host)}</p></div>
+        <div class="actions">
+        ${saved ? btn("test-" + provider, "Test", "check", "primary") : ""}
+        ${btn("set-" + provider, saved ? "Replace" : "Add key", saved ? "" : "plus")}
+        ${saved ? btn("remove-" + provider, "Remove", "", "removeKey") : ""}
+        </div></div><p class="keyResult" role="status">${esc(message)}</p>`;
+      const status = row.querySelector(".keyResult");
+      async function change(action, params = {}) {
+        const result = await api("api-keys", { action, provider, ...params });
+        if (ticket !== getGeneration()) return;
+        item.saved = result.saved;
+        draw(
+          row,
+          item,
+          result.saved
+            ? "Saved locally. Choose Test to check access."
+            : "Local copy removed.",
+        );
+        if (action === "set" || action === "remove") {
+          refreshStudioMeta();
+          loadAiConfig();
+        }
+      }
+      click("#set-" + provider, () => {
+        const html = `<div class="row"><h1 class="dialogTitle" id="keyDlgTitle">${saved ? "Replace" : "Add"} ${esc(name)} key</h1>
+          <div class="grow"></div>${tiny("cancel", "Cancel", "close")}</div>
+          <p>${saved ? "Saving replaces the existing local key." : "The key stays in " + esc(data.store) + "."} It won't be displayed again.</p>
+          <label>API key<input type="password" autocomplete="off" id="newKey" autocapitalize="none" spellcheck="false" required autofocus></label>
+          <p id="dialogError" role="alert"></p>
+          ${btn("saveKey", saved ? "Replace key" : "Save key", "", "primary")}`;
+        let locked = false;
+        const dlg = openDialog(html, {
+          closedBy: "closerequest",
+          labelledBy: "keyDlgTitle",
+          focusSelector: "#newKey",
+          onCancel: (e) => {
+            if (locked) e.preventDefault();
+          },
+          onClose: () => {
+            const inp = $("#newKey");
+            if (inp) inp.value = "";
+          },
+        });
+        const input = $("#newKey");
+        click("#cancel", () => closeDialog());
+        click("#saveKey", async () => {
+          if (!input.reportValidity()) return;
+          const pending = change("set", { key: input.value });
+          input.value = "";
+          locked = true;
+          input.disabled = $("#cancel").disabled = true;
+          try {
+            await pending;
+            closeDialog("saved");
+          } finally {
+            locked = false;
+            if (dlg?.isConnected) {
+              input.disabled = $("#cancel").disabled = false;
+            }
+          }
+        });
+        input.onkeydown = (e) => {
+          if (e.key === "Enter") $("#saveKey").click();
+        };
+      });
+      click("#remove-" + provider, async () => {
+        if (
+          confirm(
+            `Remove the saved ${name} key from this computer? This leaves it active at the provider.`,
+          )
+        ) {
+          await change("remove");
         }
       });
-      input.onkeydown = (e) => {
-        if (e.key === "Enter") $("#saveKey").click();
-      };
-    });
-    click("#remove-" + provider, async () => {
-      if (
-        confirm(
-          `Remove the saved ${name} key from this computer? This leaves it active at the provider.`,
-        )
-      ) {
-        await change("remove");
-      }
-    });
-    click("#test-" + provider, async () => {
-      const buttons = row.querySelectorAll("button");
-      buttons.forEach((b) => (b.disabled = true));
-      status.className = "keyResult";
-      status.textContent = `Checking ${name}…`;
-      try {
-        const result = await api("api-keys", { action: "test", provider });
-        status.classList.add(result.passed ? "accepted" : "notice");
-        status.textContent = result.message;
-      } catch (e) {
-        status.textContent = e.message;
-      } finally {
-        buttons.forEach((b) => (b.disabled = false));
-      }
-    });
-  }
-  all(".keyRow").forEach((row, i) => draw(row, data.providers[i]));
+      click("#test-" + provider, async () => {
+        const buttons = row.querySelectorAll("button");
+        buttons.forEach((b) => (b.disabled = true));
+        status.className = "keyResult";
+        status.textContent = `Checking ${name}…`;
+        try {
+          const result = await api("api-keys", { action: "test", provider });
+          status.classList.add(result.passed ? "accepted" : "notice");
+          status.textContent = result.message;
+        } catch (e) {
+          status.textContent = e.message;
+        } finally {
+          buttons.forEach((b) => (b.disabled = false));
+        }
+      });
+    }
+    all(".keyRow").forEach((row, i) => draw(row, data.providers[i]));
+  };
+
+  await Promise.all([loadAiConfig(), loadKeyStore()]);
 }

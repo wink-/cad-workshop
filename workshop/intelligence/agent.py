@@ -13,6 +13,11 @@ from ..parts import catalog, design
 from ..parts.catalog import require
 from . import keys, ollama, vault
 
+try:
+    from . import engines
+except ImportError:  # pragma: no cover - populated when engines-core merges
+    engines = None
+
 CHAT_MODELS = {
     "openai": ["gpt-5-mini", "gpt-5"],
     "gemini": ["gemini-3.5-flash-lite", "gemini-2.5-flash", "gemini-2.5-pro"],
@@ -26,6 +31,11 @@ CHAT_MODELS = {
 }
 
 CLOUD_PROVIDERS = ("openai", "gemini", "anthropic", "openrouter")
+SUBSCRIPTION_PROVIDERS = ("opencode", "codex")
+SUBSCRIPTION_NAMES = {
+    "opencode": "OpenCode (ACP)",
+    "codex": "Codex (App Server)",
+}
 SUPPORTED_PROVIDERS = (*CLOUD_PROVIDERS, "ollama")
 VALID_TABS = (
     "home",
@@ -47,7 +57,7 @@ ENDPOINTS = {
     "openrouter": "/api/v1/chat/completions",
 }
 
-MODEL_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/-]{0,95}")
+MODEL_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}")
 OLLAMA_TAG_RE = re.compile(r"[a-z0-9][a-z0-9._-]{0,46}:[a-z0-9][a-z0-9._-]{0,46}")
 
 PROMPT_LIMIT = 32 * 1024
@@ -203,9 +213,18 @@ def _single(items):
 
 def _validate_model(provider, model):
     require(
-        isinstance(provider, str) and provider in SUPPORTED_PROVIDERS,
+        isinstance(provider, str)
+        and (provider in SUPPORTED_PROVIDERS or provider in SUBSCRIPTION_PROVIDERS),
         "Choose a supported AI provider.",
     )
+    if provider in SUBSCRIPTION_PROVIDERS:
+        if model is None or model == "":
+            return
+        require(
+            isinstance(model, str) and bool(MODEL_RE.fullmatch(model)),
+            "Choose a valid model ID.",
+        )
+        return
     require(
         isinstance(model, str) and bool(MODEL_RE.fullmatch(model)),
         "Choose a valid model ID.",
@@ -233,8 +252,81 @@ def _model_matches(expected, actual):
     )
 
 
-def options(*, demo=False, default_ollama=None):
-    """Passive provider discovery. Never starts services, probes network, or leaks secrets."""
+def _discover_engines_fallback(*, demo=False, providers=None):
+    rows = []
+    by_id = {p["id"]: p for p in (providers or [])}
+    off = by_id.get("offline", {})
+    rows.append(
+        {
+            "id": "offline",
+            "name": "Offline commands",
+            "category": "local",
+            "auth_route": "Local",
+            "installed": True,
+            "ready": True,
+            "remote": False,
+            "version": None,
+            "models": [],
+            "default_model": "",
+            "detail": off.get("detail", "Deterministic local commands."),
+            "setup_hint": "",
+        }
+    )
+    for eid, name, hint in (
+        ("opencode", "OpenCode (ACP)", "Install opencode and sign in with your subscription."),
+        ("codex", "Codex (App Server)", "Install Codex CLI and run codex login."),
+    ):
+        installed = bool(shutil.which(eid))
+        rows.append(
+            {
+                "id": eid,
+                "name": name,
+                "category": "subscription",
+                "auth_route": "Subscription" if installed else "Unknown",
+                "installed": installed,
+                "ready": (not demo) and installed,
+                "remote": True,
+                "version": None,
+                "models": [],
+                "default_model": "",
+                "detail": (
+                    "Subscription engines require a personal session without --demo."
+                    if demo
+                    else (
+                        f"{name} CLI detected. Connect to list models."
+                        if installed
+                        else hint
+                    )
+                ),
+                "setup_hint": hint,
+            }
+        )
+    for p in providers or []:
+        pid = p["id"]
+        if pid == "offline":
+            continue
+        is_ollama = pid == "ollama"
+        rows.append(
+            {
+                "id": pid,
+                "name": p["name"],
+                "category": "local_model" if is_ollama else "api_key",
+                "auth_route": "Local" if is_ollama else ("API key" if p.get("saved") else "Unknown"),
+                "installed": bool(p.get("ready")) if is_ollama else True,
+                "ready": bool(p.get("ready")),
+                "remote": bool(p.get("remote")),
+                "version": None,
+                "models": list(p.get("models") or []),
+                "default_model": p.get("default_model") or "",
+                "detail": p.get("detail", ""),
+                "setup_hint": "",
+            }
+        )
+    return rows
+
+
+def _legacy_options(*, demo=False, default_ollama=None):
+    """Build base offline, API-key, and Ollama provider entries without recursion."""
     store_name = vault.name()
     store_available = False
     saved_map = {}
@@ -335,6 +427,26 @@ def options(*, demo=False, default_ollama=None):
         "default_provider": "ollama" if default_ollama else "offline",
         "providers": providers,
     }
+
+
+def options(*, demo=False, default_ollama=None):
+    """Passive provider discovery. Never starts services, probes network, or leaks secrets."""
+    base = _legacy_options(demo=demo, default_ollama=default_ollama)
+    providers = base["providers"]
+    if engines is not None:
+        try:
+            discovered_engines = engines.discover_engines(
+                demo=demo, default_ollama=default_ollama, providers=providers
+            )
+        except (vault.Unavailable, OSError, ValueError):
+            discovered_engines = _discover_engines_fallback(
+                demo=demo, providers=providers
+            )
+    else:
+        discovered_engines = _discover_engines_fallback(
+            demo=demo, providers=providers
+        )
+    return {**base, "engines": discovered_engines}
 
 
 def templates_catalog():
@@ -617,6 +729,12 @@ def _format_prompt_preview(instruction, context_json, history_msgs, user_message
 
 
 def _build_provider_payload(provider, model, system_text, prompt_preview, history_msgs, user_message):
+    if provider in SUBSCRIPTION_PROVIDERS:
+        return {
+            "engine": provider,
+            "model": model or None,
+            "prompt": prompt_preview,
+        }
     if provider == "openai":
         return {
             "model": model,
@@ -722,9 +840,16 @@ def prepare(
     project_info=None,
     active_skills=None,
     capability_profile=None,
+    *,
+    demo=False,
 ):
     """Validate inputs and construct a bounded confirmation preview + provider payload."""
-    _validate_model(provider, model)
+    if demo and (provider in CLOUD_PROVIDERS or provider in SUBSCRIPTION_PROVIDERS):
+        raise ValueError(
+            "API keys and subscription engines require a personal session without --demo."
+        )
+    clean_model = (model or None) if provider in SUBSCRIPTION_PROVIDERS else model
+    _validate_model(provider, clean_model)
     require(
         isinstance(message, str)
         and 1 <= len(message.strip()) <= 2000
@@ -776,7 +901,7 @@ def prepare(
             )
             system_text = f"{instruction}\n\nContext:\n{ctx_json}"
             payload = _build_provider_payload(
-                provider, model, system_text, preview, kept_history, clean_message
+                provider, clean_model, system_text, preview, kept_history, clean_message
             )
             payload_bytes = len(
                 json.dumps(payload, allow_nan=False, ensure_ascii=False).encode("utf8")
@@ -796,9 +921,12 @@ def prepare(
         "Request context exceeds the 32 KiB prompt limit.",
     )
     final_ctx, kept_history, prompt_preview, payload, prompt_bytes = chosen
-    provider_name = (
-        "Local Ollama" if provider == "ollama" else keys.ENDPOINTS[provider][0]
-    )
+    if provider == "ollama":
+        provider_name = "Local Ollama"
+    elif provider in SUBSCRIPTION_PROVIDERS:
+        provider_name = SUBSCRIPTION_NAMES[provider]
+    else:
+        provider_name = keys.ENDPOINTS[provider][0]
     proj = final_ctx.get("project")
     skill_names = (
         list(final_ctx["skills"])
@@ -808,7 +936,7 @@ def prepare(
     return {
         "provider": provider,
         "provider_name": provider_name,
-        "model": model,
+        "model": clean_model,
         "remote": provider != "ollama",
         "context_summary": {
             "mode": final_ctx["mode"],
@@ -1047,6 +1175,54 @@ def run_ollama(model, payload):
     raise ValueError(
         "The local Ollama model failed or could not be verified. Check the installed local model and try again."
     )
+
+
+def run_subscription(provider, model, payload, *, on_delta=None, cancel_event=None):
+    """Execute one confirmed subscription-engine turn via OpenCode ACP or Codex."""
+    require(provider in SUBSCRIPTION_PROVIDERS, "Choose a supported subscription engine.")
+    clean_model = model or None
+    _validate_model(provider, clean_model)
+    require(
+        isinstance(payload, dict)
+        and payload.get("engine") == provider
+        and isinstance(payload.get("prompt"), str)
+        and bool(payload["prompt"].strip()),
+        "Invalid subscription engine payload.",
+    )
+    prompt_text = payload["prompt"]
+    require(
+        len(prompt_text.encode("utf8")) <= REQUEST_LIMIT,
+        "Request payload exceeds size limit.",
+    )
+    require(engines is not None, "Subscription engines are unavailable.")
+    try:
+        res = engines.run_engine_turn(
+            provider,
+            prompt_text,
+            model=clean_model or payload.get("model"),
+            on_delta=on_delta,
+            cancel_event=cancel_event,
+        )
+    except ValueError as exc:
+        msg = _clean_text(str(exc), limit=400)
+        raise ValueError(msg or "Subscription engine request failed.") from None
+    except (OSError, subprocess.SubprocessError):
+        raise ValueError(
+            f"{SUBSCRIPTION_NAMES.get(provider, provider)} failed to execute. "
+            "Check installation and sign-in status."
+        ) from None
+
+    require(isinstance(res, dict), "Unexpected subscription engine response.")
+    if res.get("cancelled") or (cancel_event is not None and cancel_event.is_set()):
+        raise ValueError("Request cancelled.")
+    answer = res.get("text")
+    require(
+        isinstance(answer, str)
+        and bool(answer.strip())
+        and len(answer.encode("utf8")) <= ANSWER_LIMIT,
+        "Missing or unexpected engine reply.",
+    )
+    return answer
 
 
 def _format_number_str(value):

@@ -207,6 +207,13 @@ class ZenDesignerUnitTests(TestCase):
         def make_gemini_conn(host, timeout=0):
             return _FakeHTTPSConn(host, timeout, recorder=calls, reply=_FakeReply(200, gemini_payload))
 
+        self.assertEqual(designer.GEMINI_IMAGE_MODELS, ("gemini-nano-banana-3",))
+        gemini_provider = next(
+            p for p in designer.provider_status(demo=False) if p["id"] == "gemini"
+        )
+        self.assertEqual(gemini_provider["models"], ["gemini-nano-banana-3"])
+        self.assertEqual(gemini_provider["default_model"], "gemini-nano-banana-3")
+
         with (
             patch.object(vault, "get", return_value="AIzaFakeTestKey123456"),
             patch("http.client.HTTPSConnection", side_effect=make_gemini_conn),
@@ -241,6 +248,16 @@ class ZenDesignerUnitTests(TestCase):
             self.assertEqual(len(edit_body["input"]), 2)
             self.assertEqual(edit_body["input"][1]["type"], "image")
 
+            res_legacy = designer.generate_photoreal(
+                "gemini",
+                "Legacy model check",
+                spec,
+                model="gemini-nano-banana-2.1",
+            )
+            self.assertEqual(res_legacy["model"], "gemini-nano-banana-3")
+            legacy_body = json.loads(calls[2]["body"].decode("utf-8"))
+            self.assertEqual(legacy_body["model"], "gemini-nano-banana-3")
+
         # OpenAI Image fresh (JSON) + edit (multipart/form-data)
         openai_calls = []
         openai_payload = json.dumps(
@@ -258,13 +275,17 @@ class ZenDesignerUnitTests(TestCase):
             return _FakeHTTPSConn(host, timeout, recorder=openai_calls, reply=_FakeReply(200, openai_payload))
 
         with (
-            patch.object(vault, "get", return_value="sk-proj-FakeOpenAIKey123456"),
+            patch.object(vault, "get", return_value="sk-test-FakeOpenAIKey123456"),
             patch("http.client.HTTPSConnection", side_effect=make_openai_conn),
         ):
             o_fresh = designer.generate_photoreal("openai", "Modern workshop", spec)
+            self.assertEqual(o_fresh["model"], designer.OPENAI_IMAGE_MODELS[0])
             self.assertTrue(o_fresh["image_data_url"].startswith("data:image/png;base64,"))
             self.assertEqual(openai_calls[0]["path"], "/v1/images/generations")
             self.assertEqual(openai_calls[0]["headers"]["Content-Type"], "application/json")
+            fresh_req = json.loads(openai_calls[0]["body"].decode("utf-8"))
+            self.assertEqual(fresh_req["output_format"], "jpeg")
+            self.assertEqual(fresh_req["model"], "gpt-image-2.6-flare")
 
             o_edit = designer.generate_photoreal(
                 "openai",
@@ -276,18 +297,317 @@ class ZenDesignerUnitTests(TestCase):
             self.assertEqual(openai_calls[1]["path"], "/v1/images/edits")
             self.assertIn("multipart/form-data; boundary=", openai_calls[1]["headers"]["Content-Type"])
             self.assertIn(b'name="image"', openai_calls[1]["body"])
+            self.assertIn(b'name="output_format"\r\n\r\njpeg', openai_calls[1]["body"])
+
+            # Legacy retired model name maps cleanly to the current default OpenAI model
+            o_legacy = designer.generate_photoreal("openai", "Modern workshop", spec, model="gpt-image-1")
+            self.assertEqual(o_legacy["model"], "gpt-image-2.6-flare")
+
+            edit_prompt = designer._photoreal_prompt("Remove extra shelving", spec, is_edit=True)
+            self.assertIn("Remove extra shelving", edit_prompt)
+            self.assertNotIn("bays wide by", edit_prompt)
 
         # Never leak API key on upstream error
         def make_err_conn(host, timeout=0):
             return _FakeHTTPSConn(host, timeout, recorder=[], reply=_FakeReply(401, b"unauthorized"))
 
         with (
-            patch.object(vault, "get", return_value="sk-proj-SecretNeverLeak"),
+            patch.object(vault, "get", return_value="sk-test-SecretNeverLeak"),
             patch("http.client.HTTPSConnection", side_effect=make_err_conn),
             self.assertRaises(ValueError) as err_ctx,
         ):
             designer.generate_photoreal("openai", "Test", spec)
         self.assertNotIn("SecretNeverLeak", str(err_ctx.exception))
+
+    def test_all_wood_families_honor_case_opening_minimums(self):
+        for fam in ("shelves", "garage", "workshop", "kitchen", "workbench", "bench", "desk", "table"):
+            for cols in (1, 2, 3, 4):
+                for rows in (1, 2, 3):
+                    spec = designer.normalize_spec(
+                        {
+                            "family": fam,
+                            "prop": None,
+                            "cols": cols,
+                            "rows": rows,
+                            "width_mm": 600.0,
+                            "depth_mm": 250.0,
+                            "height_mm": 500.0,
+                        }
+                    )
+                    res = designer.preview_spec(spec)
+                    self.assertGreater(len(res["meshes"]), 0)
+
+    def test_spec_from_project_ignores_non_tote_tool_keepouts(self):
+        with TemporaryDirectory(prefix="zen wb ") as tmp:
+            proj = Path(tmp) / "shop-bench"
+            proj.mkdir()
+            (proj / "design.toml").write_text(
+                "\n".join(
+                    [
+                        'name = "shop-bench"',
+                        'kind = "wood"',
+                        'family = "workbench"',
+                        'units = "in"',
+                        "width_mm = 863.6",
+                        "depth_mm = 762.0",
+                        "height_mm = 469.9",
+                        'material = "birch-ply"',
+                        "thickness_mm = 18",
+                        "",
+                        "[frame]",
+                        'bays = ["shelves"]',
+                        "top_sections = 1",
+                        'material = "spf"',
+                        "thickness_mm = 38.1",
+                        "width_mm = 88.9",
+                        "inset_mm = 25.4",
+                        "lower_rail_z_mm = 70",
+                        "",
+                        "[case]",
+                        'back_material = "hardboard"',
+                        "back_mm = 6",
+                        "shelves = 1",
+                        "",
+                        "[[keepouts]]",
+                        'id = "tool-1"',
+                        'label = "Table saw body"',
+                        "origin_mm = [50, 50, 50]",
+                        "size_mm = [600, 550, 320]",
+                        'mode = "both"',
+                        "",
+                        "[[keepouts]]",
+                        'id = "tool-2"',
+                        'label = "Dust port"',
+                        "origin_mm = [180, 620, 120]",
+                        "size_mm = [110, 100, 110]",
+                        'mode = "deployed"',
+                        "",
+                        "[[keepouts]]",
+                        'id = "tool-3"',
+                        'label = "Fence rail"',
+                        "origin_mm = [300, 30, 180]",
+                        "size_mm = [700, 60, 60]",
+                        'mode = "both"',
+                        "",
+                        "[[keepouts]]",
+                        'id = "tool-4"',
+                        'label = "Cord clearance"',
+                        "origin_mm = [450, 650, 220]",
+                        "size_mm = [120, 80, 80]",
+                        'mode = "deployed"',
+                    ]
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+            spec = designer.spec_from_project(proj)
+            self.assertIsNone(spec["prop"])
+            self.assertEqual(spec["cols"], 1)
+            self.assertEqual(spec["rows"], 2)
+            preview = designer.preview_spec(spec)
+            self.assertGreater(len(preview["meshes"]), 0)
+
+    def test_photoreal_http_400_error_extraction_and_openai_edit_retry(self):
+        spec = designer.default_spec()
+        prev_png = "data:image/png;base64," + base64.b64encode(_SAMPLE_PNG).decode("ascii")
+
+        # 1. OpenAI multipart edit omits output_compression on first attempt and retries
+        #    with minimal fields when HTTP 400 mentions output_format/output_compression/size.
+        retry_calls = []
+        ok_payload = json.dumps(
+            {"data": [{"b64_json": base64.b64encode(_SAMPLE_PNG).decode("ascii")}]}
+        ).encode("utf-8")
+        err_400_payload = json.dumps(
+            {"error": {"message": "Unknown parameter: 'output_format'."}}
+        ).encode("utf-8")
+        replies = [_FakeReply(400, err_400_payload), _FakeReply(200, ok_payload)]
+
+        def make_retry_conn(host, timeout=0):
+            return _FakeHTTPSConn(host, timeout, recorder=retry_calls, reply=replies.pop(0))
+
+        with (
+            patch.object(vault, "get", return_value="sk-test-FakeOpenAIKey123456"),
+            patch("http.client.HTTPSConnection", side_effect=make_retry_conn),
+        ):
+            res = designer.generate_photoreal(
+                "openai",
+                "Warm studio lighting",
+                spec,
+                previous_image_data_url=prev_png,
+            )
+        self.assertTrue(res["image_data_url"].startswith("data:image/png;base64,"))
+        self.assertEqual(len(retry_calls), 2)
+        self.assertNotIn(b'name="output_compression"', retry_calls[0]["body"])
+        self.assertIn(b'name="output_format"\r\n\r\njpeg', retry_calls[0]["body"])
+        self.assertNotIn(b'name="output_format"', retry_calls[1]["body"])
+        self.assertNotIn(b'name="output_compression"', retry_calls[1]["body"])
+        self.assertIn(b'name="size"\r\n\r\n1536x1024', retry_calls[1]["body"])
+
+        # 2. Both OpenAI and Gemini surface sanitized JSON error.message on non-200
+        gemini_err_body = json.dumps(
+            {"error": {"code": 400, "message": "Invalid aspect_ratio\nwith key AIzaFakeLeakKey12345"}}
+        ).encode("utf-8")
+        with (
+            patch.object(vault, "get", return_value="AIzaFakeTestKey123456"),
+            patch(
+                "http.client.HTTPSConnection",
+                side_effect=lambda host, timeout=0: _FakeHTTPSConn(
+                    host, timeout, recorder=[], reply=_FakeReply(400, gemini_err_body)
+                ),
+            ),
+            self.assertRaises(ValueError) as g_err,
+        ):
+            designer.generate_photoreal("gemini", "Studio render", spec)
+        self.assertIn("Gemini image request failed (HTTP 400):", str(g_err.exception))
+        self.assertIn("Invalid aspect_ratio", str(g_err.exception))
+        self.assertNotIn("AIzaFakeLeakKey12345", str(g_err.exception))
+
+        openai_err_body = json.dumps(
+            {"error": {"message": "Invalid prompt content for policy check."}}
+        ).encode("utf-8")
+        with (
+            patch.object(vault, "get", return_value="sk-test-FakeOpenAIKey123456"),
+            patch(
+                "http.client.HTTPSConnection",
+                side_effect=lambda host, timeout=0: _FakeHTTPSConn(
+                    host, timeout, recorder=[], reply=_FakeReply(400, openai_err_body)
+                ),
+            ),
+            self.assertRaises(ValueError) as o_err,
+        ):
+            designer.generate_photoreal("openai", "Studio render", spec)
+        self.assertIn(
+            "OpenAI image request failed (HTTP 400): Invalid prompt content for policy check.",
+            str(o_err.exception),
+        )
+
+    def test_workbench_multibay_caster_defaults_and_non_tote_copy(self):
+        # 2-bay workbench on casters defaults to 6 casters; 3-bay defaults to 8.
+        spec_2 = designer.default_spec()
+        spec_2.update(family="workbench", prop=None, cols=2, rows=2, casters=True)
+        toml_2 = designer.compile_spec_to_toml("wb-two", spec_2)
+        parsed_2 = tomllib.loads(toml_2)
+        self.assertEqual(parsed_2["casters"]["count"], 6)
+
+        spec_3 = designer.default_spec()
+        spec_3.update(family="workbench", prop=None, cols=3, rows=2, casters=True)
+        toml_3 = designer.compile_spec_to_toml("wb-three", spec_3)
+        parsed_3 = tomllib.loads(toml_3)
+        self.assertEqual(parsed_3["casters"]["count"], 8)
+
+        # Explicit caster_count override remains intact.
+        spec_override = {**spec_2, "caster_count": 4}
+        parsed_ov = tomllib.loads(designer.compile_spec_to_toml("wb-ov", spec_override))
+        self.assertEqual(parsed_ov["casters"]["count"], 4)
+
+        # Offline workbench natural-language turns (both None and browser default_spec() Turn 1) keep workbench & omit totes.
+        for initial_spec in (None, designer.default_spec()):
+            wb_t1 = designer.interpret_prompt(
+                "Design a 48 inch wide, 28 inch deep, 36 inch tall walnut workbench with 2 bays and 2 shelves on casters",
+                initial_spec,
+            )
+            s1 = wb_t1["spec"]
+            self.assertEqual(s1["family"], "workbench")
+            self.assertIsNone(s1["prop"])
+            self.assertTrue(s1["casters"])
+            self.assertEqual(s1["cols"], 2)
+            self.assertEqual(s1["rows"], 2)
+            self.assertAlmostEqual(s1["width_mm"], 1219.2, places=1)
+            self.assertAlmostEqual(s1["depth_mm"], 711.2, places=1)
+            self.assertAlmostEqual(s1["height_mm"], 914.4, places=1)
+        wb_t2 = designer.interpret_prompt(
+            "Make the frame matte black and the shelves warm oak, and widen it to 60 inches",
+            s1,
+        )
+        s2 = wb_t2["spec"]
+        self.assertEqual(s2["family"], "workbench")
+        self.assertIsNone(s2["prop"])
+        self.assertEqual(s2["appearance"]["frame_color"], "matte-black")
+        self.assertEqual(s2["appearance"]["panel_color"], "warm-oak")
+        self.assertAlmostEqual(s2["width_mm"], 1524.0, places=1)
+
+        # Non-tote saw-stand / workbench on casters: FFF + build_guide emit zero "tote",
+        # avoid "painted-satin satin", use "pieces ·", and include rolling height.
+        with TemporaryDirectory(prefix="zen saw ") as tmp:
+            root = Path(tmp)
+            proj = core.new_project("wood", "hercules-saw-stand", root, family="workbench")
+            (proj / "design.toml").write_text(
+                "\n".join(
+                    [
+                        'name = "hercules-saw-stand"',
+                        'kind = "wood"',
+                        'family = "workbench"',
+                        'units = "in"',
+                        'currency = "USD"',
+                        "width_mm = 1524.0",
+                        "depth_mm = 762.0",
+                        "height_mm = 863.6",
+                        'material = "birch-ply"',
+                        "thickness_mm = 18",
+                        "",
+                        "[appearance]",
+                        'frame_color = "slate-blue"',
+                        'panel_color = "natural-birch"',
+                        'accent_color = "slate-blue"',
+                        'finish = "painted-satin"',
+                        'sheen = "satin"',
+                        "",
+                        "[frame]",
+                        'bays = ["shelves", "shelves"]',
+                        "top_sections = 2",
+                        'material = "spf"',
+                        "thickness_mm = 38.1",
+                        "width_mm = 88.9",
+                        "inset_mm = 25.4",
+                        "lower_rail_z_mm = 120",
+                        "",
+                        "[case]",
+                        'back_material = "hardboard"',
+                        "back_mm = 6",
+                        "shelves = 1",
+                        "",
+                        "[casters]",
+                        "count = 6",
+                        "mounted_height_mm = 100",
+                        "plate_mm = [95, 67]",
+                        "load_rating_kg = 135",
+                        'block_material = "birch-ply"',
+                        "block_thickness_mm = 18",
+                        "unit_cost = 15",
+                        "",
+                        "[[keepouts]]",
+                        'id = "miter-saw-1"',
+                        'label = "Hercules 12-in miter saw"',
+                        "origin_mm = [450, 120, 863.6]",
+                        "size_mm = [600, 500, 420]",
+                        'mode = "both"',
+                    ]
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+            _, _ = wood.build(proj)
+            rec = records.read(proj)
+            fff = designer.evaluate_fff(proj, rec, rec.data)
+            guide = designer.build_guide(proj, rec, rec.data)
+
+            fff_text = json.dumps(
+                {k: v for k, v in fff.items() if k != "appearance"},
+                ensure_ascii=False,
+            ).lower()
+            guide_text = json.dumps(
+                {k: v for k, v in guide.items() if k != "review_svg"},
+                ensure_ascii=False,
+            ).lower()
+            self.assertNotIn("tote", fff_text)
+            self.assertNotIn("tote", guide_text)
+            self.assertIn("tool / keep-out clearances", fff_text)
+            self.assertIn("workspace & zones", fff_text)
+            self.assertIn("rolling height", fff_text)
+            self.assertIn("pieces ·", guide_text)
+            self.assertIn("rolling", guide["summary"].lower())
+            self.assertNotIn("painted-satin satin", guide_text)
+            self.assertNotIn("painted-matte matte", guide_text)
 
 
 class ZenDesignerStudioApiTests(TestCase):
@@ -483,3 +803,135 @@ class ZenDesignerStudioApiTests(TestCase):
             self.assertEqual(p_res["concept"]["mode"], "photoreal")
             self.assertEqual(p_res["concept"]["provider"], "gemini")
             self.assertTrue(p_res["concept"]["image_data_url"].startswith("data:image/jpeg;base64,"))
+
+            # Follow-up photoreal edit using only previous_concept_id (server-side cached image)
+            # via start_prompt preserves meshes and returns a natural reply.
+            code, s_res = self._post(
+                server,
+                session,
+                {
+                    "op": "designer",
+                    "action": "start_prompt",
+                    "message": "Make the lighting warmer and soften the floor shadows",
+                    "mode": "photoreal",
+                    "provider": "gemini",
+                    "engine": "offline",
+                    "spec": p_res["spec"],
+                    "previous_concept_id": p_res["concept"]["id"],
+                },
+            )
+            self.assertEqual(code, 200)
+            self.assertIn("turn_id", s_res)
+            turn_id = s_res["turn_id"]
+            ev_res = None
+            for _ in range(100):
+                ecode, pol = self._post(
+                    server,
+                    session,
+                    {"op": "designer", "action": "events", "turn_id": turn_id, "cursor": 0},
+                )
+                self.assertEqual(ecode, 200)
+                if pol["status"] != "running":
+                    ev_res = pol
+                    break
+            self.assertIsNotNone(ev_res)
+            self.assertEqual(ev_res["status"], "done")
+            edited = ev_res["result"]
+            self.assertEqual(edited["concept"]["mode"], "photoreal")
+            self.assertEqual(edited["preview_meshes"], [])
+            self.assertIsNone(edited["preview_metrics"])
+            self.assertIn("Updated the photorealistic view:", edited["reply"])
+            self.assertNotIn("open bays", edited["reply"])
+
+            # Fresh photoreal render on an existing built wood project preserves its real 3D mesh
+            wb_dir = core.new_project("wood", "custom-saw-stand", base=session.projects, family="workbench")
+            wb_spec = designer.spec_from_project(wb_dir)
+            code, wb_photo = self._post(
+                server,
+                session,
+                {
+                    "op": "designer",
+                    "action": "prompt",
+                    "message": "Render a photorealistic studio view of this design",
+                    "name": "custom-saw-stand",
+                    "spec": wb_spec,
+                    "mode": "photoreal",
+                    "provider": "gemini",
+                },
+            )
+            self.assertEqual(code, 200)
+            self.assertEqual(wb_photo["preview_meshes"], [])
+            self.assertIsNone(wb_photo["preview_metrics"])
+            self.assertEqual(wb_photo["concept"]["label"], "Custom Saw Stand")
+            self.assertIn("Rendered a photorealistic view of Custom Saw Stand.", wb_photo["reply"])
+
+            # P0-1: photoreal edit with "garage studio lighting" on a workbench spec
+            # must NOT mutate family to "garage" or rebuild meshes.
+            wb_edit_src = "data:image/jpeg;base64," + base64.b64encode(_SAMPLE_JPG).decode("ascii")
+            code, wb_edit = self._post(
+                server,
+                session,
+                {
+                    "op": "designer",
+                    "action": "prompt",
+                    "message": "Warm garage studio lighting and softer shadows",
+                    "spec": wb_spec,
+                    "mode": "photoreal",
+                    "provider": "gemini",
+                    "engine": "offline",
+                    "previous_image_data_url": wb_edit_src,
+                },
+            )
+            self.assertEqual(code, 200)
+            self.assertEqual(wb_edit["spec"]["family"], "workbench")
+            self.assertEqual(wb_edit["preview_meshes"], [])
+            self.assertIsNone(wb_edit["preview_metrics"])
+
+    def test_local_auth_status_and_deduplicated_clamp_warnings(self):
+        session, server = self._start_server(demo=True)
+
+        # P2: GET /auth/status returns 200 JSON in local mode
+        conn = HTTPConnection(server.host, timeout=10)
+        self.addCleanup(conn.close)
+        conn.request("GET", "/auth/status")
+        res = conn.getresponse()
+        self.assertEqual(res.status, 200)
+        auth_data = json.loads(res.read().decode("utf-8"))
+        self.assertEqual(
+            auth_data,
+            {
+                "serve": False,
+                "authenticated": True,
+                "subject": "local",
+                "auth_method": "token",
+                "demo": True,
+            },
+        )
+
+        # P1-5: Clamp warnings are deduplicated in designer prompt response
+        small_spec = designer.default_spec()
+        code, clamped = self._post(
+            server,
+            session,
+            {
+                "op": "designer",
+                "action": "prompt",
+                "message": "Make it 10 inches wide",
+                "spec": small_spec,
+                "mode": "grounded3d",
+            },
+        )
+        self.assertEqual(code, 200)
+        warnings = clamped["warnings"]
+        self.assertGreater(len(warnings), 0)
+        self.assertEqual(len(warnings), len(set(warnings)))
+
+    def test_load_concepts_permission_error_falls_back_gracefully(self):
+        with TemporaryDirectory() as tmp:
+            folder = core.new_project("wood", "perm-test", Path(tmp), family="workbench")
+            with patch.object(designer, "_concept_dir", side_effect=PermissionError("Access is denied")):
+                spec, concepts = designer.load_concepts(folder)
+                self.assertIsNone(spec)
+                self.assertEqual(concepts, [])
+                rebuilt = designer.spec_from_project(folder)
+                self.assertEqual(rebuilt["family"], "workbench")

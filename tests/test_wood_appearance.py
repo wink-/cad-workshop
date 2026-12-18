@@ -108,7 +108,7 @@ class AppearanceUnitTests(TestCase):
 
     def test_resolve_piece_color(self):
         board = Piece("post-01-front", (0, 0, 0), (88.9, 38.1, 700), "spf", stock="board", role="leg")
-        # Note: id "post-01-front" has "front" token, test clean board vs clean front vs panel:
+        rail_front = Piece("rail-front", (38, 38, 600), (1400, 38.1, 88.9), "spf", stock="board", role="rail")
         leg = Piece("post-01-rear", (0, 0, 0), (88.9, 38.1, 700), "spf", stock="board", role="leg")
         panel = Piece("case-left", (0, 0, 0), (18, 500, 700), "birch-ply", stock="sheet", role="side")
         shelf = Piece("case-shelf-01", (18, 5, 300), (600, 480, 18), "birch-ply", stock="sheet", role="shelf")
@@ -121,7 +121,9 @@ class AppearanceUnitTests(TestCase):
 
         app_full = {"frame_color": "navy", "panel_color": "natural-birch", "accent_color": "terracotta"}
         self.assertEqual(appearance.resolve_piece_color(leg, app_full), appearance.color_to_rgb01("navy"))
-        self.assertEqual(appearance.resolve_piece_color(board, {"frame_color": "navy", "panel_color": "white"}), appearance.color_to_rgb01("white"))
+        self.assertEqual(appearance.resolve_piece_color(board, app_full), appearance.color_to_rgb01("navy"))
+        self.assertEqual(appearance.resolve_piece_color(rail_front, app_full), appearance.color_to_rgb01("navy"))
+        self.assertEqual(appearance.resolve_piece_color(board, {"frame_color": "navy", "panel_color": "white"}), appearance.color_to_rgb01("navy"))
         self.assertEqual(appearance.resolve_piece_color(panel, app_full), appearance.color_to_rgb01("natural-birch"))
         self.assertEqual(appearance.resolve_piece_color(shelf, app_full), appearance.color_to_rgb01("natural-birch"))
         for front_piece in (door, drawer, wing):
