@@ -203,6 +203,10 @@ def terminate_process_tree(proc: subprocess.Popen[Any] | None) -> None:
         return
     pid = getattr(proc, "pid", None)
     if os.name == "nt":
+        # Cancellation and context cleanup can both reach this point. A finished
+        # Windows process no longer owns its PID, so never target it again.
+        if proc.poll() is not None:
+            return
         if isinstance(pid, int) and pid > 0:
             try:
                 subprocess.run(

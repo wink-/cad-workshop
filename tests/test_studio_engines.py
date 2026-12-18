@@ -12,7 +12,7 @@ import time
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from workshop import core
 from workshop.app import dimensions, projects
@@ -1012,6 +1012,16 @@ class VisionTransportTests(TestCase):
 
 
 class TurnManagerTests(TestCase):
+    def test_windows_cleanup_skips_an_already_terminated_process(self):
+        proc = Mock(spec=subprocess.Popen)
+        proc.pid = 1234
+        proc.poll.return_value = 0
+        with patch.object(engines, "os", name="os") as platform, patch.object(subprocess, "run") as run:
+            platform.name = "nt"
+            engines.terminate_process_tree(proc)
+        run.assert_not_called()
+        proc.kill.assert_not_called()
+
     def test_concurrent_cursor_polling_and_bounds(self):
         mgr = engines.TurnManager()
         try:
