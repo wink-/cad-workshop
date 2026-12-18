@@ -44,6 +44,7 @@ Once a design is built, pair it with the cross-cutting engineering skills as nee
 - **Print, CNC, laser, sheet metal & router handoff**: `workshop-manufacturing` (`./cad manufacture`)
 - **Revision diffs & pre-handoff audit**: `workshop-review` (`./cad review`, `./cad compare --lock ...`)
 - **Third-party plugin & capability inspection**: `workshop-tool-review` (`./cad vet inspect-plugin <dir> [--json]`)
+- **Optional dual-engine companion backends**: check active strangler-mode routing with `./cad stack rollout status --json` before relying on optional engines — [`workshop-stack-solidcraft`](../workshop-stack-solidcraft/SKILL.md) (`brep_kernel` alongside `build123d`) and [`workshop-stack-sculta`](../workshop-stack-sculta/SKILL.md) (`mesh_compiler` alongside isolated `OpenSCAD 2021.01`).
 
 ## 3. Iterate safely or launch the interactive Studio
 

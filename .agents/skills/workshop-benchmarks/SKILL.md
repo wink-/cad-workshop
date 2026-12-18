@@ -9,7 +9,7 @@ For [live qualification](../../../docs/provider-qualification.md), use `cad ai q
 
 For a [drawing trial](../../../docs/drawing-benchmark.md), give only the generated `drawings.zip` to each clean participant. Use `cad ai drawings run FILE`, `verify REPORT` and `compare BASELINE CANDIDATE` with the same command prefix. Keep original responses alongside any correction and preserve unknown costs. A control or mock is never a participant.
 
-For software-component benchmark tracking and adoption readiness, use `cad stack` and **Benchmarks → Stack Inventory / Comparisons / Adoption & Skills** as described in [the benchmark guide](../../../docs/benchmarks.md#software-stack-and-candidate-registry).
+For software-component benchmark tracking and adoption readiness, use `cad stack` (including `--mode adapter` for neutral-exchange companion engines) and **Benchmarks → Stack Inventory / Comparisons / Adoption & Skills** as described in [the benchmark guide](../../../docs/benchmarks.md#software-stack-and-candidate-registry). Record staged rollout parity proofs for dual-engine slots with `cad stack rollout prove brep_kernel --backend solidcraft --json` and `cad stack rollout prove mesh_compiler --backend sculta --json`.
 
 Use [the benchmark guide](../../../docs/benchmarks.md) for independent, reproducible trials. Separate the evaluator from the participant. Keep project data, prompts and pricing local.
 

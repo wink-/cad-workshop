@@ -16,3 +16,13 @@ Work from the workshop root with `./cad` or Windows `.\cad.cmd`. Read AGENTS.md,
 3. Use `cad inspect fixture` for cutaways. If a mating stack is specified use docs/review.md and `cad assembly fixture --json` on the reviewed src/assembly.toml. Check the driver approach, physical stack, bottom clearance and gap requirements. Treat missing evidence as unknown.
 4. For edits, invoke workshop-review. Only lock dimensions the brief requires to stay fixed. In the default plate example the X centers are ±30 mm and the finished holes are 4.5 mm.
 5. Return the design and revision locations, measurements, outstanding physical checks and the `cad print fixture` handoff. Use real gauge measurements for calibration. Leave printer operation and purchase decisions with the user.
+
+## Optional `brep_kernel` rollout backend
+
+`cad build` automatically honors the active `brep_kernel` rollout stage reported by `cad stack rollout status --json` (`incumbent`, `shadow`, `canary` with automatic fallback to `build123d`, and `promoted`). Record parity proofs against the incumbent with:
+
+```sh
+cad stack rollout prove brep_kernel --backend solidcraft --json
+```
+
+See the [SolidCraft companion skill](../workshop-stack-solidcraft/SKILL.md) for verified JSON command patterns, single-invocation export, gotchas, and rollback steps. Keep `design.toml`, `out/build-*/`, `checks.json`, and `cad validate` unchanged.

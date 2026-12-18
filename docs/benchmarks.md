@@ -182,8 +182,11 @@ Manage rollouts from the terminal (`cad stack rollout`) or in **Benchmarks → A
 ```sh
 ./cad stack rollout status
 ./cad stack rollout set ...
-./cad stack rollout prove ...
+./cad stack rollout prove brep_kernel --backend solidcraft --json
+./cad stack rollout prove mesh_compiler --backend sculta --json
 ./cad stack rollout rollback ...
 ```
+
+Companion skills for dual-engine neutral-exchange workflows: [workshop-stack-solidcraft](../.agents/skills/workshop-stack-solidcraft/SKILL.md) (`brep_kernel`) and [workshop-stack-sculta](../.agents/skills/workshop-stack-sculta/SKILL.md) (`mesh_compiler`).
 
 Use `.\cad.cmd` in place of `./cad` on Windows. Rollout state persists atomically in `.cad/stack_rollouts.json` (mode `0600`) in the active workspace home (isolated in temporary storage under `--demo`). Throughout all stages, project structure (`design.toml`, `out/build-*/`, `checks.json`, `cad validate`) and incumbent package pins (`pyproject.toml`, `uv.lock`, `setup/apps.toml`) remain untouched until proven out and explicitly updated by a maintainer.
