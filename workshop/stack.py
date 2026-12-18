@@ -776,6 +776,8 @@ def compare_slot(home: Path, slot: str) -> dict:
 
 
 def overview(home: Path) -> dict:
+    from . import adapters, rollout
+
     inv = inventory()
     ver = verify(home)
     records = list_records(home) if ver["ok"] else []
@@ -786,6 +788,8 @@ def overview(home: Path) -> dict:
     return {
         **inv,
         "records": records,
+        "rollouts": rollout.status_all(home, slot_defaults=adapters.SLOT_INCUMBENTS),
+        "adapters": adapters.list_adapters(),
         "summary": {
             "total_components": len(inv["components"]),
             "installed_components": installed,
@@ -795,6 +799,185 @@ def overview(home: Path) -> dict:
             "integrity_ok": ver["ok"],
             "integrity_issues": ver["issues"],
         },
+    }
+
+
+_UNSET = object()
+
+
+def _rollout_status(home: Path, slot: object = _UNSET) -> dict:
+    from . import adapters, rollout
+
+    if slot is not _UNSET:
+        require(
+            isinstance(slot, str) and slot in adapters.SLOT_INCUMBENTS,
+            "Select a valid rollout slot.",
+        )
+        incumbent_id = adapters.SLOT_INCUMBENTS[slot]
+        return {
+            "rollouts": {slot: rollout.get_slot(home, slot, incumbent_id)},
+            "adapters": adapters.list_adapters(slot),
+        }
+    return {
+        "rollouts": rollout.status_all(home, slot_defaults=adapters.SLOT_INCUMBENTS),
+        "adapters": adapters.list_adapters(),
+    }
+
+
+def _rollout_set(
+    home: Path,
+    *,
+    slot: object,
+    backend_id: object,
+    stage: object,
+    rationale: object = "",
+    force: object = False,
+) -> dict:
+    from . import adapters, rollout
+
+    require(
+        isinstance(slot, str) and slot in adapters.SLOT_INCUMBENTS,
+        "Select a valid rollout slot.",
+    )
+    require(isinstance(backend_id, str), "backend_id must be a string.")
+    adapters.get_adapter(slot, backend_id)
+    return rollout.set_stage(
+        home,
+        slot=slot,
+        incumbent_id=adapters.SLOT_INCUMBENTS[slot],
+        backend_id=backend_id,
+        stage=stage,
+        rationale=rationale,
+        force=force,
+    )
+
+
+def _rollout_rollback(
+    home: Path,
+    *,
+    slot: object,
+    rationale: object = "Rolled back to incumbent",
+) -> dict:
+    from . import adapters, rollout
+
+    require(
+        isinstance(slot, str) and slot in adapters.SLOT_INCUMBENTS,
+        "Select a valid rollout slot.",
+    )
+    return rollout.rollback(
+        home,
+        slot=slot,
+        incumbent_id=adapters.SLOT_INCUMBENTS[slot],
+        rationale=rationale,
+    )
+
+
+def _rollout_prove(home: Path, slot: str, backend_id: str) -> dict:
+    import time
+    from tempfile import TemporaryDirectory
+
+    from . import adapters, rollout
+    from .adapters.solidcraft import sanitize_error
+    from .parts import catalog, design
+
+    require(
+        isinstance(slot, str) and slot in adapters.SLOT_INCUMBENTS,
+        "Select a valid rollout slot.",
+    )
+    require(isinstance(backend_id, str), "backend_id must be a string.")
+    adapters.get_adapter(slot, backend_id)
+    require(
+        slot == "brep_kernel",
+        f"Synthetic parity proofs are not supported for slot '{slot}'.",
+    )
+    incumbent_id = adapters.SLOT_INCUMBENTS[slot]
+    current = rollout.get_slot(home, slot, incumbent_id)
+    proof_stage = current["stage"] if current["stage"] != "incumbent" else "shadow"
+    case_name = "synthetic_plate_m4"
+
+    printer = catalog.profile(catalog.DEFAULT_PROFILE)
+    hw = catalog.lookup("M4")
+    plate_data = {
+        "name": case_name,
+        "kind": "part",
+        "units": "mm",
+        "part": "plate",
+        "hardware": hw.id,
+        "fit": "normal",
+        "bore_tolerance_mm": 0.1,
+        "dimensions": design.defaults(hw)["plate"],
+    }
+    nominal = design.layout(plate_data, printer)
+    printed = nominal.printable(printer)
+
+    def _clean_err(text: str) -> str:
+        cleaned = sanitize_error(text)
+        return "".join(ch for ch in cleaned if ch.isprintable()).strip()[:400]
+
+    def _ms(start: float, res: object) -> float:
+        if isinstance(res, dict):
+            val = res.get("elapsed_ms")
+            if isinstance(val, (int, float)) and not isinstance(val, bool) and val >= 0:
+                return round(float(val), 3)
+        return round(max(0.0, (time.perf_counter() - start) * 1000.0), 3)
+
+    with TemporaryDirectory() as tmp:
+        inc_dir = Path(tmp) / "incumbent"
+        cand_dir = Path(tmp) / "candidate"
+        inc_dir.mkdir()
+        cand_dir.mkdir()
+
+        i0 = time.perf_counter()
+        inc_res = adapters.export_part_with_adapter(incumbent_id, inc_dir, nominal, printed)
+        inc_ms = _ms(i0, inc_res)
+
+        cand_ms: float | None = None
+        try:
+            c0 = time.perf_counter()
+            cand_res = adapters.export_part_with_adapter(backend_id, cand_dir, nominal, printed)
+            cand_ms = _ms(c0, cand_res)
+            cmp_res = adapters.compare_part_outputs(inc_dir, cand_dir, nominal, printed)
+            passed = bool(cmp_res.get("passed"))
+            max_bbox_delta_mm = cmp_res.get("max_bbox_delta_mm")
+            volume_delta_pct = cmp_res.get("volume_delta_pct")
+            err = _clean_err(str(cmp_res.get("error", "")))
+            comparison = {
+                **cmp_res,
+                "error": err,
+            }
+        except Exception as exc:
+            passed = False
+            max_bbox_delta_mm = None
+            volume_delta_pct = None
+            err = _clean_err(str(exc)) or exc.__class__.__name__
+            comparison = {
+                "passed": False,
+                "max_bbox_delta_mm": None,
+                "volume_delta_pct": None,
+                "error": err,
+            }
+
+    updated = rollout.record_proof(
+        home,
+        slot=slot,
+        incumbent_id=incumbent_id,
+        backend_id=backend_id,
+        stage=proof_stage,
+        passed=passed,
+        fallback_used=False,
+        max_bbox_delta_mm=max_bbox_delta_mm,
+        volume_delta_pct=volume_delta_pct,
+        incumbent_ms=inc_ms,
+        candidate_ms=cand_ms,
+        case_name=case_name,
+        error=err,
+    )
+    return {
+        "slot": slot,
+        "backend_id": backend_id,
+        "case_name": case_name,
+        "comparison": comparison,
+        "rollout": updated,
     }
 
 
@@ -817,6 +1000,32 @@ def dispatch(home: Path, q: dict, *, demo: bool = False) -> dict:
         return verify(home)
     if action == "decide":
         return decide_candidate(home, q)
+    if action == "rollout_status":
+        require(
+            q.keys() == {"op", "action"} or q.keys() == {"op", "action", "slot"},
+            "Unexpected rollout_status options.",
+        )
+        return _rollout_status(home, q["slot"] if "slot" in q else _UNSET)
+    if action == "rollout_set":
+        require(
+            q.keys() <= {"op", "action", "slot", "backend_id", "stage", "rationale", "force"},
+            "Unexpected rollout_set options.",
+        )
+        return _rollout_set(
+            home,
+            slot=q.get("slot"),
+            backend_id=q.get("backend_id"),
+            stage=q.get("stage"),
+            rationale=q.get("rationale", ""),
+            force=q.get("force", False),
+        )
+    if action == "rollout_rollback":
+        require(
+            q.keys() <= {"op", "action", "slot", "rationale"},
+            "Unexpected rollout_rollback options.",
+        )
+        rationale = q["rationale"] if "rationale" in q else "Rolled back to incumbent"
+        return _rollout_rollback(home, slot=q.get("slot"), rationale=rationale)
     raise ValueError("Choose a valid stack-benchmarks action.")
 
 
@@ -852,6 +1061,26 @@ def register(sub) -> None:
     dec.add_argument("--rationale", required=True)
     dec.add_argument("--skill-reviewed", action="store_true")
     dec.add_argument("--json", action="store_true")
+    ro = actions.add_parser("rollout", help="inspect and control staged dual-engine rollouts")
+    ro_actions = ro.add_subparsers(dest="rollout_action", required=True)
+    ro_status = ro_actions.add_parser("status", help="show rollout state and registered adapters")
+    ro_status.add_argument("--slot", help="filter to a single rollout slot")
+    ro_status.add_argument("--json", action="store_true")
+    ro_set = ro_actions.add_parser("set", help="set rollout stage for a slot")
+    ro_set.add_argument("slot", help="rollout slot id")
+    ro_set.add_argument("--backend", required=True, help="registered adapter backend id")
+    ro_set.add_argument("--stage", required=True, choices=("incumbent", "shadow", "canary", "promoted"))
+    ro_set.add_argument("--rationale", default="", help="reason for this stage transition")
+    ro_set.add_argument("--force", action="store_true", help="bypass proof count guardrails")
+    ro_set.add_argument("--json", action="store_true")
+    ro_rb = ro_actions.add_parser("rollback", help="roll a slot back to its incumbent")
+    ro_rb.add_argument("slot", help="rollout slot id")
+    ro_rb.add_argument("--rationale", default="Rolled back to incumbent", help="reason for rollback")
+    ro_rb.add_argument("--json", action="store_true")
+    ro_prove = ro_actions.add_parser("prove", help="run a disposable synthetic parity proof")
+    ro_prove.add_argument("slot", help="rollout slot id")
+    ro_prove.add_argument("--backend", required=True, help="registered adapter backend id")
+    ro_prove.add_argument("--json", action="store_true")
 
 
 def run(args) -> int:
@@ -943,6 +1172,24 @@ def run(args) -> int:
             home,
             {"id": args.id, "decision": args.decision, "rationale": args.rationale, "skill_reviewed": bool(args.skill_reviewed)},
         )
+    elif args.action == "rollout":
+        if args.rollout_action == "status":
+            out = _rollout_status(home, args.slot if args.slot is not None else _UNSET)
+        elif args.rollout_action == "set":
+            out = _rollout_set(
+                home,
+                slot=args.slot,
+                backend_id=args.backend,
+                stage=args.stage,
+                rationale=args.rationale,
+                force=bool(args.force),
+            )
+        elif args.rollout_action == "rollback":
+            out = _rollout_rollback(home, slot=args.slot, rationale=args.rationale)
+        elif args.rollout_action == "prove":
+            out = _rollout_prove(home, args.slot, args.backend)
+        else:
+            raise ValueError("Unknown stack rollout action.")
     else:
         raise ValueError("Unknown stack action.")
     print(json.dumps(out, indent=2, allow_nan=False))

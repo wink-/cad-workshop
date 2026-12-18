@@ -5,6 +5,7 @@ import itertools
 import json
 import os
 import subprocess
+import time
 import tomllib
 from dataclasses import asdict, replace
 from datetime import UTC, datetime
@@ -66,6 +67,192 @@ def metadata(folder, profile_name, printer, nominal, printed, checks, hashes):
     }
 
 
+def _safe_rollout_error(exc_or_text):
+    from ..adapters.solidcraft import sanitize_error
+
+    raw = str(exc_or_text)
+    cleaned = sanitize_error(raw)
+    cleaned = "".join(ch for ch in cleaned if ch.isprintable()).strip()
+    return cleaned[:400]
+
+
+def _elapsed_ms(start, result=None):
+    if isinstance(result, dict):
+        measured = result.get("elapsed_ms")
+        if (
+            isinstance(measured, (int, float))
+            and not isinstance(measured, bool)
+            and measured >= 0
+        ):
+            return round(float(measured), 3)
+    return round(max(0.0, (time.perf_counter() - start) * 1000.0), 3)
+
+
+def _export_with_rollout(data_home, folder, stage, nominal, printed):
+    from .. import adapters, rollout
+
+    state = rollout.get_slot(data_home, "brep_kernel", "build123d")
+    rollout_stage = state["stage"]
+    backend_id = state["backend_id"]
+
+    if rollout_stage == "incumbent":
+        geometry.export(stage, nominal, printed)
+        checks = inspection.inspect(stage, nominal, printed)
+        return checks, None
+
+    if rollout_stage == "shadow":
+        t0 = time.perf_counter()
+        geometry.export(stage, nominal, printed)
+        checks = inspection.inspect(stage, nominal, printed)
+        inc_ms = round(max(0.0, (time.perf_counter() - t0) * 1000.0), 3)
+        shadow_dir = stage.parent / "shadow"
+        shadow_dir.mkdir(exist_ok=True)
+        shadow_passed = False
+        max_bbox_delta_mm = None
+        volume_delta_pct = None
+        cand_ms = None
+        shadow_err = ""
+        try:
+            c0 = time.perf_counter()
+            cand_res = adapters.export_part_with_adapter(
+                backend_id, shadow_dir, nominal, printed
+            )
+            cand_ms = _elapsed_ms(c0, cand_res)
+            cmp_res = adapters.compare_part_outputs(
+                stage, shadow_dir, nominal, printed
+            )
+            shadow_passed = bool(cmp_res.get("passed"))
+            max_bbox_delta_mm = cmp_res.get("max_bbox_delta_mm")
+            volume_delta_pct = cmp_res.get("volume_delta_pct")
+            shadow_err = _safe_rollout_error(cmp_res.get("error", ""))
+        except Exception as exc:
+            shadow_passed = False
+            shadow_err = _safe_rollout_error(exc) or exc.__class__.__name__
+        rollout.record_proof(
+            data_home,
+            slot="brep_kernel",
+            incumbent_id="build123d",
+            backend_id=backend_id,
+            stage="shadow",
+            passed=shadow_passed,
+            fallback_used=False,
+            max_bbox_delta_mm=max_bbox_delta_mm,
+            volume_delta_pct=volume_delta_pct,
+            incumbent_ms=inc_ms,
+            candidate_ms=cand_ms,
+            case_name=folder.name[:128],
+            error=shadow_err,
+        )
+        return checks, {
+            "slot": "brep_kernel",
+            "stage": "shadow",
+            "backend": "build123d",
+            "shadow_backend": backend_id,
+            "shadow_parity": {
+                "passed": shadow_passed,
+                "max_bbox_delta_mm": max_bbox_delta_mm,
+                "volume_delta_pct": volume_delta_pct,
+                "error": shadow_err,
+            },
+        }
+
+    if rollout_stage == "canary":
+        t0 = time.perf_counter()
+        try:
+            cand_res = adapters.export_part_with_adapter(
+                backend_id, stage, nominal, printed
+            )
+            checks = inspection.inspect(stage, nominal, printed)
+            cand_ms = _elapsed_ms(t0, cand_res)
+        except Exception as exc:
+            safe_err = _safe_rollout_error(exc) or exc.__class__.__name__
+            for name in ("model.step", "print.3mf", "print.stl"):
+                (stage / name).unlink(missing_ok=True)
+            inc_t0 = time.perf_counter()
+            geometry.export(stage, nominal, printed)
+            checks = inspection.inspect(stage, nominal, printed)
+            inc_ms = round(max(0.0, (time.perf_counter() - inc_t0) * 1000.0), 3)
+            rollout.record_proof(
+                data_home,
+                slot="brep_kernel",
+                incumbent_id="build123d",
+                backend_id=backend_id,
+                stage="canary",
+                passed=False,
+                fallback_used=True,
+                incumbent_ms=inc_ms,
+                case_name=folder.name[:128],
+                error=safe_err,
+            )
+            return checks, {
+                "slot": "brep_kernel",
+                "stage": "canary",
+                "backend": "build123d",
+                "attempted_backend": backend_id,
+                "fallback_used": True,
+                "fallback_reason": safe_err,
+            }
+        rollout.record_proof(
+            data_home,
+            slot="brep_kernel",
+            incumbent_id="build123d",
+            backend_id=backend_id,
+            stage="canary",
+            passed=True,
+            fallback_used=False,
+            candidate_ms=cand_ms,
+            case_name=folder.name[:128],
+        )
+        return checks, {
+            "slot": "brep_kernel",
+            "stage": "canary",
+            "backend": backend_id,
+            "fallback_used": False,
+        }
+
+    # promoted
+    t0 = time.perf_counter()
+    try:
+        cand_res = adapters.export_part_with_adapter(
+            backend_id, stage, nominal, printed
+        )
+        checks = inspection.inspect(stage, nominal, printed)
+        cand_ms = _elapsed_ms(t0, cand_res)
+    except Exception as exc:
+        safe_err = _safe_rollout_error(exc) or exc.__class__.__name__
+        rollout.record_proof(
+            data_home,
+            slot="brep_kernel",
+            incumbent_id="build123d",
+            backend_id=backend_id,
+            stage="promoted",
+            passed=False,
+            fallback_used=False,
+            case_name=folder.name[:128],
+            error=safe_err,
+        )
+        raise ValueError(
+            f"{safe_err} Run: cad stack rollout rollback brep_kernel"
+        ) from None
+    rollout.record_proof(
+        data_home,
+        slot="brep_kernel",
+        incumbent_id="build123d",
+        backend_id=backend_id,
+        stage="promoted",
+        passed=True,
+        fallback_used=False,
+        candidate_ms=cand_ms,
+        case_name=folder.name[:128],
+    )
+    return checks, {
+        "slot": "brep_kernel",
+        "stage": "promoted",
+        "backend": backend_id,
+        "fallback_used": False,
+    }
+
+
 def build(folder, profile_name):
     source, printer, nominal, printed = inputs(folder, profile_name)
     out = folder / "out"
@@ -75,8 +262,9 @@ def build(folder, profile_name):
         stage = Path(tmp) / "verified"
         stage.mkdir()
         (stage / "design.toml").write_bytes(source)
-        geometry.export(stage, nominal, printed)
-        checks = inspection.inspect(stage, nominal, printed)
+        checks, rollout_info = _export_with_rollout(
+            core.data_root(), folder, stage, nominal, printed
+        )
         review.write_files(stage, folder.name, nominal, printed, printer, profile_name)
         report = metadata(
             folder,
@@ -87,6 +275,8 @@ def build(folder, profile_name):
             checks,
             {f: sha(stage / f) for f in FILES},
         )
+        if rollout_info is not None:
+            report["rollout"] = rollout_info
         (stage / "checks.json").write_text(
             json.dumps(report, indent=2) + "\n", encoding="utf8"
         )
@@ -121,9 +311,20 @@ def validate(folder):
             f"{file} changed. Rebuild before printing.",
         )
     checks = inspection.inspect(dest, nominal, printed)
+    if "rollout" in report:
+        rollout_meta = report["rollout"]
+        require(
+            isinstance(rollout_meta, dict)
+            and rollout_meta.get("slot") == "brep_kernel"
+            and rollout_meta.get("stage") in ("shadow", "canary", "promoted"),
+            "Validation report differs. Rebuild the project.",
+        )
+        comparable_report = {k: v for k, v in report.items() if k != "rollout"}
+    else:
+        comparable_report = report
     require(
         set(report["sha256"]) == set(FILES)
-        and report
+        and comparable_report
         == metadata(
             folder,
             report["profile"],
