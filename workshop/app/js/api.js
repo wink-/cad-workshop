@@ -9,7 +9,8 @@ if (location.hash) {
     sessionStorage.removeItem("skills");
   }
   sessionStorage.session = token;
-  history.replaceState(null, "", "/");
+  const settingsLink = ["?tab=settings", "?tab=keys"].includes(location.search);
+  history.replaceState(null, "", settingsLink ? "/?tab=settings" : "/");
 }
 
 let authState = hashToken
@@ -112,6 +113,7 @@ export function subscribeEvents({ onEvent, onStatus } = {}) {
     es.addEventListener("project_updated", handleEvent);
     es.addEventListener("build_finished", handleEvent);
     es.addEventListener("settings_changed", handleEvent);
+    es.addEventListener("designer_changed", handleEvent);
     es.addEventListener("error", () => {
       onStatus?.(es.readyState === EventSource.CLOSED ? "closed" : "reconnecting");
       if (es.readyState === EventSource.CLOSED) {
@@ -394,7 +396,8 @@ export async function api(op, params = {}, p = null, opts = {}) {
     } else {
       headers.Authorization = "Bearer " + token;
     }
-    const r = await fetch("/api", {
+    const url = op === "zen-draft" && params.action === "intake" ? "/api/intake" : "/api";
+    const r = await fetch(url, {
       method: "POST",
       headers,
       credentials: auth?.serve ? "same-origin" : "omit",

@@ -139,7 +139,7 @@ export const navNames = {
   skills: "Skills",
   fleet: "Fleet",
   benchmarks: "Benchmarks",
-  keys: "AI & keys",
+  keys: "Settings",
 };
 
 export const paths = {
@@ -157,6 +157,7 @@ export const paths = {
     "M9 3v18M3 7h4m4 0h10M3 17h10m4 0h4M15 3v11m0 6v1M7 5h4v4H7zM13 15h4v4h-4z",
   fleet: "M2 4h20v13H2zM8 21h8m-4-4v4",
   benchmarks: "M3 3v18h18M7 16v-5m6 5V5m6 11V8",
+  settings: "M10 3h4l.6 2.3 2 1.2L19 5.8l2 3.4-1.8 1.7v2.2l1.8 1.7-2 3.4-2.4-.7-2 1.2L14 21h-4l-.6-2.3-2-1.2-2.4.7-2-3.4 1.8-1.7v-2.2L3 9.2l2-3.4 2.4.7 2-1.2L10 3ZM15.4 12a3.4 3.4 0 1 1-6.8 0 3.4 3.4 0 0 1 6.8 0Z",
   keys: "M10 13a6 6 0 1 1 3 3l-3 3H7v3H2v-5l8-8M16 7h.01",
   plus: "M5 12h14M12 5v14",
   arrow: "M4 12h16m-6-6 6 6-6 6",
@@ -171,6 +172,7 @@ export const paths = {
     "m10 4 2.4 6.6L19 13l-6.6 2.4L10 22l-2.4-6.6L1 13l6.6-2.4ZM19 1v6m-3-3h6",
   send: "M4 12h16M12 4l8 8-8 8",
   menu: "M3 5h18M3 12h18M3 19h18",
+  sidebar: "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2ZM9 3v18m7.5-12-3 3 3 3",
   print: "M6 9V3h12v6M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2M6 14h12v7H6z",
   ruler: "M3 7h18v10H3zM7 7v4m4-4v3m4-3v4m4-4v3",
   cut: "M4 6h16M4 18h16M12 2v20M7 10l-3 2 3 2M17 10l3 2-3 2",

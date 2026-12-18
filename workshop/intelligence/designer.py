@@ -16,7 +16,7 @@ from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
 
-from .. import core, wood
+from .. import core, settings, wood
 from ..parts.catalog import require
 from ..review import records
 from ..wood import params as wood_params
@@ -2175,6 +2175,7 @@ def interpret_with_engine(
 
     system_text, full_prompt = _designer_engine_prompt(message, base_spec)
     clean_model = model.strip() if isinstance(model, str) and model.strip() else None
+    clean_model = settings.normalize_model(engine_id, clean_model)
     used_model = clean_model
     cancelled = False
 
@@ -2879,7 +2880,7 @@ def generate_photoreal(
     api_key = vault.get(provider)
     require(
         isinstance(api_key, str) and bool(api_key),
-        f"Save a {provider} API key in System -> API keys first.",
+        f"Save a {provider} API key in Settings → API keys first.",
     )
     keys._validate(provider, api_key)
 

@@ -95,7 +95,7 @@ class SettingsCoreTests(TestCase):
             # AI role constraints
             {"ai_roles.design_chat": "offline"},
             {"ai_roles.design_chat": {"engine": "offline", "extra": 1}},
-            {"ai_roles.design_vision": {"engine": "opencode", "model": None}},
+            {"ai_roles.design_vision": {"engine": "openrouter", "model": None}},
             {"ai_roles.design_vision": {"engine": "grounded3d", "model": None}},
             {"ai_roles.design_image": {"engine": "ollama", "model": "qwen3:4b"}},
             {"ai_roles.design_chat": {"engine": "openai", "model": "bad model!"}},
@@ -243,6 +243,25 @@ class SettingsCoreTests(TestCase):
         self.assertFalse(reset_mem["designer.show_props"])
         self.assertEqual(set(reset_changed), {"units.display_units"})
         self.assertFalse((self.ws / ".cad" / "settings.json").exists())
+
+    def test_subscription_vision_and_provider_scoped_helium_alias(self):
+        for provider, model in (
+            ("codex", None),
+            ("opencode", "google/gemini-4-helium"),
+            ("gemini", "gemini-4-helium"),
+        ):
+            with self.subTest(provider=provider):
+                role = {"engine": provider, "model": model}
+                settings.update(
+                    {"ai_roles.design_vision": role, "ai_roles.design_chat": role},
+                    root=self.ws,
+                )
+                saved = settings.load(self.ws)
+                expected = "gemini-helium" if provider == "gemini" else model
+                for key in ("ai_roles.design_vision", "ai_roles.design_chat"):
+                    self.assertEqual(
+                        saved[key], {"engine": provider, "model": expected}
+                    )
 
 
 class SettingsCLITests(TestCase):

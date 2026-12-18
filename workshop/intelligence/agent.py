@@ -8,7 +8,7 @@ import shutil
 import subprocess
 from contextlib import closing
 
-from .. import core, wood
+from .. import core, settings, wood
 from ..parts import catalog, design
 from ..parts.catalog import require
 from . import keys, ollama, vault
@@ -20,7 +20,7 @@ except ImportError:  # pragma: no cover - populated when engines-core merges
 
 CHAT_MODELS = {
     "openai": ["gpt-5-mini", "gpt-5"],
-    "gemini": ["gemini-3.5-flash-lite", "gemini-2.5-flash", "gemini-2.5-pro"],
+    "gemini": ["gemini-3.5-flash-lite", "gemini-helium", "gemini-2.5-flash", "gemini-2.5-pro"],
     "anthropic": ["claude-haiku-4-5-20251001", "claude-sonnet-4-5-20250929"],
     "openrouter": [
         "openai/gpt-5-mini",
@@ -385,7 +385,7 @@ def _legacy_options(*, demo=False, default_ollama=None):
                 detail += " Direct single-vendor routing only; fallbacks and data collection are disabled."
         else:
             detail = (
-                "Save an API key in System -> API keys first. Each request requires "
+                "Save an API key in Settings → API keys first. Each request requires "
                 "confirmation and may incur charges."
             )
         providers.append(
@@ -848,7 +848,11 @@ def prepare(
         raise ValueError(
             "API keys and subscription engines require a personal session without --demo."
         )
-    clean_model = (model or None) if provider in SUBSCRIPTION_PROVIDERS else model
+    clean_model = (
+        (model or None)
+        if provider in SUBSCRIPTION_PROVIDERS
+        else settings.normalize_model(provider, model)
+    )
     _validate_model(provider, clean_model)
     require(
         isinstance(message, str)
@@ -1897,7 +1901,7 @@ def offline_reply(
                 "'design an M6 mounting plate', 'draft a metric floor plan', 'build a shed', "
                 "'design an enclosure', or 'build a bookcase'), inspect station capabilities "
                 "('what can this computer do', 'can i render'), or run 'machine recommend render'. "
-                "Open System -> API keys or install local Ollama for full natural-language AI."
+                "Open Settings → API keys or install local Ollama for full natural-language AI."
             ),
             "commands": ["./cad status", "./cad new part my-plate --type plate --hardware M4"],
         }

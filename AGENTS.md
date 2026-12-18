@@ -43,7 +43,7 @@ For an evaluation use the [benchmark skill](.agents/skills/workshop-benchmarks/S
 
 ## Independent design review
 
-Use [System → API keys](docs/app.md#manage-api-keys) or the hidden `cad ai keys set PROVIDER` prompt for operator entry. Never request secrets in chat or read them back. Listing keys is offline. Testing a key contacts the selected provider and requires an explicit request. It grants no permission to submit designs or spend credits.
+Use [Settings → API keys](docs/app.md#manage-api-keys) or the hidden `cad ai keys set PROVIDER` prompt for operator entry. Never request secrets in chat or read them back. Listing keys is offline. Testing a key contacts the selected provider and requires an explicit request. It grants no permission to submit designs or spend credits.
 
 For [prepared enclosure edits](docs/enclosure-editing.md), use the local preview by default. Let the operator review and confirm each model request and separately approve each version. Report the actual mesh checks and remaining fit risks. Keep project profiles, masters and version history private.
 

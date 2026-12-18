@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import queue
 import threading
 import time
@@ -13,6 +14,7 @@ from .engines import (
     CancelledError,
     JsonRpcError,
     JsonRpcStdioClient,
+    VisionUnavailable,
     append_bounded_utf8,
     clean_text,
     locate_executable,
@@ -180,6 +182,12 @@ def _is_unsupported_rpc_error(exc: JsonRpcError) -> bool:
     )
 
 
+def _accepts_images(init: dict[str, Any]) -> bool:
+    caps = init.get("agentCapabilities")
+    prompts = caps.get("promptCapabilities") if isinstance(caps, dict) else None
+    return isinstance(prompts, dict) and prompts.get("image") is True
+
+
 class AcpClient:
     """Isolated OpenCode `acp` stdio client."""
 
@@ -290,6 +298,7 @@ class AcpClient:
         return {
             "ok": True,
             "models": models,
+            "vision_models": None if _accepts_images(init_res) else [],
             "model_labels": labels,
             "default_model": default_model,
             "auth_route": "Subscription",
@@ -305,6 +314,7 @@ class AcpClient:
         prompt: str,
         *,
         model: str | None = None,
+        image_png: bytes | None = None,
         on_delta: Callable[[str], None] | None = None,
         cancel_event: threading.Event | None = None,
         timeout: float = 120.0,
@@ -324,10 +334,14 @@ class AcpClient:
 
         deadline = time.monotonic() + max(1.0, float(timeout))
         try:
-            self.initialize(
+            init = self.initialize(
                 timeout=min(15.0, max(1.0, deadline - time.monotonic())),
                 cancel_event=cancel_event,
             )
+            if image_png is not None and not _accepts_images(init):
+                raise VisionUnavailable(
+                    "This OpenCode connection does not support image input."
+                )
             sess_res = self._new_session(
                 timeout=min(15.0, max(1.0, deadline - time.monotonic())),
                 cancel_event=cancel_event,
@@ -372,6 +386,11 @@ class AcpClient:
                     except JsonRpcError as exc:
                         if not _is_unsupported_rpc_error(exc):
                             raise
+                else:
+                    if image_png is not None and model != default_model:
+                        raise VisionUnavailable(
+                            "OpenCode could not select the requested vision model."
+                        )
             except CancelledError:
                 self._rpc.terminate()
                 return {
@@ -382,11 +401,20 @@ class AcpClient:
                     "usage": None,
                 }
 
+        content = [{"type": "text", "text": prompt}]
+        if image_png is not None:
+            content.append(
+                {
+                    "type": "image",
+                    "mimeType": "image/png",
+                    "data": base64.b64encode(image_png).decode("ascii"),
+                }
+            )
         _req_id, waiter = self._rpc.send_request(
             "session/prompt",
             {
                 "sessionId": session_id,
-                "prompt": [{"type": "text", "text": prompt}],
+                "prompt": content,
             },
         )
 

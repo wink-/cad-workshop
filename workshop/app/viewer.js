@@ -161,7 +161,18 @@ tc=F.length/7;lc=L.length/7;cc=C.length/7;rc=R.length/7;gtc=GF.length/7;glc=GL.l
 function drawGl(pick=false){
 if(!gl||canvas.isConnected===false)return;const d=dims();if(!d)return;
 const{w,h,ratio}=d;if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;}lW=w;lH=h;
-const yaw=-a,sy=sin(yaw),cy=cos(yaw),st=sin(b),ct=cos(b),sz=min(w,h)*(interactive?.78:.82)*scale/(1+expPct*.0038);
+const yaw=-a,sy=sin(yaw),cy=cos(yaw),st=sin(b),ct=cos(b);
+let sz=min(w,h)*(interactive?.78:.82)*scale/(1+expPct*.0038);
+if(opt.fitMotion){
+  // Frame the entire moving envelope about its current centre. Keep manual
+  // zoom and pan intact, including a wide side view of the open worktop.
+  let rx=1,ry=1;
+  for(const mesh of list)for(const p of mesh.points){
+    const x=p[0]-center[0],y=p[1]-center[1],z=p[2]-center[2];
+    rx=max(rx,abs(cy*x+sy*y));ry=max(ry,abs(-sy*st*x+cy*st*y+ct*z));
+  }
+  sz=.87*radius*scale*min(w/rx,h/ry);
+}
 const th=cutAx<0?1:(cutPos()-center[cutAx])/radius+1e-5;
 gl.viewport(0,0,w,h);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
 u3("right",[cy,sy,0]);u3("up",[-sy*st,cy*st,ct]);u3("eye",[sy*ct,-cy*ct,st]);
@@ -282,6 +293,17 @@ if(mv[2]!==1)scale=clamp(scale*mv[2],.25,8);draw();
 }
 rebuild();draw();
 return{
+// Motion studies update vertices in place. Rigid transforms preserve edge indices.
+updatePose(){
+  low.fill(I); high.fill(-I);
+  for(const s of list) for(const p of s.points) for(let j=0;j<3;j++){
+    low[j]=min(low[j],p[j]);high[j]=max(high[j],p[j]);
+  }
+  for(let j=0;j<3;j++){boundsMm[j]=[low[j],high[j]];center[j]=(low[j]+high[j])/2;}
+  radius=1;
+  for(const s of list) for(const p of s.points)radius=max(radius,hypot(...sub(p,center)));
+  rebuild();caf(frame);draw();
+},
 dispose(){resize?.disconnect();caf(frame);if(canvas)canvas.oncontextmenu=canvas.onpointerdown=canvas.onpointermove=canvas.onpointerup=canvas.onpointercancel=canvas.onlostpointercapture=canvas.onwheel=canvas.onkeydown=null;if(gl){gl.deleteBuffer?.(buf);gl.deleteProgram?.(prog);}},
 getState(){return{renderer:gl?"webgl":ctx?"2d":"none",camera:camName,edges,keepouts:showKo,hardware:showHw,hasKeepouts,hasHardware,measure:measMode,cut:{axis:cutAx,percent:cutPct,positionMm:cutPos()},explode:expPct,units,selected:sel?sel-1:-1,selectedB:selB?selB-1:-1,measurement:mPay(),bounds:boundsMm};},
 snapshot(mime="image/png"){draw();return canvas?.toDataURL?.(mime)||"";},

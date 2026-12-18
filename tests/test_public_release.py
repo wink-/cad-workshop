@@ -69,6 +69,8 @@ class PublicSourceTests(TestCase):
             "workshop/app/js/views/engineering.js",
             "workshop/app/js/views/fleet.js",
             "workshop/app/js/views/home.js",
+            "workshop/app/js/views/motion.js",
+            "workshop/app/motion.css",
             "workshop/app/js/views/packet.js",
             "examples/shed/shed.toml",
             "examples/electronics/controller.kicad_pcb",

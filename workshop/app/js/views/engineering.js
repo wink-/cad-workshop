@@ -1,4 +1,4 @@
-// Engineering, Drawings, History/Revisions, Materials, Manufacturing, Skills, and API keys views.
+// Engineering, Drawings, History/Revisions, Materials, Manufacturing, Skills, and Settings views.
 
 import { api } from "../api.js";
 import {
@@ -14,7 +14,6 @@ import {
   cacheProbedModels,
   getCachedProbedModels,
   getModelRoles,
-  getRoleConfig,
   renderModelOptionsHtml,
   resetModelRoles,
   setAgentState,
@@ -434,17 +433,45 @@ export function renderSkills(ctx) {
   );
 }
 
-export async function renderApiKeys(ticket, ctx) {
+export async function renderSettings(ticket, ctx, initialSection = "workspacePrefsCard") {
   const { screen, db, views, getGeneration, refreshStudioMeta } = ctx;
-  screen.innerHTML =
-    title(
-      "AI Engines & API keys",
-      "Connect local AI subscriptions, choose which engine and model handles each job, configure workspace preferences, and manage API keys on this computer.",
-    ) +
-    '<section id="subEnginesCard" class="panel subEngineCard" aria-label="Subscription AI Engines"></section>' +
-    '<section id="modelRolesCard" class="panel modelRolesCard" aria-label="Model Roles"></section>' +
-    '<section id="workspacePrefsCard" class="panel workspacePrefsCard" aria-label="Workspace Preferences"></section>' +
-    '<div id="keyStore" role="status"></div>';
+  const sections = [
+    ["workspacePrefsCard", "Workspace", "ruler"],
+    ["modelRolesCard", "Model roles", "design"],
+    ["subEnginesCard", "Subscriptions", "assistant"],
+    ["keyStore", "API keys", "keys"],
+  ];
+  screen.innerHTML = `<div class="settingsPage">
+    ${title(
+      "Settings",
+      "Workspace preferences, AI models and connections",
+      btn("settingsBackToZen", "Back to Zen", "zen"),
+    )}
+    <div class="settingsNav" role="group" aria-label="Settings sections">
+      ${sections.map(([id, name, glyph]) =>
+        `<button type="button" aria-controls="${id}" aria-pressed="false">${icon(glyph)}${name}</button>`
+      ).join("")}
+    </div>
+    <section id="workspacePrefsCard" class="panel workspacePrefsCard" aria-label="Workspace preferences" hidden></section>
+    <section id="modelRolesCard" class="panel modelRolesCard" aria-label="Model roles" hidden></section>
+    <section id="subEnginesCard" class="panel subEngineCard" aria-label="Subscriptions" hidden></section>
+    <section id="keyStore" aria-label="API keys" role="status" hidden></section>
+  </div>`;
+
+  click("#settingsBackToZen", () => ctx.go("zen"));
+  const buttons = all(".settingsNav button", screen);
+  let keysLoaded = false;
+  const selectSection = (id) => {
+    for (const button of buttons) {
+      const panel = $("#" + button.getAttribute("aria-controls"), screen);
+      panel.hidden = panel.id !== id;
+      button.setAttribute("aria-pressed", String(!panel.hidden));
+    }
+    if (id === "keyStore" && !keysLoaded) {
+      keysLoaded = true;
+      loadKeyStore();
+    }
+  };
 
   const subCard = $("#subEnginesCard");
   const rolesCard = $("#modelRolesCard");
@@ -557,6 +584,7 @@ export async function renderApiKeys(ticket, ctx) {
     probeState[engineId] = {
       ok: Boolean(res.ok),
       models: list,
+      vision_models: res.vision_models ?? null,
       model_labels: labels,
       default_model: res.default_model || modelIdOf(list[0]) || null,
       detail:
@@ -581,6 +609,10 @@ export async function renderApiKeys(ticket, ctx) {
     }
   };
 
+  const visionModels = {
+    gemini: ["gemini-3.5-flash-lite", "gemini-helium", "gemini-3.8-flash"],
+    openai: ["gpt-5", "gpt-4.1", "gpt-4.1-mini"],
+  };
   const renderModelRoles = () => {
     if (!rolesCard || ticket !== getGeneration()) return;
     const roles = getModelRoles();
@@ -598,8 +630,8 @@ export async function renderApiKeys(ticket, ctx) {
       {
         id: "design_vision",
         title: "Vision & Blueprint Reading",
-        desc: "Read uploaded photos, sketches, screenshots, and PDF blueprints for dimensions and CAD intake.",
-        allowedEngines: ["offline", "gemini", "openai", "anthropic", "ollama"],
+        desc: "Read dimensions from photos, sketches and PDF drawings. Choose an image-capable model.",
+        allowedEngines: ["offline", "codex", "opencode", "gemini", "openai", "anthropic", "ollama"],
       },
     ];
 
@@ -637,16 +669,19 @@ export async function renderApiKeys(ticket, ctx) {
         selectedEng.id === "opencode" ||
         selectedEng.id === "codex" ||
         selectedEng.category === "subscription";
-      const VISION_MODEL_OVERRIDES = {
-        gemini: ["gemini-3.5-flash-lite", "gemini-3.8-flash"],
-        openai: ["gpt-5", "gpt-4.1", "gpt-4.1-mini"],
-      };
+      const isVision = spec.id === "design_vision";
       const ps = probeState[selectedEng.id];
       const rawModels =
-        (spec.id === "design_vision" && VISION_MODEL_OVERRIDES[selectedEng.id]) ||
+        (isVision && visionModels[selectedEng.id]) ||
         (ps?.models?.length ? ps.models : null) ||
         (Array.isArray(selectedEng.models) ? selectedEng.models : []);
-      const models = rawModels;
+      const compatible = isVision && isSub ? ps?.vision_models : null;
+      const models = Array.isArray(compatible)
+        ? rawModels.filter((m) => compatible.includes(modelIdOf(m)))
+        : [...rawModels];
+      if (isSub && cur.model && !models.some((m) => modelIdOf(m) === cur.model)) {
+        models.unshift(cur.model);
+      }
       const cached = getCachedProbedModels(selectedEng.id);
       const labelsMap = {
         ...(cached.labels || {}),
@@ -657,17 +692,30 @@ export async function renderApiKeys(ticket, ctx) {
       const selectedModel =
         cur.model && modelIds.includes(cur.model)
           ? cur.model
-          : ps?.default_model || selectedEng.default_model || modelIds[0] || "";
+          : (isVision && visionModels[selectedEng.id]?.[0]) || ps?.default_model || selectedEng.default_model || modelIds[0] || "";
       const needsProbe =
-        isSub && !db.demo && selectedEng.ready && !modelIds.length;
+        isSub && !db.demo && selectedEng.ready && !rawModels.length;
 
       let statusHint = "";
       if (needsProbe) {
-        statusHint = `Click Load models to choose a specific ${shortEngineName(selectedEng, spec.id)} model (uses ${shortEngineName(selectedEng, spec.id)} default until loaded).`;
+        statusHint = cur.model ? "" : `Using the ${shortEngineName(selectedEng, spec.id)} default. Load models to choose another.`;
       } else if (selectedEng.id !== "offline" && !isChatEngineSelectable(selectedEng)) {
         statusHint = db.demo
           ? "Disabled in --demo mode; offline capture will be used."
           : selectedEng.setup_hint || selectedEng.detail || "Configure this provider first.";
+      }
+
+      if (isVision && isSub && !db.demo && selectedEng.ready) {
+        const detail = selectedEng.id === "codex"
+          ? "Uses your Codex ChatGPT sign-in."
+          : "Uses the selected OpenCode provider and its billing settings.";
+        if (compatible?.length === 0) {
+          statusHint = "Image input unavailable. Check your connection in Subscriptions.";
+        } else if (compatible && !compatible.includes(cur.model || ps.default_model)) {
+          statusHint = "The current model is unavailable for images. Choose another model.";
+        } else {
+          statusHint = [statusHint, detail].filter(Boolean).join(" ");
+        }
       }
 
       const ollamaSuggestions =
@@ -692,8 +740,9 @@ export async function renderApiKeys(ticket, ctx) {
             <select id="roleEngine-${esc(spec.id)}" aria-label="${esc(spec.title)} engine">
               ${roleEngines
                 .map((eng) => {
-                  const ok = isChatEngineSelectable(eng) || eng.id === selectedEng.id;
-                  return `<option value="${esc(eng.id)}" ${eng.id === selectedEng.id ? "selected" : ""} ${ok ? "" : "disabled"}>${esc(shortEngineName(eng, spec.id))} · ${esc(engineOptionSuffix(eng))}</option>`;
+                  const noImages = isVision && probeState[eng.id]?.vision_models?.length === 0;
+                  const ok = (!noImages && isChatEngineSelectable(eng)) || eng.id === selectedEng.id;
+                  return `<option value="${esc(eng.id)}" ${eng.id === selectedEng.id ? "selected" : ""} ${ok ? "" : "disabled"}>${esc(shortEngineName(eng, spec.id))} · ${noImages ? "No image input" : esc(engineOptionSuffix(eng))}</option>`;
                 })
                 .join("")}
             </select>
@@ -701,7 +750,7 @@ export async function renderApiKeys(ticket, ctx) {
               selectedEng.id === "ollama"
                 ? `<input id="roleOllama-${esc(spec.id)}" type="text" list="roleOllamaList-${esc(spec.id)}" value="${esc(cur.model || selectedEng.default_model || (spec.id === "design_vision" ? "qwen2.5vl:7b" : "qwen3:4b"))}" placeholder="${spec.id === "design_vision" ? "qwen2.5vl:7b" : "qwen3:4b"}" aria-label="${esc(spec.title)} Ollama model" spellcheck="false" autocomplete="off"><datalist id="roleOllamaList-${esc(spec.id)}">${ollamaSuggestions.map((m) => `<option value="${esc(m)}">`).join("")}</datalist>`
                 : modelIds.length
-                  ? `<select id="roleModel-${esc(spec.id)}" aria-label="${esc(spec.title)} model">${renderModelOptionsHtml(selectedEng.id, models, selectedModel, labelsMap)}</select>`
+                  ? `<select id="roleModel-${esc(spec.id)}" aria-label="${esc(spec.title)} model">${isSub && !cur.model ? '<option value="" selected>Engine default</option>' : ""}${renderModelOptionsHtml(selectedEng.id, models, isSub ? cur.model : selectedModel, labelsMap)}</select>`
                   : ""
             }
             ${
@@ -775,8 +824,8 @@ export async function renderApiKeys(ticket, ctx) {
     rolesCard.innerHTML = `<div class="keyIntro">
       <div class="row">
         <div class="grow">
-          <h2>${icon("design")} Model Roles</h2>
-          <p>Pick which AI engine and model handles each workflow across CAD Workshop.</p>
+          <h2>${icon("design")} Model roles</h2>
+          <p>Choose a default engine and model for each task.</p>
         </div>
         <div class="actions">
           ${btn("resetAllRoles", "Reset all to Offline")}
@@ -784,8 +833,8 @@ export async function renderApiKeys(ticket, ctx) {
       </div>
     </div>
     ${primaryChatRowsHtml}
-    ${imageRowHtml}
-    ${visionRowHtml}`;
+    ${visionRowHtml}
+    ${imageRowHtml}`;
 
     click(
       "#resetAllRoles",
@@ -807,17 +856,15 @@ export async function renderApiKeys(ticket, ctx) {
           const engObj = allEngines.find((x) => x.id === nextEng);
           const ps = probeState[nextEng];
           const avail = ps?.models?.length ? ps.models : engObj?.models || [];
-          const nextModel =
-            nextEng === "offline"
-              ? null
-              : ps?.default_model ||
-                engObj?.default_model ||
-                modelIdOf(avail[0]) ||
-                (nextEng === "ollama"
-                  ? spec.id === "design_vision"
-                    ? "qwen2.5vl:7b"
-                    : "qwen3:4b"
-                  : null);
+          let nextModel = ps?.default_model || engObj?.default_model || modelIdOf(avail[0]) || null;
+          if (spec.id === "design_vision") {
+            if (nextEng === "ollama") nextModel = "qwen2.5vl:7b";
+            if (visionModels[nextEng]) nextModel = visionModels[nextEng][0];
+            if (ps?.vision_models && !ps.vision_models.includes(nextModel)) {
+              nextModel = ps.vision_models[0] || null;
+            }
+          }
+          if (nextEng === "offline") nextModel = null;
           setRoleConfig(spec.id, nextEng, nextModel);
           refreshStudioMeta?.();
           renderSubCard();
@@ -856,19 +903,16 @@ export async function renderApiKeys(ticket, ctx) {
             const res = await api("agent", { action: "models", provider: targetEng });
             if (ticket !== getGeneration()) return;
             applyProbeResult(targetEng, res);
-            if (res?.ok) {
-              const cur = getRoleConfig(spec.id);
-              const defModel =
-                cur.model && res.models?.includes(cur.model)
-                  ? cur.model
-                  : res.default_model || modelIdOf(res.models?.[0]) || null;
-              setRoleConfig(spec.id, targetEng, defModel);
-            }
+            // Listing models is read-only, even if a saved model is missing.
+            if (!res?.ok) toast(res?.detail || "Could not list models.");
             refreshStudioMeta?.();
             renderSubCard();
             renderModelRoles();
           } catch (err) {
-            if (ticket === getGeneration()) toast(err.message);
+            if (ticket === getGeneration()) {
+              toast(err.message);
+              renderModelRoles();
+            }
           }
         };
       }
@@ -1023,8 +1067,8 @@ export async function renderApiKeys(ticket, ctx) {
     prefsCard.innerHTML = `<div class="keyIntro">
       <div class="row">
         <div class="grow">
-          <h2>${icon("ruler")} Workspace Preferences</h2>
-          <p>${db.demo ? "Demo preferences stay in memory for this session." : "Saved in .cad/settings.json for this workspace and synced live across Studio, CLI, and MCP."}</p>
+          <h2>${icon("ruler")} Workspace preferences</h2>
+          <p>${db.demo ? "Demo preferences stay in memory for this session." : "Changes save automatically and sync across Studio, CLI and MCP."}</p>
         </div>
         <div class="actions">
           ${btn("resetWorkspacePrefs", "Reset to defaults")}
@@ -1090,7 +1134,7 @@ export async function renderApiKeys(ticket, ctx) {
 
   const loadAiConfig = async () => {
     if (!subCard) return;
-    subCard.innerHTML = `<div class="keyIntro"><h2>${icon("assistant")} Subscription AI Engines</h2><p>Checking installed subscription engines…</p></div>`;
+    subCard.innerHTML = `<div class="keyIntro"><h2>${icon("assistant")} Subscriptions</h2><p>Checking installed subscription engines…</p></div>`;
     let opts = null;
     let designerStatus = null;
     try {
@@ -1102,7 +1146,8 @@ export async function renderApiKeys(ticket, ctx) {
       setAgentState(opts);
     } catch (e) {
       if (ticket !== getGeneration()) return;
-      subCard.innerHTML = `<div class="keyIntro"><h2>${icon("assistant")} Subscription AI Engines</h2></div><div class="subEngineRow">${note(e.message)}</div>`;
+      subCard.innerHTML = `<div class="keyIntro"><h2>${icon("assistant")} Subscriptions</h2></div><div class="subEngineRow">${note(e.message)}</div>`;
+      rolesCard.innerHTML = note(e.message);
       return;
     }
 
@@ -1180,6 +1225,7 @@ export async function renderApiKeys(ticket, ctx) {
         probeState[eng.id] = {
           ok: Boolean(eng.ready),
           models,
+          vision_models: cached.vision_models ?? null,
           model_labels: mergedLabels,
           default_model: eng.default_model || null,
           detail:
@@ -1197,8 +1243,8 @@ export async function renderApiKeys(ticket, ctx) {
       subCard.innerHTML = `<div class="keyIntro">
         <div class="row">
           <div class="grow">
-            <h2>${icon("assistant")} Subscription AI Engines</h2>
-            <p>Connect your local OpenCode or Codex subscription login to load available models, then assign them in Model Roles below.</p>
+            <h2>${icon("assistant")} Subscriptions</h2>
+            <p>Sign in locally, load your models, then assign them under Model roles. OpenCode uses your configured provider and may incur charges.</p>
           </div>
         </div>
         ${
@@ -1216,7 +1262,8 @@ export async function renderApiKeys(ticket, ctx) {
           const modelIds = models.map(modelIdOf).filter(Boolean);
           const inUse =
             roles.design_chat.engine === eng.id ||
-            roles.studio_cad.engine === eng.id;
+            roles.studio_cad.engine === eng.id ||
+            roles.design_vision.engine === eng.id;
           return `<section class="subEngineRow" aria-label="${esc(subTitleFor(eng))}">
             <div class="row">
               <div class="grow">
@@ -1301,8 +1348,8 @@ export async function renderApiKeys(ticket, ctx) {
     if (ticket !== getGeneration()) return;
     store.removeAttribute("role");
     store.innerHTML = `<section class="panel keyList">
-      <div class="keyIntro"><h2>${icon("keys")} ${esc(data.store)}</h2>
-      <p>Saving stays local. Test sends the saved key to the provider shown below for a read-only access check. No prompts, drawings or model calls are involved.</p></div>
+      <div class="keyIntro"><h2>${icon("keys")} API keys</h2>
+      <p>Stored locally in ${esc(data.store)}. Test sends the saved key to the provider shown below for a read-only access check. No prompts, drawings or model calls are involved.</p></div>
       ${data.providers.map((p) => `<section class="keyRow" aria-label="${esc(p.name)}"></section>`).join("")}
       </section>
       <p class="keyHint">A successful test confirms access to the check endpoint. Model permissions, available credit and spending limits are separate. Removing a local key leaves it active at the provider.</p>
@@ -1431,5 +1478,10 @@ export async function renderApiKeys(ticket, ctx) {
     if (ticket !== getGeneration()) return;
   }
   renderWorkspacePrefs();
-  await Promise.all([loadAiConfig(), loadKeyStore()]);
+  for (const button of buttons) {
+    button.onclick = () => selectSection(button.getAttribute("aria-controls"));
+  }
+  selectSection(initialSection);
+  rolesCard.textContent = "Loading model roles…";
+  await loadAiConfig();
 }

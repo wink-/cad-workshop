@@ -108,6 +108,9 @@ function normalizeRoleEntry(role, entry) {
   } else if (role === "design_image" && eng === "openai" && mod === "gpt-image-1") {
     mod = "gpt-image-2.6-flare";
   }
+  if (eng === "gemini" && role !== "design_image" && mod === "gemini-4-helium") {
+    mod = "gemini-helium";
+  }
   return { engine: eng, model: mod };
 }
 
@@ -216,7 +219,10 @@ export function getCachedProbedModels(engineId) {
     typeof rec.default_model === "string" ? rec.default_model.trim() : "";
   const labels =
     rec.labels && typeof rec.labels === "object" ? { ...rec.labels } : {};
-  return { models, default_model, labels };
+  const vision_models = Array.isArray(rec.vision_models)
+    ? rec.vision_models.filter((id) => models.includes(id))
+    : null;
+  return { models, default_model, labels, vision_models };
 }
 
 export function cacheProbedModels(engineId, probeRes) {
@@ -250,6 +256,7 @@ export function cacheProbedModels(engineId, probeRes) {
         ? probeRes.default_model.trim()
         : models[0] || "",
     labels,
+    vision_models: probeRes.vision_models ?? null,
     ts: Date.now(),
   };
   writeStorageJson(PROBED_MODELS_KEY, allCached);
@@ -534,10 +541,6 @@ export const getProviderDefault = (id, db) => {
   return p?.default_model || first || (id === "ollama" ? "qwen3:4b" : "");
 };
 
-export const savedKeyCount = (db) =>
-  providerList(db).filter((p) => p.remote && p.saved && !isSubscriptionEngine(p))
-    .length;
-
 export const isKeyError = (msg) =>
   /\b(api keys?|save a key|credential store|provider failed|refused|unauthorized|denied|rejected|different provider|access)\b/i.test(
     String(msg || ""),
@@ -650,8 +653,7 @@ export function syncAgentControls(prefix, { db, go }) {
   if (reviewEl) reviewEl.checked = Boolean(agentPrefs.review);
 
   if (keysBtn) {
-    const n = savedKeyCount(db);
-    keysBtn.innerHTML = `${icon("keys")}<span>AI &amp; keys</span><span class="keyBadge ${n ? "ready" : ""}">${state.demo ? "Demo" : n ? n + " saved" : "None"}</span>`;
+    keysBtn.innerHTML = `${icon("settings")}<span>Settings</span>`;
   }
 
   if (hintEl) {
@@ -676,22 +678,22 @@ export function syncAgentControls(prefix, { db, go }) {
           pInfo?.detail ||
           pInfo?.setup_hint ||
           `${subName} is not connected on this computer.`;
-        hintEl.innerHTML = `${esc(msg)} <button type="button" class="linkBtn" data-jump="keys">Open AI &amp; keys</button>`;
+        hintEl.innerHTML = `${esc(msg)} <button type="button" class="linkBtn" data-jump="keys" data-section="subEnginesCard">Open Subscriptions</button>`;
       } else if (!pInfo?.models?.length) {
-        hintEl.innerHTML = `Subscription route · Click Load models to choose a ${esc(subName)} model, or manage defaults in <button type="button" class="linkBtn" data-jump="keys">AI &amp; keys</button>`;
+        hintEl.innerHTML = `Subscription route · Click Load models to choose a ${esc(subName)} model, or manage defaults in <button type="button" class="linkBtn" data-jump="keys" data-section="modelRolesCard">Settings</button>`;
       } else {
-        hintEl.innerHTML = `Subscription route · ${esc(pInfo.detail || "Isolated read-only turn via your local subscription login.")} <button type="button" class="linkBtn" data-jump="keys">AI &amp; keys</button>`;
+        hintEl.innerHTML = `Subscription route · ${esc(pInfo.detail || "Isolated read-only turn via your local subscription login.")} <button type="button" class="linkBtn" data-jump="keys" data-section="subEnginesCard">Settings</button>`;
       }
     } else if (state.demo) {
       hintEl.textContent =
         "Cloud API keys require a personal session without --demo.";
     } else if (!pInfo?.saved) {
-      hintEl.innerHTML = `No key saved for ${esc(pInfo?.name || selId)}. <button type="button" class="linkBtn" data-jump="keys">Open AI &amp; keys</button>`;
+      hintEl.innerHTML = `No key saved for ${esc(pInfo?.name || selId)}. <button type="button" class="linkBtn" data-jump="keys" data-section="keyStore">Open API keys</button>`;
     } else {
       hintEl.textContent = `${pInfo.name} key saved · Requests require confirmation and may incur charges.`;
     }
     hintEl.querySelectorAll("[data-jump]").forEach((el) => {
-      el.onclick = () => go(el.dataset.jump);
+      el.onclick = () => go(el.dataset.jump, null, el.dataset.section);
     });
   }
 }
@@ -800,7 +802,7 @@ export function bindAgentControls(prefix, { onClear, db, go }) {
       agentPrefs.review = reviewEl.checked;
     };
   }
-  if (keysBtn) keysBtn.onclick = () => go("keys");
+  if (keysBtn) keysBtn.onclick = () => go("keys", null, "modelRolesCard");
   if (clearBtn) clearBtn.onclick = onClear;
   syncAgentControls(prefix, { db, go });
 }
@@ -858,7 +860,7 @@ export function renderThreadHtml(chat, emptyHtml, db) {
       }
       const actionButtons = [
         r.keyHint
-          ? `<button type="button" class="jumpBtn" data-jump="keys">${icon("keys")}Open AI &amp; keys</button>`
+          ? `<button type="button" class="jumpBtn" data-jump="keys" data-section="keyStore">${icon("keys")}Open API keys</button>`
           : "",
         r.next_tab && Object.hasOwn(navNames, r.next_tab)
           ? `<button type="button" class="jumpBtn" data-jump="${esc(r.next_tab)}">Open ${esc(navNames[r.next_tab])}</button>`
@@ -882,7 +884,7 @@ export function renderThreadHtml(chat, emptyHtml, db) {
 export function bindThreadActions(node, chat, { go, refresh }) {
   if (!node) return;
   node.querySelectorAll("[data-jump]").forEach((el) => {
-    el.onclick = () => go(el.dataset.jump);
+    el.onclick = () => go(el.dataset.jump, null, el.dataset.section);
   });
   node.querySelectorAll("[data-open-project]").forEach((el) => {
     el.onclick = () => go("design", el.dataset.openProject);

@@ -49,7 +49,7 @@ We use **pure Python over stdio** (`opencode acp` and `codex app-server --listen
 | [Agent logic](../workshop/intelligence/agent.py) | Adds `SUBSCRIPTION_PROVIDERS`, `options()["engines"]`, bounded 32 KiB `prepare(...)`, and `run_subscription(...)` feeding `parse_reply`. |
 | [Zen Designer](../workshop/intelligence/designer.py) | Adds `interpret_with_engine(...)` building compact grounded prompts and defensively parsing/validating `spec_patch` through `normalize_spec`. |
 | [Studio API](../workshop/app/__init__.py) | Wires `Session.turns`, `Server.server_close()` -> `turns.close_all()`, `op=agent` (`models`, `start`, `events`, `interrupt`), and `op=designer` (`status` engines, `prompt` engine support, `start_prompt`, `events`, `interrupt`), dispatching `events` and `interrupt` outside `session.lock`. |
-| [Studio UI](../workshop/app/js/agent.js) & [Zen view](../workshop/app/js/views/zen.js) | Engine discovery/model probing in **AI & keys**, default engine preference, live streaming progress + **Stop** button, and Zen Designer engine picker dialog. |
+| [Studio UI](../workshop/app/js/agent.js) & [Zen view](../workshop/app/js/views/zen.js) | Engine discovery/model probing in **Settings → Subscriptions**, default engine preference, live streaming progress + **Stop** button, and Zen Designer engine picker dialog. |
 
 ### Sandbox, output gating, and process-tree cleanup
 

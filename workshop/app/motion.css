@@ -1,0 +1,403 @@
+/* Zen collaboration workspace */
+dialog.zm {
+  width: min(1360px, 97vw);
+  height: min(900px, 94dvh);
+  max-height: 96dvh;
+  max-width: 98vw;
+  padding: 0;
+  overflow: hidden;
+  box-shadow: 0 24px 80px #062a2850;
+  background: #f9faf8;
+  --edge: #dadfdc;
+  --green: #126958;
+  color: #233631;
+}
+.zm[open] {
+  display: flex;
+  flex-direction: column;
+}
+.zm header,
+.zmBar,
+.zm nav,
+#zmSlide {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.zm header {
+  flex-wrap: wrap;
+  padding: 13px 19px;
+  border-bottom: 1px solid var(--edge);
+  background: white;
+}
+.zm header div {
+  margin-right: auto;
+}
+.zm header small {
+  color: var(--green);
+  font-size: 10px;
+  letter-spacing: 1.8px;
+  font-weight: 700;
+}
+.zm h2 {
+  font-size: 20px;
+  line-height: 1.25;
+}
+.zm header select {
+  width: min(235px, 33vw);
+  margin: 0;
+}
+.zmLayout {
+  min-height: 0;
+  flex: 1;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(310px, 29vw, 396px);
+}
+.zmStage,
+.zmPanel {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.zmStage {
+  background: radial-gradient(ellipse at center, #fdfdfb, #edf0eb 94%);
+}
+.zmBar {
+  padding: 16px 19px;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  font-size: 12px;
+  color: #4b655c;
+}
+.zmBar span:last-child {
+  display: flex;
+  gap: 4px;
+}
+.zm button {
+  border: 1px solid var(--edge);
+  border-radius: 8px;
+  background: white;
+  padding: 7px 11px;
+  font-weight: 550;
+  min-height: 32px;
+  font-size: 13px;
+  color: #26473e;
+  letter-spacing: 0;
+}
+.zm button:hover {
+  border-color: #69a98e;
+  background: #f4faf5;
+}
+.zm button[aria-pressed="true"] {
+  background: #ddf1e9;
+  color: #0b6854;
+  border-color: #b7dfd0;
+}
+#zmLive {
+  font-weight: 580;
+  overflow-wrap: anywhere;
+}
+#zmLive:before {
+  content: "";
+  display: inline-block;
+  vertical-align: 1px;
+  border-radius: 50%;
+  width: 7px;
+  height: 7px;
+  background: #309579;
+  margin-right: 7px;
+}
+.zmCanvas {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+}
+.zmCanvas canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  cursor: grab;
+  touch-action: none;
+}
+#zmEmpty {
+  text-align: center;
+  padding: 50px 20px;
+  color: #60766e;
+}
+#zmSlide {
+  gap: 10px;
+  padding: 10px 16px;
+}
+.zm [hidden],
+#zmSlide[hidden] {
+  display: none;
+}
+#zmJoints {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+.zmTrack {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  position: relative;
+}
+#zmMarks {
+  position: absolute;
+  bottom: -5px;
+  left: 0;
+  width: 100%;
+  height: 4px;
+  pointer-events: none;
+}
+#zmTime {
+  padding: 0;
+  flex: 1;
+  min-width: 20px;
+  margin: 0;
+  accent-color: var(--green);
+  cursor: ew-resize;
+}
+#zmPct {
+  min-width: 52px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.zm .zmPrimary,
+.zm #zmPlay {
+  color: white;
+  background: var(--green);
+  border-color: var(--green);
+}
+.zm .zmPrimary:hover,
+.zm #zmPlay:hover {
+  background: #154639;
+}
+.zmPanel {
+  background: white;
+  border-left: 1px solid var(--edge);
+}
+.zm nav {
+  flex: 0 0 auto;
+  justify-content: space-between;
+  padding: 13px 10px;
+  border-bottom: 1px solid var(--edge);
+  gap: 1px;
+}
+.zm nav button:not(:disabled):hover {
+  background: #ecf6f1;
+  color: #126958;
+}
+.zm nav button {
+  justify-content: center;
+  border: 0;
+  padding: 6px 9px;
+}
+#zmPanel {
+  padding: 18px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  flex: 1;
+}
+.zm h3 {
+  font-size: 17px;
+  margin: 0 0 10px;
+  letter-spacing: -0.3px;
+}
+#zmPanel h3:not(:first-child) {
+  margin-top: 18px;
+}
+.zm p {
+  color: #53675f;
+  font-size: 13px;
+  margin: 7px 0;
+  overflow-wrap: anywhere;
+}
+#zmPanel button {
+  margin: 9px 4px 2px 0;
+  white-space: normal;
+  text-align: left;
+}
+.zm input,
+.zm select,
+.zm textarea {
+  font: inherit;
+  font-size: 13px;
+  background: #f9fbfa;
+  border: 1px solid #d4dfda;
+  border-radius: 7px;
+  padding: 7px;
+  color: inherit;
+}
+.zm input[type="file"] {
+  white-space: normal;
+}
+.zmRefs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+.zmRefs figure {
+  margin: 0;
+  min-width: 0;
+}
+.zmRefs img {
+  width: 100%;
+  aspect-ratio: 1.25;
+  object-fit: contain;
+  border-radius: 6px;
+  background: #efefec;
+}
+.zmRefs figcaption {
+  font-size: 11px;
+  color: #50645e;
+  overflow-wrap: anywhere;
+}
+.zm video {
+  width: 100%;
+  margin-top: 10px;
+}
+.zm .zmCheck {
+  display: flex;
+  gap: 8px;
+}
+.zm .zmCheck input {
+  width: auto;
+  margin: 0;
+}
+.zm textarea,
+.zm pre {
+  width: 100%;
+  font:
+    12px/1.45 Consolas,
+    monospace;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  max-height: 320px;
+  overflow: auto;
+}
+.zm textarea {
+  margin-top: 10px;
+  min-height: 96px;
+  resize: vertical;
+}
+#zmSpec {
+  height: 280px;
+}
+.zmFields {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  column-gap: 12px;
+}
+.zmFields label {
+  margin-top: 9px;
+  min-width: 0;
+  color: #466157;
+  font-size: 12px;
+  text-transform: capitalize;
+}
+.zmFields input {
+  margin-top: 4px;
+}
+.zmFields small {
+  display: block;
+  font-size: 10px;
+  line-height: 1.45;
+  color: var(--green);
+  text-transform: none;
+}
+.zm summary {
+  cursor: pointer;
+  font-weight: 580;
+  margin-top: 15px;
+}
+.zm ol {
+  padding-left: 18px;
+}
+.zm li {
+  margin-top: 9px;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.zm li strong {
+  display: block;
+}
+#zmNotice:not(:empty) {
+  padding: 11px 18px;
+  background: #f2f7f4;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.zm .zmBad {
+  color: #a2391a;
+}
+.zm .zmPass {
+  color: var(--green);
+}
+.zm[aria-busy="true"] #zmPanel {
+  opacity: 0.65;
+}
+@media (max-width: 800px) {
+  .zmLayout {
+    display: flex;
+    flex-direction: column;
+  }
+  .zmStage {
+    flex: 1.1;
+  }
+  .zmPanel {
+    flex: 1;
+    border-top: 1px solid var(--edge);
+  }
+  .zmBar,
+  .zm header {
+    padding: 7px 10px;
+  }
+  .zm nav {
+    padding: 5px 10px;
+    justify-content: center;
+  }
+  .zm h2 {
+    font-size: 16px;
+  }
+  .zm header small {
+    display: none;
+  }
+  .zm header {
+    gap: 5px;
+  }
+  .zm button {
+    font-size: 12px;
+    padding: 5px 8px;
+    min-height: 28px;
+  }
+  .zm header select {
+    height: 30px;
+  }
+  #zmSlide {
+    padding: 4px 10px;
+    gap: 5px;
+  }
+  .zmFoot {
+    font-size: 11px;
+  }
+  .zmFields {
+    grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  }
+}
+@media (max-width: 530px) {
+  .zm header div {
+    width: 100%;
+  }
+  .zm header select {
+    flex: 1;
+  }
+  .zmFoot span {
+    max-width: 60%;
+  }
+}
