@@ -76,3 +76,13 @@ Loopback `127.0.0.1` remains the zero-config default for `./cad start`, alongsid
    - Added per-role model routing in **AI & keys** (`design_chat`, `studio_cad`, `design_image`), workspace-scoped `./cad stop` / `./cad restart` / `./cad start --restart -d` server lifecycle commands, updated photoreal models (`gemini-nano-banana-3`, `gpt-image-2.6-flare`), oversized back-panel splitting (`cases.py`) & two-tone wood `review.svg` finishes (`frame.py`, `appearance.py`, `sheet.py`), and project-scoped Zen drafts with Photoreal Undo/Redo.
 
 See the [Studio agent implementation plan](docs/studio-agent-plan.md) for architecture, sandbox boundaries, output gating, and rollback details.
+
+---
+
+## Step 7 · Completed: Universal Visual Intake (Drop Anything → Build)
+
+1. **Multimodal Intake Engine & Multi-Domain Promotion (`workshop/intelligence/intake.py`, `workshop/intelligence/designer.py`, `workshop/app/__init__.py`)**:
+   - Added `POST /api/intake` (supporting 18 MB JSON / 12 MiB raw `PNG`, `JPG`, `WebP`, `SVG`, and `PDF` uploads under the same loopback `Bearer` and `--serve` CSRF/session boundaries) with `op = "designer"` actions `intake`, `build_from_photoreal`, and `apply_dimensions`.
+   - Extracts PDF pages/text (`pypdf` / `pypdfium2`) and `capture.dimensions.labels()` callouts, computes `mm_per_px` from 2-point scale calibration, routes through `design_vision` (`Offline capture`, `Google Gemini`, `OpenAI`, `Anthropic`, or local `Ollama` with `--demo` remote blocking), separates `measured` vs. `estimated` provenance, and supports preview/promote/FFF/instructions across `wood`, `part`, `custom`, `profile`, and `plan`.
+2. **Zen Visual Intake UI & Model Role Polish (`workshop/app/js/views/zen.js`, `workshop/app/js/views/engineering.js`, `workshop/app/style.css`, `docs/app.md`, `README.md`)**:
+   - Added drag-and-drop, paperclip **Attach**, and `Ctrl+V` clipboard paste staging (`#zenIntakeBar`) with **Standard 3D CAD** vs. **Photoreal First** start modes, **Domain** selector, 2-point `<dialog>` scale calibration, toggleable **Show original reference** card, inline **Confirm dimensions** (`Measured` / `Estimated` provenance + live **Apply dims**), **Build 3D from this** from Photoreal mode, live `designer.default_start_mode` SSE updates, and clean multi-domain Stage 2/3 flows.

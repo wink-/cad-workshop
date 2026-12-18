@@ -523,10 +523,12 @@ export async function renderApiKeys(ticket, ctx) {
     return eng.name || eng.id;
   };
 
-  const shortEngineName = (eng) => {
+  const shortEngineName = (eng, roleId = "") => {
     if (eng.id === "opencode") return "OpenCode";
     if (eng.id === "codex") return "Codex";
-    if (eng.id === "offline") return "Offline commands";
+    if (eng.id === "offline") {
+      return roleId === "design_vision" ? "Offline capture" : "Offline commands";
+    }
     return eng.name || eng.id;
   };
 
@@ -596,7 +598,7 @@ export async function renderApiKeys(ticket, ctx) {
       {
         id: "design_vision",
         title: "Vision & Blueprint Reading",
-        desc: "Inspect drawings, blueprints, and reference images for dimensions and defects.",
+        desc: "Read uploaded photos, sketches, screenshots, and PDF blueprints for dimensions and CAD intake.",
         allowedEngines: ["offline", "gemini", "openai", "anthropic", "ollama"],
       },
     ];
@@ -623,7 +625,9 @@ export async function renderApiKeys(ticket, ctx) {
 
     const renderChatRoleRow = (spec) => {
       const roleEngines = spec.allowedEngines
-        ? allEngines.filter((e) => spec.allowedEngines.includes(e.id))
+        ? spec.allowedEngines
+            .map((id) => allEngines.find((e) => e.id === id))
+            .filter(Boolean)
         : allEngines;
       const cur = roles[spec.id] || { engine: "offline", model: null };
       const selectedEng =
@@ -653,12 +657,24 @@ export async function renderApiKeys(ticket, ctx) {
 
       let statusHint = "";
       if (needsProbe) {
-        statusHint = `Click Load models to choose a specific ${shortEngineName(selectedEng)} model (uses ${shortEngineName(selectedEng)} default until loaded).`;
+        statusHint = `Click Load models to choose a specific ${shortEngineName(selectedEng, spec.id)} model (uses ${shortEngineName(selectedEng, spec.id)} default until loaded).`;
       } else if (selectedEng.id !== "offline" && !isChatEngineSelectable(selectedEng)) {
         statusHint = db.demo
-          ? "Disabled in --demo mode; offline commands will be used."
+          ? "Disabled in --demo mode; offline capture will be used."
           : selectedEng.setup_hint || selectedEng.detail || "Configure this provider first.";
       }
+
+      const ollamaSuggestions =
+        selectedEng.id === "ollama"
+          ? [
+              ...new Set([
+                ...modelIds,
+                ...(spec.id === "design_vision"
+                  ? ["qwen2.5vl:7b", "llama3.2-vision:11b"]
+                  : []),
+              ]),
+            ]
+          : [];
 
       return `<section class="roleRow" aria-label="${esc(spec.title)}">
           <div class="roleMeta">
@@ -671,13 +687,13 @@ export async function renderApiKeys(ticket, ctx) {
               ${roleEngines
                 .map((eng) => {
                   const ok = isChatEngineSelectable(eng) || eng.id === selectedEng.id;
-                  return `<option value="${esc(eng.id)}" ${eng.id === selectedEng.id ? "selected" : ""} ${ok ? "" : "disabled"}>${esc(shortEngineName(eng))} · ${esc(engineOptionSuffix(eng))}</option>`;
+                  return `<option value="${esc(eng.id)}" ${eng.id === selectedEng.id ? "selected" : ""} ${ok ? "" : "disabled"}>${esc(shortEngineName(eng, spec.id))} · ${esc(engineOptionSuffix(eng))}</option>`;
                 })
                 .join("")}
             </select>
             ${
               selectedEng.id === "ollama"
-                ? `<input id="roleOllama-${esc(spec.id)}" type="text" value="${esc(cur.model || selectedEng.default_model || "qwen3:4b")}" placeholder="qwen3:4b" aria-label="${esc(spec.title)} Ollama model" spellcheck="false" autocomplete="off">`
+                ? `<input id="roleOllama-${esc(spec.id)}" type="text" list="roleOllamaList-${esc(spec.id)}" value="${esc(cur.model || selectedEng.default_model || (spec.id === "design_vision" ? "qwen2.5vl:7b" : "qwen3:4b"))}" placeholder="${spec.id === "design_vision" ? "qwen2.5vl:7b" : "qwen3:4b"}" aria-label="${esc(spec.title)} Ollama model" spellcheck="false" autocomplete="off"><datalist id="roleOllamaList-${esc(spec.id)}">${ollamaSuggestions.map((m) => `<option value="${esc(m)}">`).join("")}</datalist>`
                 : modelIds.length
                   ? `<select id="roleModel-${esc(spec.id)}" aria-label="${esc(spec.title)} model">${renderModelOptionsHtml(selectedEng.id, models, selectedModel, labelsMap)}</select>`
                   : ""
@@ -791,12 +807,16 @@ export async function renderApiKeys(ticket, ctx) {
               : ps?.default_model ||
                 engObj?.default_model ||
                 modelIdOf(avail[0]) ||
-                (nextEng === "ollama" ? "qwen3:4b" : null);
+                (nextEng === "ollama"
+                  ? spec.id === "design_vision"
+                    ? "qwen2.5vl:7b"
+                    : "qwen3:4b"
+                  : null);
           setRoleConfig(spec.id, nextEng, nextModel);
           refreshStudioMeta?.();
           renderSubCard();
           renderModelRoles();
-          toast(`${spec.title} updated to ${shortEngineName(engObj || { id: nextEng })}.`);
+          toast(`${spec.title} updated to ${shortEngineName(engObj || { id: nextEng }, spec.id)}.`);
         };
       }
       const modSel = $("#roleModel-" + spec.id, rolesCard);
@@ -812,8 +832,11 @@ export async function renderApiKeys(ticket, ctx) {
       const olInput = $("#roleOllama-" + spec.id, rolesCard);
       if (olInput) {
         olInput.onchange = () => {
-          setRoleConfig(spec.id, "ollama", olInput.value.trim() || "qwen3:4b");
+          const fallbackModel = spec.id === "design_vision" ? "qwen2.5vl:7b" : "qwen3:4b";
+          const nextOllama = olInput.value.trim() || fallbackModel;
+          setRoleConfig(spec.id, "ollama", nextOllama);
           refreshStudioMeta?.();
+          toast(`${spec.title} model set to ${nextOllama}.`);
         };
       }
       const loadBtn = $("#roleLoad-" + spec.id, rolesCard);
@@ -897,7 +920,7 @@ export async function renderApiKeys(ticket, ctx) {
   const PREF_OPTION_LABELS = {
     "units.display_units": { in: "Inches (in)", mm: "Millimeters (mm)" },
     "units.imperial_precision": { 8: '1/8"', 16: '1/16"', 32: '1/32"' },
-    "designer.default_start_mode": { "3d": "3D Studio", photoreal: "Photoreal AI" },
+    "designer.default_start_mode": { "3d": "Standard 3D CAD", photoreal: "Photoreal First" },
     "wood.default_stock_preset": {
       "us-ply-23-32": 'US Plywood 23/32" (48×96 in)',
       "us-ply-nominal": 'US Plywood 3/4" nominal',

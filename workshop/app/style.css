@@ -4354,6 +4354,455 @@ body.zen-mode #screen:has(.zenDesignMode) {
   text-align: center;
 }
 
+/* Visual Intake & Multi-Domain Zen Designer */
+.zenViewportWrap.isDropTarget,
+.zenComposer.isDropTarget {
+  outline: 2px dashed var(--zen-accent, #1e5f56);
+  outline-offset: -4px;
+  background: var(--zen-accent-soft, #e7f0ee);
+}
+.zenDomainTag {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: var(--zen-accent-soft, #e7f0ee);
+  color: var(--zen-accent, #1e5f56);
+  font-size: 11px;
+  font-weight: 620;
+  white-space: nowrap;
+}
+.zenSourceBadge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--zen-surface-soft, #f0ede6);
+  color: var(--zen-muted, #66706b);
+  font-size: 11px;
+  font-weight: 540;
+}
+.zenMissingNote {
+  font-size: 11.5px;
+  color: #8c5a13;
+  font-weight: 520;
+}
+.zenBuild3dBtn {
+  border: 1px solid var(--zen-accent, #1e5f56);
+  background: var(--zen-accent, #1e5f56);
+  color: #ffffff;
+  min-height: 31px;
+  padding: 4px 12px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 560;
+}
+.zenBuild3dBtn:not(:disabled):hover {
+  background: var(--zen-accent-hover, #174b44);
+  border-color: var(--zen-accent-hover, #174b44);
+}
+.zenIntakeInsights {
+  flex: 0 0 auto;
+  max-height: 250px;
+  overflow-y: auto;
+  padding: 10px 18px 12px;
+  background: rgba(251, 250, 247, 0.92);
+  border-top: 1px solid var(--zen-border-subtle, #eeebe3);
+  display: grid;
+  gap: 10px;
+}
+.zenRefBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.zenRefMeta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.zenRefToggleBtn {
+  min-height: 27px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--zen-border, #e5e1d8);
+  background: var(--zen-surface-elevated, #ffffff);
+  color: var(--zen-ink, #1d2421);
+  font-size: 11.5px;
+  font-weight: 540;
+}
+.zenRefToggleBtn:hover {
+  background: var(--zen-surface-soft, #f0ede6);
+}
+.zenReferenceCard {
+  padding: 8px;
+  border-radius: 10px;
+  border: 1px solid var(--zen-border, #e5e1d8);
+  background: var(--zen-surface-elevated, #ffffff);
+  display: grid;
+  gap: 6px;
+}
+.zenReferenceCard img {
+  max-width: 100%;
+  max-height: 150px;
+  width: auto;
+  object-fit: contain;
+  border-radius: 6px;
+  margin: 0 auto;
+}
+.zenRefMissingList {
+  margin: 0;
+  font-size: 11.5px;
+  color: #8c5a13;
+}
+.zenConfirmDims {
+  display: grid;
+  gap: 8px;
+}
+.zenConfirmHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.zenConfirmTitleRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+}
+.zenConfirmTitleRow strong {
+  font-size: 12px;
+  font-weight: 620;
+  color: var(--zen-ink, #1d2421);
+}
+.zenConfirmCounts {
+  font-size: 11.5px;
+  color: var(--zen-muted, #66706b);
+}
+.zenApplyDimsBtn {
+  min-height: 28px;
+  padding: 3px 12px;
+  border-radius: 999px;
+  background: var(--zen-accent, #1e5f56);
+  border-color: var(--zen-accent, #1e5f56);
+  color: #ffffff;
+  font-size: 11.5px;
+  font-weight: 560;
+}
+.zenApplyDimsBtn:not(:disabled):hover {
+  background: var(--zen-accent-hover, #174b44);
+}
+.zenDimGrid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.zenDimChip {
+  flex: 1 1 150px;
+  max-width: 220px;
+  padding: 7px 9px;
+  border-radius: 10px;
+  border: 1px solid var(--zen-border, #e5e1d8);
+  background: var(--zen-surface-elevated, #ffffff);
+  display: grid;
+  gap: 5px;
+}
+.zenDimChipTop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.zenDimLabel {
+  font-size: 11.5px;
+  font-weight: 540;
+  color: var(--zen-ink, #1d2421);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.zenProvBadge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 620;
+  flex: none;
+  cursor: help;
+}
+.zenProvBadge.isMeasured {
+  background: #e4f4ef;
+  color: #0d6a5a;
+}
+.zenProvBadge.isEstimated {
+  background: #fef3dc;
+  color: #8b5a14;
+}
+.zenDimInputRow {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.zenDimInput {
+  width: 100%;
+  min-width: 0;
+  min-height: 28px;
+  padding: 3px 7px;
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  border-radius: 7px;
+  border: 1px solid var(--zen-border, #e5e1d8);
+  background: var(--zen-surface, #fbfaf7);
+  color: var(--zen-ink, #1d2421);
+}
+.zenDimUnit {
+  font-size: 11.5px;
+  color: var(--zen-muted, #66706b);
+  flex: none;
+}
+
+.zenIntakeBar {
+  display: grid;
+  gap: 8px;
+  padding: 9px 10px;
+  border-radius: 12px;
+  background: var(--zen-surface, #fbfaf7);
+  border: 1px solid var(--zen-border, #e5e1d8);
+}
+.zenIntakeFileRow {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+}
+.zenIntakeThumb {
+  width: 36px;
+  height: 36px;
+  border-radius: 7px;
+  object-fit: cover;
+  border: 1px solid var(--zen-border, #e5e1d8);
+  flex: none;
+}
+.zenIntakePdfBadge {
+  display: inline-grid;
+  place-items: center;
+  min-width: 32px;
+  height: 24px;
+  padding: 0 6px;
+  border-radius: 6px;
+  background: #fdeae8;
+  color: #9e3229;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  flex: none;
+}
+.zenIntakeFileMeta {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: grid;
+  gap: 1px;
+}
+.zenIntakeFilename {
+  font-size: 12.5px;
+  color: var(--zen-ink, #1d2421);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.zenIntakeFileMeta small {
+  font-size: 11px;
+  color: var(--zen-muted, #66706b);
+}
+.zenIntakeClearBtn {
+  min-height: 26px;
+  width: 26px;
+  padding: 0;
+  border-radius: 999px;
+  border: 1px solid var(--zen-border, #e5e1d8);
+  background: var(--zen-surface-elevated, #ffffff);
+  color: var(--zen-muted, #66706b);
+  font-size: 15px;
+  line-height: 1;
+  flex: none;
+}
+.zenIntakeClearBtn:hover {
+  background: var(--zen-surface-soft, #f0ede6);
+  color: var(--zen-ink, #1d2421);
+}
+.zenIntakeControls {
+  display: grid;
+  gap: 7px;
+}
+.zenIntakeToggleWrap,
+.zenIntakeSelectRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+}
+.zenIntakeFieldLabel {
+  font-size: 11px;
+  font-weight: 560;
+  color: var(--zen-muted, #66706b);
+}
+.zenSegmented {
+  display: inline-flex;
+  padding: 2px;
+  gap: 2px;
+  border-radius: 999px;
+  border: 1px solid var(--zen-border, #e5e1d8);
+  background: var(--zen-surface-elevated, #ffffff);
+}
+.zenSegmented button {
+  border: 0;
+  background: transparent;
+  border-radius: 999px;
+  min-height: 25px;
+  padding: 2px 9px;
+  font-size: 11px;
+  font-weight: 540;
+  color: var(--zen-muted, #66706b);
+}
+.zenSegmented button[aria-pressed="true"] {
+  background: var(--zen-accent-soft, #e7f0ee);
+  color: var(--zen-accent, #1e5f56);
+  font-weight: 620;
+}
+.zenIntakeDomainWrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.zenIntakeDomainWrap select {
+  min-height: 28px;
+  padding: 2px 8px;
+  font-size: 11.5px;
+  border-radius: 8px;
+  border: 1px solid var(--zen-border, #e5e1d8);
+  background: var(--zen-surface-elevated, #ffffff);
+  color: var(--zen-ink, #1d2421);
+}
+.zenCalibrateBtn {
+  min-height: 28px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--zen-border, #e5e1d8);
+  background: var(--zen-surface-elevated, #ffffff);
+  color: var(--zen-ink, #1d2421);
+  font-size: 11.5px;
+  font-weight: 540;
+}
+.zenCalibrateBtn.isCalibrated {
+  border-color: var(--zen-accent, #1e5f56);
+  background: var(--zen-accent-soft, #e7f0ee);
+  color: var(--zen-accent, #1e5f56);
+}
+.zenIntakePdfHint {
+  font-size: 11px;
+  color: var(--zen-muted, #66706b);
+}
+.zenAttachBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 28px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--zen-border, #e5e1d8);
+  background: var(--zen-surface, #fbfaf7);
+  color: var(--zen-ink, #1d2421);
+  font-size: 11.5px;
+  font-weight: 540;
+}
+.zenAttachBtn:not(:disabled):hover {
+  background: var(--zen-accent-soft, #e7f0ee);
+  border-color: #b7d0cb;
+  color: var(--zen-accent, #1e5f56);
+}
+.zenMsgAttachment {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  margin-bottom: 6px;
+  padding: 4px 8px;
+  border-radius: 8px;
+  background: var(--zen-surface-elevated, #ffffff);
+  border: 1px solid var(--zen-border, #e5e1d8);
+  font-size: 11.5px;
+}
+.zenMsgAttachmentThumb {
+  width: 28px;
+  height: 28px;
+  border-radius: 5px;
+  object-fit: cover;
+}
+.zenCalibDialog {
+  width: min(740px, calc(100vw - 24px));
+}
+.zenCalibLead {
+  margin: 8px 0 10px;
+  font-size: 13px;
+  color: var(--muted, #556168);
+}
+.zenCalibStage {
+  display: grid;
+  place-items: center;
+  padding: 8px;
+  border-radius: 10px;
+  border: 1px solid var(--line, #dce3e6);
+  background: #f5f3ee;
+}
+.zenCalibCanvas {
+  max-width: 100%;
+  height: auto;
+  cursor: crosshair;
+  border-radius: 6px;
+}
+.zenCalibStatus {
+  margin-top: 8px;
+  font-size: 12.5px;
+  font-weight: 540;
+  color: #1e5f56;
+}
+.zenCalibFormRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px;
+  margin: 12px 0;
+}
+.zenCalibDistField,
+.zenCalibUnitField {
+  display: grid;
+  gap: 4px;
+  font-size: 12px;
+  font-weight: 560;
+}
+.zenCalibDistField {
+  flex: 1 1 160px;
+}
+.zenCalibDistField input,
+.zenCalibUnitField select {
+  min-height: 36px;
+  padding: 5px 10px;
+}
+.zenFffTitleRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.zenVerifyList li.isItemWarn .zenVerifyItemVal {
+  color: #8b5a14;
+}
+
 @container (inline-size < 940px) {
   .zenFffGrid {
     grid-template-columns: minmax(0, 1fr);
