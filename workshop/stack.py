@@ -195,11 +195,17 @@ def _suggested_skill(candidate_name: str, slot: str) -> str:
 
 
 def _openscad_bundle_exists() -> bool:
-    bundle = Path.home() / ".cache" / "workshop-start" / "openscad-2021.01-amd64" / "runtime"
-    try:
-        return bundle.is_dir() and not bundle.is_symlink()
-    except OSError:
-        return False
+    candidates = (
+        Path.home() / ".cache" / "workshop-start" / "openscad-2021.01-amd64" / "runtime",
+        Path.home() / ".cache" / "cad-workshop" / "openscad-2021.01-amd64" / "runtime",
+    )
+    for bundle in candidates:
+        try:
+            if bundle.is_dir() and not bundle.is_symlink():
+                return True
+        except OSError:
+            continue
+    return False
 
 
 def inventory() -> dict:
@@ -887,12 +893,56 @@ def _rollout_prove(home: Path, slot: str, backend_id: str) -> dict:
     require(isinstance(backend_id, str), "backend_id must be a string.")
     adapters.get_adapter(slot, backend_id)
     require(
-        slot == "brep_kernel",
+        slot in ("brep_kernel", "mesh_compiler"),
         f"Synthetic parity proofs are not supported for slot '{slot}'.",
     )
     incumbent_id = adapters.SLOT_INCUMBENTS[slot]
     current = rollout.get_slot(home, slot, incumbent_id)
     proof_stage = current["stage"] if current["stage"] != "incumbent" else "shadow"
+
+    def _clean_err(text: str) -> str:
+        cleaned = sanitize_error(text)
+        return "".join(ch for ch in cleaned if ch.isprintable()).strip()[:400]
+
+    if slot == "mesh_compiler":
+        proof = adapters.prove_mesh_compiler(backend_id)
+        err = _clean_err(str(proof.get("error", "")))
+        passed = bool(proof.get("passed"))
+        max_bbox_delta_mm = proof.get("max_bbox_delta_mm")
+        volume_delta_pct = proof.get("volume_delta_pct")
+        inc_ms = proof.get("incumbent_ms")
+        cand_ms = proof.get("candidate_ms")
+        case_name = str(proof.get("case_name") or "synthetic_plate_m4")
+        updated = rollout.record_proof(
+            home,
+            slot=slot,
+            incumbent_id=incumbent_id,
+            backend_id=backend_id,
+            stage=proof_stage,
+            passed=passed,
+            fallback_used=False,
+            max_bbox_delta_mm=max_bbox_delta_mm,
+            volume_delta_pct=volume_delta_pct,
+            incumbent_ms=inc_ms,
+            candidate_ms=cand_ms,
+            case_name=case_name,
+            error=err,
+        )
+        return {
+            "slot": slot,
+            "incumbent_id": incumbent_id,
+            "backend_id": backend_id,
+            "case_name": case_name,
+            "incumbent_ms": inc_ms,
+            "candidate_ms": cand_ms,
+            "passed": passed,
+            "max_bbox_delta_mm": max_bbox_delta_mm,
+            "volume_delta_pct": volume_delta_pct,
+            "comparison_basis": proof.get("comparison_basis"),
+            "error": err,
+            "rollout": updated,
+        }
+
     case_name = "synthetic_plate_m4"
 
     printer = catalog.profile(catalog.DEFAULT_PROFILE)
@@ -909,10 +959,6 @@ def _rollout_prove(home: Path, slot: str, backend_id: str) -> dict:
     }
     nominal = design.layout(plate_data, printer)
     printed = nominal.printable(printer)
-
-    def _clean_err(text: str) -> str:
-        cleaned = sanitize_error(text)
-        return "".join(ch for ch in cleaned if ch.isprintable()).strip()[:400]
 
     def _ms(start: float, res: object) -> float:
         if isinstance(res, dict):

@@ -198,10 +198,203 @@ def compare_part_outputs(
     }
 
 
+def compare_mesh_outputs(
+    incumbent_stl: bytes | None,
+    candidate_stl: bytes,
+    expected_bbox_mm: tuple[float, float, float],
+    expected_volume_mm3: float,
+) -> dict[str, Any]:
+    """Independently inspect candidate (and optional incumbent) STL bytes."""
+    errors: list[str] = []
+    candidate_mesh: dict[str, Any] = {}
+    incumbent_mesh: dict[str, Any] | None = None
+    max_bbox_delta_mm: float | None = None
+    volume_delta_pct: float | None = None
+    comparison_basis = (
+        "incumbent_vs_candidate"
+        if incumbent_stl is not None
+        else "analytical_vs_candidate"
+    )
+
+    try:
+        candidate_mesh = sculta.inspect_stl_bytes(candidate_stl)
+    except Exception as exc:
+        errors.append(f"candidate: {_safe_error(exc)}")
+
+    if candidate_mesh:
+        if not candidate_mesh["watertight"]:
+            errors.append(
+                "Candidate STL is not watertight "
+                f"(open_edges={candidate_mesh['open_edges']}, "
+                f"non_manifold_edges={candidate_mesh['non_manifold_edges']})."
+            )
+        cand_bbox_delta = round(
+            max(
+                abs(a - b)
+                for a, b in zip(candidate_mesh["bbox_mm"], expected_bbox_mm)
+            ),
+            6,
+        )
+        cand_vol = candidate_mesh["volume_mm3"]
+        if expected_volume_mm3 > 0 and math.isfinite(expected_volume_mm3):
+            cand_vol_delta_pct = round(
+                abs(cand_vol - expected_volume_mm3) / expected_volume_mm3 * 100.0, 6
+            )
+        else:
+            cand_vol_delta_pct = None
+            errors.append("Expected analytical volume must be positive and finite.")
+
+        if incumbent_stl is None:
+            max_bbox_delta_mm = cand_bbox_delta
+            volume_delta_pct = cand_vol_delta_pct
+            if cand_bbox_delta > 0.01:
+                errors.append(
+                    f"Candidate bbox delta {cand_bbox_delta:.6f} mm exceeds 0.01 mm."
+                )
+            if cand_vol_delta_pct is not None and cand_vol_delta_pct > 0.25:
+                errors.append(
+                    f"Candidate volume delta {cand_vol_delta_pct:.6f}% exceeds 0.25%."
+                )
+        else:
+            try:
+                incumbent_mesh = sculta.inspect_stl_bytes(incumbent_stl)
+            except Exception as exc:
+                errors.append(f"incumbent: {_safe_error(exc)}")
+            if incumbent_mesh is not None:
+                if not incumbent_mesh["watertight"]:
+                    errors.append(
+                        "Incumbent STL is not watertight "
+                        f"(open_edges={incumbent_mesh['open_edges']}, "
+                        f"non_manifold_edges={incumbent_mesh['non_manifold_edges']})."
+                    )
+                direct_bbox_delta = round(
+                    max(
+                        abs(a - b)
+                        for a, b in zip(
+                            candidate_mesh["bbox_mm"], incumbent_mesh["bbox_mm"]
+                        )
+                    ),
+                    6,
+                )
+                inc_vol = incumbent_mesh["volume_mm3"]
+                if inc_vol > 0 and math.isfinite(inc_vol):
+                    direct_vol_delta_pct = round(
+                        abs(cand_vol - inc_vol) / inc_vol * 100.0, 6
+                    )
+                else:
+                    direct_vol_delta_pct = 0.0 if cand_vol == inc_vol else None
+                max_bbox_delta_mm = direct_bbox_delta
+                volume_delta_pct = direct_vol_delta_pct
+                if direct_bbox_delta > 0.01:
+                    errors.append(
+                        f"Mesh bbox delta {direct_bbox_delta:.6f} mm exceeds 0.01 mm."
+                    )
+                if direct_vol_delta_pct is None:
+                    errors.append("Missing mesh volume comparison metric.")
+                elif direct_vol_delta_pct > 0.05:
+                    errors.append(
+                        f"Mesh volume delta {direct_vol_delta_pct:.6f}% exceeds 0.05%."
+                    )
+
+    return {
+        "passed": not errors,
+        "max_bbox_delta_mm": max_bbox_delta_mm,
+        "volume_delta_pct": volume_delta_pct,
+        "candidate_mesh": candidate_mesh,
+        "incumbent_mesh": incumbent_mesh,
+        "comparison_basis": comparison_basis,
+        "error": "; ".join(errors),
+    }
+
+
+def prove_mesh_compiler(backend_id: str) -> dict[str, Any]:
+    """Run a disposable synthetic parity proof for a mesh_compiler adapter."""
+    import subprocess
+    from tempfile import TemporaryDirectory
+
+    from ..app import scad_runtime
+
+    if backend_id != "sculta":
+        raise ValueError(f"Unsupported mesh_compiler adapter '{backend_id}'.")
+
+    incumbent_stl: bytes | None = None
+    incumbent_ms: float | None = None
+    candidate_ms: float | None = None
+
+    with TemporaryDirectory() as tmp:
+        cand_stl_path = Path(tmp) / "candidate.stl"
+        try:
+            c0 = time.perf_counter()
+            res = sculta.compile_pipe(
+                sculta.SYNTHETIC_PLATE_PIPE.encode("utf-8"), cand_stl_path
+            )
+            elapsed = res.get("elapsed_ms") if isinstance(res, dict) else None
+            if (
+                isinstance(elapsed, (int, float))
+                and not isinstance(elapsed, bool)
+                and math.isfinite(elapsed)
+                and elapsed >= 0
+            ):
+                candidate_ms = round(float(elapsed), 3)
+            else:
+                candidate_ms = round(max(0.0, (time.perf_counter() - c0) * 1000.0), 3)
+            candidate_stl = cand_stl_path.read_bytes()
+        except Exception as exc:
+            err = _safe_error(exc) or exc.__class__.__name__
+            return {
+                "slot": "mesh_compiler",
+                "incumbent_id": "openscad",
+                "backend_id": backend_id,
+                "case_name": sculta.SYNTHETIC_PLATE_NAME,
+                "incumbent_ms": None,
+                "candidate_ms": candidate_ms,
+                "passed": False,
+                "max_bbox_delta_mm": None,
+                "volume_delta_pct": None,
+                "candidate_mesh": {},
+                "incumbent_mesh": None,
+                "comparison_basis": "analytical_vs_candidate",
+                "error": err,
+            }
+
+    try:
+        i0 = time.perf_counter()
+        compiled = scad_runtime.compile_parts(
+            sculta.SYNTHETIC_PLATE_SCAD.encode("utf-8"), ["plate"]
+        )
+        incumbent_ms = round(max(0.0, (time.perf_counter() - i0) * 1000.0), 3)
+        raw_inc = compiled.get("plate") if isinstance(compiled, dict) else None
+        if isinstance(raw_inc, (bytes, bytearray)) and len(raw_inc) > 0:
+            incumbent_stl = bytes(raw_inc)
+        else:
+            incumbent_ms = None
+    except (OSError, KeyError, ValueError, RuntimeError, subprocess.SubprocessError):
+        incumbent_stl = None
+        incumbent_ms = None
+
+    comparison = compare_mesh_outputs(
+        incumbent_stl,
+        candidate_stl,
+        sculta.SYNTHETIC_PLATE_BBOX_MM,
+        sculta.SYNTHETIC_PLATE_VOLUME_MM3,
+    )
+    return {
+        "slot": "mesh_compiler",
+        "incumbent_id": "openscad",
+        "backend_id": backend_id,
+        "case_name": sculta.SYNTHETIC_PLATE_NAME,
+        "incumbent_ms": incumbent_ms,
+        "candidate_ms": candidate_ms,
+        **comparison,
+    }
+
+
 __all__ = [
     "SLOT_INCUMBENTS",
+    "compare_mesh_outputs",
     "compare_part_outputs",
     "export_part_with_adapter",
     "get_adapter",
     "list_adapters",
+    "prove_mesh_compiler",
 ]
