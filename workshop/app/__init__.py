@@ -289,6 +289,7 @@ STATIC = {
     "/js/views/zen.js": ("js/views/zen.js", "text/javascript"),
 }
 LIMIT = 2_000_000
+INTAKE_BODY_LIMIT = 18_000_000
 JOB_FIELDS = (
     "id",
     "project",
@@ -531,6 +532,7 @@ class Session:
         self.cloud_runs = {}
         self.demo_settings = None
         self.demo_settings_version = 1
+        self.demo_intake_files = {}
         self.lock = threading.Lock()
         self.secret = secrets.token_urlsafe(32)
         self.serve = False
@@ -2120,7 +2122,7 @@ class Session:
         for img_val in (prev_img, ref_png):
             if img_val is not None:
                 require(
-                    isinstance(img_val, str) and len(img_val) <= 1_800_000,
+                    isinstance(img_val, str) and len(img_val) <= 16_000_000,
                     "Reference image payload is invalid or too large.",
                 )
 
@@ -2352,8 +2354,8 @@ class Session:
         }
 
     def _handle_designer(self, q, projects_mod):
-        """Dispatch Zen Visual Designer actions for conversational 3D/photoreal CAD concepts."""
-        from ..intelligence import agent, designer
+        """Dispatch Zen Visual Designer actions for conversational 3D/photoreal CAD concepts and visual intake."""
+        from ..intelligence import agent, designer, intake
         from ..review import records
 
         action = q.get("action")
@@ -2366,6 +2368,9 @@ class Session:
                 "start_prompt",
                 "events",
                 "interrupt",
+                "intake",
+                "build_from_photoreal",
+                "apply_dimensions",
                 "promote",
                 "fff",
                 "instructions",
@@ -2397,6 +2402,7 @@ class Session:
             return {
                 "providers": providers,
                 "engines": engines_list,
+                "domains": list(designer.SUPPORTED_DOMAINS),
                 "default_mode": "auto" if remote_ready else "grounded3d",
                 "demo": bool(self.demo),
                 "project": proj_info,
@@ -2405,6 +2411,113 @@ class Session:
                 "finishes": dict(designer.FINISH_PRESETS),
                 "props": dict(designer.PROP_PRESETS),
             }
+
+        if action == "intake":
+            require(
+                q.keys()
+                <= (
+                    {
+                        "op",
+                        "action",
+                        "project",
+                        "filename",
+                        "mime_type",
+                        "data_url",
+                        "prompt",
+                        "start_mode",
+                        "domain_override",
+                        "calibration",
+                        "vision_provider",
+                        "vision_model",
+                        "image_provider",
+                        "image_model",
+                        "page",
+                    }
+                    | AGENT_IDENTITY
+                ),
+                "Unexpected designer intake options.",
+            )
+            proj_name = q.get("project") or q.get("name")
+            project_folder = None
+            cache_dir = None
+            if proj_name:
+                project_folder = projects_mod.folder_at(self.projects, proj_name)
+                cache_dir = projects_mod._safe_cache_dir(project_folder)
+            res = intake.process_intake(
+                filename=q.get("filename"),
+                mime_type=q.get("mime_type"),
+                data_url=q.get("data_url"),
+                prompt=q.get("prompt"),
+                start_mode=q.get("start_mode", "3d"),
+                domain_override=q.get("domain_override", "auto"),
+                calibration=q.get("calibration"),
+                vision_provider=q.get("vision_provider"),
+                vision_model=q.get("vision_model"),
+                image_provider=q.get("image_provider"),
+                image_model=q.get("image_model"),
+                page=q.get("page", 1),
+                project_folder=project_folder,
+                home=self.home,
+                demo=self.demo,
+                demo_store=self.demo_intake_files,
+                cache_dir=cache_dir,
+            )
+            self.guard_workspace()
+            return res
+
+        if action == "build_from_photoreal":
+            require(
+                q.keys()
+                <= (
+                    {
+                        "op",
+                        "action",
+                        "image_data_url",
+                        "spec",
+                        "prompt",
+                        "domain_override",
+                        "vision_provider",
+                        "vision_model",
+                        "calibration",
+                    }
+                    | AGENT_IDENTITY
+                ),
+                "Unexpected designer build_from_photoreal options.",
+            )
+            cache_dir = None
+            if q.get("name"):
+                folder = projects_mod.folder_at(self.projects, q["name"])
+                cache_dir = projects_mod._safe_cache_dir(folder)
+            res = intake.build_from_photoreal(
+                image_data_url=q.get("image_data_url"),
+                spec=q.get("spec"),
+                prompt=q.get("prompt"),
+                domain_override=q.get("domain_override", "auto"),
+                vision_provider=q.get("vision_provider"),
+                vision_model=q.get("vision_model"),
+                calibration=q.get("calibration"),
+                home=self.home,
+                demo=self.demo,
+                cache_dir=cache_dir,
+            )
+            self.guard_workspace()
+            return res
+
+        if action == "apply_dimensions":
+            require(
+                q.keys() <= ({"op", "action", "spec", "overrides", "units"} | AGENT_IDENTITY),
+                "Unexpected designer apply_dimensions options.",
+            )
+            cache_dir = None
+            if q.get("name"):
+                folder = projects_mod.folder_at(self.projects, q["name"])
+                cache_dir = projects_mod._safe_cache_dir(folder)
+            return designer.apply_dimension_overrides(
+                q.get("spec"),
+                q.get("overrides"),
+                units=q.get("units"),
+                cache_dir=cache_dir,
+            )
 
         if action == "prompt":
             ctx = self._prepare_designer_prompt(q, projects_mod)
@@ -2459,11 +2572,13 @@ class Session:
 
         if action == "promote":
             require(
-                q.keys() <= ({"op", "action", "spec", "name", "concepts"} | AGENT_IDENTITY),
+                q.keys() <= ({"op", "action", "spec", "name", "concepts", "intake_id"} | AGENT_IDENTITY),
                 "Unexpected designer promote options.",
             )
             require(isinstance(q.get("spec"), dict), "Supply a designer spec to promote.")
             spec = designer.normalize_spec(q["spec"])
+            domain = designer.spec_domain(spec)
+            intake_id = q.get("intake_id") or spec.get("intake_id")
             concepts = q.get("concepts")
             if concepts is not None:
                 require(isinstance(concepts, list), "Concepts must be a list.")
@@ -2490,15 +2605,37 @@ class Session:
                     folder = projects_mod.folder_at(self.projects, name)
                     records.regular(folder / "design.toml")
                     require(
-                        records.kind_of(folder) == "wood",
-                        "Only wood projects can be updated by Zen Designer.",
+                        records.kind_of(folder) == domain,
+                        f"Existing project kind must match {domain}.",
                     )
                 else:
-                    folder = core.new_project(
-                        "wood", name, self.projects, family=spec["family"]
-                    )
-                toml_text = designer.compile_for_wood(name, spec)
+                    if domain == "wood":
+                        folder = core.new_project(
+                            "wood", name, self.projects, family=spec["family"]
+                        )
+                    elif domain == "part":
+                        folder = core.new_project(
+                            "part",
+                            name,
+                            self.projects,
+                            part=spec["part"],
+                            fastener=spec["hardware"],
+                        )
+                    elif domain == "plan":
+                        folder = core.new_project(
+                            "plan", name, self.projects, units=spec["units"]
+                        )
+                    else:
+                        folder = core.new_project(domain, name, self.projects)
+                toml_text = designer.compile_for_domain(name, spec)
                 (folder / "design.toml").write_text(toml_text, encoding="utf-8")
+                intake.attach_intake_to_project(
+                    intake_id,
+                    folder,
+                    home=self.home,
+                    demo=self.demo,
+                    demo_store=self.demo_intake_files,
+                )
                 designer.save_concepts(folder, spec, concepts)
                 projects_mod.build(folder, self.config)
                 info = projects_mod.describe(folder)
@@ -3004,11 +3141,12 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         session = self.server.session
+        path = urlsplit(self.path).path
         if not self.server.serve:
             auth_header = self.headers.get("Authorization", "")
             if (
                 not self.trusted()
-                or self.path != "/api"
+                or path not in ("/api", "/api/intake")
                 or self.headers.get_all("Origin") != ["http://" + self.server.host]
                 or not auth_header.isascii()
                 or not secrets.compare_digest(auth_header, "Bearer " + session.secret)
@@ -3022,7 +3160,6 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_data(403, {"error": "Invalid Host header."})
             if not self._origin_trusted(effective_scheme, effective_host):
                 return self.send_data(403, {"error": "Untrusted Origin header."})
-            path = urlsplit(self.path).path
             if path == "/auth/login":
                 return self._handle_login(effective_scheme)
             if path == "/auth/logout":
@@ -3033,10 +3170,12 @@ class Handler(BaseHTTPRequestHandler):
             subject, _ = self._authenticate()
             if subject is None:
                 return self.send_data(401, {"error": "Authentication required."})
-            if path != "/api":
+            if path not in ("/api", "/api/intake"):
                 return self.send_data(404, {"error": "Unknown endpoint."})
             if not self._csrf_ok(subject):
                 return self.send_data(403, {"error": "Invalid CSRF token."})
+        max_body = INTAKE_BODY_LIMIT if path == "/api/intake" else LIMIT
+        size_label = "18 MB" if path == "/api/intake" else "2 MB"
         size = self.headers.get("Content-Length", "")
         if (
             self.headers.get_content_type() != "application/json"
@@ -3045,14 +3184,22 @@ class Handler(BaseHTTPRequestHandler):
             or not size.isascii()
             or not size.isdecimal()
             or len(size) > 8
-            or not 0 < int(size) <= LIMIT
+            or not 0 < int(size) <= max_body
         ):
-            return self.send_data(400, {"error": "Expected up to 2 MB of JSON."})
+            return self.send_data(400, {"error": f"Expected up to {size_label} of JSON."})
         try:
             query = json.loads(self.rfile.read(int(size)))
             require(isinstance(query, dict), "Expected a request object.")
             op_name = query.get("op")
             action_name = query.get("action")
+            if path == "/api/intake" and (
+                op_name != "designer"
+                or action_name not in ("intake", "build_from_photoreal", "prompt", "start_prompt")
+            ):
+                return self.send_data(
+                    400,
+                    {"error": "Only designer intake actions are allowed on /api/intake."},
+                )
             if op_name == "station-profile":
                 result = session.dispatch_station_profile(query)
             elif op_name == "agent" and action_name == "models":

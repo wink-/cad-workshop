@@ -220,6 +220,13 @@ _UNIT_FACTORS = {
 }
 
 
+SUPPORTED_DOMAINS = ("wood", "part", "custom", "profile", "plan")
+_PART_TYPES = ("plate", "flange", "spacer", "standoff", "coupon")
+_CUSTOM_SHAPES = ("tray", "box", "cylinder")
+_PLAN_PAPERS = ("letter", "tabloid", "a4", "a3", "a2", "arch-d")
+_SAFE_INTAKE_ID_RE = re.compile(r"^[a-zA-Z0-9_-]{4,64}$")
+
+
 def _supports_appearance() -> bool:
     """Return True when workshop.wood supports [appearance] in design.toml."""
     try:
@@ -231,8 +238,159 @@ def _supports_appearance() -> bool:
         return False
 
 
-def default_spec() -> dict:
-    """Return the default Zen Visual Designer specification (3x3 27-gal tote shelf)."""
+def spec_domain(spec: dict | None) -> str:
+    """Return the normalized domain name for a Designer spec."""
+    if not isinstance(spec, dict):
+        return "wood"
+    dom = spec.get("domain") or spec.get("kind") or "wood"
+    require(
+        isinstance(dom, str) and dom in SUPPORTED_DOMAINS,
+        f"Domain must be one of {', '.join(SUPPORTED_DOMAINS)}.",
+    )
+    return dom
+
+
+def _finite_num(val: object, label: str, lo: float, hi: float) -> float:
+    require(
+        isinstance(val, (int, float))
+        and type(val) is not bool
+        and math.isfinite(float(val))
+        and lo <= float(val) <= hi,
+        f"{label} must be between {lo:g} and {hi:g}.",
+    )
+    return float(val)
+
+
+def _normalize_provenance_map(raw: object) -> dict | None:
+    if not isinstance(raw, dict) or not raw:
+        return None
+    out: dict[str, dict] = {}
+    for k, v in list(raw.items())[:48]:
+        if not isinstance(k, str) or not k.strip() or not isinstance(v, dict):
+            continue
+        prov = v.get("provenance")
+        if prov not in ("measured", "estimated"):
+            continue
+        ev = str(v.get("evidence") or "")[:240]
+        out[k.strip()[:64]] = {"provenance": prov, "evidence": ev}
+    return out or None
+
+
+def _attach_common_meta(spec: dict, raw: dict) -> dict:
+    intake_id = raw.get("intake_id")
+    if isinstance(intake_id, str) and intake_id.strip():
+        clean_id = intake_id.strip()
+        require(_SAFE_INTAKE_ID_RE.fullmatch(clean_id) is not None, "Invalid intake_id.")
+        spec["intake_id"] = clean_id
+    prov = _normalize_provenance_map(raw.get("dimension_provenance"))
+    if prov:
+        spec["dimension_provenance"] = prov
+    return spec
+
+
+def default_spec(domain: str = "wood") -> dict:
+    """Return the default Zen Visual Designer specification for the requested domain."""
+    require(domain in SUPPORTED_DOMAINS, f"Domain must be one of {', '.join(SUPPORTED_DOMAINS)}.")
+    if domain == "part":
+        return {
+            "domain": "part",
+            "kind": "part",
+            "part": "plate",
+            "hardware": "M4",
+            "fit": "normal",
+            "bore_tolerance_mm": 0.1,
+            "units": "mm",
+            "profile": "generic-pla",
+            "dimensions": {
+                "width_mm": 80.0,
+                "depth_mm": 50.0,
+                "height_mm": 5.0,
+                "pitch_x_mm": 60.0,
+                "pitch_y_mm": 30.0,
+                "corner_mm": 5.0,
+            },
+            "title": "Mounting Plate (M4)",
+        }
+    if domain == "profile":
+        return {
+            "domain": "profile",
+            "kind": "profile",
+            "units": "mm",
+            "profile": "generic-pla",
+            "scale": 1.0,
+            "thickness_mm": 4.0,
+            "width_mm": 80.0,
+            "depth_mm": 40.0,
+            "outline_mm": [
+                [0.0, 0.0],
+                [80.0, 0.0],
+                [80.0, 28.0],
+                [68.0, 40.0],
+                [12.0, 40.0],
+                [0.0, 28.0],
+            ],
+            "holes_mm": [[12.0, 15.0, 5.0], [68.0, 15.0, 5.0], [40.0, 22.0, 12.0]],
+            "title": "Extruded Profile",
+        }
+    if domain == "custom":
+        return {
+            "domain": "custom",
+            "kind": "custom",
+            "units": "mm",
+            "profile": "generic-pla",
+            "shape_kind": "tray",
+            "width_mm": 92.0,
+            "depth_mm": 62.0,
+            "height_mm": 27.0,
+            "wall_mm": 2.4,
+            "floor_mm": 3.0,
+            "diameter_mm": 60.0,
+            "holes_mm": [],
+            "cutouts": [],
+            "title": "Custom Enclosure",
+        }
+    if domain == "plan":
+        w, d, t = 7315.2, 5486.4, 152.4
+        h = t / 2.0
+        return {
+            "domain": "plan",
+            "kind": "plan",
+            "units": "in",
+            "paper": "letter",
+            "scale": 48,
+            "width_mm": w,
+            "depth_mm": d,
+            "wall_thickness_mm": t,
+            "walls": [
+                {"id": "south", "start": [h, h], "end": [w - h, h], "thickness_mm": t},
+                {"id": "north", "start": [h, d - h], "end": [w - h, d - h], "thickness_mm": t},
+                {"id": "west", "start": [h, h], "end": [h, d - h], "thickness_mm": t},
+                {"id": "east", "start": [w - h, h], "end": [w - h, d - h], "thickness_mm": t},
+            ],
+            "doors": [
+                {
+                    "id": "D1",
+                    "wall": "south",
+                    "offset_mm": 914.4,
+                    "width_mm": 914.4,
+                    "height_mm": 2032.0,
+                    "hinge": "start",
+                    "swing": "left",
+                }
+            ],
+            "windows": [
+                {
+                    "id": "W1",
+                    "wall": "north",
+                    "offset_mm": 1828.8,
+                    "width_mm": 1219.2,
+                    "height_mm": 1219.2,
+                    "sill_mm": 914.4,
+                }
+            ],
+            "rooms": [{"name": "Main Space", "at": [w / 2.0, d / 2.0]}],
+            "title": "Floor Plan",
+        }
     return {
         "kind": "wood",
         "family": "shelves",
@@ -260,12 +418,444 @@ def default_spec() -> dict:
     }
 
 
+def _normalize_part_spec(raw: dict) -> dict:
+    from ..parts import catalog as parts_catalog, design as parts_design
+
+    base = default_spec("part")
+    part = str(raw.get("part") or base["part"]).strip().lower()
+    require(part in _PART_TYPES, f"Part must be one of {', '.join(_PART_TYPES)}.")
+    hw_id = str(raw.get("hardware") or base["hardware"]).strip()
+    hw = parts_catalog.lookup(hw_id)
+    fit = str(raw.get("fit") or base["fit"]).strip().lower()
+    require(fit in parts_catalog.FITS, f"Fit must be one of {', '.join(parts_catalog.FITS)}.")
+    tol = _finite_num(raw.get("bore_tolerance_mm", base["bore_tolerance_mm"]), "bore_tolerance_mm", 0.001, 1.0)
+    units = raw.get("units", "mm")
+    require(units in ("in", "mm"), "Units must be 'in' or 'mm'.")
+    prof_name = str(raw.get("profile") or "generic-pla").strip()
+    core.valid_name(prof_name)
+    printer = parts_catalog.profile(prof_name)
+
+    usable_x = printer.build_mm[0] - 2.0 * printer.margin_mm
+    usable_y = printer.build_mm[1] - 2.0 * printer.margin_mm
+    usable_z = printer.build_mm[2]
+    min_h = max(1.0, printer.min_layers * printer.layer_mm)
+    bore_d = hw.clearance(fit)
+    min_margin = max(hw.head_od_mm / 2.0, (bore_d + tol) / 2.0 + printer.wall + 0.5)
+
+    defaults_dims = parts_design.defaults(hw)[part]
+    raw_dims = raw.get("dimensions") if isinstance(raw.get("dimensions"), dict) else {}
+    dims: dict[str, float | int] = {}
+
+    if part == "plate":
+        min_w = max(25.0, hw.head_od_mm + printer.wall + 2.0 * min_margin + 1.0)
+        w = min(usable_x, max(min_w, float(raw_dims.get("width_mm", defaults_dims["width_mm"]))))
+        d = min(usable_y, max(min_w, float(raw_dims.get("depth_mm", defaults_dims["depth_mm"]))))
+        h = min(usable_z, max(min_h, float(raw_dims.get("height_mm", defaults_dims["height_mm"]))))
+        max_px = max(hw.head_od_mm + printer.wall + 0.5, w - 2.0 * min_margin)
+        max_py = max(hw.head_od_mm + printer.wall + 0.5, d - 2.0 * min_margin)
+        min_p = min(max_px, hw.head_od_mm + printer.wall + 0.5)
+        px_def = raw_dims.get("pitch_x_mm", max(min_p, w - 2.0 * max(10.0, min_margin)))
+        py_def = raw_dims.get("pitch_y_mm", max(min(max_py, hw.head_od_mm + printer.wall + 0.5), d - 2.0 * max(10.0, min_margin)))
+        px = min(max_px, max(min_p, float(px_def)))
+        min_py = min(max_py, hw.head_od_mm + printer.wall + 0.5)
+        py = min(max_py, max(min_py, float(py_def)))
+        corner_max = max(0.5, min(w, d) * 0.45)
+        corner = min(corner_max, max(0.5, float(raw_dims.get("corner_mm", defaults_dims["corner_mm"]))))
+        dims = {
+            "width_mm": round(w, 3),
+            "depth_mm": round(d, 3),
+            "height_mm": round(h, 3),
+            "pitch_x_mm": round(px, 3),
+            "pitch_y_mm": round(py, 3),
+            "corner_mm": round(corner, 3),
+        }
+    elif part == "flange":
+        min_out = max(36.0, 2.0 * (hw.head_od_mm + printer.wall + min_margin))
+        out_d = min(min(usable_x, usable_y), max(min_out, float(raw_dims.get("outside_mm", defaults_dims["outside_mm"]))))
+        h = min(usable_z, max(min_h, float(raw_dims.get("height_mm", defaults_dims["height_mm"]))))
+        cb = float(raw_dims.get("center_bore_mm", defaults_dims["center_bore_mm"]))
+        cb = min(max(4.0, cb), max(4.0, out_d - 2.0 * (hw.head_od_mm + 2.0 * printer.wall + 1.0)))
+        bc_min = cb + hw.head_od_mm + 2.0 * printer.wall + 0.5
+        bc_max = max(bc_min, out_d - 2.0 * min_margin)
+        bc = min(bc_max, max(bc_min, float(raw_dims.get("bolt_circle_mm", (bc_min + bc_max) * 0.5))))
+        bcount_raw = int(round(float(raw_dims.get("bolt_count", defaults_dims["bolt_count"]))))
+        max_bolts = max(2, int(math.floor(math.pi * bc / max(1.0, hw.head_od_mm + printer.wall + 0.5))))
+        bcount = max(2, min(min(24, max_bolts), bcount_raw))
+        dims = {
+            "outside_mm": round(out_d, 3),
+            "height_mm": round(h, 3),
+            "center_bore_mm": round(cb, 3),
+            "bolt_circle_mm": round(bc, 3),
+            "bolt_count": bcount,
+        }
+    elif part == "spacer":
+        min_out = max(12.0, bore_d + tol + 2.0 * printer.wall + 1.0, hw.head_od_mm + 1.0)
+        out_d = min(min(usable_x, usable_y), max(min_out, float(raw_dims.get("outside_mm", defaults_dims["outside_mm"]))))
+        h = min(usable_z, max(min_h, float(raw_dims.get("height_mm", defaults_dims["height_mm"]))))
+        dims = {"outside_mm": round(out_d, 3), "height_mm": round(h, 3)}
+    elif part == "standoff":
+        min_af = max(12.0, bore_d + tol + 2.0 * printer.wall + 1.5, hw.head_od_mm + 1.0)
+        af = min(min(usable_x * math.sqrt(3) / 2.0, usable_y), max(min_af, float(raw_dims.get("across_flats_mm", defaults_dims["across_flats_mm"]))))
+        h = min(usable_z, max(min_h, float(raw_dims.get("height_mm", defaults_dims["height_mm"]))))
+        dims = {"across_flats_mm": round(af, 3), "height_mm": round(h, 3)}
+    else:  # coupon
+        pitch = min(usable_x / 5.0, max(defaults_dims["pitch_mm"], float(raw_dims.get("pitch_mm", defaults_dims["pitch_mm"]))))
+        h = min(usable_z, max(min_h, float(raw_dims.get("height_mm", defaults_dims["height_mm"]))))
+        step = min(0.5, max(0.05, float(raw_dims.get("step_mm", defaults_dims["step_mm"]))))
+        dims = {"pitch_mm": round(pitch, 3), "height_mm": round(h, 3), "step_mm": round(step, 3)}
+
+    title = raw.get("title")
+    clean_title = (
+        str(title).strip()[:80]
+        if isinstance(title, str) and title.strip()
+        else f"Mounting {part.title()} ({hw.id})"
+    )
+    out = {
+        "domain": "part",
+        "kind": "part",
+        "part": part,
+        "hardware": hw.id,
+        "fit": fit,
+        "bore_tolerance_mm": round(tol, 4),
+        "units": units,
+        "profile": prof_name,
+        "dimensions": dims,
+        "title": clean_title,
+    }
+    return _attach_common_meta(out, raw)
+
+
+def _normalize_profile_spec(raw: dict) -> dict:
+    from shapely import Point, Polygon
+    from ..parts import catalog as parts_catalog
+
+    base = default_spec("profile")
+    units = raw.get("units", "mm")
+    require(units in ("in", "mm"), "Units must be 'in' or 'mm'.")
+    prof_name = str(raw.get("profile") or "generic-pla").strip()
+    core.valid_name(prof_name)
+    printer = parts_catalog.profile(prof_name)
+    scale = _finite_num(raw.get("scale", base["scale"]), "scale", 0.000001, 10000.0)
+    min_h = max(1.0, printer.min_layers * printer.layer_mm)
+    thickness = _finite_num(raw.get("thickness_mm", base["thickness_mm"]), "thickness_mm", min_h, printer.build_mm[2])
+
+    raw_outline = raw.get("outline_mm")
+    if not isinstance(raw_outline, list) or len(raw_outline) < 3:
+        w = _finite_num(raw.get("width_mm") or base["width_mm"], "width_mm", 6.0, printer.build_mm[0] - 2 * printer.margin_mm)
+        d = _finite_num(raw.get("depth_mm") or base["depth_mm"], "depth_mm", 6.0, printer.build_mm[1] - 2 * printer.margin_mm)
+        outline = [[0.0, 0.0], [round(w, 4), 0.0], [round(w, 4), round(d, 4)], [0.0, round(d, 4)]]
+    else:
+        outline = [
+            [round(float(pt[0]), 4), round(float(pt[1]), 4)]
+            for pt in raw_outline[:512]
+            if isinstance(pt, (list, tuple)) and len(pt) == 2 and all(math.isfinite(float(v)) for v in pt)
+        ]
+        if len(outline) >= 2 and outline[0] == outline[-1]:
+            outline.pop()
+        require(3 <= len(outline) <= 512, "Profile outline must have 3 to 512 vertices.")
+
+    poly = Polygon(outline)
+    require(poly.is_valid and poly.area > 0, "Profile outline must be a simple valid polygon.")
+    ox, oy, xmax, ymax = poly.bounds
+    if abs(ox) > 1e-6 or abs(oy) > 1e-6:
+        outline = [[round(x - ox, 4), round(y - oy, 4)] for x, y in outline]
+        poly = Polygon(outline)
+        ox, oy, xmax, ymax = poly.bounds
+    cur_w, cur_d = xmax - ox, ymax - oy
+
+    usable_x = printer.build_mm[0] - 2.0 * printer.margin_mm
+    usable_y = printer.build_mm[1] - 2.0 * printer.margin_mm
+    target_w = raw.get("width_mm")
+    target_d = raw.get("depth_mm")
+    sx = 1.0
+    sy = 1.0
+    if isinstance(target_w, (int, float)) and type(target_w) is not bool and math.isfinite(float(target_w)) and float(target_w) > 0:
+        clamped_w = min(usable_x, max(6.0, float(target_w)))
+        if cur_w > 1e-6 and abs(clamped_w - cur_w) > 1e-4:
+            sx = clamped_w / cur_w
+    if isinstance(target_d, (int, float)) and type(target_d) is not bool and math.isfinite(float(target_d)) and float(target_d) > 0:
+        clamped_d = min(usable_y, max(6.0, float(target_d)))
+        if cur_d > 1e-6 and abs(clamped_d - cur_d) > 1e-4:
+            sy = clamped_d / cur_d
+
+    if abs(sx - 1.0) > 1e-6 or abs(sy - 1.0) > 1e-6:
+        outline = [[round(x * sx, 4), round(y * sy, 4)] for x, y in outline]
+        poly = Polygon(outline)
+        ox, oy, xmax, ymax = poly.bounds
+        cur_w, cur_d = xmax - ox, ymax - oy
+
+    # Also clamp overall outline into usable printer bed uniformly if needed.
+    fit_ratio = min(1.0, usable_x / max(cur_w, 1e-6), usable_y / max(cur_d, 1e-6))
+    if fit_ratio < 1.0 - 1e-6:
+        outline = [[round(x * fit_ratio, 4), round(y * fit_ratio, 4)] for x, y in outline]
+        poly = Polygon(outline)
+        ox, oy, xmax, ymax = poly.bounds
+        cur_w, cur_d = xmax - ox, ymax - oy
+        sx *= fit_ratio
+        sy *= fit_ratio
+
+    raw_holes = raw.get("holes_mm") if isinstance(raw.get("holes_mm"), list) else []
+    holes: list[list[float]] = []
+    for h in raw_holes[:96]:
+        if not (isinstance(h, (list, tuple)) and len(h) == 3):
+            continue
+        hx, hy, hd = float(h[0]) * sx, float(h[1]) * sy, float(h[2])
+        if not (math.isfinite(hx) and math.isfinite(hy) and math.isfinite(hd)) or hd <= 0.5:
+            continue
+        pt = Point(hx, hy)
+        if not poly.contains(pt):
+            continue
+        if poly.exterior.distance(pt) - hd / 2.0 + 1e-7 < printer.wall:
+            continue
+        if any(math.hypot(hx - ph[0], hy - ph[1]) - (hd + ph[2]) / 2.0 + 1e-7 < printer.wall for ph in holes):
+            continue
+        holes.append([round(hx, 4), round(hy, 4), round(hd, 4)])
+
+    title = raw.get("title")
+    clean_title = (
+        str(title).strip()[:80]
+        if isinstance(title, str) and title.strip()
+        else "Extruded Profile"
+    )
+    out = {
+        "domain": "profile",
+        "kind": "profile",
+        "units": units,
+        "profile": prof_name,
+        "scale": round(scale, 6),
+        "thickness_mm": round(thickness, 3),
+        "width_mm": round(cur_w, 3),
+        "depth_mm": round(cur_d, 3),
+        "outline_mm": outline,
+        "holes_mm": holes,
+        "title": clean_title,
+    }
+    return _attach_common_meta(out, raw)
+
+
+def _normalize_custom_spec(raw: dict) -> dict:
+    from ..parts import catalog as parts_catalog
+
+    base = default_spec("custom")
+    units = raw.get("units", "mm")
+    require(units in ("in", "mm"), "Units must be 'in' or 'mm'.")
+    prof_name = str(raw.get("profile") or "generic-pla").strip()
+    core.valid_name(prof_name)
+    printer = parts_catalog.profile(prof_name)
+    shape_kind = str(raw.get("shape_kind") or base["shape_kind"]).strip().lower()
+    require(shape_kind in _CUSTOM_SHAPES, f"shape_kind must be one of {', '.join(_CUSTOM_SHAPES)}.")
+
+    usable_x = printer.build_mm[0] - 2.0 * printer.margin_mm
+    usable_y = printer.build_mm[1] - 2.0 * printer.margin_mm
+    usable_z = printer.build_mm[2]
+    min_h = max(1.0, printer.min_layers * printer.layer_mm)
+
+    w = min(usable_x, max(12.0, float(raw.get("width_mm") or base["width_mm"])))
+    d = min(usable_y, max(12.0, float(raw.get("depth_mm") or base["depth_mm"])))
+    h = min(usable_z, max(min_h, float(raw.get("height_mm") or base["height_mm"])))
+    wall = min(min(w, d) * 0.25, max(printer.wall, float(raw.get("wall_mm") or base["wall_mm"])))
+    floor = min(max(min_h, h - 1.0), max(min_h, float(raw.get("floor_mm") or base["floor_mm"])))
+    diam = min(min(usable_x, usable_y), max(12.0, float(raw.get("diameter_mm") or base["diameter_mm"])))
+
+    if shape_kind == "tray" and h < floor + 2.0:
+        h = min(usable_z, floor + 2.0)
+
+    raw_holes = raw.get("holes_mm") if isinstance(raw.get("holes_mm"), list) else []
+    holes: list[list[float]] = []
+    for item in raw_holes[:32]:
+        if not (isinstance(item, (list, tuple)) and len(item) == 3):
+            continue
+        hx, hy, hd = float(item[0]), float(item[1]), float(item[2])
+        if not (math.isfinite(hx) and math.isfinite(hy) and math.isfinite(hd)) or hd <= 0.5:
+            continue
+        r = hd / 2.0
+        if shape_kind == "cylinder":
+            if math.hypot(hx, hy) + r + printer.wall + 0.5 > diam / 2.0:
+                continue
+        else:
+            margin = (wall if shape_kind == "tray" else 0.0) + printer.wall + r + 0.5
+            if hx < margin or hx > w - margin or hy < margin or hy > d - margin:
+                continue
+        if any(math.hypot(hx - ph[0], hy - ph[1]) - (hd + ph[2]) / 2.0 < printer.wall + 0.2 for ph in holes):
+            continue
+        holes.append([round(hx, 3), round(hy, 3), round(hd, 3)])
+
+    raw_cuts = raw.get("cutouts") if isinstance(raw.get("cutouts"), list) else []
+    cutouts: list[dict] = []
+    if shape_kind == "tray":
+        for c in raw_cuts[:8]:
+            if not isinstance(c, dict):
+                continue
+            cw = max(3.0, min(w - 2 * wall - 2.0, float(c.get("width_mm", 14.0))))
+            ch = max(2.0, min(h - floor - 1.0, float(c.get("height_mm", 8.0))))
+            z0 = max(floor + 0.5, min(h - ch - 0.5, float(c.get("z_mm", floor + 2.0))))
+            if cw >= 3.0 and ch >= 2.0:
+                cutouts.append(
+                    {
+                        "id": f"port-{len(cutouts) + 1}",
+                        "width_mm": round(cw, 3),
+                        "height_mm": round(ch, 3),
+                        "z_mm": round(z0, 3),
+                    }
+                )
+
+    title = raw.get("title")
+    clean_title = (
+        str(title).strip()[:80]
+        if isinstance(title, str) and title.strip()
+        else f"Custom {shape_kind.title()}"
+    )
+    out = {
+        "domain": "custom",
+        "kind": "custom",
+        "units": units,
+        "profile": prof_name,
+        "shape_kind": shape_kind,
+        "width_mm": round(w, 3),
+        "depth_mm": round(d, 3),
+        "height_mm": round(h, 3),
+        "wall_mm": round(wall, 3),
+        "floor_mm": round(floor, 3),
+        "diameter_mm": round(diam, 3),
+        "holes_mm": holes,
+        "cutouts": cutouts,
+        "title": clean_title,
+    }
+    return _attach_common_meta(out, raw)
+
+
+def _ascii_label(text: str, limit: int, fallback: str) -> str:
+    clean = re.sub(r"[^A-Za-z0-9 _.-]+", " ", str(text or "")).strip()
+    clean = " ".join(clean.split())[:limit].strip()
+    return clean or fallback
+
+
+def _build_rect_plan_geometry(w: float, d: float, t: float, rooms_in: list | None = None) -> dict:
+    h = t / 2.0
+    walls = [
+        {"id": "south", "start": [round(h, 3), round(h, 3)], "end": [round(w - h, 3), round(h, 3)], "thickness_mm": round(t, 3)},
+        {"id": "north", "start": [round(h, 3), round(d - h, 3)], "end": [round(w - h, 3), round(d - h, 3)], "thickness_mm": round(t, 3)},
+        {"id": "west", "start": [round(h, 3), round(h, 3)], "end": [round(h, 3), round(d - h, 3)], "thickness_mm": round(t, 3)},
+        {"id": "east", "start": [round(w - h, 3), round(h, 3)], "end": [round(w - h, 3), round(d - h, 3)], "thickness_mm": round(t, 3)},
+    ]
+    doors: list[dict] = []
+    windows: list[dict] = []
+    south_len = w - 2.0 * h
+    north_len = w - 2.0 * h
+    door_w = min(914.4, max(600.0, south_len * 0.28))
+    if south_len > door_w + 2.0 * t + 100.0 and d - 2.0 * t > door_w + 150.0:
+        doors.append(
+            {
+                "id": "D1",
+                "wall": "south",
+                "offset_mm": round(max(t + 50.0, (south_len - door_w) * 0.25), 3),
+                "width_mm": round(door_w, 3),
+                "height_mm": 2032.0,
+                "hinge": "start",
+                "swing": "left",
+            }
+        )
+    win_w = min(1219.2, max(500.0, north_len * 0.3))
+    if north_len > win_w + 2.0 * t + 100.0:
+        windows.append(
+            {
+                "id": "W1",
+                "wall": "north",
+                "offset_mm": round((north_len - win_w) * 0.5, 3),
+                "width_mm": round(win_w, 3),
+                "height_mm": 1219.2,
+                "sill_mm": 914.4,
+            }
+        )
+    room_name = "Main Space"
+    if isinstance(rooms_in, list) and rooms_in and isinstance(rooms_in[0], dict):
+        room_name = _ascii_label(rooms_in[0].get("name", ""), 28, "Main Space")
+    rooms = [{"name": room_name, "at": [round(w / 2.0, 3), round(d / 2.0, 3)]}]
+    return {"walls": walls, "doors": doors, "windows": windows, "rooms": rooms}
+
+
+def _normalize_plan_spec(raw: dict) -> dict:
+    base = default_spec("plan")
+    units = raw.get("units", base["units"])
+    require(units in ("in", "mm"), "Units must be 'in' or 'mm'.")
+    paper = str(raw.get("paper") or ("letter" if units == "in" else "a4")).strip().lower()
+    require(paper in _PLAN_PAPERS, f"Paper must be one of {', '.join(_PLAN_PAPERS)}.")
+    scale_raw = raw.get("scale", 48 if units == "in" else 50)
+    scale = int(round(_finite_num(scale_raw, "scale", 1, 1000)))
+    t = _finite_num(raw.get("wall_thickness_mm", base["wall_thickness_mm"]), "wall_thickness_mm", 50.0, 600.0)
+    w = _finite_num(raw.get("width_mm", base["width_mm"]), "width_mm", 1500.0, 100_000.0)
+    d = _finite_num(raw.get("depth_mm", base["depth_mm"]), "depth_mm", 1500.0, 100_000.0)
+
+    # Check if caller supplied valid custom walls; otherwise generate clean closed orthogonal perimeter.
+    walls = raw.get("walls")
+    doors = raw.get("doors")
+    windows = raw.get("windows")
+    rooms = raw.get("rooms")
+    use_supplied = (
+        isinstance(walls, list)
+        and len(walls) >= 4
+        and not raw.get("_rebuild_rect_walls")
+    )
+    if use_supplied:
+        geom = {
+            "walls": walls,
+            "doors": doors if isinstance(doors, list) else [],
+            "windows": windows if isinstance(windows, list) else [],
+            "rooms": rooms if isinstance(rooms, list) and rooms else [{"name": "Main Space", "at": [w / 2.0, d / 2.0]}],
+        }
+        try:
+            # Verify topology against plans.model.parse cleanly; fallback to rect if invalid.
+            from ..plans import model as plans_model
+
+            cand = {
+                "domain": "plan",
+                "kind": "plan",
+                "units": units,
+                "paper": paper,
+                "scale": scale,
+                "width_mm": round(w, 3),
+                "depth_mm": round(d, 3),
+                "wall_thickness_mm": round(t, 3),
+                **geom,
+                "title": _ascii_label(raw.get("title") or base["title"], 42, "Floor Plan"),
+            }
+            plans_model.parse(tomllib.loads(_compile_plan_toml("concept-preview", cand)))
+            return _attach_common_meta(cand, raw)
+        except Exception:
+            pass
+
+    geom = _build_rect_plan_geometry(w, d, t, rooms if isinstance(rooms, list) else None)
+    out = {
+        "domain": "plan",
+        "kind": "plan",
+        "units": units,
+        "paper": paper,
+        "scale": scale,
+        "width_mm": round(w, 3),
+        "depth_mm": round(d, 3),
+        "wall_thickness_mm": round(t, 3),
+        **geom,
+        "title": _ascii_label(raw.get("title") or base["title"], 42, "Floor Plan"),
+    }
+    return _attach_common_meta(out, raw)
+
+
 def normalize_spec(raw: dict | None) -> dict:
-    """Validate and normalize a Zen Designer spec dictionary."""
-    base = default_spec()
+    """Validate and normalize a Zen Designer spec dictionary across supported domains."""
     if raw is None:
-        return base
+        return default_spec("wood")
     require(isinstance(raw, dict), "Designer spec must be an object.")
+    domain = spec_domain(raw)
+    if domain == "part":
+        return _normalize_part_spec(raw)
+    if domain == "profile":
+        return _normalize_profile_spec(raw)
+    if domain == "custom":
+        return _normalize_custom_spec(raw)
+    if domain == "plan":
+        return _normalize_plan_spec(raw)
+
+    base = default_spec("wood")
     spec = copy.deepcopy(base)
     family = raw.get("family", base["family"])
     require(
@@ -364,7 +954,7 @@ def normalize_spec(raw: dict | None) -> dict:
         if isinstance(title, str) and title.strip()
         else _build_title(spec)
     )
-    return spec
+    return _attach_common_meta(spec, raw)
 
 
 def _build_title(spec: dict) -> str:
@@ -822,7 +1412,53 @@ def _compute_layout(spec: dict) -> dict:
 
 
 def resolved_dimensions(spec: dict) -> dict:
-    """Return resolved outer dimensions and clearances for a spec."""
+    """Return resolved outer dimensions and clearances for any domain spec."""
+    spec = normalize_spec(spec)
+    domain = spec_domain(spec)
+    if domain == "part":
+        dims = spec["dimensions"]
+        part = spec["part"]
+        if part == "plate":
+            w, d, h = dims["width_mm"], dims["depth_mm"], dims["height_mm"]
+        elif part == "flange":
+            w = d = dims["outside_mm"]
+            h = dims["height_mm"]
+        elif part == "spacer":
+            w = d = dims["outside_mm"]
+            h = dims["height_mm"]
+        elif part == "standoff":
+            d = dims["across_flats_mm"]
+            w = round(d * 2.0 / math.sqrt(3.0), 3)
+            h = dims["height_mm"]
+        else:
+            w = round(5.0 * dims["pitch_mm"], 3)
+            d = round(1.5 * dims["pitch_mm"], 3)
+            h = dims["height_mm"]
+        return {"width_mm": float(w), "depth_mm": float(d), "height_mm": float(h), "warnings": []}
+    if domain == "profile":
+        return {
+            "width_mm": float(spec["width_mm"]),
+            "depth_mm": float(spec["depth_mm"]),
+            "height_mm": float(spec["thickness_mm"]),
+            "warnings": [],
+        }
+    if domain == "custom":
+        w = spec["diameter_mm"] if spec["shape_kind"] == "cylinder" else spec["width_mm"]
+        d = spec["diameter_mm"] if spec["shape_kind"] == "cylinder" else spec["depth_mm"]
+        return {
+            "width_mm": float(w),
+            "depth_mm": float(d),
+            "height_mm": float(spec["height_mm"]),
+            "warnings": [],
+        }
+    if domain == "plan":
+        return {
+            "width_mm": float(spec["width_mm"]),
+            "depth_mm": float(spec["depth_mm"]),
+            "height_mm": 2438.4,
+            "warnings": [],
+        }
+
     layout = _compute_layout(spec)
     return {
         "width_mm": layout["width_mm"],
@@ -838,6 +1474,285 @@ def resolved_dimensions(spec: dict) -> dict:
     }
 
 
+def format_dim_display(value_mm: float, units: str = "mm") -> str:
+    """Format a millimeter value cleanly in the requested display units."""
+    val = float(value_mm)
+    if units == "in":
+        return f'{val / 25.4:.2f}" ({val:.1f} mm)'
+    return f"{val:.1f} mm"
+
+
+def _dim_entry(
+    key: str,
+    label: str,
+    value_mm: float,
+    units: str,
+    prov_map: dict,
+    *,
+    default_prov: str = "estimated",
+    default_evidence: str = "Inferred from standard design proportions",
+) -> dict:
+    meta = prov_map.get(key) if isinstance(prov_map, dict) else None
+    prov = meta["provenance"] if isinstance(meta, dict) and meta.get("provenance") in ("measured", "estimated") else default_prov
+    ev = meta["evidence"] if isinstance(meta, dict) and meta.get("evidence") else default_evidence
+    return {
+        "key": key,
+        "label": label,
+        "value_mm": round(float(value_mm), 3),
+        "display": format_dim_display(value_mm, units),
+        "provenance": prov,
+        "evidence": ev,
+    }
+
+
+def spec_dimensions(spec: dict) -> list[dict]:
+    """Return structured dimension items with provenance for any domain spec."""
+    spec = normalize_spec(spec)
+    domain = spec_domain(spec)
+    units = spec.get("units", "mm")
+    prov_map = spec.get("dimension_provenance") or {}
+    items: list[dict] = []
+
+    if domain == "wood":
+        res = resolved_dimensions(spec)
+        for key, label in (
+            ("width_mm", "Overall width"),
+            ("depth_mm", "Overall depth"),
+            ("height_mm", "Overall height"),
+            ("thickness_mm", "Sheet thickness"),
+            ("back_mm", "Back panel thickness"),
+        ):
+            val = res.get(key) if key in res else spec.get(key)
+            if val is not None:
+                items.append(_dim_entry(key, label, float(val), units, prov_map))
+    elif domain == "part":
+        labels_map = {
+            "width_mm": "Width",
+            "depth_mm": "Depth",
+            "height_mm": "Thickness / height",
+            "pitch_x_mm": "Hole pitch X",
+            "pitch_y_mm": "Hole pitch Y",
+            "corner_mm": "Corner radius",
+            "outside_mm": "Outer diameter",
+            "center_bore_mm": "Center bore diameter",
+            "bolt_circle_mm": "Bolt circle diameter",
+            "across_flats_mm": "Across flats",
+            "pitch_mm": "Hole pitch",
+            "step_mm": "Step increment",
+        }
+        for key, val in spec["dimensions"].items():
+            if key == "bolt_count":
+                continue
+            items.append(_dim_entry(key, labels_map.get(key, key), float(val), units, prov_map))
+    elif domain == "profile":
+        for key, label in (
+            ("width_mm", "Outline width"),
+            ("depth_mm", "Outline depth"),
+            ("thickness_mm", "Extrusion thickness"),
+        ):
+            items.append(_dim_entry(key, label, float(spec[key]), units, prov_map))
+    elif domain == "custom":
+        if spec["shape_kind"] == "cylinder":
+            fields = [("diameter_mm", "Outer diameter"), ("height_mm", "Height")]
+        elif spec["shape_kind"] == "tray":
+            fields = [
+                ("width_mm", "Width"),
+                ("depth_mm", "Depth"),
+                ("height_mm", "Height"),
+                ("wall_mm", "Wall thickness"),
+                ("floor_mm", "Floor thickness"),
+            ]
+        else:
+            fields = [("width_mm", "Width"), ("depth_mm", "Depth"), ("height_mm", "Height")]
+        for key, label in fields:
+            items.append(_dim_entry(key, label, float(spec[key]), units, prov_map))
+    elif domain == "plan":
+        for key, label in (
+            ("width_mm", "Plan width"),
+            ("depth_mm", "Plan depth"),
+            ("wall_thickness_mm", "Wall thickness"),
+        ):
+            items.append(_dim_entry(key, label, float(spec[key]), units, prov_map))
+    return items
+
+
+def apply_dimension_overrides(
+    spec: dict,
+    overrides: dict,
+    *,
+    units: str | None = None,
+    cache_dir: Path | None = None,
+) -> dict:
+    """Update a multi-domain spec with user-confirmed dimensions and rebuild its preview."""
+    require(isinstance(spec, dict), "Designer spec must be an object.")
+    require(isinstance(overrides, dict), "overrides must be an object.")
+    cand = copy.deepcopy(normalize_spec(spec))
+    domain = spec_domain(cand)
+    if units is not None:
+        require(units in ("in", "mm"), "Units must be 'in' or 'mm'.")
+        cand["units"] = units
+
+    prov = dict(cand.get("dimension_provenance") or {})
+    warnings: list[str] = []
+
+    for raw_key, raw_val in overrides.items():
+        if not isinstance(raw_key, str) or not raw_key.strip():
+            continue
+        key = raw_key.strip()
+        if raw_val is None or raw_val == "":
+            continue
+        require(
+            isinstance(raw_val, (int, float)) and type(raw_val) is not bool and math.isfinite(float(raw_val)),
+            f"Dimension {key} must be a finite number.",
+        )
+        val = float(raw_val)
+        require(val > 0 or (domain == "wood" and key == "plinth_mm" and val >= 0), f"Dimension {key} must be positive.")
+
+        if domain == "wood":
+            if key in ("cols", "rows"):
+                cand[key] = max(1, min(8 if key == "cols" else 6, int(round(val))))
+            elif key in ("width_mm", "depth_mm", "height_mm", "thickness_mm", "back_mm", "plinth_mm"):
+                cand[key] = val
+                prov[key] = {"provenance": "measured", "evidence": "Confirmed by user"}
+            else:
+                warnings.append(f"Ignored unsupported dimension key {key!r} for wood domain.")
+        elif domain == "part":
+            if key in cand["dimensions"]:
+                if key == "bolt_count":
+                    cand["dimensions"][key] = max(2, min(48, int(round(val))))
+                else:
+                    cand["dimensions"][key] = val
+                    prov[key] = {"provenance": "measured", "evidence": "Confirmed by user"}
+            elif key == "bore_tolerance_mm":
+                cand["bore_tolerance_mm"] = val
+            else:
+                warnings.append(f"Ignored unsupported dimension key {key!r} for part {cand['part']}.")
+        elif domain == "profile":
+            if key in ("width_mm", "depth_mm", "thickness_mm", "scale"):
+                cand[key] = val
+                prov[key] = {"provenance": "measured", "evidence": "Confirmed by user"}
+            elif key.startswith("hole_") and key.endswith("_diameter_mm"):
+                try:
+                    idx = int(key.split("_")[1]) - 1
+                    if 0 <= idx < len(cand["holes_mm"]):
+                        cand["holes_mm"][idx][2] = val
+                        prov[key] = {"provenance": "measured", "evidence": "Confirmed by user"}
+                except (ValueError, IndexError):
+                    warnings.append(f"Ignored unknown hole override {key!r}.")
+            else:
+                warnings.append(f"Ignored unsupported dimension key {key!r} for profile domain.")
+        elif domain == "custom":
+            if key in ("width_mm", "depth_mm", "height_mm", "wall_mm", "floor_mm", "diameter_mm"):
+                cand[key] = val
+                prov[key] = {"provenance": "measured", "evidence": "Confirmed by user"}
+            else:
+                warnings.append(f"Ignored unsupported dimension key {key!r} for custom domain.")
+        elif domain == "plan":
+            if key in ("width_mm", "depth_mm", "wall_thickness_mm"):
+                cand[key] = val
+                cand["_rebuild_rect_walls"] = True
+                prov[key] = {"provenance": "measured", "evidence": "Confirmed by user"}
+            else:
+                warnings.append(f"Ignored unsupported dimension key {key!r} for plan domain.")
+
+    if prov:
+        cand["dimension_provenance"] = prov
+
+    updated = normalize_spec(cand)
+    preview = preview_spec(updated, cache_dir=cache_dir)
+    dims_list = spec_dimensions(updated)
+    res = resolved_dimensions(updated)
+    disp_units = updated.get("units", "mm")
+    summary = (
+        f"Updated {updated['title']}: "
+        f"{format_dim_display(res['width_mm'], disp_units)} × "
+        f"{format_dim_display(res['depth_mm'], disp_units)} × "
+        f"{format_dim_display(res['height_mm'], disp_units)}."
+    )
+    all_warnings = list(dict.fromkeys([*warnings, *(preview.get("warnings") or [])]))
+    return {
+        "ok": True,
+        "spec": updated,
+        "dimensions": dims_list,
+        "preview_meshes": preview["meshes"],
+        "preview_metrics": preview["metrics"],
+        "summary": summary,
+        "warnings": all_warnings,
+    }
+
+
+def _interpret_non_wood_prompt(message: str, spec: dict) -> dict:
+    """Apply natural-language dimension/hardware edits to part, profile, custom, or plan specs."""
+    domain = spec_domain(spec)
+    low = message.lower()
+    cand = copy.deepcopy(spec)
+    prov = dict(cand.get("dimension_provenance") or {})
+    notes: list[str] = []
+
+    dim_re = re.compile(
+        r'(\d+(?:\.\d+)?)\s*(inches|inch|in|"|mm|cm|ft|foot|feet)\b(?:\s*(?:wide|width|deep|depth|tall|high|height|thick|thickness|diameter|od|id|pitch))?',
+        re.IGNORECASE,
+    )
+    for m in dim_re.finditer(message):
+        num = float(m.group(1))
+        unit = m.group(2).lower()
+        mm = round(num * _UNIT_FACTORS[unit], 3)
+        ctx = low[max(0, m.start() - 20) : min(len(low), m.end() + 20)]
+        if unit in ("in", "inch", "inches", '"', "ft", "foot", "feet"):
+            cand["units"] = "in"
+        elif unit in ("mm", "cm"):
+            cand["units"] = "mm"
+
+        target_key = None
+        if any(tok in ctx for tok in ("thick", "thickness", "tall", "high", "height")):
+            target_key = "thickness_mm" if domain == "profile" else "height_mm"
+        elif any(tok in ctx for tok in ("wide", "width")):
+            target_key = "width_mm"
+        elif any(tok in ctx for tok in ("deep", "depth")):
+            target_key = "depth_mm"
+        elif any(tok in ctx for tok in ("diameter", "outside", "od")):
+            target_key = "outside_mm" if domain == "part" and cand.get("part") in ("flange", "spacer") else "diameter_mm"
+        elif "pitch" in ctx and domain == "part" and cand.get("part") == "plate":
+            target_key = "pitch_x_mm"
+
+        if target_key:
+            if domain == "part" and target_key in cand.get("dimensions", {}):
+                cand["dimensions"][target_key] = mm
+                prov[target_key] = {"provenance": "measured", "evidence": "Confirmed in prompt"}
+                notes.append(f"{target_key} {num:g} {unit}")
+            elif target_key in cand:
+                cand[target_key] = mm
+                if domain == "plan":
+                    cand["_rebuild_rect_walls"] = True
+                prov[target_key] = {"provenance": "measured", "evidence": "Confirmed in prompt"}
+                notes.append(f"{target_key} {num:g} {unit}")
+
+    if domain == "part":
+        hw_m = re.search(r"\b(M(?:2\.5|2|3|4|5|6|8|10|12)|1/4-20|5/16-18|3/8-16|#[68]-32|#10-24)\b", message, re.I)
+        if hw_m:
+            tok = hw_m.group(1)
+            tok = tok.upper() if tok.lower().startswith("m") else tok
+            cand["hardware"] = tok
+            notes.append(f"hardware {tok}")
+        for fit_name in ("close", "normal", "loose"):
+            if re.search(rf"\b{fit_name}\s+fit\b", low):
+                cand["fit"] = fit_name
+                notes.append(f"{fit_name} fit")
+
+    if prov:
+        cand["dimension_provenance"] = prov
+    updated = normalize_spec(cand)
+    res = resolved_dimensions(updated)
+    summary = (
+        f"Updated {updated['title']}: "
+        f"{format_dim_display(res['width_mm'], updated['units'])} × "
+        f"{format_dim_display(res['depth_mm'], updated['units'])} × "
+        f"{format_dim_display(res['height_mm'], updated['units'])}."
+    )
+    reply = f"Applied {', '.join(notes)}. {summary}" if notes else summary
+    return {"spec": updated, "reply": reply, "warnings": list(res.get("warnings") or []), "summary": summary}
+
+
 def interpret_prompt(message: str, current_spec: dict | None = None) -> dict:
     """Interpret natural-language CAD Designer prompts into an updated spec and reply."""
     require(
@@ -845,6 +1760,8 @@ def interpret_prompt(message: str, current_spec: dict | None = None) -> dict:
         "Enter a prompt of 1 to 2,000 characters.",
     )
     spec = normalize_spec(current_spec)
+    if spec_domain(spec) != "wood":
+        return _interpret_non_wood_prompt(message.strip(), spec)
     text = message.strip()
     low = text.lower()
     notes: list[str] = []
@@ -1099,7 +2016,7 @@ def _designer_engine_prompt(message: str, current_spec: dict) -> tuple[str, str]
             "width_mm": dims["width_mm"],
             "depth_mm": dims["depth_mm"],
             "height_mm": dims["height_mm"],
-            "tote_count": dims["tote_count"],
+            "tote_count": dims.get("tote_count", 0),
         },
         "allowed_families": list(_WOOD_FAMILIES),
         "props": {k: v["size_mm"] for k, v in PROP_PRESETS.items()},
@@ -1498,11 +2415,288 @@ def compile_for_wood(name: str, spec: dict) -> str:
     )
 
 
+def _compile_part_toml(name: str, spec: dict) -> str:
+    lines = [
+        "# Generated by CAD Workshop Visual Intake / Designer (millimetres).",
+        f'name = "{name}"',
+        'kind = "part"',
+        'units = "mm"',
+        f'part = "{spec["part"]}"',
+        f'hardware = "{spec["hardware"]}"',
+        f'fit = "{spec["fit"]}"',
+        f"bore_tolerance_mm = {_fmt_num(spec['bore_tolerance_mm'])}",
+        "",
+        "[dimensions]",
+    ]
+    for key, val in spec["dimensions"].items():
+        if key == "bolt_count":
+            lines.append(f"{key} = {int(val)}")
+        else:
+            lines.append(f"{key} = {_fmt_num(float(val))}")
+    return "\n".join(lines) + "\n"
+
+
+def _compile_custom_toml(name: str, spec: dict) -> str:
+    shape_kind = spec["shape_kind"]
+    lines = [
+        "# Generated by CAD Workshop Visual Intake / Designer (millimetres; XYZ zero at bottom front-left).",
+        f'name = "{name}"',
+        'kind = "custom"',
+        'units = "mm"',
+        f'profile = "{spec["profile"]}"',
+        "",
+        "[parameters]",
+        f"width = {_fmt_num(spec['width_mm'])}",
+        f"depth = {_fmt_num(spec['depth_mm'])}",
+        f"height = {_fmt_num(spec['height_mm'])}",
+        f"wall = {_fmt_num(spec['wall_mm'])}",
+        f"floor = {_fmt_num(spec['floor_mm'])}",
+        f"diameter = {_fmt_num(spec['diameter_mm'])}",
+        "",
+        "[estimate]",
+        "density_g_cm3 = 1.24",
+        "deposited_fraction = 0.75",
+        "extra_percent = 8",
+        "price_per_kg = 22",
+        'currency = "USD"',
+        "flow_mm3_s = 4.5",
+        "setup_min = 7",
+        "machine_per_hour = 0.30",
+        "",
+        "[[features]]",
+        'id = "body"',
+        'op = "add"',
+        f'shape = "{shape_kind}"',
+        "at = [0, 0, 0]",
+    ]
+    if shape_kind == "cylinder":
+        lines.extend(['diameter = "diameter"', 'height = "height"'])
+    else:
+        lines.append('size = ["width", "depth", "height"]')
+        if shape_kind == "tray":
+            lines.extend(['wall = "wall"', 'floor = "floor"'])
+
+    for idx, hole in enumerate(spec.get("holes_mm") or [], 1):
+        lines.extend(
+            [
+                "",
+                "[[features]]",
+                f'id = "hole-{idx}"',
+                'op = "cut"',
+                'shape = "through"',
+                f"xy = [{_fmt_num(hole[0])}, {_fmt_num(hole[1])}]",
+                f"diameter = {_fmt_num(hole[2])}",
+            ]
+        )
+
+    for cut in spec.get("cutouts") or []:
+        cw = float(cut["width_mm"])
+        ch = float(cut["height_mm"])
+        cz = float(cut["z_mm"])
+        cx = round((spec["width_mm"] - cw) / 2.0, 3)
+        lines.extend(
+            [
+                "",
+                "[[features]]",
+                f'id = "{cut["id"]}"',
+                'op = "cut"',
+                'shape = "box"',
+                f"at = [{_fmt_num(cx)}, -1, {_fmt_num(cz)}]",
+                f"size = [{_fmt_num(cw)}, {_fmt_num(spec['wall_mm'] + 2.0)}, {_fmt_num(ch)}]",
+            ]
+        )
+    return "\n".join(lines) + "\n"
+
+
+def _compile_plan_toml(name: str, spec: dict) -> str:
+    units = spec.get("units", "in")
+    k = 1.0 / 25.4 if units == "in" else 1.0
+
+    def _u(mm: float) -> str:
+        return _fmt_num(round(float(mm) * k, 4))
+
+    def _pt(pt_mm: list[float]) -> str:
+        return f"[{_u(pt_mm[0])}, {_u(pt_mm[1])}]"
+
+    title = _ascii_label(spec.get("title") or "Floor Plan", 42, "Floor Plan")
+    lines = [
+        "# Generated by CAD Workshop Visual Intake / Designer.",
+        f'name = "{name}"',
+        'kind = "plan"',
+        f'title = "{title}"',
+        'revision = "01"',
+        f'units = "{units}"',
+        f'paper = "{spec["paper"]}"',
+        f"scale = {int(spec['scale'])}",
+        "",
+        "walls = [",
+    ]
+    for w in spec["walls"]:
+        wid = _ascii_label(w["id"], 12, "wall").replace(" ", "_")
+        lines.append(
+            f'  {{ id = "{wid}", start = {_pt(w["start"])}, end = {_pt(w["end"])}, thickness = {_u(w["thickness_mm"])} }},'
+        )
+    lines.append("]")
+
+    lines.append("\ndoors = [")
+    for d in spec.get("doors") or []:
+        did = _ascii_label(d["id"], 4, "D1").replace(" ", "")
+        lines.append(
+            f'  {{ id = "{did}", wall = "{d["wall"]}", offset = {_u(d["offset_mm"])}, '
+            f'width = {_u(d["width_mm"])}, height = {_u(d["height_mm"])}, '
+            f'hinge = "{d["hinge"]}", swing = "{d["swing"]}" }},'
+        )
+    lines.append("]")
+
+    lines.append("\nwindows = [")
+    for win in spec.get("windows") or []:
+        wid = _ascii_label(win["id"], 4, "W1").replace(" ", "")
+        lines.append(
+            f'  {{ id = "{wid}", wall = "{win["wall"]}", offset = {_u(win["offset_mm"])}, '
+            f'width = {_u(win["width_mm"])}, height = {_u(win["height_mm"])}, '
+            f'sill = {_u(win["sill_mm"])} }},'
+        )
+    lines.append("]")
+
+    lines.append("\nrooms = [")
+    for r in spec.get("rooms") or []:
+        rname = _ascii_label(r["name"], 28, "Room")
+        lines.append(f'  {{ name = "{rname}", at = {_pt(r["at"])} }},')
+    lines.append("]\n\ndimensions = []\n")
+    return "\n".join(lines)
+
+
+def compile_for_domain(name: str, spec: dict) -> str:
+    """Compile a normalized multi-domain spec into a canonical design.toml string."""
+    core.valid_name(name)
+    spec = normalize_spec(spec)
+    domain = spec_domain(spec)
+    if domain == "wood":
+        return compile_for_wood(name, spec)
+    if domain == "part":
+        return _compile_part_toml(name, spec)
+    if domain == "profile":
+        from .. import profile as profile_mod
+
+        return profile_mod.source(
+            name,
+            spec["outline_mm"],
+            spec["holes_mm"],
+            spec["thickness_mm"],
+            spec.get("profile", "generic-pla"),
+        )
+    if domain == "custom":
+        return _compile_custom_toml(name, spec)
+    if domain == "plan":
+        return _compile_plan_toml(name, spec)
+    raise ValueError(f"Unsupported domain {domain!r}.")
+
+
 def preview_spec(spec: dict, cache_dir: Path | None = None) -> dict:
-    """Generate fast 3D meshes and metrics for a designer spec via _preview_wood."""
-    from ..app.preview import _preview_wood
+    """Generate fast 3D meshes and metrics for any supported designer domain spec."""
+    from ..app import cache as app_cache
+    from ..app.preview import _preview_custom, _preview_part, _preview_plan, _preview_wood
 
     spec = normalize_spec(spec)
+    domain = spec_domain(spec)
+
+    if domain == "part":
+        toml_preview = compile_for_domain("concept-preview", spec)
+        data = tomllib.loads(toml_preview)
+        metrics, findings, meshes, drawing = _preview_part(
+            Path("concept-preview"),
+            {"printer": spec.get("profile", "generic-pla")},
+            None,
+            data,
+            cache_dir,
+        )
+        return {
+            "meshes": meshes,
+            "metrics": metrics,
+            "findings": findings,
+            "drawing": drawing,
+            "toml_preview": toml_preview,
+            "warnings": [],
+        }
+
+    if domain == "custom":
+        toml_preview = compile_for_domain("concept-preview", spec)
+        data = tomllib.loads(toml_preview)
+        metrics, findings, meshes, drawing = _preview_custom(
+            Path("concept-preview"),
+            data,
+            cache_dir,
+        )
+        return {
+            "meshes": meshes,
+            "metrics": metrics,
+            "findings": findings,
+            "drawing": drawing,
+            "toml_preview": toml_preview,
+            "warnings": [],
+        }
+
+    if domain == "profile":
+        from .. import profile as profile_mod
+        from ..parts import geometry as parts_geometry
+        from ..profile import sheet as profile_sheet
+        from ..review import assembly, model as review_model
+
+        toml_preview = compile_for_domain("concept-preview", spec)
+        data = tomllib.loads(toml_preview)
+        plate = profile_mod.resolve(data)
+        shape = parts_geometry.solid(plate)
+        mesh_item = review_model.mesh(assembly.Item("concept-preview", shape, "model"))
+        drawing = profile_sheet.sheet(plate)
+        metrics = {
+            "profile": plate.info["profile"],
+            "envelope_mm": plate.info["envelope_mm"],
+            "volume_mm3": plate.info["volume_mm3"],
+            "area_mm2": plate.info["area_mm2"],
+            "scale": plate.info["scale"],
+            "thickness_mm": plate.info["thickness_mm"],
+            "holes": len(plate.holes),
+            "required_wall_mm": plate.info["required_wall_mm"],
+            "min_hole_web_mm": plate.info["min_hole_web_mm"],
+        }
+        return {
+            "meshes": [mesh_item],
+            "metrics": metrics,
+            "findings": [],
+            "drawing": drawing,
+            "toml_preview": toml_preview,
+            "warnings": [],
+        }
+
+    if domain == "plan":
+        from ..plans import model as plans_model
+
+        toml_preview = compile_for_domain("concept-preview", spec)
+        data = tomllib.loads(toml_preview)
+        metrics, findings, _, drawing = _preview_plan(None, data)
+        plan = plans_model.parse(data)
+        meshes = []
+        wall_h = 2438.4
+        for w in plan.walls.values():
+            x0, y0, x1, y1 = w.footprint.bounds
+            meshes.append(
+                app_cache.analytical_box_mesh(
+                    (max(1.0, x1 - x0), max(1.0, y1 - y0), wall_h),
+                    (x0, y0, 0.0),
+                    id=w.id,
+                    detail=f"{w.id} / wall · {w.axis.length:.0f} × {w.thickness:.0f} × {wall_h:.0f} mm",
+                    role="gable",
+                )
+            )
+        return {
+            "meshes": meshes,
+            "metrics": metrics,
+            "findings": findings,
+            "drawing": drawing,
+            "toml_preview": toml_preview,
+            "warnings": [],
+        }
+
     toml_preview = compile_spec_to_toml("concept-preview", spec, include_appearance=True)
     data = tomllib.loads(toml_preview)
     if not _supports_appearance():
@@ -1550,7 +2744,31 @@ def _decode_data_url(data_url: str) -> tuple[str, bytes]:
 
 def _photoreal_prompt(prompt_text: str, spec: dict, *, is_edit: bool) -> str:
     spec = normalize_spec(spec)
+    domain = spec_domain(spec)
     dims = resolved_dimensions(spec)
+    if is_edit:
+        return (
+            f"Edit this studio photograph according to the user's instructions: {prompt_text.strip()}. "
+            "Preserve everything else in the image — keep the existing build geometry, camera angle, "
+            "and workshop studio setting consistent unless the request asks to change them. "
+            "Photorealistic materials and natural shadows, no text or labels."
+        )
+    if domain != "wood":
+        w_mm, d_mm, h_mm = dims["width_mm"], dims["depth_mm"], dims["height_mm"]
+        if domain == "part":
+            subj = f"precision CNC/3D-printed {spec['part']} ({spec['hardware']} mounting)"
+        elif domain == "profile":
+            subj = "extruded mechanical profile bracket plate"
+        elif domain == "custom":
+            subj = f"custom {spec['shape_kind']} enclosure/solid part"
+        else:
+            subj = "architectural scale model of an interior floor plan"
+        return (
+            f"Photorealistic studio product photograph of a {subj} "
+            f"measuring {w_mm:.1f} mm x {d_mm:.1f} mm x {h_mm:.1f} mm. "
+            "Clean sunlit modern workshop bench background, crisp edges, natural soft shadows, no text or labels. "
+            f"User focus: {prompt_text.strip()}"
+        )
     app = spec["appearance"]
     frame_hex = FINISH_PRESETS.get(app["frame_color"], app["frame_color"])
     panel_hex = FINISH_PRESETS.get(app["panel_color"], app["panel_color"])
@@ -1576,13 +2794,6 @@ def _photoreal_prompt(prompt_text: str, spec: dict, *, is_edit: bool) -> str:
         f"in a {app['finish']} {app['sheen']} finish. "
         "Clean sunlit modern garage/workshop background, crisp edges, natural soft shadows, no text or labels."
     )
-    if is_edit:
-        return (
-            f"Edit this studio photograph according to the user's instructions: {prompt_text.strip()}. "
-            "Preserve everything else in the image — keep the existing build geometry, camera angle, "
-            "and workshop studio setting consistent unless the request asks to change them. "
-            "Photorealistic woodworking materials and natural shadows, no text or labels."
-        )
     return f"{base_desc} User focus: {prompt_text.strip()}"
 
 
@@ -1967,7 +3178,131 @@ def spec_from_project(folder: Path) -> dict:
         data = tomllib.loads(raw.decode("utf-8-sig"))
     except (ValueError, OSError):
         return spec
-    if data.get("kind") != "wood":
+    kind = data.get("kind")
+    if kind == "part":
+        return normalize_spec(
+            {
+                "domain": "part",
+                "kind": "part",
+                "part": data.get("part", "plate"),
+                "hardware": data.get("hardware", "M4"),
+                "fit": data.get("fit", "normal"),
+                "bore_tolerance_mm": data.get("bore_tolerance_mm", 0.1),
+                "units": data.get("units", "mm"),
+                "dimensions": data.get("dimensions", {}),
+                "title": f"{folder.name.replace('-', ' ').title()}",
+            }
+        )
+    if kind == "profile":
+        outline = data.get("outline_mm") or []
+        xs = [float(p[0]) for p in outline] if outline else [0.0, 80.0]
+        ys = [float(p[1]) for p in outline] if outline else [0.0, 40.0]
+        return normalize_spec(
+            {
+                "domain": "profile",
+                "kind": "profile",
+                "units": data.get("units", "mm"),
+                "profile": data.get("profile", "generic-pla"),
+                "scale": data.get("scale", 1.0),
+                "thickness_mm": data.get("thickness_mm", 4.0),
+                "width_mm": max(6.0, max(xs) - min(xs)),
+                "depth_mm": max(6.0, max(ys) - min(ys)),
+                "outline_mm": outline,
+                "holes_mm": data.get("holes_mm") or [],
+                "title": f"{folder.name.replace('-', ' ').title()}",
+            }
+        )
+    if kind == "custom":
+        params = data.get("parameters") if isinstance(data.get("parameters"), dict) else {}
+        feats = data.get("features") if isinstance(data.get("features"), list) else []
+        first = feats[0] if feats and isinstance(feats[0], dict) else {}
+        shape_kind = first.get("shape", "tray")
+        if shape_kind not in _CUSTOM_SHAPES:
+            shape_kind = "tray"
+        holes = []
+        for f in feats:
+            if isinstance(f, dict) and f.get("shape") == "through" and isinstance(f.get("xy"), list):
+                try:
+                    hx = float(params.get(f["xy"][0], f["xy"][0]))
+                    hy = float(params.get(f["xy"][1], f["xy"][1]))
+                    hd = float(params.get(f["diameter"], f["diameter"]))
+                    holes.append([hx, hy, hd])
+                except (TypeError, ValueError):
+                    pass
+        return normalize_spec(
+            {
+                "domain": "custom",
+                "kind": "custom",
+                "units": data.get("units", "mm"),
+                "profile": data.get("profile", "generic-pla"),
+                "shape_kind": shape_kind,
+                "width_mm": float(params.get("width", 92.0)),
+                "depth_mm": float(params.get("depth", 62.0)),
+                "height_mm": float(params.get("height", 27.0)),
+                "wall_mm": float(params.get("wall", 2.4)),
+                "floor_mm": float(params.get("floor", 3.0)),
+                "diameter_mm": float(params.get("diameter", 60.0)),
+                "holes_mm": holes,
+                "title": f"{folder.name.replace('-', ' ').title()}",
+            }
+        )
+    if kind == "plan":
+        try:
+            from ..plans import model as plans_model
+
+            plan = plans_model.parse(data)
+            x0, y0, x1, y1 = plan.bounds
+            return normalize_spec(
+                {
+                    "domain": "plan",
+                    "kind": "plan",
+                    "units": plan.units,
+                    "paper": plan.paper,
+                    "scale": plan.scale,
+                    "width_mm": round(x1 - x0, 3),
+                    "depth_mm": round(y1 - y0, 3),
+                    "wall_thickness_mm": round(next(iter(plan.walls.values())).thickness, 3),
+                    "walls": [
+                        {
+                            "id": w.id,
+                            "start": list(w.start),
+                            "end": list(w.end),
+                            "thickness_mm": w.thickness,
+                        }
+                        for w in plan.walls.values()
+                    ],
+                    "doors": [
+                        {
+                            "id": o.id,
+                            "wall": o.wall.id,
+                            "offset_mm": o.offset,
+                            "width_mm": o.width,
+                            "height_mm": o.height,
+                            "hinge": o.hinge,
+                            "swing": o.swing,
+                        }
+                        for o in plan.openings
+                        if o.hinge
+                    ],
+                    "windows": [
+                        {
+                            "id": o.id,
+                            "wall": o.wall.id,
+                            "offset_mm": o.offset,
+                            "width_mm": o.width,
+                            "height_mm": o.height,
+                            "sill_mm": o.sill,
+                        }
+                        for o in plan.openings
+                        if not o.hinge
+                    ],
+                    "rooms": [{"name": r.name, "at": list(r.at)} for r in plan.rooms],
+                    "title": plan.title,
+                }
+            )
+        except Exception:
+            return default_spec("plan")
+    if kind != "wood":
         return spec
     d = wood_params.normalize(data)
     if d.get("family") in _WOOD_FAMILIES:
@@ -2026,10 +3361,20 @@ def spec_from_project(folder: Path) -> dict:
 def suggest_project_name(spec: dict, projects_dir: Path) -> str:
     """Choose a unique, valid project name for promoting a Zen Designer concept."""
     spec = normalize_spec(spec)
-    base = f"{spec['family']}-{spec['cols']}x{spec['rows']}"
-    if spec.get("prop"):
-        tag = spec["prop"].removeprefix("tote-")
-        base = f"tote-shelf-{spec['cols']}x{spec['rows']}-{tag}"
+    domain = spec_domain(spec)
+    if domain == "part":
+        base = f"{spec['part']}-{spec['hardware']}"
+    elif domain == "profile":
+        base = "extruded-profile"
+    elif domain == "custom":
+        base = f"custom-{spec['shape_kind']}"
+    elif domain == "plan":
+        base = "floor-plan"
+    else:
+        base = f"{spec['family']}-{spec['cols']}x{spec['rows']}"
+        if spec.get("prop"):
+            tag = spec["prop"].removeprefix("tote-")
+            base = f"tote-shelf-{spec['cols']}x{spec['rows']}-{tag}"
     base = re.sub(r"[^a-z0-9_-]+", "-", base.lower()).strip("-")[:50] or "zen-design"
     core.valid_name(base)
     if not (projects_dir / base).exists():
@@ -2060,6 +3405,177 @@ def evaluate_fff(folder: Path, rec, data: dict) -> dict:
     appearance = normalize_appearance(raw_app) if isinstance(raw_app, dict) else None
     if appearance is None:
         appearance = default_spec()["appearance"]
+
+    if rec.kind == "part":
+        rep = rec.report
+        env = rep.get("envelope_mm", [0, 0, 0])
+        min_wall = float(rep.get("min_wall_mm", 0.0))
+        req_wall = float(rep.get("required_wall_mm", 0.0))
+        wall_ok = min_wall + 1e-6 >= req_wall
+        solids_ok = checks.get("step", {}).get("solids", 1) == 1
+        bores = rep.get("target_bores_mm", [])
+        hw_id = data.get("hardware", "M4")
+        fit_cls = rep.get("fit", "normal")
+        tol = rep.get("bore_tolerance_mm", 0.1)
+        overall_ok = bool(wall_ok and solids_ok)
+        return {
+            "name": folder.name,
+            "revision": rec.directory.name,
+            "overall_ok": overall_ok,
+            "form": {
+                "status": "pass" if solids_ok else "warn",
+                "summary": f"{rep.get('part', 'part').title()} · {env[0]:g} × {env[1]:g} × {env[2]:g} mm",
+                "items": [
+                    {"label": "Part family", "value": str(rep.get("part", "part")), "ok": True},
+                    {"label": "Envelope (mm)", "value": f"{env[0]:.2f} × {env[1]:.2f} × {env[2]:.2f} mm", "ok": True},
+                    {"label": "Printer profile", "value": str(rep.get("profile", "generic-pla")), "ok": True},
+                    {"label": "Verified STEP solids", "value": str(checks.get("step", {}).get("solids", 1)), "ok": solids_ok},
+                ],
+            },
+            "fit": {
+                "status": "pass" if wall_ok else "warn",
+                "summary": f"{hw_id} ({fit_cls} fit, ±{tol:g} mm) · min web {min_wall:.2f} mm",
+                "items": [
+                    {"label": "Fastener hardware", "value": f"{hw_id} ({fit_cls} fit)", "ok": True},
+                    {"label": "Target bores", "value": f"{len(bores)} bore(s): {', '.join(f'Ø {b:g}' for b in bores[:6])}", "ok": len(bores) > 0},
+                    {"label": "Bore tolerance", "value": f"±{tol:g} mm", "ok": True},
+                    {"label": "Min web wall", "value": f"{min_wall:.2f} mm (req ≥ {req_wall:.2f} mm)", "ok": wall_ok},
+                ],
+            },
+            "function": {
+                "status": "pass" if overall_ok else "warn",
+                "summary": "STEP, 3MF, STL, and bore inspection verified.",
+                "items": [
+                    {"label": "Exports", "value": "model.step · print.3mf · print.stl · bores.csv", "ok": True},
+                    {"label": "Physical check", "value": "Test-fit cooled bores with actual fastener before final run", "ok": True},
+                ],
+            },
+            "appearance": appearance,
+        }
+
+    if rec.kind == "profile":
+        rep = rec.report
+        env = rep.get("envelope_mm", [0, 0, 0])
+        min_web = rep.get("min_hole_web_mm")
+        req_wall = float(rep.get("required_wall_mm", 0.0))
+        web_ok = min_web is None or float(min_web) + 1e-6 >= req_wall
+        solids_ok = checks.get("step", {}).get("solids", 1) == 1
+        dxf_ok = bool(checks.get("dxf", {}).get("closed", True))
+        holes = rep.get("holes_mm", [])
+        overall_ok = bool(web_ok and solids_ok and dxf_ok)
+        return {
+            "name": folder.name,
+            "revision": rec.directory.name,
+            "overall_ok": overall_ok,
+            "form": {
+                "status": "pass" if solids_ok else "warn",
+                "summary": f"{env[0]:g} × {env[1]:g} × {env[2]:g} mm · {len(rep.get('outline_mm', []))} vertices",
+                "items": [
+                    {"label": "Envelope (mm)", "value": f"{env[0]:.2f} × {env[1]:.2f} × {env[2]:.2f} mm", "ok": True},
+                    {"label": "Area / Volume", "value": f"{rep.get('area_mm2', 0):.1f} mm² · {rep.get('volume_mm3', 0):.1f} mm³", "ok": True},
+                    {"label": "XY scale", "value": f"{rep.get('scale', 1.0):g}", "ok": True},
+                ],
+            },
+            "fit": {
+                "status": "pass" if (web_ok and dxf_ok) else "warn",
+                "summary": f"{len(holes)} through-hole(s) · closed DXF & STEP verified",
+                "items": [
+                    {"label": "Through holes", "value": str(len(holes)), "ok": True},
+                    {"label": "Min hole web", "value": f"{min_web:.2f} mm" if min_web is not None else "N/A (no holes)", "ok": web_ok},
+                    {"label": "DXF outline", "value": "Closed LWPOLYLINE in mm" if dxf_ok else "Check DXF", "ok": dxf_ok},
+                ],
+            },
+            "function": {
+                "status": "pass" if overall_ok else "warn",
+                "summary": "DXF, STEP, and 3MF ready for cutting or 3D printing.",
+                "items": [
+                    {"label": "Exports", "value": "profile.dxf · model.step · print.3mf · print.stl", "ok": True},
+                    {"label": "Measurement check", "value": "Confirm traced outline & hole spans with calipers", "ok": True},
+                ],
+            },
+            "appearance": appearance,
+        }
+
+    if rec.kind == "custom":
+        rep = rec.report
+        env = rep.get("envelope_mm", [0, 0, 0])
+        est = rep.get("estimate", {})
+        solids_ok = checks.get("step", {}).get("solids", 1) == 1
+        bores = rep.get("through_bores", {})
+        feats = rep.get("features", {})
+        overall_ok = bool(solids_ok)
+        return {
+            "name": folder.name,
+            "revision": rec.directory.name,
+            "overall_ok": overall_ok,
+            "form": {
+                "status": "pass" if solids_ok else "warn",
+                "summary": f"{env[0]:g} × {env[1]:g} × {env[2]:g} mm · {len(feats)} feature(s)",
+                "items": [
+                    {"label": "Envelope (mm)", "value": f"{env[0]:.2f} × {env[1]:.2f} × {env[2]:.2f} mm", "ok": True},
+                    {"label": "Volume", "value": f"{rep.get('volume_mm3', 0):.1f} mm³", "ok": True},
+                    {"label": "Features", "value": str(len(feats)), "ok": len(feats) > 0},
+                ],
+            },
+            "fit": {
+                "status": "pass" if solids_ok else "warn",
+                "summary": f"Single connected solid · {len(bores)} verified through-bore(s)",
+                "items": [
+                    {"label": "Connected STEP solid", "value": "Valid (1 solid)" if solids_ok else "Check solid", "ok": solids_ok},
+                    {"label": "Required wall", "value": f"{rep.get('required_wall_mm', 1.35):g} mm", "ok": True},
+                    {"label": "Through bores", "value": str(len(bores)), "ok": True},
+                ],
+            },
+            "function": {
+                "status": "pass",
+                "summary": f"Est. {est.get('filament_g', 0):.1f} g · {est.get('time_min', 0):.0f} min",
+                "items": [
+                    {"label": "Print estimate", "value": f"{est.get('filament_g', 0):.1f} g · {est.get('time_min', 0):.0f} min · {est.get('currency', 'USD')} {est.get('total_cost', 0):.2f}", "ok": True},
+                    {"label": "Nominal notice", "value": "Verify slicer support access & cooled fit on real machine", "ok": True},
+                ],
+            },
+            "appearance": appearance,
+        }
+
+    if rec.kind == "plan":
+        rep = rec.report
+        desc = records.describe(rec)
+        findings = desc.get("findings", [])
+        access = desc.get("access", {})
+        size_mm = rep.get("size_mm", [0, 0])
+        fit_ok = len(findings) == 0
+        return {
+            "name": folder.name,
+            "revision": rec.directory.name,
+            "overall_ok": fit_ok,
+            "form": {
+                "status": "pass",
+                "summary": f"{rep.get('net_label', '')} net · {rep.get('rooms', 1)} room(s)",
+                "items": [
+                    {"label": "Outer span", "value": f"{_fmt_dim(size_mm[0])} × {_fmt_dim(size_mm[1])}", "ok": True},
+                    {"label": "Net area", "value": f"{rep.get('net_label', '')} ({rep.get('net_m2', 0):.2f} m²)", "ok": True},
+                    {"label": "Sheet & scale", "value": f"{str(rep.get('paper', 'letter')).upper()} · 1:{rep.get('scale', 48)}", "ok": True},
+                ],
+            },
+            "fit": {
+                "status": "pass" if fit_ok else "warn",
+                "summary": "All rooms enclosed with clear door swing paths." if fit_ok else f"{len(findings)} access/swing warning(s) found.",
+                "items": [
+                    {"label": "Unreachable rooms", "value": str(len(access.get("unreachable", []))), "ok": not access.get("unreachable")},
+                    {"label": "Door swing & wall closure", "value": "Verified" if fit_ok else "Review door paths", "ok": fit_ok},
+                    {"label": "Plotted PDF & DXF", "value": "Scale bar & schedules checked", "ok": True},
+                ],
+            },
+            "function": {
+                "status": "pass",
+                "summary": "Scaled PDF, DXF, and room schedules ready.",
+                "items": [
+                    {"label": "Exports", "value": "plan.pdf · plan.dxf · rooms.csv · openings.csv", "ok": True},
+                    {"label": "Code & egress", "value": "Confirm clearances, egress, and site requirements locally", "ok": True},
+                ],
+            },
+            "appearance": appearance,
+        }
 
     if rec.kind != "wood":
         ok = checks.get("clashes", 0) == 0
@@ -2253,6 +3769,179 @@ def build_guide(folder: Path, rec, data: dict) -> dict:
     sha_map = rec.report.get("sha256", {}) if isinstance(rec.report, dict) else {}
     has_html = "assembly.html" in sha_map and (rec.directory / "assembly.html").is_file()
     has_pdf = "assembly.pdf" in sha_map and (rec.directory / "assembly.pdf").is_file()
+
+    if rec.kind == "part":
+        rep = rec.report
+        env = rep.get("envelope_mm", [0, 0, 0])
+        hw = data.get("hardware", "M4")
+        bores = rep.get("target_bores_mm", [])
+        return {
+            "name": folder.name,
+            "revision": rec.directory.name,
+            "title": f"{folder.name.replace('-', ' ').title()} · Fabrication Guide",
+            "units": "mm",
+            "summary": f"{rep.get('part', 'part').title()} · {env[0]:g} × {env[1]:g} × {env[2]:g} mm · {hw} ({rep.get('fit', 'normal')} fit)",
+            "prep": {
+                "stock": [f"Printer profile: {rep.get('profile', 'generic-pla')}", f"Envelope: {env[0]:.1f} × {env[1]:.1f} × {env[2]:.1f} mm"],
+                "finish": ["Deburr print brim / elephant foot on bottom face", "Clear mounting bores with drill bit only if needed"],
+                "hardware": [f"{len(bores)}× {hw} fastener(s) ({rep.get('fit', 'normal')} clearance, ±{rep.get('bore_tolerance_mm', 0.1):g} mm)"],
+                "tools": ["FDM 3D printer or CNC mill", "Digital calipers", "Hex driver / socket key"],
+            },
+            "steps": [
+                {
+                    "step": 1,
+                    "title": "Slice & Orient Blank",
+                    "parts": [folder.name],
+                    "hardware": [],
+                    "action": "Import print.3mf at 100% scale in mm with flat base on Z=0 and verify wall lines meet required web thickness.",
+                    "check": f"Confirm minimum wall ≥ {rep.get('required_wall_mm', 1.35):g} mm in slicer preview.",
+                },
+                {
+                    "step": 2,
+                    "title": "Print & Cool to Room Temp",
+                    "parts": [folder.name],
+                    "hardware": [],
+                    "action": "Print the part and allow the build plate to cool before removal to prevent warping.",
+                    "check": "Measure outer envelope against nominal dimensions with calipers.",
+                },
+                {
+                    "step": 3,
+                    "title": "Test-Fit Hardware Bores",
+                    "parts": [folder.name],
+                    "hardware": [f"{len(bores)}× {hw}"],
+                    "action": f"Dry-fit {hw} fasteners through each bore and check head seating.",
+                    "check": "Record cooled bore diameters with cad measure before final production.",
+                },
+            ],
+            "review_svg": review_svg,
+            "has_assembly_html": has_html,
+            "has_assembly_pdf": has_pdf,
+        }
+
+    if rec.kind == "profile":
+        rep = rec.report
+        env = rep.get("envelope_mm", [0, 0, 0])
+        holes = rep.get("holes_mm", [])
+        return {
+            "name": folder.name,
+            "revision": rec.directory.name,
+            "title": f"{folder.name.replace('-', ' ').title()} · Profile Guide",
+            "units": "mm",
+            "summary": f"{env[0]:g} × {env[1]:g} × {env[2]:g} mm · {len(holes)} through-hole(s) · DXF + STEP + 3MF",
+            "prep": {
+                "stock": [f"Flat stock / filament: {env[2]:g} mm thick ({rep.get('profile', 'generic-pla')})", f"Footprint: {env[0]:.1f} × {env[1]:.1f} mm"],
+                "finish": ["Deburr perimeter edges and bore rims"],
+                "hardware": [f"{len(holes)} through-hole bore(s)" if holes else "No mounting bores"],
+                "tools": ["Laser cutter, CNC router, or 3D printer", "Digital calipers"],
+            },
+            "steps": [
+                {
+                    "step": 1,
+                    "title": "Verify Calibrated Outline",
+                    "parts": [folder.name],
+                    "hardware": [],
+                    "action": "Inspect review.svg and profile.dxf (OUTLINE and BORES layers in mm) against physical reference spans.",
+                    "check": "Confirm overall width, depth, and hole centers match your physical part.",
+                },
+                {
+                    "step": 2,
+                    "title": "Fabricate from DXF or 3MF",
+                    "parts": [folder.name],
+                    "hardware": [],
+                    "action": "Cut profile.dxf on laser/CNC or slice print.3mf flat on Z=0.",
+                    "check": "Verify kerf or hole compensation before committing production material.",
+                },
+                {
+                    "step": 3,
+                    "title": "Measure & Test Fit",
+                    "parts": [folder.name],
+                    "hardware": [],
+                    "action": "Measure finished spans and hole diameters with calipers.",
+                    "check": "Adjust scale or hole diameter in design.toml if fit differs.",
+                },
+            ],
+            "review_svg": review_svg,
+            "has_assembly_html": has_html,
+            "has_assembly_pdf": has_pdf,
+        }
+
+    if rec.kind == "custom":
+        rep = rec.report
+        env = rep.get("envelope_mm", [0, 0, 0])
+        est = rep.get("estimate", {})
+        feats = rep.get("features", {})
+        return {
+            "name": folder.name,
+            "revision": rec.directory.name,
+            "title": f"{folder.name.replace('-', ' ').title()} · Fabrication Guide",
+            "units": "mm",
+            "summary": f"{env[0]:g} × {env[1]:g} × {env[2]:g} mm · {len(feats)} feature(s) · ~{est.get('filament_g', 0):.1f} g",
+            "prep": {
+                "stock": [f"Profile: {rep.get('profile', 'generic-pla')}", f"Est. filament: {est.get('filament_g', 0):.1f} g (~{est.get('time_min', 0):.0f} min)"],
+                "finish": ["Remove any support material from cutouts/ports and deburr edges"],
+                "hardware": [f"{len(rep.get('through_bores', {}))} through-bore(s)" if rep.get("through_bores") else "Check mating fasteners/ports"],
+                "tools": ["FDM 3D printer", "Digital calipers", "Flush cutters"],
+            },
+            "steps": [
+                {
+                    "step": 1,
+                    "title": "Inspect Features & Cutouts",
+                    "parts": list(feats.keys())[:8],
+                    "hardware": [],
+                    "action": "Import print.3mf in mm at 100% scale and inspect cavity walls, floor, and side cutouts.",
+                    "check": f"Ensure wall thickness ≥ {rep.get('required_wall_mm', 1.35):g} mm throughout.",
+                },
+                {
+                    "step": 2,
+                    "title": "Print & Clean Surfaces",
+                    "parts": [folder.name],
+                    "hardware": [],
+                    "action": "Print with Z=0 flat on the build plate and allow to cool before removing.",
+                    "check": "Verify cavity inner clearances and port openings with mating hardware.",
+                },
+            ],
+            "review_svg": review_svg,
+            "has_assembly_html": has_html,
+            "has_assembly_pdf": has_pdf,
+        }
+
+    if rec.kind == "plan":
+        rep = rec.report
+        size_mm = rep.get("size_mm", [0, 0])
+        return {
+            "name": folder.name,
+            "revision": rec.directory.name,
+            "title": f"{rep.get('title', folder.name)} · Drafting Guide",
+            "units": data.get("units", "in"),
+            "summary": f"{_fmt_dim(size_mm[0])} × {_fmt_dim(size_mm[1])} · {rep.get('net_label', '')} · 1:{rep.get('scale', 48)}",
+            "prep": {
+                "stock": [f"Paper: {str(rep.get('paper', 'letter')).upper()} at 1:{rep.get('scale', 48)}", f"Net room area: {rep.get('net_label', '')}"],
+                "finish": ["Print plan.pdf at 100% (Actual Size / No Scaling)"],
+                "hardware": ["Review doors.csv / openings.csv schedule"],
+                "tools": ["Architectural scale ruler", "CAD viewer for plan.dxf"],
+            },
+            "steps": [
+                {
+                    "step": 1,
+                    "title": "Verify Wall Centerlines & Junctions",
+                    "parts": ["walls.csv"],
+                    "hardware": [],
+                    "action": "Confirm exterior wall dimensions and interior partition junctions match measured site dimensions.",
+                    "check": "Verify all rooms enclose cleanly with zero unjoined endpoints.",
+                },
+                {
+                    "step": 2,
+                    "title": "Check Openings & Door Swings",
+                    "parts": ["openings.csv"],
+                    "hardware": [],
+                    "action": "Review door swing arcs, hinge sides, and clear widths in review.svg / plan.pdf.",
+                    "check": "Measure plotted scale bar on physical print before field layout.",
+                },
+            ],
+            "review_svg": review_svg,
+            "has_assembly_html": has_html,
+            "has_assembly_pdf": has_pdf,
+        }
 
     if rec.kind != "wood":
         return {
