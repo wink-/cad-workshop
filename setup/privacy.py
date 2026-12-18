@@ -57,6 +57,7 @@ FIXED = {
     "workshop/app/viewer.js",
     "workshop/app/js/agent.js",
     "workshop/app/js/api.js",
+    "workshop/app/js/settings.js",
     "workshop/app/js/shared.js",
     "workshop/app/js/table.js",
     "workshop/app/js/ui.js",

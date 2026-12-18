@@ -91,43 +91,161 @@ export async function logout() {
 }
 
 export function subscribeEvents({ onEvent, onStatus } = {}) {
-  if (
-    !authState?.serve ||
-    !authState?.authenticated ||
-    typeof EventSource !== "function"
-  ) {
+  if (!authState?.authenticated) {
     return { close() {} };
   }
-  onStatus?.("connecting");
-  const es = new EventSource("/events");
-  const handleEvent = (e) => {
-    let data = {};
-    try {
-      data = e.data ? JSON.parse(e.data) : {};
-    } catch {}
-    onEvent?.(e.type, data);
-  };
-  es.addEventListener("open", () => onStatus?.("live"));
-  es.addEventListener("connected", () => onStatus?.("live"));
-  es.addEventListener("project_updated", handleEvent);
-  es.addEventListener("build_finished", handleEvent);
-  es.addEventListener("error", () => {
-    onStatus?.(es.readyState === EventSource.CLOSED ? "closed" : "reconnecting");
-    if (es.readyState === EventSource.CLOSED) {
-      fetch("/auth/status", {
-        cache: "no-store",
-        credentials: "same-origin",
-      })
-        .then((r) => (r.ok ? r.json() : null))
-        .then((data) => {
-          if (data?.serve && !data.authenticated) location.assign("/login");
-        })
-        .catch(() => {});
+  if (authState.serve) {
+    if (typeof EventSource !== "function") {
+      return { close() {} };
     }
-  });
+    onStatus?.("connecting");
+    const es = new EventSource("/events");
+    const handleEvent = (e) => {
+      let data = {};
+      try {
+        data = e.data ? JSON.parse(e.data) : {};
+      } catch {}
+      onEvent?.(e.type, data);
+    };
+    es.addEventListener("open", () => onStatus?.("live"));
+    es.addEventListener("connected", () => onStatus?.("live"));
+    es.addEventListener("project_updated", handleEvent);
+    es.addEventListener("build_finished", handleEvent);
+    es.addEventListener("settings_changed", handleEvent);
+    es.addEventListener("error", () => {
+      onStatus?.(es.readyState === EventSource.CLOSED ? "closed" : "reconnecting");
+      if (es.readyState === EventSource.CLOSED) {
+        fetch("/auth/status", {
+          cache: "no-store",
+          credentials: "same-origin",
+        })
+          .then((r) => (r.ok ? r.json() : null))
+          .then((data) => {
+            if (data?.serve && !data.authenticated) location.assign("/login");
+          })
+          .catch(() => {});
+      }
+    });
+    return {
+      close() {
+        es.close();
+      },
+    };
+  }
+
+  if (!token) {
+    return { close() {} };
+  }
+
+  let closed = false;
+  let ctrl = null;
+  let retryTimer = null;
+  let attempt = 0;
+
+  const scheduleReconnect = () => {
+    if (closed) return;
+    onStatus?.("reconnecting");
+    const delay = Math.min(10000, 500 * Math.pow(2, Math.min(attempt, 4)));
+    attempt += 1;
+    clearTimeout(retryTimer);
+    retryTimer = setTimeout(() => {
+      if (!closed) connect();
+    }, delay);
+  };
+
+  const connect = async () => {
+    if (closed) return;
+    ctrl?.abort();
+    ctrl = new AbortController();
+    onStatus?.(attempt === 0 ? "connecting" : "reconnecting");
+    try {
+      const r = await fetch("/events", {
+        method: "GET",
+        headers: { Authorization: "Bearer " + token },
+        credentials: "omit",
+        cache: "no-store",
+        signal: ctrl.signal,
+      });
+      if (!r.ok || !r.body) {
+        if (r.status === 401 || r.status === 403) {
+          closed = true;
+          onStatus?.("closed");
+          return;
+        }
+        scheduleReconnect();
+        return;
+      }
+
+      const reader = r.body.getReader();
+      const decoder = new TextDecoder("utf-8");
+      let buffer = "";
+      let eventType = "message";
+      let dataLines = [];
+
+      const dispatchFrame = () => {
+        if (!dataLines.length) {
+          eventType = "message";
+          return;
+        }
+        const raw = dataLines.join("\n");
+        const evName = eventType || "message";
+        eventType = "message";
+        dataLines = [];
+        let data = {};
+        try {
+          data = raw ? JSON.parse(raw) : {};
+        } catch {}
+        if (evName === "connected") {
+          attempt = 0;
+          onStatus?.("live");
+        } else {
+          onEvent?.(evName, data);
+        }
+      };
+
+      const processLine = (line) => {
+        if (line === "") {
+          dispatchFrame();
+          return;
+        }
+        if (line.startsWith(":")) return;
+        const colon = line.indexOf(":");
+        const field = colon >= 0 ? line.slice(0, colon) : line;
+        let value = colon >= 0 ? line.slice(colon + 1) : "";
+        if (value.startsWith(" ")) value = value.slice(1);
+        if (field === "event") eventType = value || "message";
+        else if (field === "data") dataLines.push(value);
+      };
+
+      while (!closed) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const parts = buffer.split(/\r\n|\n|\r/);
+        buffer = parts.pop() ?? "";
+        for (const line of parts) processLine(line);
+      }
+      buffer += decoder.decode();
+      if (buffer) {
+        for (const line of buffer.split(/\r\n|\n|\r/)) processLine(line);
+      }
+      dispatchFrame();
+      if (!closed) scheduleReconnect();
+    } catch (err) {
+      if (closed || isAbortError(err)) return;
+      scheduleReconnect();
+    }
+  };
+
+  connect();
   return {
     close() {
-      es.close();
+      closed = true;
+      clearTimeout(retryTimer);
+      retryTimer = null;
+      ctrl?.abort();
+      ctrl = null;
+      onStatus?.("closed");
     },
   };
 }

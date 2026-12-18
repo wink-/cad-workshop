@@ -1,5 +1,11 @@
 // Shared DOM, unit formatting, SVG icons, notifications, and native <dialog> helpers.
 
+import {
+  getSetting,
+  isSettingsHydrated,
+  setSettingOptimistic,
+} from "./settings.js";
+
 export const $ = (s, root = document) => root.querySelector(s);
 export const all = (s, root = document) => [...root.querySelectorAll(s)];
 export const entries = Object.entries;
@@ -33,7 +39,16 @@ function gcd(a, b) {
   return b ? gcd(b, a % b) : a;
 }
 
+export function getImperialPrecision(fallback = 16) {
+  const val = Number(getSetting("units.imperial_precision", fallback));
+  return val === 8 || val === 16 || val === 32 ? val : 16;
+}
+
 export function getUnits(fallback = "mm") {
+  if (isSettingsHydrated()) {
+    const val = getSetting("units.display_units", fallback);
+    return val === "in" ? "in" : "mm";
+  }
   try {
     const saved = localStorage.getItem("cad_workshop_units");
     if (saved === "in" || saved === "mm") return saved;
@@ -46,9 +61,13 @@ export function setUnits(u) {
   try {
     localStorage.setItem("cad_workshop_units", next);
   } catch {}
-  window.dispatchEvent(
-    new CustomEvent("cad-units-change", { detail: { units: next } }),
-  );
+  if (isSettingsHydrated()) {
+    setSettingOptimistic("units.display_units", next);
+  } else {
+    window.dispatchEvent(
+      new CustomEvent("cad-units-change", { detail: { units: next } }),
+    );
+  }
   return next;
 }
 
@@ -59,19 +78,23 @@ export function fmtLen(mm, units = getUnits(), opts = {}) {
     const v = +n.toFixed(opts.decimals ?? 2);
     return opts.bare ? String(v) : `${v} mm`;
   }
+  const denom =
+    opts.precision === 8 || opts.precision === 16 || opts.precision === 32
+      ? opts.precision
+      : getImperialPrecision(16);
   const inches = n / 25.4;
   const neg = inches < 0 ? "-" : "";
   const absIn = Math.abs(inches);
-  const sixteenths = Math.round(absIn * 16);
-  const exact = Math.abs(absIn - sixteenths / 16) < 0.004;
-  const whole = Math.floor(sixteenths / 16);
-  const rem = sixteenths % 16;
+  const ticks = Math.round(absIn * denom);
+  const exact = Math.abs(absIn - ticks / denom) < 0.004;
+  const whole = Math.floor(ticks / denom);
+  const rem = ticks % denom;
   let text;
   if (rem === 0) {
     text = `${neg}${whole}`;
   } else {
-    const g = gcd(rem, 16);
-    const frac = `${rem / g}/${16 / g}`;
+    const g = gcd(rem, denom);
+    const frac = `${rem / g}/${denom / g}`;
     text = whole > 0 ? `${neg}${whole}-${frac}` : `${neg}${frac}`;
   }
   if (!exact) text = `~${text}`;

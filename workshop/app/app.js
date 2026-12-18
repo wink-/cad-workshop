@@ -15,6 +15,11 @@ import {
   subscribeEvents,
 } from "./js/api.js";
 import {
+  applySettingsSnapshot,
+  loadWorkspaceSettings,
+  onSettingsChange,
+} from "./js/settings.js";
+import {
   getStationProfile,
   renderAdaptBanner,
   renderCapStrip,
@@ -124,13 +129,19 @@ function serveControlsHtml() {
 
 function ensureEventStream() {
   const auth = getAuthState();
-  if (!auth?.serve || !auth?.authenticated || eventStream) return;
+  if (!auth?.authenticated || eventStream) return;
   eventStream = subscribeEvents({
     onStatus: (status) => {
       syncStatus = status;
       updateSyncBadge();
     },
-    onEvent: (_eventType, payload) => {
+    onEvent: (eventType, payload) => {
+      if (eventType === "settings_changed") {
+        if (payload && typeof payload === "object" && payload.settings) {
+          applySettingsSnapshot(payload);
+        }
+        return;
+      }
       if (dirty) {
         toast("Workspace updated in another session. Refresh when ready.");
         return;
@@ -427,6 +438,7 @@ async function refresh(name = current?.name, dest = tab, force = false) {
   clearReadCache();
   const opening = !db;
   db = await api("dashboard");
+  await loadWorkspaceSettings({ demo: Boolean(db?.demo) }).catch(() => null);
   const agentState = getAgentState();
   if (agentState && agentState.demo !== Boolean(db.demo)) {
     setAgentState(null);
@@ -541,6 +553,37 @@ window.addEventListener("beforeunload", (e) => {
   if (dirty) {
     e.preventDefault();
     e.returnValue = true;
+  }
+});
+
+onSettingsChange(({ changedKeys }) => {
+  if (!db || !changedKeys.length) return;
+  const unitsChanged =
+    changedKeys.includes("units.display_units") ||
+    changedKeys.includes("units.imperial_precision");
+  const rolesChanged = changedKeys.some((k) => k.startsWith("ai_roles."));
+  if (unitsChanged) {
+    nav();
+    if (tab === "home") {
+      const inp = $("#homeInput");
+      const draft = inp ? inp.value : "";
+      const hadFocus = Boolean(inp && document.activeElement === inp);
+      renderHome(ctx);
+      const nextInp = $("#homeInput");
+      if (nextInp) {
+        if (draft) nextInp.value = draft;
+        if (hadFocus) nextInp.focus();
+      }
+    } else if (tab === "packet" && !dirty && current) {
+      go("packet", current.name);
+    }
+  }
+  if (rolesChanged) {
+    if (tab === "home" && $("#homeProvider")) {
+      syncAgentControls("home", { db, go });
+    } else if (tab === "design" && $("#designProvider")) {
+      syncAgentControls("design", { db, go });
+    }
   }
 });
 
