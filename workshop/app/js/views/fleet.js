@@ -30,6 +30,206 @@ import {
 let reports = [];
 let selectedRun;
 let baselineRun;
+let activeBenchTab = "agents";
+let stackInvSlot = "all";
+let stackCmpSlot = "all";
+const _eventHandlers = new WeakMap();
+function on(el, event, fn) {
+  if (!el) return;
+  let map = _eventHandlers.get(el);
+  if (!map) {
+    map = new Map();
+    _eventHandlers.set(el, map);
+  }
+  const prev = map.get(event);
+  if (prev) el.removeEventListener(event, prev);
+  if (typeof fn === "function") {
+    map.set(event, fn);
+    el.addEventListener(event, fn);
+  } else {
+    map.delete(event);
+  }
+}
+function stackStatusClass(status) {
+  if (status === "superior_candidate" || status === "adopted") return "good";
+  if (status === "blocked" || status === "expired" || status === "rejected")
+    return "bad";
+  return "warn";
+}
+function stackTrialTemplate(overview, cmpSlot) {
+  const allComponents = overview?.components || [];
+  const isAll = !cmpSlot || cmpSlot === "all";
+  const targetSlot = isAll ? "mesh_compiler" : cmpSlot;
+  const slotComponents = allComponents.filter((c) => c.slot === targetSlot);
+  const incumbent = isAll
+    ? slotComponents.find((c) => c.id === "openscad")?.id ||
+      slotComponents[0]?.id ||
+      "openscad"
+    : slotComponents[0]?.id || allComponents[0]?.id || "";
+  const now = new Date();
+  const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+  return {
+    filename: `stack-trial-${targetSlot}.json`,
+    data: {
+      slot: targetSlot,
+      incumbent_id: incumbent,
+      candidate_name: "example-candidate",
+      candidate_version: "0.1.0",
+      candidate_license: "Apache-2.0",
+      source_url: "https://example.org/candidate/releases/v0.1.0",
+      tested_on: today,
+      evidence_kind: "benchmark_trial",
+      evidence_sha256: "0".repeat(64),
+      notes: "Replace placeholders with measured trial evidence before adopting.",
+      metrics: {
+        tolerance_pass: true,
+        max_error_mm: 0,
+        incumbent_runtime_ms: 1000,
+        candidate_runtime_ms: 1000,
+        incumbent_memory_mib: 256,
+        candidate_memory_mib: 256,
+        feature_parity_pct: 95,
+        regression_count: 0,
+        repeat_count: 1,
+      },
+      policy: {
+        source_verified: null,
+        license_verified: null,
+        free_to_use: null,
+        maintenance_reviewed: null,
+        isolated: null,
+        least_privilege: null,
+        offline: null,
+        rollback_tested: null,
+      },
+    },
+  };
+}
+function renderStackSubtabs(overview, invSlot, cmpSlot) {
+  const slots = overview.slots || [];
+  const components = (overview.components || []).filter(
+    (c) => invSlot === "all" || c.slot === invSlot,
+  );
+  const records = overview.records || [];
+  const slotMap = Object.fromEntries(slots.map((s) => [s.id, s.label]));
+  const slotFilterOpts = `<select id="stackSlotSelect" aria-label="Filter stack slot"><option value="all" ${invSlot === "all" ? "selected" : ""}>All slots (${slots.length})</option>${slots.map((s) => `<option value="${esc(s.id)}" ${s.id === invSlot ? "selected" : ""}>${esc(s.label)}</option>`).join("")}</select>`;
+  const invHtml = `<section class="panel pad">
+    <div class="benchIntro"><div><h2>Stack Inventory</h2>
+    <p>${fmt(overview.summary.installed_components)} installed · ${fmt(overview.summary.missing_components)} missing · ${fmt(overview.summary.total_components)} tracked across ${fmt(slots.length)} slots. Detection uses metadata and filesystem checks only.</p></div>
+    <div class="actions">${slotFilterOpts}${btn("stackRefresh", "Refresh", "refresh")}</div></div>
+    ${overview.summary.integrity_ok ? "" : note("Ledger integrity issue: " + (overview.summary.integrity_issues || []).join(" "))}
+    <div class="tiles">${slots
+      .map((s) => {
+        const group = (overview.components || []).filter(
+          (c) => c.slot === s.id,
+        );
+        const present = group.filter((c) => c.installed).length;
+        return `<section class="panel pad"><small>${esc(s.id)}</small><h3>${esc(s.label)}</h3><p>${esc(s.description)}</p><p><strong>${present} / ${group.length}</strong> installed</p></section>`;
+      })
+      .join("")}</div>
+    ${table(
+      [
+        "Component",
+        "Slot",
+        "License",
+        "Pinned",
+        "Detected",
+        "Status",
+        "Skills",
+        "Purpose",
+      ],
+      components.map((c) => [
+        c.name + " (" + c.id + ")",
+        slotMap[c.slot] || c.slot,
+        c.license,
+        c.pinned_version,
+        c.detected_version || "—",
+        c.installed ? "Installed" : "Missing",
+        (c.skills || []).join(", "),
+        c.purpose,
+      ]),
+    )}
+  </section>`;
+
+  const cmpSlotOpts = `<select id="stackCmpSlot" aria-label="Comparison slot"><option value="all" ${cmpSlot === "all" ? "selected" : ""}>All slots (${slots.length})</option>${slots.map((s) => `<option value="${esc(s.id)}" ${s.id === cmpSlot ? "selected" : ""}>${esc(s.label)}</option>`).join("")}</select>`;
+  const cmpRecords = records.filter(
+    (r) => cmpSlot === "all" || r.slot === cmpSlot,
+  );
+  const cmpHtml = `<section class="panel pad">
+    <div class="benchIntro"><div><h2>Candidate Comparisons</h2>
+    <p>Compare recorded candidate benchmark trials against incumbents without launching candidate binaries. Upload a trial JSON up to 64 KiB or download a starter template.</p></div>
+    <div class="actions">${cmpSlotOpts}${btn("stackTemplate", "Trial template", "download")}<label class="import">Load trial JSON<input id="stackTrialFile" type="file" accept=".json" aria-label="Load candidate benchmark trial JSON"></label>${btn("stackVerify", "Verify ledger", "check")}</div></div>
+    <div id="stackUploadStatus" role="status"></div>
+    <div id="stackVerifyOut" role="status"></div>
+    <div id="stackCmpTable">${
+      cmpRecords.length
+        ? table(
+            [
+              "Candidate",
+              "Slot",
+              "Incumbent",
+              "Status",
+              "Runtime Δ%",
+              "Speedup",
+              "Memory Δ%",
+              "Parity %",
+              "Tested",
+              "Expires",
+            ],
+            cmpRecords.map((r) => [
+              r.candidate_name + " " + r.candidate_version,
+              slotMap[r.slot] || r.slot,
+              r.incumbent_id,
+              r.status,
+              r.comparison.runtime_change_pct + "%",
+              r.comparison.speedup_x + "×",
+              r.comparison.memory_change_pct + "%",
+              r.comparison.parity_pct + "%",
+              r.tested_on,
+              r.expires_on,
+            ]),
+          )
+        : "<p>No candidate benchmark trials recorded for this slot yet. Load a trial JSON above or use <code>cad stack record</code> to add evidence.</p>"
+    }</div>
+  </section>`;
+
+  const adoptHtml = `<section class="panel pad">
+    <h2>Adoption &amp; Skill Readiness</h2>
+    <p>Adoption records an explicit human review decision in the local ledger only. Pinned dependencies and app manifests remain untouched.</p>
+    <div id="stackAdoptStatus" role="status"></div>
+    ${
+      records.length
+        ? records
+            .map((r) => {
+              const eligible =
+                r.status === "superior_candidate" || r.status === "comparable";
+              const items = (r.checklist || [])
+                .map((c) => `<li>${c.done ? "✓" : "○"} ${esc(c.label)}</li>`)
+                .join("");
+              const decideForm = eligible
+                ? `<div class="stackDecide" data-decide-id="${esc(r.id)}">
+                    <input type="text" data-rationale="${esc(r.id)}" placeholder="Review rationale (required)" aria-label="Decision rationale for ${esc(r.candidate_name)}">
+                    <label class="stackCheck"><input type="checkbox" data-skill="${esc(r.id)}">Skill reviewed</label>
+                    <button type="button" class="primary" data-act="adopted" data-id="${esc(r.id)}">Adopt</button>
+                    <button type="button" data-act="rejected" data-id="${esc(r.id)}">Reject</button>
+                  </div>`
+                : r.decision_rationale
+                  ? `<p><strong>Decision note:</strong> ${esc(r.decision_rationale)}</p>`
+                  : "";
+              return `<section class="panel pad">
+                <div class="row"><h3>${esc(r.candidate_name)} ${esc(r.candidate_version)}</h3><span class="stackTag ${stackStatusClass(r.status)}">${esc(r.status)}</span><span class="grow"></span><small>${esc(r.slot)} vs ${esc(r.incumbent_id)}</small></div>
+                <p>Suggested skill: <code>${esc(r.suggested_skill_id)}</code> · Existing skills: ${esc((r.incumbent_skills || []).join(", "))}</p>
+                <p>${esc((r.reasons || []).join(" "))}</p>
+                <ul>${items}</ul>
+                ${decideForm}
+              </section>`;
+            })
+            .join("")
+        : "<p>No candidates waiting for adoption review.</p>"
+    }
+  </section>`;
+  return { invHtml, cmpHtml, adoptHtml };
+}
 
 function hardwarePanel(data) {
   const { os, cpu, ram, gpus, vulkan } = data.inventory;
@@ -1203,22 +1403,38 @@ export async function renderBenchmarks(ticket, ctx) {
   const { screen, go, getGeneration } = ctx;
   const request = (action, params = {}) =>
     api("benchmark", { action, ...params });
+  const stackRequest = (action, params = {}) =>
+    api("stack-benchmarks", { action, ...params });
   const live = () => getGeneration() === ticket;
   const get = (action, params = {}) =>
     request(action, { id: selectedRun, ...params });
-  const data = await request("catalog");
+  const [data, stackData] = await Promise.all([
+    request("catalog"),
+    stackRequest("overview").catch(() => null),
+  ]);
   if (!live()) return;
   const { runs, tasks: cases } = data;
   if (!runs.some((x) => x.id === selectedRun)) selectedRun = runs.at(-1)?.id;
   if (!runs.some((x) => x.id === baselineRun)) baselineRun = runs[0]?.id;
   const options = (id, name, chosen) =>
     `<select id="${id}" aria-label="${name}">${runs.map((r) => `<option value="${esc(r.id)}" ${r.id === chosen ? "selected" : ""}>${esc([r.agent, r.model, r.trial, r.id.slice(0, 6)].join(" · "))}</option>`).join("")}</select>`;
+  const stackViews = stackData
+    ? renderStackSubtabs(stackData, stackInvSlot, stackCmpSlot)
+    : null;
+  const subTabs = `<div class="stackTabs" role="tablist" aria-label="Benchmark views">
+    <button type="button" role="tab" data-btab="agents" aria-selected="${activeBenchTab === "agents"}">Agent &amp; Vision</button>
+    <button type="button" role="tab" data-btab="inventory" aria-selected="${activeBenchTab === "inventory"}">Stack Inventory</button>
+    <button type="button" role="tab" data-btab="compare" aria-selected="${activeBenchTab === "compare"}">Comparisons</button>
+    <button type="button" role="tab" data-btab="adoption" aria-selected="${activeBenchTab === "adoption"}">Adoption &amp; Skills</button>
+  </div>`;
   screen.innerHTML =
     title(
       "Agent benchmarks",
-      `Six CAD challenges · ${esc(data.suite)} · Independent of your project files`,
+      `Six CAD challenges · ${esc(data.suite)} · Stack inventory & candidate benchmarks`,
       btn("pack", "Challenge pack", "download"),
     ) +
+    subTabs +
+    `<div id="btab-agents" ${activeBenchTab === "agents" ? "" : "hidden"}>` +
     `<section class="panel pad benchIntro"><div><h2>Test a new agent or skill</h2>
  <p>Give each participant the same pack. Load a completed submission to regenerate its designs or open a saved result.</p></div>
  <div class="actions">${btn("control", "Run reference", "check")}<label class="import">Load JSON<input id="entry" type="file" accept=".json" aria-label="Load a benchmark submission or report"></label></div></section>
@@ -1246,8 +1462,129 @@ cad ai qualify run FOLDER --output NEW_DIRECTORY</pre></details>
  <section class="panel pad"><h2>Compare trials</h2><p>Choose a baseline. Rankings require six passes, visual scores, elapsed time and cost. Save reports before clearing this session.</p>
  <div class="actions">${options("baseRun", "Baseline run", baselineRun)}${runs.length > 1 ? btn("compareBench", "Save comparison", "download") : ""}${btn("clearBench", "Clear session")}</div><div id="benchmarkDiff"></div></section>
  <div id="reviewSheets"></div>`
- }
- `;
+ }</div>
+ <div id="btab-inventory" ${activeBenchTab === "inventory" ? "" : "hidden"}>${stackViews ? stackViews.invHtml : note("Stack inventory unavailable.")}</div>
+ <div id="btab-compare" ${activeBenchTab === "compare" ? "" : "hidden"}>${stackViews ? stackViews.cmpHtml : note("Stack comparisons unavailable.")}</div>
+ <div id="btab-adoption" ${activeBenchTab === "adoption" ? "" : "hidden"}>${stackViews ? stackViews.adoptHtml : note("Adoption readiness unavailable.")}</div>`;
+  all("[data-btab]").forEach((b) =>
+    on(b, "click", () => {
+      activeBenchTab = b.dataset.btab;
+      all("[data-btab]").forEach((x) =>
+        x.setAttribute("aria-selected", String(x.dataset.btab === activeBenchTab)),
+      );
+      for (const name of ["agents", "inventory", "compare", "adoption"]) {
+        const panel = $("#btab-" + name);
+        if (panel) panel.hidden = name !== activeBenchTab;
+      }
+    }),
+  );
+  if ($("#stackSlotSelect"))
+    on($("#stackSlotSelect"), "change", (e) => {
+      stackInvSlot = e.target.value;
+      activeBenchTab = "inventory";
+      renderBenchmarks(ticket, ctx);
+    });
+  if ($("#stackCmpSlot"))
+    on($("#stackCmpSlot"), "change", (e) => {
+      stackCmpSlot = e.target.value;
+      activeBenchTab = "compare";
+      renderBenchmarks(ticket, ctx);
+    });
+  click("#stackTemplate", () => {
+    if (!stackData) return;
+    const tpl = stackTrialTemplate(stackData, stackCmpSlot);
+    download(
+      tpl.filename,
+      new Blob([JSON.stringify(tpl.data, null, 2)], {
+        type: "application/json",
+      }),
+    );
+  });
+  if ($("#stackTrialFile"))
+    on(
+      $("#stackTrialFile"),
+      "change",
+      task(async (e) => {
+        const input = e.currentTarget;
+        const file = input.files[0];
+        e.target.value = "";
+        if (!file) return;
+        const status = $("#stackUploadStatus");
+        input.disabled = true;
+        if (status) status.textContent = "Validating and recording trial JSON…";
+        try {
+          if (file.size > 65536)
+            throw Error("Choose a trial JSON file up to 64 KiB.");
+          const text = new TextDecoder("utf-8", { fatal: true }).decode(
+            await file.arrayBuffer(),
+          );
+          if (!live() || (status && !status.isConnected)) return;
+          let parsed;
+          try {
+            parsed = JSON.parse(text);
+          } catch {
+            throw Error("Invalid JSON file.");
+          }
+          if (!parsed || typeof parsed !== "object" || Array.isArray(parsed))
+            throw Error("Trial JSON must be a single JSON object.");
+          const { op: _op, action: _action, ...payload } = parsed;
+          const saved = await stackRequest("record", payload);
+          if (!live()) return;
+          activeBenchTab = "compare";
+          await renderBenchmarks(ticket, ctx);
+          if (!live()) return;
+          const nextStatus = $("#stackUploadStatus");
+          if (nextStatus) {
+            nextStatus.innerHTML = `<p class="stackUploadOk">Recorded <strong>${esc(saved.candidate_name)} ${esc(saved.candidate_version)}</strong> · <span class="stackTag ${stackStatusClass(saved.status)}">${esc(saved.status)}</span> (${esc(saved.slot)} vs ${esc(saved.incumbent_id)})</p>`;
+          }
+        } catch (error) {
+          if (live() && status && status.isConnected)
+            status.innerHTML = note(error.message);
+        } finally {
+          if (input.isConnected) input.disabled = false;
+        }
+      }),
+    );
+  click("#stackRefresh", () => renderBenchmarks(ticket, ctx));
+  click("#stackVerify", async () => {
+    const out = $("#stackVerifyOut");
+    const ver = await stackRequest("verify");
+    if (!live() || !out) return;
+    out.innerHTML = ver.ok
+      ? `<p>Integrity verified (${fmt(ver.checked)} journal entries).</p>`
+      : note("Integrity check failed: " + (ver.issues || []).join(" "));
+  });
+  all("[data-act]").forEach((b) =>
+    on(
+      b,
+      "click",
+      task(async () => {
+        const id = b.dataset.id;
+        const decision = b.dataset.act;
+        const rationale = (
+          $(`[data-rationale="${CSS.escape(id)}"]`)?.value || ""
+        ).trim();
+        const skillReviewed = Boolean(
+          $(`[data-skill="${CSS.escape(id)}"]`)?.checked,
+        );
+        const status = $("#stackAdoptStatus");
+        try {
+          await stackRequest("decide", {
+            id,
+            decision,
+            rationale,
+            skill_reviewed: skillReviewed,
+          });
+          if (live()) {
+            activeBenchTab = "adoption";
+            await renderBenchmarks(ticket, ctx);
+          }
+        } catch (err) {
+          if (live() && status) status.innerHTML = note(err.message);
+        }
+      }),
+    ),
+  );
   async function perform(operation) {
     const status = $("#benchStatus");
     status.textContent = "Checking entries against the workshop engine…";

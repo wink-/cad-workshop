@@ -94,3 +94,69 @@ Codex, Claude, Gemini, Grok and local models can all use the same **file exchang
 These are public calibration tasks with inspectable controls. For an independent evaluation keep participants away from evaluator source code and known answers. The protocol fingerprint binds the shared inputs and scoring rubric. An engine fingerprint difference is reported separately. A checksum detects accidental edits but cannot authenticate the sender or attest to time, pricing or reviewer identity. Rebuild from the original submission for high-stakes comparisons. Review changes to checks or tolerances alongside a protocol version increase.
 
 After a failure, preserve the baseline and note the specific missed check. Change the skill, instructions or engine, repeat the pack, then inspect both fixed and lost checks before adopting it. The standard test suite exercises the positive control and six deliberately introduced regressions. These tests run in the existing installation workflow on all four hosted systems when that workflow is dispatched.
+
+## Software stack and candidate registry
+
+Track installed CAD Workshop components and candidate replacements separately from the six agent challenges using `cad stack` or the **Benchmarks** workspace in the [local app](app.md#inspect-the-software-stack-and-candidate-benchmarks). Pair this registry with [tool review](tool-review.md) and the [engineering lab](lab.md) for isolated trials before proposing any stack change.
+
+### Capability slots and inventory
+
+`cad stack inventory --json` maps Workshop's pinned Python dependencies, sandboxed OpenSCAD runtime, optional native apps, optional simulation solvers, and built-in web UI onto eight canonical capability slots:
+
+| Slot ID | Scope |
+|---|---|
+| `brep_kernel` | Parametric solid modeling and OpenCascade geometry kernels |
+| `mesh_compiler` | Isolated CSG mesh compilation for prepared parametric edits |
+| `drafting_2d` | DXF drafting, planar geometry, PDF rendering and image checks |
+| `bim_ifc` | IFC exchange, architectural modeling and desktop FreeCAD handoff |
+| `renderer` | Offline visualization and native Cycles/Eevee rendering |
+| `simulation` | Numerical computing and optional native engineering solvers |
+| `manufacturing` | 3MF mesh containers, slicing and print preparation tools |
+| `ui_and_agents` | Local web workspace, runtime telemetry, VCS and agent CLI |
+
+Each component entry reports `id`, `name`, `slot`, `category`, `license`, `purpose`, `installed`, `pinned_version`, `detected_version` (when readable from package metadata or pinned runtime metadata), and associated `skills`. Inventory inspection checks only filesystem paths and package metadata; it never launches candidate or native applications.
+
+### Command-line parity
+
+Use `.\cad.cmd` in place of `./cad` on Windows. Every command supports `--json`.
+
+```sh
+./cad stack inventory --json
+./cad stack record trial.json --json
+./cad stack record decision.json --from-vet --slot SLOT --incumbent ID \
+  --incumbent-ms MS --candidate-ms MS --incumbent-mib MIB --candidate-mib MIB --json
+./cad stack record report.json --from-lab --json
+./cad stack list --json
+./cad stack compare SLOT --json
+./cad stack verify --json
+./cad stack decide RECORD_ID --decision adopted|rejected --rationale "REASON" --skill-reviewed --json
+```
+
+`record` accepts either a direct trial JSON file (up to 64 KiB) or one of two mutually exclusive report adapters (up to 1 MiB):
+
+- `--from-vet`: normalizes a `cad vet check` `decision.json` into a candidate record (`evidence_kind` = `vet_decision`) using caller-supplied runtime/memory measurements (and optional `--parity` and `--notes`).
+- `--from-lab`: normalizes a `cad lab` campaign report JSON into a candidate record (`evidence_kind` = `lab_campaign`), defaulting to `renderer` / `blender`.
+
+Use `--slot SLOT` with `cad stack list` to filter by capability slot. Direct JSON payloads require a public HTTPS `source_url` without credentials, query or fragment, a non-future `YYYY-MM-DD` `tested_on` date, finite non-negative metrics, all eight `vet` policy flags (`true`, `false` or `null`), and a 64-character lowercase SHA-256 `evidence_sha256`.
+
+### Adoption gate statuses
+
+Every recorded candidate is evaluated deterministically on read:
+
+| Status | Meaning |
+|---|---|
+| `expired` | `tested_on` is 90 or more days old (dynamically re-evaluated on read; requires retesting) |
+| `blocked` | Tolerance check failed, one or more regressions reported, feature parity is below 90%, or any policy flag is `false` |
+| `pending` | Fewer than 2 repeated trials recorded, or any policy flag remains `null` |
+| `comparable` | Passes all checks without meeting the material improvement threshold |
+| `superior_candidate` | Passes all checks with at least 95% feature parity, at least 15% faster runtime or lower memory, and no more than 10% regression on the other axis |
+| `adopted` | Terminal human-reviewed adoption decision recorded in the local ledger |
+| `rejected` | Terminal human-reviewed rejection decision recorded in the local ledger |
+
+Final decisions (`adopted` or `rejected`) are terminal and cannot be overwritten. Adopting requires a `comparable` or `superior_candidate` status, `--skill-reviewed`, and a non-empty rationale. `blocked`, `pending` and `expired` candidates cannot be adopted.
+
+### Privacy and isolation
+
+- Records and decisions append to a SHA-256 hash-chained SQLite ledger under `.cad/stack_benchmarks.sqlite3` in the active personal home directory. `cad stack verify` runs SQLite integrity checks and replays the entire hash chain to detect tampering.
+- In `--demo` mode, the application isolates the ledger inside throwaway temporary storage and never touches personal `.cad/` data.
+- Recording or adopting a candidate never installs software, executes candidate binaries, or modifies `pyproject.toml`, `uv.lock` or `setup/apps.toml`. Package pins and app manifests change only through an explicit maintainer commit.

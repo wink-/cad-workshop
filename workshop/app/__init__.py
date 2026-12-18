@@ -901,6 +901,10 @@ class Session:
                 raise ValueError(
                     "Vision report could not be verified. Select the original report.json."
                 ) from None
+        if op == "stack-benchmarks":
+            from .. import stack
+
+            return stack.dispatch(self.home, q, demo=self.demo)
         if op == "benchmark":
             from ..benchmark.desk import Desk
 

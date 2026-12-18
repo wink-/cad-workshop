@@ -5149,6 +5149,85 @@ dialog.zenImageReview { width:min(940px,94vw); max-height:94dvh; }
   }
 }
 
+.stackTabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0 0 16px;
+}
+.stackTabs button {
+  transition:
+    background 0.16s,
+    color 0.16s,
+    border-color 0.16s,
+    box-shadow 0.2s;
+}
+.stackTabs button[aria-selected="true"],
+.stackTabs button[aria-selected="true"]:hover {
+  background: var(--ink);
+  color: #fff;
+  border-color: var(--ink);
+}
+.stackTag {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 12px;
+  border: 1px solid var(--line);
+  background: #f5f7f8;
+}
+.stackTag.good {
+  border-color: var(--green);
+  color: var(--green);
+  background: #edf5f3;
+}
+.stackTag.warn {
+  border-color: #b4690e;
+  color: #8a4f06;
+  background: #fdf6ec;
+}
+.stackTag.bad {
+  border-color: #b42318;
+  color: #912018;
+  background: #fef3f2;
+}
+.stackDecide {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+  margin-top: 10px;
+}
+.stackDecide input[type="text"] {
+  flex: 1 1 240px;
+}
+.stackCheck {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+}
+.stackCheck input {
+  width: auto;
+  min-height: auto;
+  padding: 0;
+}
+#stackUploadStatus:not(:empty),
+#stackVerifyOut:not(:empty) {
+  margin-top: 12px;
+}
+.stackUploadOk {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  color: var(--ink);
+  background: #edf5f3;
+  border: 1px solid #b8dcd2;
+  border-radius: 8px;
+  padding: 10px 14px;
+  font-size: 13px;
+}
 @media print {
   #rail,
   #railBackdrop,
