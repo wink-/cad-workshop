@@ -48,6 +48,57 @@ UI_RESOURCE_URI = "ui://cad-workshop/viewer.html"
 UI_MIME_TYPE = "text/html;profile=mcp-app"
 ACTION_TOOLS = ("validate_project", "build_project")
 
+SETTINGS_CATEGORIES = ("units", "ai_roles", "designer", "wood", "printing", "viewer")
+
+SETTINGS_READ_TOOLS = {
+    "list_settings": (
+        "Read workspace preferences, defaults, and settings schema without exposing paths or secrets.",
+        {
+            "category": {
+                "type": "string",
+                "enum": list(SETTINGS_CATEGORIES),
+                "description": "Optional settings category filter.",
+            }
+        },
+        [],
+    ),
+}
+
+SETTINGS_WRITE_TOOLS = {
+    "set_settings": (
+        "Validate and update personal workspace settings (or preview with dry_run=true).",
+        {
+            "patch": {
+                "type": "object",
+                "maxProperties": 64,
+                "description": "Mapping of dotted setting keys (or category objects) to new values.",
+            },
+            "dry_run": {
+                "type": "boolean",
+                "description": "When true, validate and preview changes without saving.",
+            },
+        },
+        ["patch"],
+    ),
+    "reset_settings": (
+        "Reset selected or all workspace settings back to their defaults.",
+        {
+            "keys": {
+                "type": "array",
+                "items": {"type": "string", "maxLength": 128},
+                "maxItems": 64,
+                "description": "Optional list of dotted setting keys to reset.",
+            },
+            "category": {
+                "type": "string",
+                "enum": list(SETTINGS_CATEGORIES),
+                "description": "Optional settings category to reset.",
+            },
+        },
+        [],
+    ),
+}
+
 MACHINE_TOOLS = {
     "machine_inventory": "Read this station's hardware and software inventory.",
     "machine_capabilities": "Check available capabilities and verification status.",
@@ -426,6 +477,11 @@ def register(sub):
         help="also allow cloud GPU readiness, alert inspection and approval-gated job proposals",
     )
     p.add_argument(
+        "--allow-settings",
+        action="store_true",
+        help="also allow updating and resetting workspace settings in studio mode",
+    )
+    p.add_argument(
         "--config", action="store_true", help="print a client configuration and exit"
     )
     p.set_defaults(_mcp_parser=p)
@@ -443,6 +499,7 @@ def config(
     actions=False,
     arsenal=False,
     cloud_gpu=False,
+    settings=False,
 ):
     if name is not None:
         core.valid_name(name)
@@ -477,6 +534,8 @@ def config(
         args.append("--allow-arsenal")
     if cloud_gpu:
         args.append("--allow-cloud-gpu")
+    if settings and studio:
+        args.append("--allow-settings")
     return {
         "mcpServers": {
             server_name: {
@@ -507,6 +566,7 @@ def tools_for(
     agy_ui=False,
     arsenal=False,
     cloud_gpu=False,
+    settings=False,
 ):
     if project is None:
         project = not studio
@@ -569,6 +629,8 @@ def tools_for(
             )
     if skills:
         schemas.update(STUDIO_TOOLS)
+    if studio:
+        schemas.update(SETTINGS_READ_TOOLS)
     if catalog:
         schemas.update(CATALOG_TOOLS)
     if arsenal:
@@ -633,6 +695,24 @@ def tools_for(
             "openWorldHint": False,
             "idempotentHint": False,
         }
+    if studio and (settings or actions):
+        for tool_name, (description, properties, keys) in SETTINGS_WRITE_TOOLS.items():
+            result[tool_name] = {
+                "name": tool_name,
+                "description": description,
+                "annotations": {
+                    "readOnlyHint": False,
+                    "destructiveHint": False,
+                    "openWorldHint": False,
+                    "idempotentHint": True,
+                },
+                "inputSchema": {
+                    "type": "object",
+                    "properties": properties,
+                    "required": keys,
+                    "additionalProperties": False,
+                },
+            }
     if project and actions:
         result["validate_project"] = {
             "name": "validate_project",
@@ -748,6 +828,22 @@ def _lookup_args(schema, args):
         elif field["type"] == "boolean":
             if type(value) is not bool:
                 return False
+        elif field["type"] == "object":
+            if not isinstance(value, dict) or len(value) > field.get("maxProperties", 64):
+                return False
+        elif field["type"] == "array":
+            if not isinstance(value, list) or len(value) > field.get("maxItems", 64):
+                return False
+            item_spec = field.get("items") or {}
+            if item_spec.get("type") == "string":
+                for item in value:
+                    if not (
+                        isinstance(item, str)
+                        and 1 <= len(item) <= item_spec.get("maxLength", 128)
+                        and item.strip()
+                        and item.isprintable()
+                    ):
+                        return False
         elif "enum" in field:
             if not isinstance(value, str) or value not in field["enum"]:
                 return False
@@ -1081,6 +1177,7 @@ class Server:
         actions=False,
         arsenal=False,
         cloud_gpu=False,
+        settings=False,
     ):
         if name is not None:
             core.valid_name(name)
@@ -1098,6 +1195,7 @@ class Server:
         self.actions = bool(actions) and has_project
         self._arsenal = bool(arsenal)
         self._cloud_gpu = bool(cloud_gpu)
+        self._allow_settings = bool(studio) and (bool(settings) or bool(actions))
         self.ui_enabled = False
         self.agy_ui_enabled = False
         self.tools = self._build_tools()
@@ -1131,6 +1229,7 @@ class Server:
             agy_ui=self.agy_ui_enabled,
             arsenal=self._arsenal,
             cloud_gpu=self._cloud_gpu,
+            settings=self._allow_settings,
         )
 
     def _ai_review(self):
@@ -1871,7 +1970,71 @@ class Server:
             }
             return text_result(messages[name], True)
 
+    def _settings_call(self, name, args):
+        """Read or update personal workspace settings in studio mode."""
+        if name in SETTINGS_WRITE_TOOLS and not self._allow_settings:
+            return text_result(
+                "Settings writes are disabled. Restart cad mcp with --allow-settings.",
+                True,
+            )
+        if not self.studio:
+            return text_result("Settings tools require studio mode.", True)
+        if not _lookup_args(self.tools[name]["inputSchema"], args):
+            return text_result(
+                "Invalid settings arguments. Check the tool schema.", True
+            )
+        current_ws = self._resolve_studio_workspace()
+        if current_ws is _INVALID_WORKSPACE:
+            return text_result(
+                "Workspace unavailable. Check cad workspace show locally.", True
+            )
+        if (
+            self.studio_workspace is _INVALID_WORKSPACE
+            or current_ws != self.studio_workspace
+        ):
+            return text_result("Workspace changed. Restart the MCP server.", True)
+        roots = _known_roots(current_ws)
+        try:
+            from .. import settings as studio_settings
+
+            if name == "list_settings":
+                data = studio_settings.describe(
+                    current_ws, category=args.get("category")
+                )
+            elif name == "set_settings":
+                data = studio_settings.update(
+                    args["patch"],
+                    root=current_ws,
+                    dry_run=bool(args.get("dry_run", False)),
+                )
+            else:
+                data = studio_settings.reset(
+                    args.get("keys"),
+                    category=args.get("category"),
+                    root=current_ws,
+                )
+            if self._resolve_studio_workspace() != current_ws:
+                return text_result("Workspace changed. Restart the MCP server.", True)
+            cleaned = _scrub_studio(data, roots)
+            reply = text_result(cleaned)
+            if len(reply["content"][0]["text"]) > MAX_STUDIO_BYTES:
+                return text_result(
+                    "Settings response too large. Review locally.", True
+                )
+            return reply
+        except ValueError as exc:
+            return text_result(_scrub_text(str(exc), roots), True)
+        except Exception:  # noqa: BLE001 - contain local paths and internal diagnostics
+            return text_result(
+                "Settings operation failed. Inspect workspace settings locally.", True
+            )
+
     def call(self, name, args):
+        if name in SETTINGS_WRITE_TOOLS and not self._allow_settings:
+            return text_result(
+                "Settings writes are disabled. Restart cad mcp with --allow-settings.",
+                True,
+            )
         if name not in self.tools:
             return text_result("Unknown tool", True)
         if name == "ai_review_summary":
@@ -1932,6 +2095,8 @@ class Server:
             return self._cloud_gpu_call(name, args)
         if name in ACTION_TOOLS:
             return self._action_call(name, args)
+        if name in SETTINGS_READ_TOOLS or name in SETTINGS_WRITE_TOOLS:
+            return self._settings_call(name, args)
         if name == "get_3d_preview":
             return self._preview_3d_call(args)
         if name == "open_3d_viewer":
@@ -2081,6 +2246,8 @@ class Server:
                 instructions += " Project build and validate actions are enabled for this approved project."
             if self._cloud_gpu:
                 instructions += " Cloud GPU status, alerts, and human-approval-gated job proposals are enabled."
+            if self._allow_settings:
+                instructions += " Workspace settings updates and resets are enabled."
             result = {
                 "protocolVersion": version if version in VERSIONS else VERSIONS[0],
                 "capabilities": server_caps,
@@ -2165,6 +2332,7 @@ def run(args):
         bool(getattr(args, "allow_actions", False)),
         bool(getattr(args, "allow_arsenal", False)),
         bool(getattr(args, "allow_cloud_gpu", False)),
+        bool(getattr(args, "allow_settings", False)),
     )
     if args.config:
         print(json.dumps(config(name, *flags), indent=2))

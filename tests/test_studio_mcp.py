@@ -107,6 +107,7 @@ class StudioMCPConfigTests(TestCase):
             | set(server.CATALOG_TOOLS)
             | set(server.MACHINE_TOOLS)
             | set(server.STUDIO_REVIEW_TOOLS)
+            | set(server.SETTINGS_READ_TOOLS)
         )
         self.assertEqual(set(studio_srv.tools), expected_studio)
         self.assertNotIn("get_preview", studio_srv.tools)
@@ -550,7 +551,8 @@ class StudioToolsTests(TestCase):
             set(server.STUDIO_TOOLS)
             | set(server.CATALOG_TOOLS)
             | set(server.MACHINE_TOOLS)
-            | set(server.STUDIO_REVIEW_TOOLS),
+            | set(server.STUDIO_REVIEW_TOOLS)
+            | set(server.SETTINGS_READ_TOOLS),
         )
         self.assertIn("start", {s["name"] for s in unpack(skills_res["result"])["skills"]})
         self.assertEqual(unpack(start_res["result"])["name"], "start")
