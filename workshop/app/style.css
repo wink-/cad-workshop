@@ -287,8 +287,77 @@ header .sep {
   line-height: 1;
   font-size: 14px;
 }
-#menu {
+#menu,
+#railToggle {
   display: none;
+}
+@media (width > 900px) {
+  #railToggle {
+    display: flex;
+  }
+  #railToggle svg {
+    width: 20px;
+    height: 20px;
+  }
+  .railCollapsed {
+    --rail: 68px;
+  }
+  .railCollapsed #railToggle svg {
+    transform: scaleX(-1);
+  }
+  .railCollapsed .brand {
+    justify-content: center;
+    padding: 0;
+  }
+  .railCollapsed .brand div,
+  .railCollapsed #nav h4:first-child {
+    display: none;
+  }
+  .railCollapsed #nav {
+    padding: 8px;
+  }
+  .railCollapsed #nav h4 {
+    border-top: 1px solid #ffffff26;
+    margin: 8px 10px;
+    font-size: 0;
+  }
+  .railCollapsed #nav button {
+    min-height: 38px;
+    margin: 2px 0;
+    padding: 0;
+    justify-content: center;
+  }
+  .railCollapsed #nav button span {
+    position: fixed;
+    left: calc(var(--rail) + 8px);
+    padding: 6px 11px;
+    background: #13292f;
+    color: #f7fffd;
+    font-size: 13px;
+    white-space: nowrap;
+    border-radius: 7px;
+    box-shadow: 0 3px 12px #13292f26;
+    pointer-events: none;
+    opacity: 0;
+  }
+  .railCollapsed #nav button:is(:hover, :focus-visible) span {
+    opacity: 1;
+  }
+  .railCollapsed #station {
+    margin: 0 8px;
+    padding: 8px 0;
+  }
+  .railCollapsed #station .stationBtn {
+    justify-content: center;
+    min-height: 40px;
+  }
+  .railCollapsed #station .stationBtn div {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
 }
 #switch {
   border: 0;
@@ -392,6 +461,73 @@ header .sep {
     0 2px 4px #16293205,
     0 1px 2px #16293203;
   overflow: hidden;
+}
+.settingsPage {
+  max-width: 980px;
+  margin-inline: auto;
+}
+.settingsPage > [hidden] {
+  display: none;
+}
+.settingsNav {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 4px;
+  margin-bottom: 20px;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #eaf0f1;
+}
+.settingsNav button {
+  min-height: 40px;
+  padding: 6px 8px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--muted);
+  justify-content: center;
+}
+.settingsNav button[aria-pressed="true"] {
+  border-color: #d2e3e0;
+  background: white;
+  color: #056352;
+  box-shadow: 0 1px 3px #192e3514;
+}
+.settingsPage .prefGroupHead {
+  color: #056352;
+  background: #f7faf9;
+  padding-block: 10px;
+}
+.settingsPage .keyIntro {
+  background: white;
+}
+.settingsPage .keyIntro h2 {
+  display: flex;
+  align-items: center;
+}
+.settingsPage .keyIntro p {
+  font-size: 13px;
+  margin-top: 4px;
+}
+.settingsPage .roleControls > * {
+  min-width: 0;
+  max-width: 100%;
+}
+@media (max-width: 720px) {
+  .settingsNav {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .settingsNav button {
+    font-size: 13px;
+    padding-inline: 3px;
+  }
+  .settingsPage .prefControl,
+  .settingsPage .roleControls {
+    flex: 1 1 100%;
+    min-width: 0;
+  }
 }
 #keyStore {
   max-width: 980px;
@@ -3067,6 +3203,14 @@ body.zen-mode #screen:has(.zenDesignMode) {
   font-weight: 520;
   white-space: nowrap;
 }
+@media (max-width: 1350px) {
+  #zenSettingsBtn {
+    padding-inline: 6px;
+  }
+  #zenSettingsBtn span {
+    display: none;
+  }
+}
 .zenQuietBtn:not(:disabled):hover {
   background: var(--zen-surface-soft);
   color: var(--zen-ink);
@@ -4447,6 +4591,12 @@ body.zen-mode #screen:has(.zenDesignMode) {
   display: grid;
   gap: 6px;
 }
+#zenExpandViews { padding:0; background:transparent; border:none; cursor:zoom-in; }
+dialog.zenImageReview { width:min(940px,94vw); max-height:94dvh; }
+.zenViewChoices { display:flex; gap:6px; overflow-x:auto; margin:12px 0; }
+.zenViewChoices button { white-space:nowrap; }
+.zenViewChoices button[aria-pressed=true] { background:#1e5f56; color:white; }
+#zenLargeView { display:block; width:100%; height:66dvh; object-fit:contain; border-radius:8px; background:#f4f6f5; }
 .zenReferenceCard img {
   max-width: 100%;
   max-height: 150px;
@@ -4571,12 +4721,78 @@ body.zen-mode #screen:has(.zenDesignMode) {
 
 .zenIntakeBar {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-auto-rows: max-content;
+  min-width: 0;
+  max-height: min(44dvh, 380px);
+  overflow-y: auto;
   gap: 8px;
   padding: 9px 10px;
   border-radius: 12px;
   background: var(--zen-surface, #fbfaf7);
   border: 1px solid var(--zen-border, #e5e1d8);
 }
+.zenBatchHeader {
+  display:flex;
+  align-items:center;
+  gap:8px;
+  font-size:11px;
+  color:var(--zen-muted, #66706b);
+}
+.zenBatchHeader strong { color:var(--zen-ink, #1d2421); font-size:12px; }
+.zenBatchHeader button {
+  margin-left:auto;
+  min-height:22px;
+  padding:2px 5px;
+  color:var(--zen-accent, #1e5f56);
+  background:transparent;
+  border:0;
+  font-size:11px;
+}
+.zenReferenceStrip {
+  display:flex;
+  gap:9px;
+  overflow-x:auto;
+  scrollbar-width:thin;
+  padding:4px 4px 4px 1px;
+}
+.zenReferenceTile { position:relative; flex:0 0 clamp(58px, calc((100% - 18px) / 3), 82px); min-width:0; }
+.zenReferenceTile [data-primary-view] {
+  display:grid;
+  grid-template-rows:49px auto;
+  gap:3px;
+  align-items:center;
+  padding:3px;
+  width:100%;
+  font-size:10px;
+  border:1px solid var(--zen-border, #e5e1d8);
+  color:var(--zen-muted, #66706b);
+  background:var(--zen-surface-elevated,#fff);
+  border-radius:10px;
+}
+.zenReferenceTile [aria-pressed=true] {
+  background:#e6f3ef;
+  border-color:#1e7964;
+  color:#0f5346;
+  font-weight:650;
+}
+.zenReferenceTile img { min-width:0; width:100%; height:49px; object-fit:contain; border-radius:6px; }
+.zenReferenceTile [data-remove-view] {
+  position:absolute;
+  top:-4px;
+  right:-4px;
+  width:22px;
+  height:22px;
+  min-height:22px;
+  padding:0;
+  border-radius:50%;
+  background:white;
+  color:#234339;
+  border:1px solid #cad8d2;
+  font-size:15px;
+  line-height:1;
+}
+.zenBatchNote { font-size:11px; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
 .zenIntakeFileRow {
   display: flex;
   align-items: center;
@@ -4681,6 +4897,13 @@ body.zen-mode #screen:has(.zenDesignMode) {
   display: inline-flex;
   align-items: center;
   gap: 6px;
+}
+.zenIntakeDomainWrap:has(#zenVisionChoice) {
+  min-width: 0;
+}
+#zenVisionChoice {
+  min-width: 0;
+  text-overflow: ellipsis;
 }
 .zenIntakeDomainWrap select {
   min-height: 28px;

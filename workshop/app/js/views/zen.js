@@ -32,6 +32,7 @@ import {
   toast,
 } from "../ui.js";
 import { renderPacket } from "./packet.js";
+import { openMotion } from "./motion.js";
 
 const STARTER_CHIPS = [
   "Shelves for 27-gal black totes with yellow lids",
@@ -279,6 +280,7 @@ function getSessionState(key, isDemo = false) {
       stagedAttachment: null,
       intakeMeta: null,
       referencePreviewUrl: "",
+      referenceViews: [],
       showReferenceCard: false,
     });
   }
@@ -372,6 +374,7 @@ function copyStateForPromotedProject(sourceState, targetState) {
     stagedAttachment: null,
     intakeMeta: cloneJson(sourceState.intakeMeta, null),
     referencePreviewUrl: sourceState.referencePreviewUrl || "",
+    referenceViews: sourceState.referenceViews || [],
     showReferenceCard: Boolean(sourceState.showReferenceCard),
   });
 }
@@ -399,6 +402,7 @@ function captureSnapshot(state) {
     messages: cloneMessageList(state.messages),
     intakeMeta: cloneJson(state.intakeMeta, null),
     referencePreviewUrl: state.referencePreviewUrl || "",
+    referenceViews: state.referenceViews || [],
     showReferenceCard: Boolean(state.showReferenceCard),
   };
 }
@@ -416,6 +420,7 @@ function restoreSnapshot(state, snap) {
   state.messages = cloneMessageList(snap.messages);
   state.intakeMeta = cloneJson(snap.intakeMeta, null);
   state.referencePreviewUrl = snap.referencePreviewUrl || "";
+  state.referenceViews = snap.referenceViews || [];
   state.showReferenceCard = Boolean(snap.showReferenceCard);
 }
 
@@ -924,51 +929,75 @@ async function renderDesignStage(p, ticket, ctx) {
     }
   };
 
-  const stageAttachmentFile = (file) => {
-    if (!file || state.busy) return;
-    const mimeType = resolveIntakeMime(file);
-    if (!mimeType) {
-      toast("Unsupported file type. Attach a PNG, JPG, WebP, SVG, or PDF.");
-      return;
-    }
-    if (file.size > MAX_INTAKE_FILE_BYTES) {
-      toast("File exceeds the 12 MiB upload limit. Choose a smaller image or PDF.");
-      return;
-    }
-    const reader = new FileReader();
-    reader.onload = () => {
+  // Build one ordered set. A later paste appends instead of replacing the
+  // existing selection. Calibration belongs to a view, never to the set.
+  const stagedViews = () => {
+    if (!state.stagedAttachment) return [];
+    const { others = [], ...main } = state.stagedAttachment;
+    return [main, ...others];
+  };
+  const setViews = (views) => {
+    const prev = state.stagedAttachment;
+    state.stagedAttachment = views.length ? {
+      ...views[0],
+      others: views.slice(1),
+      startMode: prev?.startMode || getSetting("designer.default_start_mode", "3d"),
+      startModeCustomized: prev?.startModeCustomized || false,
+      domainOverride: prev?.domainOverride || "auto",
+      localOnly: prev?.localOnly || false,
+    } : null;
+    paintShell();
+    $("#zenChatInput", screen)?.focus();
+  };
+
+  let pendingReads = 0;
+  let readQueue = Promise.resolve();
+  const stageFiles = (files) => {
+    if (state.busy || !files.length) return;
+    const batch = Array.from(files);
+    pendingReads++;
+    readQueue = readQueue.then(async () => {
       if (ticket !== getGeneration()) return;
-      const dataUrl = typeof reader.result === "string" ? reader.result : "";
-      if (!dataUrl.startsWith("data:")) {
-        toast("Could not read the attached file.");
-        return;
-      }
-      const defaultStart =
-        getSetting("designer.default_start_mode", "3d") === "photoreal"
-          ? "photoreal"
-          : "3d";
-      state.stagedAttachment = {
-        filename:
-          file.name ||
-          (mimeType === "application/pdf" ? "reference.pdf" : "pasted-image.png"),
-        mimeType,
-        dataUrl,
-        sizeBytes: file.size || 0,
-        isPdf: mimeType === "application/pdf",
-        startMode: defaultStart,
-        startModeCustomized: false,
-        domainOverride: "auto",
-        calibration: null,
-      };
-      paintShell();
-      $("#zenChatInput", screen)?.focus();
-    };
-    reader.onerror = () => {
-      if (ticket === getGeneration()) {
-        toast("Could not read the attached file.");
-      }
-    };
-    reader.readAsDataURL(file);
+      const current = stagedViews();
+      if (current.length + batch.length > 12) throw Error("Choose up to 12 references.");
+      const total = current.reduce((sum, v) => sum + v.sizeBytes, 0) +
+        batch.reduce((sum, f) => sum + f.size, 0);
+      if (total > MAX_INTAKE_FILE_BYTES) throw Error("Choose up to 12 MiB of references per build.");
+      const additions = await Promise.all(batch.map((file) => new Promise((resolve, reject) => {
+        const mimeType = resolveIntakeMime(file);
+        if (!mimeType || !file.size) {
+          reject(Error("Choose a PNG, JPG, WebP, SVG or PDF with content."));
+          return;
+        }
+        const reader = new FileReader();
+        reader.onload = () => resolve({
+          filename: file.name || (mimeType === "application/pdf" ? "reference.pdf" : "pasted-image.png"),
+          mimeType,
+          dataUrl: reader.result,
+          sizeBytes: file.size,
+          isPdf: mimeType === "application/pdf",
+          calibration: null,
+        });
+        reader.onerror = reader.onabort = () => reject(Error("Could not read the selected files."));
+        reader.readAsDataURL(file);
+      })));
+      if (ticket !== getGeneration() || state.busy) return false;
+      setViews([...stagedViews(), ...additions]);
+      return true;
+    }).catch((err) => {
+      if (ticket === getGeneration()) toast(err.message);
+    }).finally(() => { pendingReads--; });
+  };
+  const pasteReferences = (event) => {
+    if (ticket !== getGeneration() || state.busy || event.defaultPrevented ||
+        document.querySelector("dialog[open]")) return;
+    const board = event.clipboardData;
+    const files = board?.files?.length ? Array.from(board.files)
+      : Array.from(board?.items || []).filter((item) => item.kind === "file")
+          .map((item) => item.getAsFile()).filter(Boolean);
+    if (!files.length) return; // Leave text and links to the normal editor.
+    event.preventDefault();
+    stageFiles(files);
   };
 
   const openCalibrationDialog = (att) => {
@@ -1212,8 +1241,7 @@ async function renderDesignStage(p, ticket, ctx) {
       dragDepth = 0;
       el.classList.remove("isDropTarget");
       if (state.busy) return;
-      const dropped = e.dataTransfer?.files?.[0];
-      if (dropped) stageAttachmentFile(dropped);
+      stageFiles(e.dataTransfer?.files || []);
     });
   };
 
@@ -1262,11 +1290,17 @@ async function renderDesignStage(p, ticket, ctx) {
       ? `${renderBtnText} using ${activeImgProv.name}${state.imageModel ? ` · ${state.imageModel}` : ""}`
       : renderBtnText;
     const att = state.stagedAttachment;
+    const visionRole = getRoleConfig("design_vision");
+    const configuredVision = state.demo ? "offline" : visionRole?.engine || "offline";
+    const visionLabel = engineDisplayName(null, configuredVision) +
+      (configuredVision !== "offline" && visionRole?.model ? " · " + visionRole.model : "");
+    const viewsToBuild = stagedViews();
+    const multi = viewsToBuild.length > 1;
     const composerPlaceholder = att
-      ? "Add optional notes or dimensions (or press Build)…"
+      ? "Add notes, dimensions or more pictures…"
       : editingPhotoreal
         ? "Describe what to fix or change in this photorealistic view…"
-        : "Describe what you want to build, or drop/paste an image or PDF…";
+        : "Describe your build, or paste one or more pictures…";
     const idleHint = editingPhotoreal
       ? "Editing Photoreal view · switch to 3D Studio to edit CAD geometry"
       : "";
@@ -1292,7 +1326,8 @@ async function renderDesignStage(p, ticket, ctx) {
       ? state.intakeMeta.dimensions
       : [];
     const missingDims = Array.isArray(state.intakeMeta?.missing_dimensions)
-      ? state.intakeMeta.missing_dimensions
+      ? state.intakeMeta.missing_dimensions.map((item) =>
+          typeof item === "string" ? item : item?.label || item?.key).filter(Boolean)
       : [];
     const showIntakeInsights = Boolean(
       safeRefUrl || state.intakeMeta || intakeDims.length,
@@ -1304,6 +1339,18 @@ async function renderDesignStage(p, ticket, ctx) {
 
     const intakeBarHtml = att
       ? `<div id="zenIntakeBar" class="zenIntakeBar" aria-label="Staged visual attachment">
+          ${multi ? `<div class="zenBatchHeader"><strong>${viewsToBuild.length} references</strong><span>Select the main view</span>
+            <button type="button" id="zenIntakeClearBtn" ${state.busy ? "disabled" : ""}>Clear all</button></div>
+            <div class="zenReferenceStrip" aria-label="Staged references">
+              ${viewsToBuild.map((item, i) => `<div class="zenReferenceTile">
+                <button type="button" data-primary-view="${i}" aria-label="Use view ${i+1} as main" aria-pressed="${i === 0}" title="${esc(item.filename)}" ${state.busy ? "disabled" : ""}>
+                  ${item.isPdf ? '<span class="zenIntakePdfBadge">PDF</span>' : `<img src="${esc(safeImageUrl(item.dataUrl))}" alt="">`}
+                  <span>${i === 0 ? "Main" : "View " + (i + 1)}</span>
+                </button>
+                <button type="button" data-remove-view="${i}" aria-label="Remove view ${i+1}" title="Remove ${esc(item.filename)}" ${state.busy ? "disabled" : ""}>×</button>
+              </div>`).join("")}
+            </div>
+            <small class="zenBatchNote">${esc(att.filename)} · ${att.calibration ? "Calibrated main view" : "Scale applies to the main view"}</small>` : `
           <div class="zenIntakeFileRow">
             ${
               att.isPdf
@@ -1319,13 +1366,20 @@ async function renderDesignStage(p, ticket, ctx) {
               }</small>
             </div>
             <button type="button" id="zenIntakeClearBtn" class="zenIntakeClearBtn" aria-label="Remove attachment" title="Remove attachment" ${state.busy ? "disabled" : ""}>×</button>
-          </div>
+          </div>`}
           <div class="zenIntakeControls">
+            ${configuredVision !== "offline" || att.localOnly ? `<label class="zenIntakeDomainWrap">
+              <span class="zenIntakeFieldLabel">Vision</span>
+              <select id="zenVisionChoice" aria-label="Reference processing" title="${esc(att.localOnly ? "Offline only" : visionLabel)}">
+                <option value="settings" ${!att.localOnly ? "selected" : ""}>${esc(visionLabel)}</option>
+                <option value="local" ${att.localOnly ? "selected" : ""}>Offline only</option>
+              </select>
+            </label>` : ""}
             <div class="zenIntakeToggleWrap">
               <span class="zenIntakeFieldLabel">Start with</span>
               <div class="zenSegmented" role="group" aria-label="Start with">
                 <button type="button" data-intake-start="3d" aria-pressed="${att.startMode === "3d"}" ${state.busy ? "disabled" : ""}>Standard 3D CAD</button>
-                <button type="button" data-intake-start="photoreal" aria-pressed="${att.startMode === "photoreal"}" ${state.busy ? "disabled" : ""}>Photoreal First</button>
+                <button type="button" data-intake-start="photoreal" aria-pressed="${att.startMode === "photoreal"}" ${state.busy || att.localOnly ? "disabled" : ""}>Photoreal First</button>
               </div>
             </div>
             <div class="zenIntakeSelectRow">
@@ -1366,17 +1420,17 @@ async function renderDesignStage(p, ticket, ctx) {
             </div>
             ${
               safeRefUrl
-                ? `<button type="button" id="zenToggleRefBtn" class="zenRefToggleBtn" aria-expanded="${Boolean(state.showReferenceCard)}">${zenIcon("eye")}<span>${state.showReferenceCard ? "Hide original reference" : "Show original reference"}</span></button>`
+                ? `<button type="button" id="zenToggleRefBtn" class="zenRefToggleBtn" aria-expanded="${Boolean(state.showReferenceCard)}">${zenIcon("eye")}<span>${state.intakeMeta?.intake_ids?.length > 1 ? (state.showReferenceCard ? "Hide views" : `Show ${state.intakeMeta.intake_ids.length} views`) : state.showReferenceCard ? "Hide original reference" : "Show original reference"}</span></button>`
                 : ""
             }
           </div>
           ${
             state.showReferenceCard && safeRefUrl
               ? `<div class="zenReferenceCard" id="zenReferenceCard">
-                  <img src="${esc(safeRefUrl)}" alt="Original uploaded reference">
+                  <button type="button" id="zenExpandViews" title="Inspect reference images" aria-label="Inspect reference images"><img src="${esc(safeRefUrl)}" alt="Original uploaded reference"></button>
                   ${
                     missingDims.length
-                      ? `<p class="zenRefMissingList">Missing or inferred: ${esc(missingDims.join(", "))}</p>`
+                      ? `<p class="zenRefMissingList">Please verify ${esc(missingDims.join(", "))}.</p>`
                       : ""
                   }
                 </div>`
@@ -1452,6 +1506,7 @@ async function renderDesignStage(p, ticket, ctx) {
                     ? `<button type="button" id="zenReset3dBtn" class="zenResetBtn" title="Restore original built 3D model" ${state.busy ? "disabled" : ""}>Reset 3D</button>`
                     : ""
                 }
+                <button type="button" id="zenMotion" class="zenResetBtn" ${state.busy ? "disabled" : ""}>Motion &amp; live drafts</button>
                 <div class="zenViewSwitch" role="group" aria-label="Preview mode">
                   <button type="button" id="zenMode3dBtn" aria-pressed="${!showPhotoreal}">3D Studio</button>
                   <button type="button" id="zenModePhotoBtn" aria-pressed="${showPhotoreal}" ${canPhotorealView ? "" : "disabled"}>Photoreal</button>
@@ -1478,7 +1533,7 @@ async function renderDesignStage(p, ticket, ctx) {
                     : `<div class="zenCanvasEmpty">
                         ${icon("design")}
                         <h2>Drop anything or describe your build</h2>
-                        <p>Drop or paste a photo, sketch, YouTube screenshot, or PDF drawing here — or type a prompt on the right.</p>
+                        <p>Drop or paste photos, sketches, screenshots or PDF drawings here.</p>
                       </div>`
               }
             </div>
@@ -1623,13 +1678,13 @@ async function renderDesignStage(p, ticket, ctx) {
 
           <form id="zenChatForm" class="zenComposer">
             ${intakeBarHtml}
-            <input type="file" id="zenFileInput" class="visually-hidden" accept="image/png,image/jpeg,image/webp,application/pdf,image/svg+xml,.png,.jpg,.jpeg,.webp,.pdf,.svg">
+            <input type="file" multiple id="zenFileInput" class="visually-hidden" accept="image/png,image/jpeg,image/webp,application/pdf,image/svg+xml,.png,.jpg,.jpeg,.webp,.pdf,.svg">
             <label for="zenChatInput" class="visually-hidden">Describe your design or ask for a change</label>
             <textarea id="zenChatInput" rows="2" maxlength="2000" placeholder="${esc(composerPlaceholder)}" spellcheck="true" ${state.busy ? "disabled" : ""}></textarea>
             <span class="zenComposerHint" id="zenComposerStatus" role="status">${esc(state.liveStatus || (state.busy ? "Updating design…" : idleHint))}</span>
             <div class="zenComposerActions">
               <div class="zenComposerMeta">
-                <button type="button" id="zenAttachBtn" class="zenAttachBtn" title="Attach PNG, JPG, WebP, SVG, or PDF (up to 12 MiB)" ${state.busy ? "disabled" : ""}>${zenIcon("paperclip")}<span>Attach</span></button>
+                <button type="button" id="zenAttachBtn" class="zenAttachBtn" title="Attach up to 12 references (PNG, JPG, WebP, SVG, PDF · 12 MiB total)" ${state.busy ? "disabled" : ""}>${zenIcon("paperclip")}<span>Attach</span></button>
                 <button type="button" id="zenEnginePill" class="zenEnginePill" aria-haspopup="dialog" aria-label="AI engine: ${esc(pillText)}" title="${esc(pillTitle)}" ${state.busy ? "disabled" : ""}>${icon("assistant")}<span>${esc(pillText)}</span></button>
                 <div class="zenVisualModeWrap">
                   <label class="visually-hidden" for="zenVisualMode">Visual output mode</label>
@@ -1646,7 +1701,7 @@ async function renderDesignStage(p, ticket, ctx) {
                     ? `<button type="button" id="zenStopBtn" class="zenStopBtn" ${state.stopRequested || !state.activeTurnId ? "disabled" : ""}>${state.stopRequested ? "Stopping…" : "Stop"}</button>`
                     : ""
                 }
-                <button type="submit" id="zenSendBtn" class="zenSendBtn" ${state.busy ? "disabled" : ""}>${icon("send")}<span>${state.intakeBusy ? "Analyzing…" : att ? "Build" : editingPhotoreal ? "Edit photo" : "Send"}</span></button>
+                <button type="submit" id="zenSendBtn" class="zenSendBtn" ${state.busy ? "disabled" : ""}>${icon("send")}<span>${state.intakeBusy ? "Analyzing…" : att ? (multi ? `Build from ${viewsToBuild.length}` : "Build") : editingPhotoreal ? "Edit photo" : "Send"}</span></button>
               </div>
             </div>
           </form>
@@ -1779,6 +1834,23 @@ async function renderDesignStage(p, ticket, ctx) {
 
     click("#zenUndoBtn", performUndo, screen);
     click("#zenRedoBtn", performRedo, screen);
+    click("#zenMotion", () => {
+      openMotion(state.spec, (draft, preview) => {
+        if (ticket !== getGeneration()) return;
+        pushUndoSnapshot(state, captureSnapshot(state));
+        state.spec = cloneSpec(draft.spec);
+        state.previewMeshes = preview.meshes;
+        state.previewMetrics = preview.metrics;
+        state.viewMode = "3d";
+        state.visualMode = "grounded3d";
+        state.intakeMeta = null;
+        state.referencePreviewUrl = "";
+        state.referenceViews = [];
+        state.stagedAttachment = null;
+        state.messages.push({role: "assistant", text: "Loaded live draft " + draft.name});
+        paintShell();
+      });
+    }, screen);
     click(
       "#zenClearDraftBtn",
       () => {
@@ -1980,7 +2052,7 @@ async function renderDesignStage(p, ticket, ctx) {
           </div>
         </div>
         <div class="row dialogActions">
-          <button type="button" id="zenEngineKeysBtn" class="jumpBtn">${icon("keys")}<span>AI &amp; keys</span></button>
+          <button type="button" id="zenEngineKeysBtn" class="jumpBtn">${icon("settings")}<span>Settings</span></button>
           <span class="grow"></span>
           ${btn("zenEngineCancelBtn", "Cancel")}
           ${btn("zenEngineApplyBtn", "Apply", "check", "primary")}
@@ -2003,7 +2075,7 @@ async function renderDesignStage(p, ticket, ctx) {
         );
         $("#zenEngineKeysBtn", dlg)?.addEventListener("click", () => {
           closeDialog("keys");
-          go?.("keys");
+          go?.("keys", null, "modelRolesCard");
         });
         $("#zenEngineApplyBtn", dlg)?.addEventListener("click", () => {
           const finalChatModel =
@@ -2489,11 +2561,15 @@ async function renderDesignStage(p, ticket, ctx) {
 
     const runIntake = async (att, promptText = "") => {
       if (!att || state.busy) return;
+      const extras = att.others || [];
+      const title = extras.length ? (extras.length + 1) + " references" : att.filename;
       const cleanPrompt = String(promptText || "").trim();
       const beforeSnap = captureSnapshot(state);
-      const { visionProvider, visionModel } = activeVisionConfig();
+      const { visionProvider, visionModel } = att.localOnly
+        ? { visionProvider: "offline", visionModel: null }
+        : activeVisionConfig();
       const imgProvider =
-        !state.demo &&
+        !att.localOnly && !state.demo &&
         (state.imageProvider === "gemini" || state.imageProvider === "openai")
           ? state.imageProvider
           : null;
@@ -2502,8 +2578,8 @@ async function renderDesignStage(p, ticket, ctx) {
       state.stagedAttachment = null;
       state.messages.push({
         role: "user",
-        text: cleanPrompt || `Attached ${att.filename}`,
-        attachmentName: att.filename,
+        text: cleanPrompt || `Attached ${title}`,
+        attachmentName: title,
         attachmentThumb: att.isPdf ? "" : att.dataUrl,
         isPdf: att.isPdf,
       });
@@ -2512,8 +2588,8 @@ async function renderDesignStage(p, ticket, ctx) {
       state.liveStreamText = "";
       state.liveStatus =
         att.startMode === "photoreal"
-          ? `Reading ${att.filename} and rendering photoreal concept…`
-          : `Analyzing ${att.filename} for grounded 3D CAD…`;
+          ? `Reading ${title} and rendering photoreal concept…`
+          : `Analyzing ${title} for grounded 3D CAD…`;
       paintShell();
 
       try {
@@ -2524,8 +2600,11 @@ async function renderDesignStage(p, ticket, ctx) {
           filename: att.filename,
           mime_type: att.mimeType,
           data_url: att.dataUrl,
+          ...(extras.length ? { additional_references: extras.map((item) => ({
+            filename: item.filename, mime_type: item.mimeType, data_url: item.dataUrl,
+          })) } : {}),
           ...(cleanPrompt ? { prompt: cleanPrompt } : {}),
-          start_mode: att.startMode === "photoreal" ? "photoreal" : "3d",
+          start_mode: !att.localOnly && att.startMode === "photoreal" ? "photoreal" : "3d",
           domain_override: att.domainOverride || "auto",
           ...(att.calibration ? { calibration: att.calibration } : {}),
           vision_provider: visionProvider,
@@ -2537,10 +2616,20 @@ async function renderDesignStage(p, ticket, ctx) {
         if (ticket !== getGeneration()) return;
 
         pushUndoSnapshot(state, beforeSnap);
+        if (extras.length) {
+          const message = state.messages[state.messages.length - 1];
+          message.attachmentThumb = res.reference_preview_url;
+          message.isPdf = false;
+        }
+        state.referenceViews = [att, ...extras].map((item, i) => ({
+          name: "View " + (i+1) + (i === 0 ? " · Main" : ""),
+          url: item.isPdf ? "" : safeImageUrl(item.dataUrl),
+        }));
         state.referencePreviewUrl =
           res?.reference_preview_url || (!att.isPdf ? att.dataUrl : "");
         state.intakeMeta = {
           intake_id: res?.intake_id || "",
+          intake_ids: res?.intake_ids || [],
           domain: res?.domain || "wood",
           domain_confidence: res?.domain_confidence ?? null,
           source_kind: res?.source_kind || "",
@@ -2614,6 +2703,9 @@ async function renderDesignStage(p, ticket, ctx) {
         });
       } catch (err) {
         if (!isAbortError(err)) {
+          state.stagedAttachment = att;
+          const composer = $("#zenChatInput", screen);
+          if (ticket === getGeneration() && composer) composer.value = promptText;
           state.messages.push({
             role: "assistant",
             text: err.message || "Visual intake failed.",
@@ -2811,22 +2903,31 @@ async function renderDesignStage(p, ticket, ctx) {
     click("#zenAttachBtn", () => fileInputEl?.click(), screen);
     if (fileInputEl) {
       fileInputEl.onchange = () => {
-        const picked = fileInputEl.files?.[0];
+        const picked = Array.from(fileInputEl.files || []);
         fileInputEl.value = "";
-        if (picked) stageAttachmentFile(picked);
+        stageFiles(picked);
       };
     }
 
-    click(
-      "#zenIntakeClearBtn",
-      () => {
+    click("#zenIntakeClearBtn", () => {
+      if (!state.busy) setViews([]);
+    }, screen);
+    all("[data-primary-view]", screen).forEach((btn) => {
+      btn.onclick = () => {
         if (state.busy) return;
-        state.stagedAttachment = null;
-        paintShell();
-        $("#zenChatInput", screen)?.focus();
-      },
-      screen,
-    );
+        const views = stagedViews();
+        const [view] = views.splice(Number(btn.dataset.primaryView), 1);
+        setViews([view, ...views]);
+      };
+    });
+    all("[data-remove-view]", screen).forEach((btn) => {
+      btn.onclick = () => {
+        if (state.busy) return;
+        const views = stagedViews();
+        views.splice(Number(btn.dataset.removeView), 1);
+        setViews(views);
+      };
+    });
 
     all("[data-intake-start]", screen).forEach((btnEl) => {
       btnEl.onclick = () => {
@@ -2838,6 +2939,16 @@ async function renderDesignStage(p, ticket, ctx) {
       };
     });
 
+    const processingEl = $("#zenVisionChoice", screen);
+    if (processingEl) processingEl.onchange = () => {
+      if (!att || state.busy) return;
+      att.localOnly = processingEl.value === "local";
+      if (att.localOnly) {
+        att.startMode = "3d";
+        att.startModeCustomized = true;
+      }
+      paintShell();
+    };
     const domainSelEl = $("#zenIntakeDomain", screen);
     if (domainSelEl) {
       domainSelEl.onchange = () => {
@@ -2866,6 +2977,30 @@ async function renderDesignStage(p, ticket, ctx) {
       screen,
     );
 
+    click("#zenExpandViews", () => {
+      const choices = [{ name: "Overview", url: safeRefUrl },
+        ...(state.referenceViews?.length > 1 ? state.referenceViews.filter((item) => item.url) : [])];
+      const dialog = openDialog(`
+        <div class="row"><h1 class="dialogTitle" id="zenReviewViews">Reference images</h1>
+          <span class="grow"></span><button type="button" id="zenCloseViews">Close</button></div>
+        <div class="zenViewChoices">${choices.map((item,i) =>
+          `<button type="button" data-ref-view="${i}">${esc(item.name)}</button>`).join("")}</div>
+        <img id="zenLargeView" alt="Reference overview">`,
+        {closedBy:"any", labelledBy:"zenReviewViews", className:"zenImageReview", focusSelector:"#zenCloseViews"});
+      if (!dialog) return;
+      const choose = (index) => {
+        const image = $("#zenLargeView", dialog);
+        image.src = choices[index].url;
+        image.alt = choices[index].name;
+        all("[data-ref-view]", dialog).forEach((button,i) => {
+          button.setAttribute("aria-pressed", i === index);
+          button.onclick = () => choose(i);
+        });
+      };
+      choose(0);
+      $("#zenCloseViews",dialog).onclick = () => dialog.close();
+    }, screen);
+
     click("#zenApplyDimsBtn", runApplyDimensions, screen);
 
     click(
@@ -2891,24 +3026,13 @@ async function renderDesignStage(p, ticket, ctx) {
           formEl.requestSubmit();
         }
       });
-      inputEl.addEventListener("paste", (event) => {
-        if (state.busy) return;
-        const items = [...(event.clipboardData?.items || [])];
-        const fileItem = items.find(
-          (it) => it.kind === "file" && resolveIntakeMime(it.getAsFile()),
-        );
-        const file =
-          fileItem?.getAsFile() ||
-          [...(event.clipboardData?.files || [])].find((f) =>
-            resolveIntakeMime(f),
-          );
-        if (file) {
-          event.preventDefault();
-          stageAttachmentFile(file);
-        }
-      });
       formEl.addEventListener("submit", async (event) => {
         event.preventDefault();
+        if (pendingReads) {
+          const accepted = await readQueue;
+          if (accepted && ticket === getGeneration() && !state.busy) $("#zenChatForm", screen)?.requestSubmit();
+          return;
+        }
         const text = inputEl.value;
         if (state.stagedAttachment) {
           const att = state.stagedAttachment;
@@ -2992,7 +3116,8 @@ async function renderDesignStage(p, ticket, ctx) {
               action: "promote",
               spec: state.spec,
               ...(state.intakeMeta?.intake_id
-                ? { intake_id: state.intakeMeta.intake_id }
+                ? { intake_id: state.intakeMeta.intake_id,
+                    ...(state.intakeMeta.intake_ids?.length ? {intake_ids: state.intakeMeta.intake_ids} : {}) }
                 : {}),
               ...(p?.name ? { name: p.name } : {}),
               ...(conceptsForPromote.length ? { concepts: conceptsForPromote } : {}),
@@ -3068,7 +3193,8 @@ async function renderDesignStage(p, ticket, ctx) {
     if (ticket !== getGeneration()) return;
     if (
       changedKeys.includes("ai_roles.design_chat") ||
-      changedKeys.includes("ai_roles.design_image")
+      changedKeys.includes("ai_roles.design_image") ||
+      (state.stagedAttachment && changedKeys.includes("ai_roles.design_vision"))
     ) {
       syncZenRolesFromPrefs(state);
       if (!state.busy) paintShell();
@@ -3152,11 +3278,13 @@ async function renderDesignStage(p, ticket, ctx) {
   };
   window.addEventListener("cad-units-change", onUnitsChange);
   window.addEventListener("keydown", onUndoKeyDown);
+  window.addEventListener("paste", pasteReferences);
   views.push({
     dispose() {
       unsubSettings();
       window.removeEventListener("cad-units-change", onUnitsChange);
       window.removeEventListener("keydown", onUndoKeyDown);
+      window.removeEventListener("paste", pasteReferences);
       if (state.activeTurnId) {
         api(
           "designer",

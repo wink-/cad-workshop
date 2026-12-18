@@ -263,6 +263,10 @@ class JsonRpcError(RuntimeError):
         super().__init__(f"JSON-RPC error {code}: {self.message}")
 
 
+class VisionUnavailable(ValueError):
+    """A local capability or sign-in check failed before any image was sent."""
+
+
 class CancelledError(RuntimeError):
     """Raised when an operation is cancelled via cancel_event."""
 
@@ -707,9 +711,9 @@ def discover_engines(
             "default_model": str(info.get("default_model") or ""),
             "detail": info["detail"],
             "setup_hint": (
-                "Start Studio without --demo and save an API key in System -> API keys."
+                "Start Studio without --demo and save an API key in Settings → API keys."
                 if demo
-                else ("" if ready else "Save an API key in System -> API keys.")
+                else ("" if ready else "Save an API key in Settings → API keys.")
             ),
         }
 
@@ -756,6 +760,10 @@ def probe_engine_models(engine_id: str, *, demo: bool = False) -> dict[str, Any]
             with CodexAppServerClient() as client:
                 info = client.list_models()
         models = [str(m) for m in info.get("models", []) if isinstance(m, str) and m]
+        compatible = info.get("vision_models")
+        vision_models = (
+            [m for m in models if m in compatible] if isinstance(compatible, list) else None
+        )
         raw_labels = info.get("model_labels")
         model_labels: dict[str, str] = {}
         if isinstance(raw_labels, dict):
@@ -782,6 +790,7 @@ def probe_engine_models(engine_id: str, *, demo: bool = False) -> dict[str, Any]
             "engine": engine_id,
             "ok": ok,
             "models": models,
+            "vision_models": vision_models,
             "model_labels": model_labels,
             "default_model": default_model,
             "auth_route": auth_route if ok else "Unknown",
@@ -838,6 +847,7 @@ def run_engine_turn(
     engine_id: str,
     prompt: str,
     *,
+    image_png: bytes | None = None,
     model: str | None = None,
     on_delta: Callable[[str], None] | None = None,
     cancel_event: threading.Event | None = None,
@@ -856,51 +866,29 @@ def run_engine_turn(
             "usage": None,
         }
 
-    if adapter is not None:
-        if hasattr(adapter, "run_turn"):
-            raw = adapter.run_turn(
-                prompt,
-                model=model,
-                on_delta=on_delta,
-                cancel_event=cancel_event,
-                timeout=timeout,
-            )
-        else:
-            raw = adapter(
-                prompt,
-                model=model,
-                on_delta=on_delta,
-                cancel_event=cancel_event,
-                timeout=timeout,
-            )
-        return _normalize_turn_result(engine_id, raw, model=model)
+    options: dict[str, Any] = {
+        "model": model,
+        "on_delta": on_delta,
+        "cancel_event": cancel_event,
+        "timeout": timeout,
+    }
+    if image_png is not None:
+        options["image_png"] = image_png
 
-    require(
-        engine_id in SUBSCRIPTION_ENGINES,
-        f"Unsupported subscription engine: {engine_id}",
-    )
-    if engine_id == "opencode":
+    if adapter is not None:
+        raw = getattr(adapter, "run_turn", adapter)(prompt, **options)
+    elif engine_id == "opencode":
         from .acp import AcpClient
 
         with AcpClient() as client:
-            raw = client.run_turn(
-                prompt,
-                model=model,
-                on_delta=on_delta,
-                cancel_event=cancel_event,
-                timeout=timeout,
-            )
-    else:
+            raw = client.run_turn(prompt, **options)
+    elif engine_id == "codex":
         from .codex_engine import CodexAppServerClient
 
         with CodexAppServerClient() as client:
-            raw = client.run_turn(
-                prompt,
-                model=model,
-                on_delta=on_delta,
-                cancel_event=cancel_event,
-                timeout=timeout,
-            )
+            raw = client.run_turn(prompt, **options)
+    else:
+        raise ValueError(f"Unsupported subscription engine: {engine_id}")
     return _normalize_turn_result(engine_id, raw, model=model)
 
 

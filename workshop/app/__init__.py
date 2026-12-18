@@ -185,7 +185,7 @@ def _make_turn_manager():
 _HOST_RE = re.compile(r"^(\[[0-9a-f:]+\]|[a-z0-9.-]+)(:\d{1,5})?$")
 _CSP_BASE = (
     "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'; "
-    "script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' blob: data:"
+    "script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' blob: data:; media-src blob:"
 )
 _CSP_LOGIN = (
     "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; "
@@ -286,6 +286,8 @@ STATIC = {
     "/js/views/fleet.js": ("js/views/fleet.js", "text/javascript"),
     "/js/views/home.js": ("js/views/home.js", "text/javascript"),
     "/js/views/packet.js": ("js/views/packet.js", "text/javascript"),
+    "/motion.css": ("motion.css", "text/css"),
+    "/js/views/motion.js": ("js/views/motion.js", "text/javascript"),
     "/js/views/zen.js": ("js/views/zen.js", "text/javascript"),
 }
 LIMIT = 2_000_000
@@ -803,6 +805,22 @@ class Session:
 
         op = q["op"]
         self.guard_workspace()
+        if op == "zen-draft":
+            from ..zen import service
+
+            args = {k: v for k, v in q.items() if k not in ("op", "action")}
+            action = q.get("action")
+            try:
+                with self._project_lock(args.get("name") if action == "accept" else None):
+                    result = service.run(
+                        self.home, action, args, config=self.config,
+                        browser=True, guard=self.guard_workspace,
+                    )
+                if action == "accept":
+                    self._publish_event("project_updated", {"project": result["saved"], "op": "new"})
+                return result
+            except (TypeError, KeyError, OSError, OverflowError, RecursionError) as exc:
+                raise ValueError("Check the local draft, name and input fields.") from exc
         if op == "assembly-edit":
             from . import assembly_edits
 
@@ -2277,7 +2295,7 @@ class Session:
                 )
             require(
                 chosen_provider in ("gemini", "openai"),
-                "Save a Gemini or OpenAI API key in System -> API keys first.",
+                "Save a Gemini or OpenAI API key in Settings → API keys first.",
             )
             if emit is not None:
                 emit(
@@ -2423,6 +2441,7 @@ class Session:
                         "filename",
                         "mime_type",
                         "data_url",
+                        "additional_references",
                         "prompt",
                         "start_mode",
                         "domain_override",
@@ -2447,6 +2466,7 @@ class Session:
                 filename=q.get("filename"),
                 mime_type=q.get("mime_type"),
                 data_url=q.get("data_url"),
+                additional_references=q.get("additional_references"),
                 prompt=q.get("prompt"),
                 start_mode=q.get("start_mode", "3d"),
                 domain_override=q.get("domain_override", "auto"),
@@ -2572,13 +2592,22 @@ class Session:
 
         if action == "promote":
             require(
-                q.keys() <= ({"op", "action", "spec", "name", "concepts", "intake_id"} | AGENT_IDENTITY),
+                q.keys() <= ({"op", "action", "spec", "name", "concepts", "intake_id", "intake_ids"} | AGENT_IDENTITY),
                 "Unexpected designer promote options.",
             )
             require(isinstance(q.get("spec"), dict), "Supply a designer spec to promote.")
             spec = designer.normalize_spec(q["spec"])
             domain = designer.spec_domain(spec)
             intake_id = q.get("intake_id") or spec.get("intake_id")
+            intake_ids = q.get("intake_ids", [intake_id] if intake_id else [])
+            require(
+                isinstance(intake_ids, list) and len(intake_ids) <= intake.MAX_REFERENCES
+                and (not intake_id or intake_ids[:1] == [intake_id])
+                and all(isinstance(i, str) and re.fullmatch(r"[a-zA-Z0-9_-]{4,64}", i)
+                        for i in intake_ids)
+                and len(set(intake_ids)) == len(intake_ids),
+                "Check the main intake ID and list of reference IDs.",
+            )
             concepts = q.get("concepts")
             if concepts is not None:
                 require(isinstance(concepts, list), "Concepts must be a list.")
@@ -2629,13 +2658,14 @@ class Session:
                         folder = core.new_project(domain, name, self.projects)
                 toml_text = designer.compile_for_domain(name, spec)
                 (folder / "design.toml").write_text(toml_text, encoding="utf-8")
-                intake.attach_intake_to_project(
-                    intake_id,
-                    folder,
-                    home=self.home,
-                    demo=self.demo,
-                    demo_store=self.demo_intake_files,
-                )
+                for reference_id in intake_ids:
+                    intake.attach_intake_to_project(
+                        reference_id,
+                        folder,
+                        home=self.home,
+                        demo=self.demo,
+                        demo_store=self.demo_intake_files,
+                    )
                 designer.save_concepts(folder, spec, concepts)
                 projects_mod.build(folder, self.config)
                 info = projects_mod.describe(folder)
@@ -2879,6 +2909,9 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Cross-Origin-Resource-Policy", "same-origin")
         self.end_headers()
         self.close_connection = True
+        from ..zen import store as drafts
+
+        last_draft = drafts.stamp(session.home)
         settings_mod = _get_settings()
         last_settings_mtime = None
         if not session.demo and settings_mod is not None:
@@ -2913,6 +2946,12 @@ class Handler(BaseHTTPRequestHandler):
                         except (ValueError, OSError):
                             pass
                 except queue.Empty:
+                    current_draft = drafts.stamp(session.home)
+                    if current_draft != last_draft:
+                        last_draft = current_draft
+                        self.wfile.write(b'event: designer_changed\ndata: {}\n\n')
+                        self.wfile.flush()
+                        last_beat = time.monotonic()
                     if not session.demo and settings_mod is not None:
                         try:
                             cur_mtime = settings_mod.settings_mtime_ns(session.home)
@@ -3079,8 +3118,8 @@ class Handler(BaseHTTPRequestHandler):
                 ):
                     return self.send_data(401, {"error": "Authentication required."})
                 return self._handle_events()
-            if self.path not in STATIC:
-                return self.send_data(404, {})
+            if self.path in ("/?tab=settings", "/?tab=keys"):
+                return self._serve_static("/")
             return self._serve_static(self.path)
 
         ok, _scheme, _host = self._request_context()
@@ -3192,7 +3231,8 @@ class Handler(BaseHTTPRequestHandler):
             require(isinstance(query, dict), "Expected a request object.")
             op_name = query.get("op")
             action_name = query.get("action")
-            if path == "/api/intake" and (
+            draft_upload = op_name == "zen-draft" and action_name == "intake"
+            if path == "/api/intake" and not draft_upload and (
                 op_name != "designer"
                 or action_name not in ("intake", "build_from_photoreal", "prompt", "start_prompt")
             ):

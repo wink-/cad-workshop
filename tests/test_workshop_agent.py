@@ -317,6 +317,14 @@ class WorkshopAgentNetworkAndOllamaTests(TestCase):
         self.reply.status = 200
         self.local = self.enterContext(patch.object(ollama, "_call"))
 
+    def test_gemini_helium_alias_is_canonical_before_confirmation(self):
+        prep = agent.prepare(
+            "gemini", "gemini-4-helium", "Set width to 90", [], None, ["parts"], None
+        )
+        self.assertEqual(prep["model"], "gemini-helium")
+        self.assertEqual(prep["payload"]["model"], "gemini-helium")
+        self.https.assert_not_called()
+
     def test_remote_providers_single_bounded_request_and_headers(self):
         resps = provider_responses()
         for provider, expected_path in (

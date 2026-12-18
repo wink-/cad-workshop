@@ -46,7 +46,7 @@ import {
 } from "./js/ui.js";
 import { renderAssemblyDesign, renderDesign } from "./js/views/design.js";
 import {
-  renderApiKeys,
+  renderSettings,
   renderDrawings,
   renderMaterials,
   renderRevisions,
@@ -71,9 +71,11 @@ function requestedInitialTab() {
   try {
     const params = new URLSearchParams(location.search);
     const qTab = params.get("tab");
+    if (qTab === "settings") return "keys";
     if (qTab && Object.hasOwn(navNames, qTab)) return qTab;
     if (location.hash.startsWith("#tab=")) {
       const hTab = location.hash.slice(5).split("&")[0];
+      if (hTab === "settings") return "keys";
       if (Object.hasOwn(navNames, hTab)) return hTab;
     }
   } catch {}
@@ -134,8 +136,13 @@ function ensureEventStream() {
     onStatus: (status) => {
       syncStatus = status;
       updateSyncBadge();
+      if (status === "live") window.dispatchEvent(new Event("zen-draft-change"));
     },
     onEvent: (eventType, payload) => {
+      if (eventType === "designer_changed") {
+        window.dispatchEvent(new Event("zen-draft-change"));
+        return;
+      }
       if (eventType === "settings_changed") {
         if (payload && typeof payload === "object" && payload.settings) {
           applySettingsSnapshot(payload);
@@ -241,6 +248,21 @@ function zenBrandSvg() {
   </svg>`;
 }
 
+const railPreference = "cad_workshop_sidebar_collapsed";
+try {
+  document.body.classList.toggle("railCollapsed", localStorage.getItem(railPreference) === "1");
+} catch {
+  // The sidebar also works without browser storage.
+}
+
+function syncRailToggle() {
+  const toggle = $("#railToggle");
+  const collapsed = document.body.classList.contains("railCollapsed");
+  toggle.title = collapsed ? "Expand sidebar" : "Collapse sidebar";
+  toggle.setAttribute("aria-label", toggle.title);
+  toggle.setAttribute("aria-expanded", String(!collapsed));
+}
+
 function nav() {
   document.body.classList.toggle("zen-mode", tab === "zen");
   $("#nav").innerHTML = entries(navNames)
@@ -251,7 +273,7 @@ function nav() {
           materials: "<h4>Production</h4>",
           skills: "<h4>System</h4>",
         })[k] || "") +
-        `<button type="button" data-tab="${k}" ${tab === k ? 'aria-current="page"' : ""}>${icon(k)}${v}</button>`,
+        `<button type="button" data-tab="${k}" ${tab === k ? 'aria-current="page"' : ""}>${icon(k === "keys" ? "settings" : k)}<span>${esc(v)}</span></button>`,
     )
     .join("");
   all("[data-tab]").forEach((b) => (b.onclick = () => go(b.dataset.tab)));
@@ -284,6 +306,7 @@ function nav() {
         <button type="button" class="zenUnitBtn" data-zen-unit="in" aria-pressed="${units === "in"}">in</button>
         <button type="button" class="zenUnitBtn" data-zen-unit="mm" aria-pressed="${units === "mm"}">mm</button>
       </div>
+      <button type="button" id="zenSettingsBtn" class="zenQuietBtn" aria-label="Settings" title="Settings">${icon("settings")}<span>Settings</span></button>
       <button type="button" id="zenAdvancedBtn" class="zenQuietBtn">Advanced Studio</button>
     </div>`;
 
@@ -342,6 +365,7 @@ function nav() {
       };
     });
 
+    click("#zenSettingsBtn", () => go("keys"));
     click("#zenAdvancedBtn", () => {
       go(current?.digest ? "design" : "home");
     });
@@ -349,7 +373,8 @@ function nav() {
   }
 
   $("#bar").innerHTML =
-    `${tiny("menu", "Navigation", "menu")}<strong>${navNames[tab]}</strong>${
+    `<button type="button" id="railToggle" class="tiny" aria-controls="rail">${icon("sidebar")}</button>
+    ${tiny("menu", "Navigation", "menu")}<strong>${navNames[tab]}</strong>${
       current
         ? `<span class="sep">/</span>${select(
             "switch",
@@ -360,6 +385,16 @@ function nav() {
         : ""
     }
  <div class="grow"></div>${db.demo ? '<span class="demo">Demo workspace</span>' : ""}${serveControlsHtml()}${tiny("reload", "Refresh workspace", "refresh")}${btn("create", "New project", "plus", "primary")}`;
+  syncRailToggle();
+  click("#railToggle", () => {
+    const collapsed = document.body.classList.toggle("railCollapsed");
+    syncRailToggle();
+    try {
+      localStorage.setItem(railPreference, collapsed ? "1" : "0");
+    } catch {
+      // Keep the choice for this page when persistence is unavailable.
+    }
+  });
   click("#menu", () => {
     const open = document.body.classList.toggle("menu");
     const backdrop = $("#railBackdrop");
@@ -469,7 +504,7 @@ async function refresh(name = current?.name, dest = tab, force = false) {
   refreshStudioMeta();
 }
 
-async function go(dest, name) {
+async function go(dest, name, settingsSection) {
   if (dirty && !confirm("Leave the preview and discard unsaved changes?")) {
     nav();
     return;
@@ -477,8 +512,7 @@ async function go(dest, name) {
   dirty = false;
   cleanup();
   ctx.views = views;
-  document.body.classList.remove("menu");
-  if ($("#railBackdrop")) $("#railBackdrop").hidden = true;
+  closeRailDrawer();
   const ticket = ++generation;
   if (name) {
     zenNewConcept = false;
@@ -494,7 +528,7 @@ async function go(dest, name) {
     if (tab === "home") return renderHome(ctx);
     if (tab === "skills") return renderSkills(ctx);
     if (tab === "fleet") return renderFleet(ctx);
-    if (tab === "keys") return await renderApiKeys(ticket, ctx);
+    if (tab === "keys") return await renderSettings(ticket, ctx, settingsSection);
     if (tab === "benchmarks") return await renderBenchmarks(ticket, ctx);
     if (tab === "materials") return await renderMaterials(p, ticket, ctx);
     if (p?.kind === "assembly") {
@@ -537,15 +571,18 @@ async function go(dest, name) {
   }
 }
 
-$("#railBackdrop")?.addEventListener("click", () => {
+function closeRailDrawer() {
   document.body.classList.remove("menu");
   $("#railBackdrop").hidden = true;
-});
+}
+
+$("#railBackdrop")?.addEventListener("click", closeRailDrawer);
+window.matchMedia("(775px < width <= 900px)").addEventListener("change", closeRailDrawer);
 
 window.addEventListener("keydown", (e) => {
   if (e.key === "Escape" && document.body.classList.contains("menu")) {
-    document.body.classList.remove("menu");
-    if ($("#railBackdrop")) $("#railBackdrop").hidden = true;
+    closeRailDrawer();
+    $("#menu")?.focus();
   }
 });
 

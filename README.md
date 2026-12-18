@@ -29,11 +29,14 @@ Open this repository in Antigravity, OpenAI Codex, Claude Code, or any MCP-compa
 
 Run `./cad start` (or `./cad stop` / `./cad restart` to manage the background workspace server, and `./cad start --demo` for disposable sample designs) to start the zero-Node loopback browser Studio (`workshop/app/js/`):
 
-- **Zen Visual Designer & Universal Visual Intake (`1. Design → 2. Form · Fit · Function → 3. Instructions → 4. Build`)**: Studio opens into a calm visual workspace (`workshop/app/js/views/zen.js`) where you can describe a build in plain words *or* drag-and-drop, attach, or `Ctrl+V` paste photos, sketches, YouTube screenshots, and McMaster-Carr-style PDF/image prints (`<= 12 MiB` via `POST /api/intake`). Pick **Standard 3D CAD** or **Photoreal First** (with **Build 3D from this** to bridge photoreal renders back to grounded CAD), run optional **2-point scale calibration** on images, review **Measured** vs. **Estimated** dimension badges with live **Apply dims** rebuilds and **Show original reference** overlays, and promote across `wood`, `part`, `custom`, `profile`, and `plan` domains into 3-pillar **Form · Fit · Function** validation, print-ready **Build Guides**, the interactive **Shop Packet**, and an **Advanced Studio** toggle for the full 12-tab engineering rail.
+- **[Zen Visual Designer](docs/app.md#zen-visual-designer)** takes a design through four stages, from **Design** to **Form · Fit · Function**, **Instructions** and **Build**. Describe a build, attach a PDF, or paste up to 12 views of one object (12 MiB combined). Pick a primary view, calibrate it against a known length and verify measured and estimated dimensions before saving. Choose **Offline only** for local intake.
+- **[Motion & live drafts](docs/zen-motion.md)** lets you try a folding planer table, edit a linkage and inspect clearance across its travel. Attach video frames or timestamped captions and review proposed measurements. An agent can work on the same draft with `./cad mcp --studio --allow-designer --config`. Saving a new project requires local approval.
+- **Advanced Studio** opens the engineering views. Use **Collapse sidebar** beside the page name to keep just the navigation icons. Hover or focus an icon to see its label.
 - **Unified WebGL 3D & Drawing Inspection**: inspect solid assemblies in the shared WebGL 1.0 viewport (with automatic 2D CPU fallback, GPU part picking, cutaway section planes, explode spread, keep-outs/hardware toggles, and 3D click-to-measure), plus 2D DXFs, scaled PDF sheets, revision diffs, material takeoffs, and manufacturing packages.
 - **Integrated Shop Packet Tab**: inspect inline `review.svg`, sortable/filterable Cut List, Panels, Hardware, and Keep-outs tables, Imperial (`1/16"`) / Metric (`mm`) toggling, persistent shop checklists, print views, and allowlisted HTML downloads directly inside Studio (alongside standalone `./cad view NAME`).
 - **Fast Geometry-Only Previews**: live parameter edits use geometry-only builds and a content-addressed sub-part/revision cache under `.cad/cache/` for snappy interactive feedback, while **Save revision** always runs the full deterministic build and SHA-256 verification. Non-blocking `station-profile` probing keeps Projects thumbnails and 3D views responsive on startup.
-- **Built-in AI Agent, Model Routing & Workspace Settings**: configure per-role defaults (**Visual Design**, **CAD Edits**, **Photoreal Image**, **Vision & Blueprint Reading**) and **Workspace Preferences** (units, imperial precision, Designer defaults, woodworking stock/kerf/trim, printer profile, viewer overlays/camera) in **System → AI & keys** or via `cad settings list|get|set|reset` (saved in `.cad/settings.json` and synced live over `/events` SSE across Studio, CLI, and MCP). Connect **Subscription AI Engines** (**OpenCode ACP** and native **Codex** over sandboxed stdio), BYO API keys (**OpenAI**, **Google Gemini**, **Anthropic**, **OpenRouter** saved via OS credential store / CLI `cad ai keys set PROVIDER`), **Local Ollama** (`127.0.0.1:11434`), or deterministic **Offline** commands (`set width to 88`, `machine recommend render`, starter creation) with no external calls.
+- **[Settings](docs/app.md#workspace-settings--live-sync)** is available from Zen and the Advanced Studio sidebar. Use **Workspace** for units, design defaults, woodworking, printing and viewer preferences. Use **Subscriptions** to load Codex and OpenCode models, **Model roles** to choose models for chat, blueprint reading and image generation, and **API keys** to manage provider credentials. For vision, choose an image-capable model. Direct Gemini supports `gemini-helium`. OpenCode uses the selected provider's billing settings.
+- **Workspace sync** keeps preferences and model roles in sync across Studio, `cad settings` and MCP. The sidebar layout stays in the browser. API keys stay in the local credential store.
 
 ## Machine-Aware Capabilities
 
@@ -48,7 +51,7 @@ CAD Workshop runs Core Python CAD everywhere and adapts cleanly when optional de
 | **Manufacturing & Slicing** | Verified STEP, 3MF, STL, DXF, router templates & ZIP packages | PrusaSlicer handoff | `./cad apps print --install` |
 | **Enclosure Editing** | STL mesh inspection & multi-part 3MF validation | Isolated OpenSCAD runtime (`scad_runtime`) | [Compiler setup](docs/scad-runtime.md) |
 | **Electronics & PCB** | `.kicad_pcb` parser, enclosure generator, IPC-2221 trace sizing & MNA circuit solver | KiCad CLI & ngspice cross-check | `./cad apps electronics --install` |
-| **AI Agent & Assistant** | Offline commands, cross-agent manifests & MCP Apps 3D preview | OpenCode ACP, Codex, BYO API keys, Local Ollama, Claude Code | `./cad status` / **System → AI & keys** |
+| **AI Agent & Assistant** | Offline commands, cross-agent manifests & MCP Apps 3D preview | OpenCode ACP, Codex, BYO API keys, Local Ollama, Claude Code | `./cad status` / **Settings → Model roles** |
 
 ## Curated Engineering Domains
 
@@ -89,7 +92,7 @@ Use `./cad ai qualify pack --output "../vision pack"` to create three synthetic 
 
 [Live trial guide](docs/provider-qualification.md) · [Offline drawing protocol](docs/drawing-benchmark.md) · [Tool review](docs/tool-review.md)
 
-Open **System → API keys** in a personal app session to [save and test keys](docs/app.md#manage-api-keys) for OpenAI, Google Gemini, OpenRouter and Anthropic. The CLI also supports `cad ai keys list`. Saving a key leaves model selection, permissions and budgets unchanged.
+Open **Settings → API keys** in a personal app session to [save and test keys](docs/app.md#manage-api-keys) for OpenAI, Google Gemini, OpenRouter and Anthropic. The CLI also supports `cad ai keys list`. Saving a key leaves model selection, permissions and budgets unchanged.
 
 ## Phase 19.1 · Independent design review
 

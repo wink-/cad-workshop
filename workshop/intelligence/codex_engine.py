@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import threading
 import time
 from typing import Any, Callable, Sequence
@@ -12,6 +13,7 @@ from .engines import (
     CancelledError,
     JsonRpcError,
     JsonRpcStdioClient,
+    VisionUnavailable,
     append_bounded_utf8,
     clean_text,
     locate_executable,
@@ -69,6 +71,25 @@ def _extract_codex_models(payload: Any) -> tuple[list[str], str]:
     if not default_model and models:
         default_model = models[0]
     return models, default_model
+
+
+def _text_only_models(payload: Any) -> set[str]:
+    """Only exclude explicit incompatibilities. Older servers omit modalities."""
+    if not isinstance(payload, dict):
+        return set()
+    entries = payload.get("data") or payload.get("models")
+    if not isinstance(entries, list):
+        return set()
+    excluded = set()
+    for item in entries:
+        if not isinstance(item, dict):
+            continue
+        modalities = item.get("inputModalities")
+        if isinstance(modalities, list) and "image" not in modalities:
+            for key in ("id", "model", "name"):
+                if isinstance(item.get(key), str):
+                    excluded.add(item[key])
+    return excluded
 
 
 def _extract_codex_model_labels(payload: Any) -> dict[str, str]:
@@ -212,6 +233,7 @@ class CodexAppServerClient:
         self,
         *,
         timeout: float = 10.0,
+        require_subscription: bool = False,
         cancel_event: threading.Event | None = None,
     ) -> tuple[bool, str, str]:
         assert self._rpc is not None
@@ -223,10 +245,14 @@ class CodexAppServerClient:
                 cancel_event=cancel_event,
             )
         except JsonRpcError as exc:
+            if require_subscription:
+                return False, "Unknown", "Could not verify ChatGPT sign-in."
             if exc.code == -32601 or "not found" in exc.message.lower():
                 return True, "Subscription", ""
             return True, "Unknown", exc.message
         if not isinstance(acct_res, dict):
+            if require_subscription:
+                return False, "Unknown", "Could not verify ChatGPT sign-in."
             return True, "Subscription", ""
         account = acct_res.get("account")
         requires_auth = bool(acct_res.get("requiresOpenaiAuth"))
@@ -238,6 +264,8 @@ class CodexAppServerClient:
                 return True, "Subscription", ""
             if acct_type:
                 return True, "Unknown", f"Codex account type is {acct_type}."
+        if require_subscription:
+            return False, "Unknown", "ChatGPT sign-in required."
         return True, "Subscription", ""
 
     def list_models(self, *, timeout: float = 20.0) -> dict[str, Any]:
@@ -267,9 +295,16 @@ class CodexAppServerClient:
                 else "Connected to Codex app-server."
             )
         )
+        excluded = _text_only_models(res)
+        vision_models = None
+        if auth_route != "Subscription":
+            vision_models = []
+        elif excluded:
+            vision_models = [model for model in models if model not in excluded]
         return {
             "ok": True,
             "models": models,
+            "vision_models": vision_models,
             "model_labels": labels,
             "default_model": default_model,
             "auth_route": auth_route,
@@ -281,6 +316,7 @@ class CodexAppServerClient:
         prompt: str,
         *,
         model: str | None = None,
+        image_png: bytes | None = None,
         on_delta: Callable[[str], None] | None = None,
         cancel_event: threading.Event | None = None,
         timeout: float = 120.0,
@@ -300,6 +336,7 @@ class CodexAppServerClient:
 
         deadline = time.monotonic() + max(1.0, float(timeout))
         default_model = ""
+        model_res = None
         try:
             self.initialize(
                 timeout=min(15.0, max(1.0, deadline - time.monotonic())),
@@ -317,6 +354,19 @@ class CodexAppServerClient:
                 if exc.code != -32601:
                     raise
 
+            if image_png is not None:
+                ok, route, _ = self._probe_auth_route(
+                    require_subscription=True,
+                    timeout=min(10.0, max(1.0, deadline - time.monotonic())),
+                    cancel_event=cancel_event,
+                )
+                if not ok or route != "Subscription":
+                    raise VisionUnavailable(
+                        "Sign in to Codex with ChatGPT to read images."
+                    )
+                if (model or default_model) in _text_only_models(model_res):
+                    raise VisionUnavailable("Choose a Codex model with image input.")
+
             thread_params: dict[str, Any] = {
                 "cwd": self._rpc.cwd,
                 "approvalPolicy": "never",
@@ -331,7 +381,9 @@ class CodexAppServerClient:
                 timeout=min(15.0, max(1.0, deadline - time.monotonic())),
                 cancel_event=cancel_event,
             )
-            require(isinstance(thread_res, dict), "Invalid Codex thread/start response.")
+            require(
+                isinstance(thread_res, dict), "Invalid Codex thread/start response."
+            )
             thread_obj = thread_res.get("thread")
             thread_id = (
                 thread_obj.get("id")
@@ -347,6 +399,11 @@ class CodexAppServerClient:
                 "threadId": thread_id,
                 "input": [{"type": "text", "text": prompt}],
             }
+            if image_png is not None:
+                encoded = base64.b64encode(image_png).decode("ascii")
+                turn_params["input"].append(
+                    {"type": "image", "url": f"data:image/png;base64,{encoded}"}
+                )
             if model:
                 turn_params["model"] = model
             turn_res = self._rpc.request(

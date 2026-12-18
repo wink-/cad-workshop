@@ -15,10 +15,10 @@ from unittest.mock import patch
 from PIL import Image
 from reportlab.pdfgen import canvas as rl_canvas
 
-from workshop import core, machine
+from workshop import core, machine, settings
 from workshop.app import Server, Session
 from workshop.capture import image as cap_image
-from workshop.intelligence import designer, intake, ollama, vault
+from workshop.intelligence import designer, engines, intake, ollama, vault
 
 
 def _make_png_bytes(width: int = 64, height: int = 48, color: tuple[int, int, int] = (40, 110, 100)) -> bytes:
@@ -217,6 +217,83 @@ class VisualIntakeUnitTests(TestCase):
         self.assertEqual(plan_res["domain"], "plan")
         self.assertGreater(len(plan_res["preview_meshes"]), 0)
 
+    def test_subscription_vision_reads_rendered_references_without_vault(self):
+        def ref(name, mime, data):
+            url = f"data:{mime};base64," + base64.b64encode(data).decode("ascii")
+            return {"filename": name, "mime_type": mime, "data_url": url}
+
+        image = ref("test.png", "image/png", _make_png_bytes())
+        pdf = ref("test.pdf", "application/pdf", _make_mcmaster_pdf_bytes())
+        for provider, model, source, extras in (
+            ("opencode", "google/gemini-4-helium", pdf, []),
+            ("codex", "gpt-5", image, [image, image]),
+        ):
+            with self.subTest(provider=provider), patch.object(vault, "get") as get_key:
+                settings.update(
+                    {"ai_roles.design_vision": {"engine": provider, "model": model}},
+                    root=self.home,
+                )
+                seen = []
+
+                def respond(prompt, **kwargs):
+                    seen.append((prompt, kwargs))
+                    return json.dumps(
+                        {
+                            "domain": "part",
+                            "summary": "Test plate",
+                            "spec_fields": {"part": "plate"},
+                        }
+                    )
+
+                engines.register_scripted_adapter(provider, respond)
+                try:
+                    result = intake.process_intake(
+                        **source,
+                        additional_references=extras,
+                        home=self.home,
+                        demo=False,
+                    )
+                    self.assertTrue(result["ok"])
+                    self.assertEqual(len(seen), 1)
+                    prompt, options = seen[0]
+                    if extras:
+                        self.assertIn("3 numbered views", prompt)
+                    else:
+                        self.assertIn("110", prompt)
+                    self.assertEqual(options["model"], model)
+                    sent = options["image_png"]
+                    self.assertTrue(sent.startswith(b"\x89PNG"))
+                    self.assertEqual(
+                        sent,
+                        base64.b64decode(result["reference_preview_url"].split(",")[1]),
+                    )
+                    intake.process_intake(
+                        **image, vision_provider="offline", home=self.home, demo=False
+                    )
+                    with self.assertRaisesRegex(ValueError, "demo"):
+                        intake.process_intake(
+                            **image, vision_provider=provider, home=self.home, demo=True
+                        )
+                    self.assertEqual(len(seen), 1)
+                    get_key.assert_not_called()
+                finally:
+                    engines.register_scripted_adapter(provider, None)
+
+    def test_failed_subscription_read_does_not_fall_back_or_echo_transport(self):
+        for outcome in (
+            {"text": "{}", "cancelled": True},
+            {"text": "Bad reply"},
+            RuntimeError("private"),
+        ):
+            with (
+                patch.object(engines, "run_engine_turn", side_effect=[outcome]),
+                patch.object(vault, "get") as get_key,
+                self.assertRaises(ValueError) as error,
+            ):
+                intake._call_vision_provider("codex", None, _make_png_bytes(), "prompt")
+            self.assertNotIn("private", str(error.exception))
+            get_key.assert_not_called()
+
     def test_mocked_vision_providers_gemini_openai_anthropic_ollama(self):
         img_url = "data:image/png;base64," + base64.b64encode(_make_png_bytes(200, 140)).decode("ascii")
 
@@ -266,6 +343,7 @@ class VisualIntakeUnitTests(TestCase):
                 mime_type="image/png",
                 data_url=img_url,
                 vision_provider="gemini",
+                vision_model="gemini-4-helium",
                 home=self.home,
                 demo=False,
             )
@@ -277,6 +355,7 @@ class VisualIntakeUnitTests(TestCase):
         self.assertEqual(gemini_calls[0]["path"], "/v1beta/interactions")
         g_body = json.loads(gemini_calls[0]["body"].decode("utf-8"))
         self.assertEqual(g_body["input"][1]["type"], "image")
+        self.assertEqual(g_body["model"], "gemini-helium")
 
         # 2. OpenAI -> custom enclosure
         openai_calls = []
@@ -607,6 +686,49 @@ class VisualIntakeHttpTests(TestCase):
         )
         res = conn.getresponse()
         return res.status, json.loads(res.read().decode("utf-8"))
+
+    @staticmethod
+    def _view(color):
+        raw = _make_png_bytes(120, 100, color)
+        return {"filename": "image.png", "mime_type": "image/png",
+                "data_url": "data:image/png;base64," + base64.b64encode(raw).decode("ascii")}
+
+    def test_multiple_views_one_concept_and_all_originals(self):
+        session, server = self._start_server(demo=False)
+        views = [self._view(color) for color in [(220, 10, 10), (5, 200, 30), (0, 10, 250)]]
+        code, result = self._post(server, session, {
+            "op": "designer", "action": "intake", **views[0],
+            "additional_references": views[1:], "vision_provider": "offline",
+            "domain_override": "wood", "prompt": "Wooden shelf",
+        }, "/api/intake")
+        self.assertEqual(code, 200, result.get("error"))
+        ids = result["intake_ids"]
+        self.assertEqual(len(set(ids)), 3)
+        self.assertEqual(result["intake_id"], ids[0])
+        sheet = base64.b64decode(result["reference_preview_url"].split(",")[1])
+        with Image.open(io.BytesIO(sheet)) as image:
+            for xy, expected in [((480, 480), (220, 10, 10)), ((1440, 480), (5, 200, 30)),
+                                 ((480, 1440), (0, 10, 250))]:
+                self.assertEqual(image.getpixel(xy), expected)
+        code, saved = self._post(server, session, {
+            "op": "designer", "action": "promote", "spec": result["spec"],
+            "intake_id": ids[0], "intake_ids": ids, "name": "three-views",
+        })
+        self.assertEqual(code, 200, saved.get("error"))
+        base = self.home / "projects" / "three-views" / "references" / "capture"
+        for ident, view in zip(ids, views, strict=True):
+            raw = base64.b64decode(view["data_url"].split(",")[1])
+            self.assertEqual((base / (ident + ".png")).read_bytes(), raw)
+
+    def test_batch_rejects_invalid_input_before_storage(self):
+        session, server = self._start_server(demo=True)
+        view = self._view((12, 230, 45))
+        for extras in ([view] * 12, [view, view | {"data_url": "broken"}], "bad", [view | {"path": "x"}]):
+            code, _ = self._post(server, session, {
+                "op": "designer", "action": "intake", **view, "additional_references": extras,
+            }, "/api/intake")
+            self.assertEqual(code, 400)
+            self.assertEqual(session.demo_intake_files, {})
 
     def test_api_intake_size_boundary_and_demo_guards(self):
         session, server = self._start_server(demo=True)

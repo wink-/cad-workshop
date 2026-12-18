@@ -88,6 +88,10 @@ To connect any standard MCP client directly without a plugin wrapper, generate t
 
 On Windows PowerShell use `.\cad.cmd mcp --studio --config`. In `--studio` mode, read-only project review (`list_revisions`, `describe_revision`, `review_revision`, `compare_revisions`) and interactive MCP Apps 3D preview (`get_3d_preview`) are available for any active workspace project via a validated `project` parameter, while `get_preview`, `list_jobs`, `ai_review_summary`, and write actions remain excluded unless configured explicitly for a single project (`./cad mcp NAME --config`).
 
+### Optional Designer session
+
+Use `./cad mcp --studio --allow-designer --config` or `.\cad.cmd mcp --studio --allow-designer --config` to generate a separate configuration for [Designer drafts and motion studies](zen-motion.md). This grants access to workspace drafts, evidence summaries, offline edits, motion controls and staged builds. Keep the generated configuration local. It grants no master save or provider access. Existing configurations stay unchanged.
+
 ## Lifecycle Hooks & Privacy Guarantees
 
 - **`SessionStart`** (`hooks/session_start.py`): Emits concise entrypoint reminders (`./cad status --json`, `./cad start`, `./cad mcp --studio`) and cached `.cad/venv` readiness without spawning subprocesses or exposing machine paths.

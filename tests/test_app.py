@@ -264,6 +264,8 @@ class AppTests(TestCase):
                 self.assertEqual(request("/../design.toml", "GET")[0], 404)
                 for path in (
                     "/",
+                    "/?tab=settings",
+                    "/?tab=keys",
                     "/app.js",
                     "/viewer.js",
                     "/style.css",
@@ -276,6 +278,8 @@ class AppTests(TestCase):
                     "/js/views/engineering.js",
                     "/js/views/fleet.js",
                     "/js/views/home.js",
+                    "/js/views/motion.js",
+                    "/motion.css",
                     "/js/views/packet.js",
                 ):
                     status, body = request(path, "GET")

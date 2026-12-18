@@ -46,7 +46,7 @@ CHAT_ENGINES: tuple[str, ...] = (
     "ollama",
 )
 IMAGE_ENGINES: tuple[str, ...] = ("grounded3d", "gemini", "openai")
-VISION_ENGINES: tuple[str, ...] = ("offline", "gemini", "openai", "anthropic", "ollama")
+VISION_ENGINES = ("offline", "codex", "opencode", "gemini", "openai", "anthropic", "ollama")
 
 _PRINTER_SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,63}$")
 _RESERVED_DEVICE_RE = re.compile(r"^(?:con|prn|aux|nul|com[0-9]|lpt[0-9])$")
@@ -80,6 +80,16 @@ _VISION_MODEL_MIGRATIONS: dict[tuple[str, str], str] = {
     ("gemini", "gemini-2.5-pro"): "gemini-3.8-flash",
     ("openai", "gpt-5-mini"): "gpt-5",
 }
+
+
+def normalize_model(engine: str, model: str | None, *, vision: bool = False) -> str | None:
+    """Resolve direct provider aliases without rewriting CLI model identifiers."""
+    if engine == "gemini" and model == "gemini-4-helium":
+        return "gemini-helium"
+    if vision and model:
+        return _VISION_MODEL_MIGRATIONS.get((engine, model), model)
+    return model
+
 
 SETTINGS_SCHEMA: dict[str, dict] = {
     "units.display_units": {
@@ -331,8 +341,8 @@ def _validate_ai_role(key: str, value: object, allowed_engines: list[str]) -> di
 
     if key == "ai_roles.design_image" and model is not None:
         model = _IMAGE_MODEL_MIGRATIONS.get((engine, model), model)
-    elif key == "ai_roles.design_vision" and model is not None:
-        model = _VISION_MODEL_MIGRATIONS.get((engine, model), model)
+    else:
+        model = normalize_model(engine, model, vision=key == "ai_roles.design_vision")
 
     return {"engine": engine, "model": model}
 

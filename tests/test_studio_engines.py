@@ -119,7 +119,7 @@ while True:
             "result": {{
                 "protocolVersion": 1,
                 "agentInfo": {{"name": "mock-opencode", "version": "1.2.3"}},
-                "agentCapabilities": {{}},
+                "agentCapabilities": {{"promptCapabilities": {{"image": True}}}},
             }},
         }})
     elif method == "session/new":
@@ -291,7 +291,7 @@ while True:
             "result": {{
                 "data": [
                     {{"id": "gpt-5.3-codex", "isDefault": True}},
-                    {{"id": "gpt-5.3-codex-mini", "isDefault": False}},
+                    {{"id": "gpt-5.3-codex-mini", "isDefault": False, "inputModalities": ["text"]}},
                 ]
             }},
         }})
@@ -564,6 +564,8 @@ class DiscoveryAndProbingTests(TestCase):
             self.assertEqual(res_codex["engine"], "codex")
             self.assertEqual(res_codex["models"], ["gpt-5.3-codex", "gpt-5.3-codex-mini"])
             self.assertEqual(res_codex["default_model"], "gpt-5.3-codex")
+            self.assertEqual(res_codex["vision_models"], ["gpt-5.3-codex"])
+            self.assertIsNone(res_acp["vision_models"])
             self.assertEqual(res_codex["auth_route"], "Subscription")
 
             discovered = {r["id"]: r for r in engines.discover_engines(demo=False)}
@@ -915,6 +917,98 @@ class CodexAppServerSubprocessTests(TestCase):
                 with codex_engine.CodexAppServerClient(str(wrapper)) as client:
                     result = client.run_turn("Say hello", timeout=15.0)
                 self.assertEqual(result["text"], "Hello Codex")
+
+
+class VisionTransportTests(TestCase):
+    def test_image_inputs_and_read_only_boundaries(self):
+        for provider, write_script, method, field, image in (
+            (
+                "opencode",
+                _write_mock_acp_script,
+                "session/prompt",
+                "prompt",
+                {"type": "image", "data": "iVBORw==", "mimeType": "image/png"},
+            ),
+            (
+                "codex",
+                _write_mock_codex_script,
+                "turn/start",
+                "input",
+                {"type": "image", "url": "data:image/png;base64,iVBORw=="},
+            ),
+        ):
+            with self.subTest(provider=provider), TemporaryDirectory() as tmp:
+                base = Path(tmp)
+                trace = base / "trace.jsonl"
+                script = write_script(base, trace)
+                module = acp if provider == "opencode" else codex_engine
+                with patch.object(
+                    module,
+                    "locate_executable",
+                    return_value=[sys.executable, str(script)],
+                ):
+                    engines.run_engine_turn(
+                        provider, "Read", image_png=b"\x89PNG", timeout=15
+                    )
+                requests = {
+                    r["method"]: r["params"]
+                    for r in _read_trace(trace)
+                    if r.get("event") == "recv"
+                }
+                self.assertEqual(
+                    requests[method][field], [{"type": "text", "text": "Read"}, image]
+                )
+                if provider == "codex":
+                    self.assertEqual(requests["thread/start"]["sandbox"], "read-only")
+                    self.assertIn("account/read", requests)
+                else:
+                    self.assertEqual(requests["session/new"]["mcpServers"], [])
+
+    def test_reject_unsupported_vision_before_sending(self):
+        for client_type, write_script, old, new, model in (
+            (
+                acp.AcpClient,
+                _write_mock_acp_script,
+                '"image": True',
+                '"image": False',
+                None,
+            ),
+            (acp.AcpClient, _write_mock_acp_script, "", "", "unsupported-test"),
+            (
+                codex_engine.CodexAppServerClient,
+                _write_mock_codex_script,
+                '"chatgpt"',
+                '"apiKey"',
+                None,
+            ),
+            (
+                codex_engine.CodexAppServerClient,
+                _write_mock_codex_script,
+                "",
+                "",
+                "gpt-5.3-codex-mini",
+            ),
+        ):
+            with (
+                self.subTest(client=client_type, model=model),
+                TemporaryDirectory() as tmp,
+            ):
+                base = Path(tmp)
+                trace = base / "trace.jsonl"
+                script = write_script(base, trace)
+                if old:
+                    script.write_text(
+                        script.read_text(encoding="utf8").replace(old, new),
+                        encoding="utf8",
+                    )
+                with client_type([sys.executable, str(script)]) as client:
+                    with self.assertRaises(engines.VisionUnavailable):
+                        client.run_turn(
+                            "Read", image_png=b"\x89PNG", model=model, timeout=15
+                        )
+                methods = [r.get("method") for r in _read_trace(trace)]
+                self.assertNotIn("turn/start", methods)
+                self.assertNotIn("session/prompt", methods)
 
 
 class TurnManagerTests(TestCase):
