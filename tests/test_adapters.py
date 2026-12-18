@@ -1,0 +1,349 @@
+"""Unit and conditional live integration tests for neutral-exchange adapters."""
+
+from __future__ import annotations
+
+import os
+import subprocess
+import unittest
+from pathlib import Path
+from struct import pack
+from tempfile import TemporaryDirectory
+from unittest.mock import MagicMock, patch
+
+import numpy as np
+
+from workshop import adapters
+from workshop.adapters import sculta, solidcraft
+from workshop.parts import catalog, design, geometry, inspection
+
+
+def _make_layout(part: str, hardware: str = "M4"):
+    hw = catalog.lookup(hardware)
+    profile = catalog.profile("generic-pla")
+    data = {
+        "name": f"test-{part}",
+        "kind": "part",
+        "units": "mm",
+        "part": part,
+        "hardware": hardware,
+        "fit": "normal",
+        "bore_tolerance_mm": 0.1,
+        "dimensions": design.defaults(hw)[part],
+    }
+    nominal = design.layout(data, profile)
+    return nominal, nominal.printable(profile)
+
+
+def _write_unit_cube_stl(path: Path) -> None:
+    """Write a watertight outward-wound 12-triangle binary STL cube [0,1]^3."""
+    verts = np.array(
+        [
+            [0.0, 0.0, 0.0],
+            [1.0, 0.0, 0.0],
+            [1.0, 1.0, 0.0],
+            [0.0, 1.0, 0.0],
+            [0.0, 0.0, 1.0],
+            [1.0, 0.0, 1.0],
+            [1.0, 1.0, 1.0],
+            [0.0, 1.0, 1.0],
+        ],
+        dtype=np.float32,
+    )
+    faces = [
+        (0, 2, 1), (0, 3, 2),  # -Z
+        (4, 5, 6), (4, 6, 7),  # +Z
+        (0, 1, 5), (0, 5, 4),  # -Y
+        (2, 3, 7), (2, 7, 6),  # +Y
+        (0, 4, 7), (0, 7, 3),  # -X
+        (1, 2, 6), (1, 6, 5),  # +X
+    ]
+    dtype = np.dtype(
+        [("normal", "<f4", 3), ("vertices", "<f4", (3, 3)), ("attribute", "<u2")]
+    )
+    records = np.zeros(len(faces), dtype=dtype)
+    for idx, (a, b, c) in enumerate(faces):
+        tri = verts[[a, b, c]]
+        n = np.cross(tri[1] - tri[0], tri[2] - tri[0])
+        length = float(np.linalg.norm(n))
+        records["normal"][idx] = n / length if length > 0 else 0.0
+        records["vertices"][idx] = tri
+    with Path(path).open("wb") as stream:
+        stream.write(b"Unit cube STL".ljust(80, b"\0"))
+        stream.write(pack("<I", len(faces)))
+        records.tofile(stream)
+
+
+class TestAdapterRegistry(unittest.TestCase):
+    def test_list_adapters_zero_subprocesses(self):
+        with (
+            patch.object(subprocess, "run", side_effect=AssertionError("subprocess.run called")),
+            patch.object(subprocess, "Popen", side_effect=AssertionError("subprocess.Popen called")),
+            patch.object(
+                subprocess,
+                "check_output",
+                side_effect=AssertionError("subprocess.check_output called"),
+            ),
+        ):
+            all_adapters = adapters.list_adapters()
+            brep_adapters = adapters.list_adapters("brep_kernel")
+            mesh_adapters = adapters.list_adapters("mesh_compiler")
+
+        self.assertEqual(
+            {item["id"] for item in all_adapters},
+            {"build123d", "solidcraft", "openscad", "sculta"},
+        )
+        for item in all_adapters:
+            self.assertEqual(
+                set(item.keys()),
+                {"id", "name", "slot", "role", "available", "description"},
+            )
+            self.assertIsInstance(item["available"], bool)
+
+        self.assertEqual([a["id"] for a in brep_adapters], ["build123d", "solidcraft"])
+        self.assertEqual([a["id"] for a in mesh_adapters], ["openscad", "sculta"])
+
+        b123d = adapters.get_adapter("brep_kernel", "build123d")
+        self.assertEqual(b123d["role"], "incumbent")
+        self.assertTrue(b123d["available"])
+
+        self.assertEqual(
+            adapters.SLOT_INCUMBENTS,
+            {"brep_kernel": "build123d", "mesh_compiler": "openscad"},
+        )
+
+    def test_get_adapter_unknown_raises(self):
+        with self.assertRaises(ValueError):
+            adapters.get_adapter("brep_kernel", "nonexistent")
+        with self.assertRaises(ValueError):
+            adapters.get_adapter("unknown_slot", "build123d")
+
+    def test_export_part_unknown_backend_raises(self):
+        nominal, printable = _make_layout("spacer")
+        with TemporaryDirectory() as tmp:
+            with self.assertRaises(ValueError):
+                adapters.export_part_with_adapter("bogus", Path(tmp), nominal, printable)
+
+
+class TestSolidCraftSpecsAndExport(unittest.TestCase):
+    def test_layout_to_commands_spacer(self):
+        nominal, _ = _make_layout("spacer")
+        spec = solidcraft.layout_to_commands(nominal)
+        cmds = spec["commands"]
+        self.assertEqual(len(cmds), 2)
+        self.assertEqual(cmds[0]["command"], "solid.cylinder")
+        self.assertEqual(cmds[0]["params"]["operation"], "new")
+        self.assertEqual(cmds[0]["params"]["body_name"], "Part")
+        self.assertAlmostEqual(cmds[0]["params"]["radius"], nominal.width / 2.0)
+        self.assertAlmostEqual(cmds[0]["params"]["height"], nominal.height)
+        self.assertEqual(cmds[0]["params"]["base"], [0.0, 0.0, 0.0])
+
+        self.assertEqual(cmds[1]["command"], "solid.cylinder")
+        self.assertEqual(cmds[1]["params"]["operation"], "cut")
+        self.assertAlmostEqual(cmds[1]["params"]["radius"], nominal.holes[0].diameter / 2.0)
+        self.assertAlmostEqual(cmds[1]["params"]["height"], nominal.height + 2.0)
+        self.assertEqual(cmds[1]["params"]["base"], [0.0, 0.0, -1.0])
+
+    def test_layout_to_commands_flange(self):
+        nominal, _ = _make_layout("flange")
+        spec = solidcraft.layout_to_commands(nominal)
+        cmds = spec["commands"]
+        self.assertEqual(len(cmds), 1 + len(nominal.holes))
+        self.assertEqual(cmds[0]["command"], "solid.cylinder")
+        self.assertEqual(cmds[0]["params"]["operation"], "new")
+        for idx, hole in enumerate(nominal.holes, start=1):
+            self.assertEqual(cmds[idx]["command"], "solid.cylinder")
+            self.assertEqual(cmds[idx]["params"]["operation"], "cut")
+            self.assertAlmostEqual(cmds[idx]["params"]["base"][0], hole.x)
+            self.assertAlmostEqual(cmds[idx]["params"]["base"][1], hole.y)
+            self.assertAlmostEqual(cmds[idx]["params"]["base"][2], -1.0)
+            self.assertAlmostEqual(cmds[idx]["params"]["radius"], hole.diameter / 2.0)
+
+    def test_layout_to_commands_plate_with_fillet(self):
+        nominal, _ = _make_layout("plate")
+        spec = solidcraft.layout_to_commands(nominal)
+        cmds = spec["commands"]
+        self.assertEqual(len(cmds), 2 + len(nominal.holes))
+        self.assertEqual(cmds[0]["command"], "solid.box")
+        self.assertEqual(cmds[0]["params"]["body_name"], "Part")
+        self.assertEqual(
+            cmds[0]["params"]["corner"],
+            [-nominal.width / 2.0, -nominal.depth / 2.0, 0.0],
+        )
+        self.assertEqual(cmds[1]["command"], "solid.fillet")
+        self.assertEqual(len(cmds[1]["params"]["edges"]), 4)
+        self.assertAlmostEqual(cmds[1]["params"]["radius"], nominal.dims["corner_mm"])
+
+    def test_layout_to_commands_rejects_polygons(self):
+        for kind in ("standoff", "coupon"):
+            nominal, _ = _make_layout(kind)
+            with self.assertRaises(ValueError) as ctx:
+                solidcraft.layout_to_commands(nominal)
+            self.assertIn(kind, str(ctx.exception))
+
+    def test_mocked_export_and_3mf_normalization(self):
+        nominal, printable = _make_layout("spacer")
+        with TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            fake_cli = tmp_path / "solidcraft-cli.exe"
+            fake_cli.write_bytes(b"stub")
+            out_dir = tmp_path / "out"
+
+            def fake_run(cmd, capture_output, text, timeout, check):
+                out_idx = cmd.index("--out") + 1
+                dest = Path(cmd[out_idx])
+                if dest.suffix == ".step":
+                    dest.write_text("ISO-10303-21;\nEND-ISO-10303-21;\n", encoding="utf-8")
+                elif dest.suffix == ".stl":
+                    _write_unit_cube_stl(dest)
+                result = MagicMock()
+                result.returncode = 0
+                result.stderr = ""
+                result.stdout = ""
+                return result
+
+            with (
+                patch.object(solidcraft, "find_cli", return_value=fake_cli),
+                patch.object(subprocess, "run", side_effect=fake_run) as run_mock,
+            ):
+                info = solidcraft.export_part(out_dir, nominal, printable)
+
+            self.assertEqual(run_mock.call_count, 2)
+            self.assertEqual(info["backend"], "solidcraft")
+            self.assertEqual(info["files"], ["model.step", "print.3mf", "print.stl"])
+            self.assertTrue((out_dir / "model.step").is_file())
+            self.assertTrue((out_dir / "print.stl").is_file())
+            self.assertTrue((out_dir / "print.3mf").is_file())
+
+            tris_3mf = inspection.triangles_3mf(out_dir / "print.3mf")
+            tris_stl = inspection.triangles_stl(out_dir / "print.stl")
+            self.assertEqual(tris_3mf.shape, (12, 3, 3))
+            self.assertEqual(tris_stl.shape, (12, 3, 3))
+            np.testing.assert_allclose(tris_3mf, tris_stl, atol=1e-5)
+
+    def test_find_cli_env_override_rejects_missing_and_symlink(self):
+        with TemporaryDirectory() as tmp:
+            missing = Path(tmp) / "does-not-exist.exe"
+            with patch.dict(os.environ, {solidcraft.ENV_CLI: str(missing)}, clear=False):
+                self.assertIsNone(solidcraft.find_cli())
+
+    def test_sanitize_error_redacts_home(self):
+        home = str(Path.home())
+        msg = solidcraft.sanitize_error(f"failed reading {home}\\secret\\file.json")
+        self.assertNotIn(home, msg)
+        self.assertIn("<home>", msg)
+
+
+class TestComparePartOutputs(unittest.TestCase):
+    def test_compare_pass_and_mismatch(self):
+        nominal, printable = _make_layout("spacer")
+        other_nom, other_prt = _make_layout("flange")
+        with TemporaryDirectory() as tmp:
+            inc_dir = Path(tmp) / "inc"
+            cand_ok = Path(tmp) / "cand_ok"
+            cand_bad = Path(tmp) / "cand_bad"
+            inc_dir.mkdir()
+            cand_ok.mkdir()
+            cand_bad.mkdir()
+
+            geometry.export(inc_dir, nominal, printable)
+            geometry.export(cand_ok, nominal, printable)
+            geometry.export(cand_bad, other_nom, other_prt)
+
+            ok_result = adapters.compare_part_outputs(inc_dir, cand_ok, nominal, printable)
+            self.assertTrue(ok_result["passed"], ok_result["error"])
+            self.assertEqual(ok_result["error"], "")
+            self.assertEqual(ok_result["max_bbox_delta_mm"], 0.0)
+            self.assertEqual(ok_result["volume_delta_pct"], 0.0)
+            self.assertIn("step", ok_result["incumbent_checks"])
+            self.assertIn("step", ok_result["candidate_checks"])
+
+            bad_result = adapters.compare_part_outputs(inc_dir, cand_bad, nominal, printable)
+            self.assertFalse(bad_result["passed"])
+            self.assertTrue(bad_result["error"])
+            self.assertIsNotNone(bad_result["max_bbox_delta_mm"])
+            self.assertGreater(bad_result["max_bbox_delta_mm"], 0.1)
+
+
+class TestScultaGuards(unittest.TestCase):
+    def test_validate_source_accepts_valid_pipe(self):
+        text = sculta.validate_source(b"box(10, 10, 10)\n")
+        self.assertIn("box(10, 10, 10)", text)
+
+    def test_validate_source_rejects_empty(self):
+        with self.assertRaises(ValueError):
+            sculta.validate_source(b"")
+
+    def test_validate_source_rejects_oversized(self):
+        with self.assertRaises(ValueError):
+            sculta.validate_source(b"a" * (sculta.MAX_SOURCE_BYTES + 1))
+
+    def test_validate_source_rejects_nul_byte(self):
+        with self.assertRaises(ValueError):
+            sculta.validate_source(b"box(1,1,1)\x00")
+
+    def test_validate_source_rejects_unsafe_directives(self):
+        for payload in (
+            b'import("secret.stl")',
+            b'include ("other.sculta")',
+            b'read("file.txt")',
+            b'IMPORT("UPPER.stl")',
+        ):
+            with self.assertRaises(ValueError, msg=repr(payload)):
+                sculta.validate_source(payload)
+
+    def test_compile_pipe_rejects_bad_source_before_cli(self):
+        with TemporaryDirectory() as tmp:
+            with patch.object(sculta, "find_cli", side_effect=AssertionError("should not probe")):
+                with self.assertRaises(ValueError):
+                    sculta.compile_pipe(b'import("x")', Path(tmp) / "out.stl")
+
+    def test_validate_binary_stl_checks_header_and_length(self):
+        with TemporaryDirectory() as tmp:
+            good = Path(tmp) / "good.stl"
+            _write_unit_cube_stl(good)
+            self.assertEqual(sculta.validate_binary_stl(good), 12)
+
+            short = Path(tmp) / "short.stl"
+            short.write_bytes(b"too short")
+            with self.assertRaises(ValueError):
+                sculta.validate_binary_stl(short)
+
+            bad_len = Path(tmp) / "bad_len.stl"
+            bad_len.write_bytes(b"hdr".ljust(80, b"\0") + pack("<I", 5))
+            with self.assertRaises(ValueError):
+                sculta.validate_binary_stl(bad_len)
+
+
+@unittest.skipIf(solidcraft.find_cli() is None, "solidcraft-cli not installed")
+class TestSolidCraftLive(unittest.TestCase):
+    def test_live_export_plate_and_flange_pass_inspection(self):
+        for part in ("plate", "flange"):
+            with self.subTest(part=part):
+                nominal, printable = _make_layout(part, hardware="M4")
+                with TemporaryDirectory() as tmp:
+                    inc_dir = Path(tmp) / "inc"
+                    cand_dir = Path(tmp) / "cand"
+                    inc_dir.mkdir()
+                    cand_dir.mkdir()
+
+                    geometry.export(inc_dir, nominal, printable)
+                    res = adapters.export_part_with_adapter(
+                        "solidcraft", cand_dir, nominal, printable
+                    )
+                    self.assertEqual(res["backend"], "solidcraft")
+                    self.assertEqual(
+                        res["files"], ["model.step", "print.3mf", "print.stl"]
+                    )
+                    checks = inspection.inspect(cand_dir, nominal, printable)
+                    self.assertEqual(checks["step"]["solids"], 1)
+                    self.assertEqual(checks["3mf"]["edge_pairing"], "passed")
+                    self.assertEqual(checks["stl"]["edge_pairing"], "passed")
+
+                    cmp_res = adapters.compare_part_outputs(
+                        inc_dir, cand_dir, nominal, printable
+                    )
+                    self.assertTrue(cmp_res["passed"], cmp_res["error"])
+
+
+if __name__ == "__main__":
+    unittest.main()
