@@ -163,3 +163,27 @@ Final decisions (`adopted` or `rejected`) are terminal and cannot be overwritten
 - Records and decisions append to a SHA-256 hash-chained SQLite ledger under `.cad/stack_benchmarks.sqlite3` in the active personal home directory. `cad stack verify` runs SQLite integrity checks and replays the entire hash chain to detect tampering.
 - In `--demo` mode, the application isolates the ledger inside throwaway temporary storage and never touches personal `.cad/` data.
 - Recording or adopting a candidate never installs software, executes candidate binaries, or modifies `pyproject.toml`, `uv.lock` or `setup/apps.toml`. Package pins and app manifests change only through an explicit maintainer commit.
+
+### Staged slot rollouts (strangler mode)
+
+Once a candidate is ready for controlled evaluation against a capability slot (for example `brep_kernel` or `mesh_compiler`), transition it through four explicit stages while keeping the incumbent intact:
+
+| Stage | Behavior | Entry requirement |
+|---|---|---|
+| `incumbent` | Default incumbent engine handles all work | Default state or instant `rollback` |
+| `shadow` | Candidate runs alongside the incumbent for parity and timing proofs | Candidate `backend_id` distinct from `incumbent_id` |
+| `canary` | Candidate serves limited rollout runs with fallback guardrails | At least **1** passing non-fallback proof for the target backend |
+| `promoted` | Candidate becomes the active backend for the slot | **3** consecutive passing non-fallback proofs for the target backend |
+
+Any failure (`passed: false`) or fallback (`fallback_used: true`) resets `consecutive_passes` to `0`. Rolling back immediately restores `incumbent` as the active backend while preserving proof and transition history.
+
+Manage rollouts from the terminal (`cad stack rollout`) or in **Benchmarks → Adoption & Skills → Staged Slot Rollouts**:
+
+```sh
+./cad stack rollout status
+./cad stack rollout set ...
+./cad stack rollout prove ...
+./cad stack rollout rollback ...
+```
+
+Use `.\cad.cmd` in place of `./cad` on Windows. Rollout state persists atomically in `.cad/stack_rollouts.json` (mode `0600`) in the active workspace home (isolated in temporary storage under `--demo`). Throughout all stages, project structure (`design.toml`, `out/build-*/`, `checks.json`, `cad validate`) and incumbent package pins (`pyproject.toml`, `uv.lock`, `setup/apps.toml`) remain untouched until proven out and explicitly updated by a maintainer.
