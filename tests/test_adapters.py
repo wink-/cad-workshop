@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import subprocess
 import unittest
+from dataclasses import replace
 from pathlib import Path
 from struct import pack
 from tempfile import TemporaryDirectory
@@ -173,15 +174,55 @@ class TestSolidCraftSpecsAndExport(unittest.TestCase):
         self.assertEqual(len(cmds[1]["params"]["edges"]), 4)
         self.assertAlmostEqual(cmds[1]["params"]["radius"], nominal.dims["corner_mm"])
 
-    def test_layout_to_commands_rejects_polygons(self):
-        for kind in ("standoff", "coupon"):
-            nominal, _ = _make_layout(kind)
-            with self.assertRaises(ValueError) as ctx:
-                solidcraft.layout_to_commands(nominal)
-            self.assertIn(kind, str(ctx.exception))
+    def test_layout_to_commands_standoff_polygon(self):
+        nominal, _ = _make_layout("standoff")
+        spec = solidcraft.layout_to_commands(nominal)
+        cmds = spec["commands"]
+        self.assertEqual(len(nominal.polygon), 6)
+        self.assertEqual(len(nominal.holes), 1)
+        self.assertEqual(len(cmds), 3 + len(nominal.holes))
+        self.assertEqual(cmds[0]["command"], "sketch.create")
+        self.assertEqual(cmds[0]["params"], {"plane": "XY", "name": "Profile"})
+        self.assertEqual(cmds[1]["command"], "sketch.line")
+        self.assertTrue(cmds[1]["params"]["closed"])
+        self.assertEqual(len(cmds[1]["params"]["points"]), 6)
+        self.assertEqual(cmds[2]["command"], "solid.extrude")
+        self.assertAlmostEqual(cmds[2]["params"]["distance"], nominal.height)
+        self.assertEqual(cmds[2]["params"]["operation"], "new")
+        self.assertEqual(cmds[2]["params"]["body_name"], "Part")
+        self.assertEqual(cmds[3]["command"], "solid.cylinder")
+        self.assertEqual(cmds[3]["params"]["operation"], "cut")
+        self.assertAlmostEqual(cmds[3]["params"]["radius"], nominal.holes[0].diameter / 2.0)
+        self.assertEqual(cmds[3]["params"]["targets"], ["Part"])
+
+    def test_layout_to_commands_coupon_polygon(self):
+        nominal, _ = _make_layout("coupon")
+        spec = solidcraft.layout_to_commands(nominal)
+        cmds = spec["commands"]
+        self.assertEqual(len(nominal.polygon), 5)
+        self.assertEqual(len(nominal.holes), 5)
+        self.assertEqual(len(cmds), 3 + len(nominal.holes))
+        self.assertEqual(cmds[0]["command"], "sketch.create")
+        self.assertEqual(cmds[0]["params"], {"plane": "XY", "name": "Profile"})
+        self.assertEqual(cmds[1]["command"], "sketch.line")
+        self.assertTrue(cmds[1]["params"]["closed"])
+        self.assertEqual(len(cmds[1]["params"]["points"]), 5)
+        self.assertEqual(cmds[2]["command"], "solid.extrude")
+        self.assertAlmostEqual(cmds[2]["params"]["distance"], nominal.height)
+        self.assertEqual(cmds[2]["params"]["operation"], "new")
+        self.assertEqual(cmds[2]["params"]["body_name"], "Part")
+        for idx, hole in enumerate(nominal.holes, start=3):
+            self.assertEqual(cmds[idx]["command"], "solid.cylinder")
+            self.assertEqual(cmds[idx]["params"]["operation"], "cut")
+            self.assertAlmostEqual(cmds[idx]["params"]["base"][0], hole.x)
+            self.assertAlmostEqual(cmds[idx]["params"]["base"][1], hole.y)
+            self.assertAlmostEqual(cmds[idx]["params"]["base"][2], -1.0)
+            self.assertAlmostEqual(cmds[idx]["params"]["radius"], hole.diameter / 2.0)
+            self.assertEqual(cmds[idx]["params"]["targets"], ["Part"])
 
     def test_mocked_export_and_3mf_normalization(self):
         nominal, printable = _make_layout("spacer")
+        self.assertEqual(nominal, printable)
         with TemporaryDirectory() as tmp:
             tmp_path = Path(tmp)
             fake_cli = tmp_path / "solidcraft-cli.exe"
@@ -189,12 +230,13 @@ class TestSolidCraftSpecsAndExport(unittest.TestCase):
             out_dir = tmp_path / "out"
 
             def fake_run(cmd, capture_output, text, timeout, check):
-                out_idx = cmd.index("--out") + 1
-                dest = Path(cmd[out_idx])
-                if dest.suffix == ".step":
-                    dest.write_text("ISO-10303-21;\nEND-ISO-10303-21;\n", encoding="utf-8")
-                elif dest.suffix == ".stl":
-                    _write_unit_cube_stl(dest)
+                for idx, token in enumerate(cmd):
+                    if token == "--out":
+                        dest = Path(cmd[idx + 1])
+                        if dest.suffix == ".step":
+                            dest.write_text("ISO-10303-21;\nEND-ISO-10303-21;\n", encoding="utf-8")
+                        elif dest.suffix == ".stl":
+                            _write_unit_cube_stl(dest)
                 result = MagicMock()
                 result.returncode = 0
                 result.stderr = ""
@@ -207,7 +249,10 @@ class TestSolidCraftSpecsAndExport(unittest.TestCase):
             ):
                 info = solidcraft.export_part(out_dir, nominal, printable)
 
-            self.assertEqual(run_mock.call_count, 2)
+            self.assertEqual(run_mock.call_count, 1)
+            cmd = run_mock.call_args.args[0]
+            self.assertEqual(cmd.count("--out"), 2)
+            self.assertIn("--chord", cmd)
             self.assertEqual(info["backend"], "solidcraft")
             self.assertEqual(info["files"], ["model.step", "print.3mf", "print.stl"])
             self.assertTrue((out_dir / "model.step").is_file())
@@ -219,6 +264,56 @@ class TestSolidCraftSpecsAndExport(unittest.TestCase):
             self.assertEqual(tris_3mf.shape, (12, 3, 3))
             self.assertEqual(tris_stl.shape, (12, 3, 3))
             np.testing.assert_allclose(tris_3mf, tris_stl, atol=1e-5)
+
+    def test_export_part_single_vs_dual_invocation(self):
+        nominal, same_printable = _make_layout("spacer")
+        compensated = replace(catalog.profile("generic-pla"), hole_correction_mm=0.2)
+        diff_printable = nominal.printable(compensated)
+        self.assertEqual(nominal, same_printable)
+        self.assertNotEqual(nominal, diff_printable)
+
+        with TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            fake_cli = tmp_path / "solidcraft-cli.exe"
+            fake_cli.write_bytes(b"stub")
+
+            def fake_run(cmd, capture_output, text, timeout, check):
+                for idx, token in enumerate(cmd):
+                    if token == "--out":
+                        dest = Path(cmd[idx + 1])
+                        if dest.suffix == ".step":
+                            dest.write_text("ISO-10303-21;\nEND-ISO-10303-21;\n", encoding="utf-8")
+                        elif dest.suffix == ".stl":
+                            _write_unit_cube_stl(dest)
+                result = MagicMock()
+                result.returncode = 0
+                result.stderr = ""
+                result.stdout = ""
+                return result
+
+            with (
+                patch.object(solidcraft, "find_cli", return_value=fake_cli),
+                patch.object(subprocess, "run", side_effect=fake_run) as run_mock,
+            ):
+                solidcraft.export_part(tmp_path / "same", nominal, same_printable)
+                self.assertEqual(run_mock.call_count, 1)
+                single_cmd = run_mock.call_args.args[0]
+                self.assertEqual(single_cmd.count("--out"), 2)
+                self.assertIn("--chord", single_cmd)
+
+            with (
+                patch.object(solidcraft, "find_cli", return_value=fake_cli),
+                patch.object(subprocess, "run", side_effect=fake_run) as run_mock,
+            ):
+                solidcraft.export_part(tmp_path / "diff", nominal, diff_printable)
+                self.assertEqual(run_mock.call_count, 2)
+                step_cmd = run_mock.call_args_list[0].args[0]
+                stl_cmd = run_mock.call_args_list[1].args[0]
+                self.assertEqual(step_cmd.count("--out"), 1)
+                self.assertTrue(step_cmd[step_cmd.index("--out") + 1].endswith(".step"))
+                self.assertEqual(stl_cmd.count("--out"), 1)
+                self.assertTrue(stl_cmd[stl_cmd.index("--out") + 1].endswith(".stl"))
+                self.assertIn("--chord", stl_cmd)
 
     def test_find_cli_env_override_rejects_missing_and_symlink(self):
         with TemporaryDirectory() as tmp:
@@ -316,8 +411,8 @@ class TestScultaGuards(unittest.TestCase):
 
 @unittest.skipIf(solidcraft.find_cli() is None, "solidcraft-cli not installed")
 class TestSolidCraftLive(unittest.TestCase):
-    def test_live_export_plate_and_flange_pass_inspection(self):
-        for part in ("plate", "flange"):
+    def test_live_export_all_part_families_pass_inspection(self):
+        for part in ("spacer", "flange", "plate", "standoff", "coupon"):
             with self.subTest(part=part):
                 nominal, printable = _make_layout(part, hardware="M4")
                 with TemporaryDirectory() as tmp:

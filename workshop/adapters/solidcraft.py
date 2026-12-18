@@ -112,19 +112,35 @@ def _hole_cut_command(hole, height: float) -> dict[str, Any]:
 
 def layout_to_commands(layout) -> dict[str, list[dict[str, Any]]]:
     """Translate a workshop.parts.design.Layout into SolidCraft JSON commands."""
-    if layout.polygon:
-        raise ValueError(
-            f"SolidCraft adapter does not yet support polygon part '{layout.part}'; "
-            "use canary fallback or build123d."
-        )
-
     part = layout.part
     w = float(layout.width)
     d = float(layout.depth)
     h = float(layout.height)
     commands: list[dict[str, Any]] = []
 
-    if part in ("spacer", "flange"):
+    if layout.polygon:
+        points = [[float(x), float(y)] for x, y in layout.polygon]
+        commands.extend(
+            [
+                {
+                    "command": "sketch.create",
+                    "params": {"plane": "XY", "name": "Profile"},
+                },
+                {
+                    "command": "sketch.line",
+                    "params": {"points": points, "closed": True},
+                },
+                {
+                    "command": "solid.extrude",
+                    "params": {
+                        "distance": h,
+                        "operation": "new",
+                        "body_name": "Part",
+                    },
+                },
+            ]
+        )
+    elif part in ("spacer", "flange"):
         commands.append(
             {
                 "command": "solid.cylinder",
@@ -287,32 +303,54 @@ def export_part(
         staged_3mf = tmp_dir / "print.3mf"
 
         nom_json.write_text(json.dumps(nominal_spec), encoding="utf-8")
-        prt_json.write_text(json.dumps(printable_spec), encoding="utf-8")
+        if nominal == printable:
+            _run_cli(
+                [
+                    str(cli),
+                    "run",
+                    str(nom_json),
+                    "--out",
+                    str(staged_step),
+                    "--out",
+                    str(staged_stl),
+                    "--chord",
+                    str(DEFAULT_CHORD_MM),
+                    "--quiet",
+                ],
+                int(timeout_s),
+                "STEP/STL export",
+            )
+            if not staged_step.is_file() or staged_step.stat().st_size == 0:
+                raise RuntimeError("SolidCraft STEP export produced no output file.")
+            if not staged_stl.is_file() or staged_stl.stat().st_size == 0:
+                raise RuntimeError("SolidCraft STL export produced no output file.")
+        else:
+            prt_json.write_text(json.dumps(printable_spec), encoding="utf-8")
 
-        _run_cli(
-            [str(cli), "run", str(nom_json), "--out", str(staged_step), "--quiet"],
-            int(timeout_s),
-            "STEP export",
-        )
-        if not staged_step.is_file() or staged_step.stat().st_size == 0:
-            raise RuntimeError("SolidCraft STEP export produced no output file.")
+            _run_cli(
+                [str(cli), "run", str(nom_json), "--out", str(staged_step), "--quiet"],
+                int(timeout_s),
+                "STEP export",
+            )
+            if not staged_step.is_file() or staged_step.stat().st_size == 0:
+                raise RuntimeError("SolidCraft STEP export produced no output file.")
 
-        _run_cli(
-            [
-                str(cli),
-                "run",
-                str(prt_json),
-                "--out",
-                str(staged_stl),
-                "--chord",
-                str(DEFAULT_CHORD_MM),
-                "--quiet",
-            ],
-            int(timeout_s),
-            "STL export",
-        )
-        if not staged_stl.is_file() or staged_stl.stat().st_size == 0:
-            raise RuntimeError("SolidCraft STL export produced no output file.")
+            _run_cli(
+                [
+                    str(cli),
+                    "run",
+                    str(prt_json),
+                    "--out",
+                    str(staged_stl),
+                    "--chord",
+                    str(DEFAULT_CHORD_MM),
+                    "--quiet",
+                ],
+                int(timeout_s),
+                "STL export",
+            )
+            if not staged_stl.is_file() or staged_stl.stat().st_size == 0:
+                raise RuntimeError("SolidCraft STL export produced no output file.")
 
         write_3mf_from_stl(staged_stl, staged_3mf)
 
