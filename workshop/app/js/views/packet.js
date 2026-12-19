@@ -21,6 +21,7 @@ import {
   icon,
   label,
   note,
+  safeInlineSvg,
   setUnits,
   svgURL,
   tag,
@@ -48,16 +49,6 @@ function saveCheckedSet(storageKey, set) {
   try {
     localStorage.setItem(storageKey, JSON.stringify([...set]));
   } catch {}
-}
-
-function safeInlineSvg(svgText) {
-  if (!svgText || typeof svgText !== "string") return "";
-  const cleaned = svgText
-    .replace(/^\s*(?:<\?[^?]*\?>\s*|<!DOCTYPE[^>]*>\s*)+/gi, "")
-    .trim();
-  if (!cleaned.toLowerCase().includes("<svg")) return "";
-  if (/<script\b/i.test(cleaned) || /\bon\w+\s*=/i.test(cleaned)) return "";
-  return cleaned;
 }
 
 function normalizeRowsAndCols(rawTable) {

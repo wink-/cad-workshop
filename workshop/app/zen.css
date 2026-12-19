@@ -1,0 +1,2123 @@
+/* Zen Visual Designer Mode */
+body.zen-mode {
+  --zen-bg: #f5f3ee;
+  --zen-surface: #fbfaf7;
+  --zen-surface-elevated: #ffffff;
+  --zen-surface-soft: #f0ede6;
+  --zen-border: #e5e1d8;
+  --zen-border-subtle: #eeebe3;
+  --zen-ink: #1d2421;
+  --zen-muted: #66706b;
+  --zen-accent: #1e5f56;
+  --zen-accent-hover: #174b44;
+  --zen-accent-soft: #e7f0ee;
+  background: var(--zen-bg);
+  color: var(--zen-ink);
+}
+body.zen-mode #rail,
+body.zen-mode #railBackdrop {
+  display: none !important;
+}
+body.zen-mode main {
+  margin-left: 0;
+}
+body.zen-mode #bar {
+  height: 52px;
+  min-height: 52px;
+  padding: 0 clamp(14px, 2.5vw, 32px);
+  background: var(--zen-bg);
+  border-bottom: 1px solid var(--zen-border-subtle);
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 14px;
+}
+body.zen-mode #screen {
+  max-width: 1500px;
+  padding: 24px clamp(16px, 3vw, 40px) 56px;
+}
+body.zen-mode #screen:has(.zenDesignMode) {
+  max-width: none;
+  padding: 0;
+}
+
+.zenTopLeft,
+.zenTopRight,
+.zenBrand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.zenTopLeft {
+  flex: 0 1 auto;
+}
+.zenTopRight {
+  flex: 0 0 auto;
+}
+.zenBrandName {
+  font-weight: 600;
+  font-size: 14px;
+  letter-spacing: -0.3px;
+  color: var(--zen-ink);
+  white-space: nowrap;
+}
+.zenProjectSelect {
+  field-sizing: content;
+  width: auto;
+  min-inline-size: 9ch;
+  max-inline-size: clamp(120px, 16vw, 200px);
+  border: 1px solid transparent;
+  background: transparent;
+  border-radius: 999px;
+  height: 32px;
+  min-height: 32px;
+  padding: 0 10px;
+  line-height: 1.2;
+  font-size: 13px;
+  font-weight: 540;
+  color: var(--zen-ink);
+}
+.zenProjectSelect:hover,
+.zenProjectSelect:focus-visible {
+  background: var(--zen-surface-soft);
+  border-color: var(--zen-border);
+}
+.zenStepper {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  overflow-x: auto;
+  max-width: 100%;
+  scrollbar-width: none;
+  white-space: nowrap;
+  flex-wrap: nowrap;
+  min-width: 0;
+}
+.zenStepper::-webkit-scrollbar {
+  display: none;
+}
+.zenTab {
+  position: relative;
+  border: 0;
+  background: transparent;
+  color: var(--zen-muted);
+  font-size: 12.5px;
+  font-weight: 500;
+  padding: 7px 11px;
+  min-height: 34px;
+  border-radius: 8px;
+  white-space: nowrap;
+  flex: none;
+}
+.zenTab:not(:disabled):hover {
+  background: var(--zen-surface-soft);
+  color: var(--zen-ink);
+}
+.zenTabNum {
+  opacity: 0.6;
+  font-variant-numeric: tabular-nums;
+}
+.zenTab[aria-selected="true"] {
+  color: var(--zen-accent);
+  font-weight: 600;
+  background: transparent;
+}
+.zenTab[aria-selected="true"]::after {
+  content: "";
+  position: absolute;
+  inset-inline: 10px;
+  inset-block-end: 1px;
+  border-block-end: 2px solid var(--zen-accent);
+  border-radius: 2px;
+}
+@media (forced-colors: active) {
+  .zenTab[aria-selected="true"]::after {
+    border-block-end-color: Highlight;
+  }
+}
+
+.zenUnitSwitch {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid var(--zen-border);
+  border-radius: 999px;
+  background: var(--zen-surface);
+  padding: 2px;
+  gap: 2px;
+}
+.zenUnitBtn {
+  border: 0;
+  background: transparent;
+  min-height: 26px;
+  padding: 2px 9px;
+  font-size: 11.5px;
+  font-weight: 560;
+  border-radius: 999px;
+  color: var(--zen-muted);
+}
+.zenUnitBtn[aria-pressed="true"] {
+  background: var(--zen-surface-soft);
+  color: var(--zen-ink);
+  font-weight: 620;
+}
+.zenUnitBtn:not([aria-pressed="true"]):hover {
+  color: var(--zen-ink);
+  background: transparent;
+}
+.zenQuietBtn {
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--zen-muted);
+  min-height: 32px;
+  padding: 4px 11px;
+  border-radius: 999px;
+  font-size: 12.5px;
+  font-weight: 520;
+  white-space: nowrap;
+}
+@media (max-width: 1350px) {
+  #zenSettingsBtn {
+    padding-inline: 6px;
+  }
+  #zenSettingsBtn span {
+    display: none;
+  }
+}
+.zenQuietBtn:not(:disabled):hover {
+  background: var(--zen-surface-soft);
+  color: var(--zen-ink);
+  border-color: var(--zen-border);
+}
+
+.zenWorkspace {
+  container-type: inline-size;
+  min-width: 0;
+  max-width: 100%;
+}
+.zenDesignGrid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(340px, 31vw, 420px);
+  gap: 0;
+  align-items: stretch;
+  height: calc(100dvh - 52px);
+  min-height: 560px;
+  min-width: 0;
+  max-width: 100%;
+}
+.zenFffGrid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(350px, 0.95fr);
+  gap: 24px;
+  align-items: start;
+}
+
+.zenVerifyCard,
+.zenEmptyCard,
+.zenLoadingPanel,
+.zenManualSection {
+  background: var(--zen-surface-elevated, #ffffff);
+  border: 1px solid var(--zen-border, #e5e1d8);
+  border-radius: 16px;
+  box-shadow: 0 1px 4px #1d242106;
+}
+.zenStepCard {
+  border: 1px solid var(--zen-border, #e5e1d8);
+  border-radius: 16px;
+  box-shadow: 0 1px 4px #1d242106;
+}
+.zenFffViewerCol .zenStageCard {
+  background: var(--zen-surface-elevated, #ffffff);
+  border: 1px solid var(--zen-border, #e5e1d8);
+  border-radius: 16px;
+  box-shadow: 0 1px 4px #1d242106;
+  overflow: hidden;
+  display: grid;
+}
+
+.zenDesignGrid .zenStageCard {
+  background: radial-gradient(ellipse at 50% 44%, #fdfcf9 0%, #f1eee7 100%);
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+}
+.zenViewportWrap {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: transparent;
+}
+.zenViewportTopBar {
+  position: absolute;
+  inset-block-start: 16px;
+  inset-inline: 20px;
+  z-index: 2;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px 16px;
+  pointer-events: none;
+}
+.zenViewportTopBar > * {
+  pointer-events: auto;
+}
+.zenCanvasHost {
+  flex: 1 1 auto;
+  height: auto;
+  min-height: 360px;
+  display: grid;
+  place-items: center;
+  position: relative;
+}
+.zenCanvasHost canvas,
+.zenFffViewport canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+.zenPhotorealImg {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+  padding: 58px 24px 24px;
+}
+.zenCanvasEmpty {
+  max-width: 390px;
+  text-align: center;
+  padding: 28px;
+  color: var(--zen-muted, #66706b);
+}
+.zenCanvasEmpty svg {
+  width: 32px;
+  height: 32px;
+  color: var(--zen-accent, #1e5f56);
+  margin-bottom: 12px;
+  opacity: 0.85;
+}
+.zenCanvasEmpty h2 {
+  font-size: 18px;
+  font-weight: 580;
+  color: var(--zen-ink, #1d2421);
+  margin-bottom: 8px;
+}
+
+.zenSummaryPill {
+  position: static;
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  min-width: 0;
+  max-width: 100%;
+  flex: 1 1 200px;
+  padding: 4px 0;
+  border-radius: 0;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  font-size: 12.5px;
+  backdrop-filter: none;
+}
+.zenPillTitle {
+  font-weight: 600;
+  color: var(--zen-ink, #1d2421);
+}
+.zenPillMeta {
+  color: var(--zen-muted, #66706b);
+  font-variant-numeric: tabular-nums;
+}
+.zenPillFinish {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--zen-ink, #1d2421);
+  font-weight: 520;
+}
+
+.zenViewportTopRight {
+  position: static;
+  flex: 0 1 auto;
+  max-width: 100%;
+  margin-inline-start: auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.zenViewSwitch,
+.zenHistorySwitch {
+  display: inline-flex;
+  padding: 2px;
+  gap: 2px;
+  border-radius: 999px;
+  background: rgba(251, 250, 247, 0.8);
+  border: 1px solid var(--zen-border, #e5e1d8);
+  backdrop-filter: blur(8px);
+}
+.zenViewSwitch button,
+.zenHistorySwitch button {
+  border: 0;
+  background: transparent;
+  border-radius: 999px;
+  min-height: 27px;
+  padding: 3px 11px;
+  font-size: 12px;
+  font-weight: 520;
+  color: var(--zen-muted, #66706b);
+}
+.zenHistorySwitch button:not(:disabled):hover,
+.zenViewSwitch button:not([aria-pressed="true"]):hover {
+  background: rgba(29, 36, 33, 0.06);
+  color: var(--zen-ink, #1d2421);
+}
+.zenHistorySwitch button:disabled {
+  opacity: 0.42;
+}
+.zenViewSwitch button[aria-pressed="true"] {
+  background: var(--zen-surface-elevated, #ffffff);
+  color: var(--zen-ink, #1d2421);
+  font-weight: 600;
+  box-shadow: 0 1px 2px #1d242112;
+}
+.zenResetBtn {
+  border: 1px solid var(--zen-border, #e5e1d8);
+  background: rgba(251, 250, 247, 0.84);
+  color: var(--zen-ink, #1d2421);
+  min-height: 31px;
+  padding: 4px 11px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 540;
+  backdrop-filter: blur(8px);
+}
+.zenResetBtn:not(:disabled):hover {
+  background: #efede5;
+  border-color: #cbc6ba;
+}
+.zenRenderBtn {
+  border: 1px solid var(--zen-border, #e5e1d8);
+  background: rgba(251, 250, 247, 0.84);
+  color: var(--zen-accent, #1e5f56);
+  min-height: 31px;
+  padding: 4px 12px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 560;
+  backdrop-filter: blur(8px);
+}
+.zenRenderBtn:not(:disabled):hover {
+  background: var(--zen-accent-soft, #e7f0ee);
+  border-color: #b3cbc6;
+}
+
+.zenCanvasCamBar {
+  position: absolute;
+  inset-block-end: 14px;
+  inset-inline-end: 18px;
+  z-index: 2;
+  display: inline-flex;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 999px;
+  background: rgba(251, 250, 247, 0.78);
+  border: 1px solid var(--zen-border, #e5e1d8);
+  backdrop-filter: blur(8px);
+  opacity: 0.74;
+  transition: opacity 0.18s ease;
+}
+.zenCanvasCamBar:hover,
+.zenCanvasCamBar:focus-within {
+  opacity: 1;
+}
+.zenCanvasCamBar button {
+  border: 0;
+  background: transparent;
+  min-height: 25px;
+  padding: 2px 9px;
+  font-size: 11.5px;
+  border-radius: 999px;
+  color: var(--zen-muted, #66706b);
+}
+.zenCanvasCamBar button:hover {
+  background: var(--zen-surface-soft, #f0ede6);
+  color: var(--zen-ink, #1d2421);
+}
+
+.zenConceptStripWrap {
+  padding: 10px 18px 12px;
+  background: rgba(251, 250, 247, 0.85);
+  border-top: 1px solid var(--zen-border-subtle, #eeebe3);
+  min-width: 0;
+  max-width: 100%;
+}
+.zenConceptStripHead {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  margin-bottom: 8px;
+  font-size: 11.5px;
+  font-weight: 560;
+  color: var(--zen-muted, #66706b);
+}
+.zenConceptStrip {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  padding-bottom: 2px;
+  scroll-padding-inline: 2.5rem;
+  scrollbar-width: thin;
+  scrollbar-color: #9e998e transparent;
+  --fade-size: 2.5rem;
+  --fade-dir: right;
+  --fade-start-pos: 0;
+  --fade-end-pos: 100%;
+  mask:
+    linear-gradient(black, black) no-clip subtract,
+    linear-gradient(to var(--fade-dir), black, transparent) var(--fade-start-pos) 0 / var(--fade-start) 100% no-repeat no-clip,
+    linear-gradient(to var(--fade-dir), transparent, black) var(--fade-end-pos) 0 / var(--fade-end) 100% no-repeat no-clip;
+  animation: zen-reveal-fade-start linear both, zen-hide-fade-end linear both;
+  animation-timeline: scroll(self inline);
+  animation-range: 0 var(--fade-size), calc(100% - var(--fade-size)) 100%;
+}
+.zenConceptStrip:dir(rtl) {
+  --fade-dir: left;
+  --fade-start-pos: 100%;
+  --fade-end-pos: 0;
+}
+@keyframes zen-reveal-fade-start {
+  to {
+    --fade-start: var(--fade-size);
+  }
+}
+@keyframes zen-hide-fade-end {
+  from {
+    --fade-end: var(--fade-size);
+  }
+}
+.zenConceptCard {
+  flex: none;
+  width: 164px;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 6px 8px;
+  border-radius: 10px;
+  border: 1px solid var(--zen-border, #e5e1d8);
+  background: var(--zen-surface-elevated, #ffffff);
+  text-align: left;
+  justify-content: flex-start;
+  min-height: 46px;
+}
+.zenConceptCard.isActive {
+  border-color: var(--zen-accent, #1e5f56);
+  background: var(--zen-accent-soft, #e7f0ee);
+}
+.zenConceptThumb {
+  width: 34px;
+  height: 34px;
+  border-radius: 7px;
+  overflow: hidden;
+  background: #f1eee7;
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+.zenConceptThumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.zenConceptThumbIcon {
+  color: var(--zen-accent, #1e5f56);
+  display: grid;
+  place-items: center;
+}
+.zenConceptMeta {
+  min-width: 0;
+  display: grid;
+  gap: 1px;
+}
+.zenConceptMeta strong {
+  font-size: 12px;
+  color: var(--zen-ink, #1d2421);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.zenConceptMeta .zenConceptTitle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+.zenConceptMeta .zenConceptTitle > span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.zenConceptMeta small {
+  font-size: 11px;
+  color: var(--zen-muted, #66706b);
+}
+
+/* Zen Chatbox */
+.zenChatCard {
+  background: var(--zen-surface, #fbfaf7);
+  border: 0;
+  border-inline-start: 1px solid var(--zen-border, #e5e1d8);
+  border-radius: 0;
+  box-shadow: none;
+  padding: 22px 24px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+  min-height: 0;
+  height: 100%;
+}
+.zenChatHeader {
+  display: grid;
+  gap: 4px;
+}
+.zenChatHeaderTop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
+}
+.zenClearDraftBtn {
+  min-height: 28px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--zen-border, #e5e1d8);
+  background: var(--zen-surface-elevated, #ffffff);
+  color: var(--zen-muted, #66706b);
+  font-size: 12px;
+  font-weight: 540;
+  white-space: nowrap;
+  flex: none;
+}
+.zenClearDraftBtn:not(:disabled):hover {
+  background: var(--zen-surface-soft, #f0ede6);
+  color: var(--zen-ink, #1d2421);
+  border-color: #cbc6ba;
+}
+.zenChatHeader h1 {
+  font-size: 18px;
+  font-weight: 580;
+  letter-spacing: -0.3px;
+  color: var(--zen-ink, #1d2421);
+}
+.zenChatHeader p {
+  font-size: 13px;
+  color: var(--zen-muted, #66706b);
+  margin: 0;
+  line-height: 1.45;
+}
+.zenComposerMeta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+.zenEnginePill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 28px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  border: 0;
+  background: transparent;
+  color: var(--zen-muted, #66706b);
+  font-size: 11.5px;
+  font-weight: 520;
+  max-width: 170px;
+}
+.zenEnginePill span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.zenEnginePill:not(:disabled):hover {
+  background: var(--zen-surface-soft, #f0ede6);
+  color: var(--zen-ink, #1d2421);
+}
+.zenEnginePill svg {
+  width: 13px;
+  height: 13px;
+  color: var(--zen-accent, #1e5f56);
+}
+.zenMsg.isPending .zenMsgBubble {
+  color: var(--zen-muted, #66706b);
+}
+.zenVisualModeWrap select {
+  field-sizing: content;
+  width: auto;
+  max-inline-size: 140px;
+  border: 0;
+  background: transparent;
+  color: var(--zen-muted, #66706b);
+  border-radius: 999px;
+  min-height: 28px;
+  padding: 3px 8px;
+  font-size: 11.5px;
+  font-weight: 520;
+}
+.zenVisualModeWrap select:hover,
+.zenVisualModeWrap select:focus-visible {
+  background: var(--zen-surface-soft, #f0ede6);
+  color: var(--zen-ink, #1d2421);
+}
+.zenStarterChips {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 7px;
+  margin-top: 14px;
+}
+.zenChip {
+  border: 1px solid var(--zen-border, #e5e1d8);
+  background: var(--zen-surface-elevated, #ffffff);
+  color: var(--zen-ink, #1d2421);
+  border-radius: 999px;
+  min-height: 30px;
+  padding: 4px 12px;
+  font-size: 12px;
+  font-weight: 480;
+  text-align: left;
+}
+.zenChip:not(:disabled):hover {
+  background: var(--zen-accent-soft, #e7f0ee);
+  border-color: #b7d0cb;
+  color: var(--zen-accent, #1e5f56);
+}
+.zenThread {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  container-type: scroll-state;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 6px 6px 12px 0;
+  border-radius: 0;
+  background: transparent;
+  border: 0;
+  --scrollbar-thumb: #8a857b;
+  --scrollbar-track: transparent;
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+}
+@supports not (scrollbar-color: auto) {
+  .zenThread {
+    scrollbar-width: auto;
+  }
+  .zenThread::-webkit-scrollbar {
+    width: 6px;
+  }
+  .zenThread::-webkit-scrollbar-thumb {
+    background: var(--scrollbar-thumb);
+    border-radius: 999px;
+  }
+  .zenThread::-webkit-scrollbar-track {
+    background: var(--scrollbar-track);
+  }
+}
+.zenThread::before,
+.zenThread::after {
+  content: "";
+  display: block;
+  position: sticky;
+  flex: none;
+  block-size: 0.75rem;
+  z-index: 1;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.2s;
+}
+.zenThread::before {
+  inset-block-start: -6px;
+  margin-block-end: -0.75rem;
+  background: radial-gradient(farthest-side at 50% 0, rgb(29 36 33 / 0.1), transparent);
+}
+.zenThread::after {
+  inset-block-end: -12px;
+  margin-block-start: -0.75rem;
+  background: radial-gradient(farthest-side at 50% 100%, rgb(29 36 33 / 0.1), transparent);
+}
+@container scroll-state(scrollable: block-start) {
+  .zenThread::before {
+    opacity: 1;
+  }
+}
+@container scroll-state(scrollable: block-end) {
+  .zenThread::after {
+    opacity: 1;
+  }
+}
+@supports not (container-type: scroll-state) {
+  .zenThread::before,
+  .zenThread::after {
+    animation: zen-show-scroll-shadow linear both;
+    animation-timeline: scroll();
+  }
+  .zenThread::before {
+    animation-range: 0 2rem;
+  }
+  .zenThread::after {
+    animation-direction: reverse;
+    animation-range: calc(100% - 2rem) 100%;
+  }
+}
+@keyframes zen-show-scroll-shadow {
+  to {
+    opacity: 1;
+  }
+}
+.zenThreadEmpty {
+  margin: auto 0;
+  padding: 12px 4px;
+  text-align: center;
+}
+.zenThreadEmpty p {
+  font-size: 13px;
+  color: var(--zen-muted, #66706b);
+  max-width: 34ch;
+  margin: 0 auto;
+  line-height: 1.55;
+}
+.zenMsg {
+  display: flex;
+  min-width: 0;
+}
+.zenMsg.isUser {
+  justify-content: flex-end;
+}
+.zenMsgBubble {
+  max-width: 90%;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  padding: 9px 13px;
+  border-radius: 14px;
+  font-size: 13.5px;
+  line-height: 1.55;
+  color: var(--zen-ink, #1d2421);
+}
+.zenMsg.isAssistant .zenMsgBubble {
+  max-width: 100%;
+  padding: 2px 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+.zenMsg.isUser .zenMsgBubble {
+  background: var(--zen-surface-soft, #f0ede6);
+  border: 1px solid var(--zen-border-subtle, #eeebe3);
+  border-radius: 14px 14px 4px 14px;
+  color: var(--zen-ink, #1d2421);
+}
+.zenMsgSwatch {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 8px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--zen-surface-elevated, #ffffff);
+  border: 1px solid var(--zen-border, #e5e1d8);
+  font-size: 12px;
+  font-weight: 540;
+}
+.zenSwatchDot {
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  border: 1px solid #1d242126;
+  background: var(--swatch-color, #cbd5d0);
+  flex: none;
+  display: inline-block;
+}
+.zenMsgWarnings {
+  margin: 8px 0 0;
+  padding-left: 18px;
+  font-size: 12px;
+  color: #8c5a13;
+}
+.zenTomlDetails {
+  margin-top: 8px;
+  font-size: 12px;
+  min-width: 0;
+  max-width: 100%;
+}
+.zenTomlDetails summary {
+  cursor: pointer;
+  padding: 6px 0;
+  color: var(--zen-muted, #66706b);
+}
+.zenThread .zenTomlDetails pre,
+.zenTomlDetails pre {
+  margin: 6px 0 0;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--zen-surface-soft, #f0ede6);
+  min-height: 96px;
+  max-height: 220px;
+  overflow: auto;
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+
+.zenComposer {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+  border: 1px solid var(--zen-border, #e5e1d8);
+  border-radius: 16px;
+  padding: 12px 14px 10px;
+  background: var(--zen-surface-elevated, #ffffff);
+  box-shadow: 0 1px 4px #1d242108;
+}
+.zenComposer:focus-within {
+  border-color: var(--zen-accent, #1e5f56);
+  box-shadow: 0 0 0 3px #1e5f5614;
+}
+.zenComposer textarea {
+  field-sizing: content;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+  height: auto;
+  border: 0;
+  resize: none;
+  min-block-size: 2.4lh;
+  max-block-size: 7lh;
+  min-height: 44px;
+  max-height: 150px;
+  font: inherit;
+  font-size: 13.5px;
+  line-height: 1.45;
+  color: var(--zen-ink, #1d2421);
+  background: transparent;
+  padding: 0;
+}
+.zenComposer textarea:focus {
+  outline: 0;
+}
+.zenComposerActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.zenComposerHint {
+  font-size: 11.5px;
+  color: var(--zen-muted, #66706b);
+}
+.zenComposerHint:empty {
+  display: none;
+}
+.zenSendBtn {
+  min-height: 30px;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: var(--zen-accent, #1e5f56);
+  border-color: var(--zen-accent, #1e5f56);
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 560;
+}
+.zenSendBtn:not(:disabled):hover {
+  background: var(--zen-accent-hover, #174b44);
+  border-color: var(--zen-accent-hover, #174b44);
+}
+.zenStopBtn {
+  min-height: 30px;
+  padding: 4px 12px;
+  border-radius: 999px;
+  border: 1px solid #d9a7a1;
+  background: #fff5f4;
+  color: #8f2d22;
+  font-size: 12px;
+  font-weight: 540;
+}
+.zenStopBtn:not(:disabled):hover {
+  background: #fde8e5;
+  border-color: #c27870;
+}
+
+.zenStageFooter {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 10px;
+  margin-top: 6px;
+}
+.zenChatCard .zenStageFooter {
+  margin-top: 0;
+  padding-top: 14px;
+  border-top: 1px solid var(--zen-border-subtle, #eeebe3);
+}
+.zenPrimaryCta {
+  background: var(--zen-accent, #1e5f56);
+  border-color: var(--zen-accent, #1e5f56);
+  color: #ffffff;
+  min-height: 42px;
+  padding: 9px 18px;
+  border-radius: 11px;
+  font-size: 13.5px;
+  font-weight: 580;
+}
+.zenChatCard .zenPrimaryCta {
+  width: 100%;
+}
+.zenPrimaryCta:not(:disabled):hover {
+  background: var(--zen-accent-hover, #174b44);
+  border-color: var(--zen-accent-hover, #174b44);
+}
+.zenSecondaryBtn {
+  border: 1px solid var(--zen-border, #e5e1d8);
+  background: var(--zen-surface-elevated, #ffffff);
+  color: var(--zen-ink, #1d2421);
+  min-height: 40px;
+  padding: 8px 15px;
+  border-radius: 11px;
+}
+
+/* Stage 2: Form · Fit · Function */
+.zenFffToolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 14px;
+  background: var(--zen-surface, #fbfaf7);
+  border-bottom: 1px solid var(--zen-border, #e5e1d8);
+}
+.zenToolGroup {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.zenToolGroup button {
+  border: 1px solid var(--zen-border, #e5e1d8);
+  background: var(--zen-surface-elevated, #ffffff);
+  color: var(--zen-ink, #1d2421);
+  min-height: 32px;
+  padding: 4px 11px;
+  border-radius: 8px;
+  font-size: 12px;
+}
+.zenToolGroup button[aria-pressed="true"] {
+  background: var(--zen-accent-soft, #e7f0ee);
+  border-color: #a9cbc4;
+  color: var(--zen-accent, #1e5f56);
+  font-weight: 600;
+}
+.zenFffCanvasWrap {
+  position: relative;
+  background: radial-gradient(ellipse at 50% 44%, #fdfcf9 0%, #f1eee7 100%);
+}
+.zenFffViewport {
+  height: clamp(320px, 48vh, 520px);
+}
+.zenMeasureOverlay {
+  position: absolute;
+  inset-block-end: 12px;
+  inset-inline-start: 84px;
+  inset-inline-end: 14px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 10px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: #fff9ec;
+  border: 1px solid #ead4a3;
+  color: #714912;
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+.zenMeasureOverlay[hidden] {
+  display: none;
+}
+.zenMiniClear {
+  border: 0;
+  background: transparent;
+  min-height: 24px;
+  padding: 2px 6px;
+  font-size: 12px;
+  text-decoration: underline;
+  color: inherit;
+}
+.zenAdjustStrip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 18px;
+  padding: 10px 16px;
+  background: var(--zen-surface, #fbfaf7);
+  border-top: 1px solid var(--zen-border, #e5e1d8);
+  border-bottom: 1px solid var(--zen-border, #e5e1d8);
+}
+.zenAdjustItem {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1 1 210px;
+  min-width: 0;
+  font-size: 12px;
+}
+.zenAdjustItem label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-weight: 560;
+  white-space: nowrap;
+}
+.zenAdjustItem select {
+  min-height: 30px;
+  padding: 3px 8px;
+  font-size: 12px;
+  border-color: var(--zen-border, #e5e1d8);
+}
+.zenAdjustItem input[type="range"] {
+  flex: 1;
+  min-width: 64px;
+  min-height: unset;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  accent-color: var(--zen-accent, #1e5f56);
+}
+.zenReadout {
+  min-width: 38px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  color: var(--zen-muted, #66706b);
+}
+
+.zenSwatchStrip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+  padding: 12px 16px;
+  background: var(--zen-surface-elevated, #ffffff);
+}
+.zenSwatchHeading {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--zen-muted, #66706b);
+}
+.zenSwatchList {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+.zenSwatchBtn {
+  min-height: 31px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--zen-border, #e5e1d8);
+  background: var(--zen-surface, #fbfaf7);
+  font-size: 12px;
+  gap: 6px;
+}
+.zenSwatchBtn[aria-pressed="true"] {
+  border-color: var(--zen-accent, #1e5f56);
+  background: var(--zen-accent-soft, #e7f0ee);
+  color: var(--zen-accent, #1e5f56);
+  font-weight: 600;
+}
+
+.zenFffCardsCol {
+  display: grid;
+  gap: 16px;
+}
+.zenFffHeader {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  height: auto;
+  padding: 0;
+  border-bottom: 0;
+  background: transparent;
+}
+.zenFffHeader h1 {
+  font-size: 26px;
+  letter-spacing: -0.65px;
+  color: var(--zen-ink, #1d2421);
+}
+.zenVerifyStack {
+  display: grid;
+  gap: 14px;
+}
+.zenVerifyCard {
+  padding: 18px 20px;
+}
+.zenVerifyHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.zenVerifyHead h2 {
+  font-size: 16px;
+  color: var(--zen-ink, #1d2421);
+}
+.zenVerifyBadge {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 620;
+}
+.zenVerifyBadge.isPass {
+  background: #e4f4ef;
+  color: #0d6a5a;
+}
+.zenVerifyBadge.isWarn {
+  background: #fef3dc;
+  color: #8b5a14;
+}
+.zenVerifyBadge.isFail {
+  background: #fdeae8;
+  color: #a23328;
+}
+.zenVerifySummary {
+  font-size: 13.5px;
+  color: var(--zen-muted, #66706b);
+  margin-top: 8px;
+}
+.zenVerifyList {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 10px 0 0;
+  border-top: 1px solid #efede6;
+  display: grid;
+  gap: 7px;
+}
+.zenVerifyList li {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  font-size: 13px;
+}
+.zenVerifyItemLabel {
+  color: var(--zen-muted, #66706b);
+}
+.zenVerifyItemVal {
+  font-weight: 580;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.zenVerifyItemVal small {
+  font-weight: 450;
+}
+
+/* Stage 3: Instructions Manual */
+.zenManual {
+  max-width: 980px;
+  margin: 0 auto;
+  display: grid;
+  gap: 22px;
+}
+.zenManualHeader {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  height: auto;
+  padding: 0;
+  border-bottom: 0;
+  background: transparent;
+}
+.zenManualEyebrow {
+  display: block;
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.7px;
+  color: var(--zen-accent, #1e5f56);
+  margin-bottom: 4px;
+}
+.zenManualHeader h1 {
+  font-size: 28px;
+  letter-spacing: -0.75px;
+  color: var(--zen-ink, #1d2421);
+}
+.zenManualSummary {
+  font-size: 14px;
+  max-width: 64ch;
+}
+.zenManualActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.zenManualSection {
+  padding: 22px 24px;
+  display: grid;
+  gap: 14px;
+}
+.zenManualSection h2 {
+  font-size: 17px;
+  color: var(--zen-ink, #1d2421);
+}
+.zenSectionRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.zenPrepGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr));
+  gap: 14px;
+}
+.zenPrepCard {
+  padding: 14px 16px;
+  border-radius: 12px;
+  border: 1px solid var(--zen-border, #e5e1d8);
+  background: var(--zen-surface, #fbfaf7);
+}
+.zenPrepCard h3 {
+  margin: 0 0 8px;
+  font-size: 13px;
+  color: var(--zen-accent, #1e5f56);
+}
+.zenPrepCard ul {
+  margin: 0;
+  padding-left: 16px;
+  display: grid;
+  gap: 5px;
+  font-size: 12.5px;
+}
+.zenPrepCard li small {
+  display: block;
+}
+.zenPrepEmpty {
+  font-size: 12.5px;
+  margin: 0;
+}
+.zenManualSvgWrap {
+  border: 1px solid var(--zen-border, #e5e1d8);
+  border-radius: 12px;
+  padding: 14px;
+  background: #ffffff;
+  overflow: auto;
+}
+.zenManualSvgWrap svg,
+.zenManualSvgWrap img,
+.packetSvgWrap img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.zenStepList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 14px;
+}
+.zenStepCard {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 16px;
+  padding: 18px 20px;
+  background: var(--zen-surface, #fbfaf7);
+}
+.zenStepNum {
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  background: var(--zen-accent-soft, #e7f0ee);
+  color: var(--zen-accent, #1e5f56);
+  display: grid;
+  place-items: center;
+  font-weight: 700;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.zenStepBody h3 {
+  margin: 0 0 8px;
+  font-size: 15.5px;
+  color: var(--zen-ink, #1d2421);
+}
+.zenStepPills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+.zenPartPill,
+.zenHardwarePill {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 560;
+}
+.zenPartPill {
+  background: #eef2ef;
+  color: #2f403a;
+}
+.zenHardwarePill {
+  background: #f4efe3;
+  color: #6b5225;
+}
+.zenStepAction {
+  margin: 0;
+  font-size: 13.5px;
+  color: var(--zen-ink, #1d2421);
+  line-height: 1.55;
+}
+.zenVerifyBox {
+  margin-top: 12px;
+  padding: 9px 12px;
+  border-radius: 10px;
+  background: #e9f5f2;
+  border: 1px solid #bfe0d8;
+  color: #0e584e;
+  font-size: 12.5px;
+}
+
+/* Stage 4: Build */
+.zenBuildTopBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 18px;
+}
+.zenBuildActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.zenBuildNote {
+  font-size: 13px;
+  color: var(--zen-muted, #66706b);
+}
+.zenPacketHost .panel {
+  border-color: var(--zen-border, #e5e1d8);
+  border-radius: 16px;
+}
+.zenBuildStage #packetUnitsBtn {
+  display: none;
+}
+
+/* Empty & Loading states */
+.zenCenterWrap {
+  display: grid;
+  place-items: center;
+  min-height: 55vh;
+}
+.zenEmptyCard {
+  max-width: 480px;
+  padding: 34px 30px;
+  text-align: center;
+  display: grid;
+  gap: 12px;
+  justify-items: center;
+}
+.zenEmptyCard svg {
+  width: 34px;
+  height: 34px;
+  color: var(--zen-accent, #1e5f56);
+}
+.zenEmptyCard h1 {
+  font-size: 24px;
+}
+.zenEmptyActions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 8px;
+}
+.zenLoadingPanel {
+  padding: 40px 24px;
+  text-align: center;
+}
+
+/* Visual Intake & Multi-Domain Zen Designer */
+.zenViewportWrap.isDropTarget,
+.zenComposer.isDropTarget {
+  outline: 2px dashed var(--zen-accent, #1e5f56);
+  outline-offset: -4px;
+  background: var(--zen-accent-soft, #e7f0ee);
+}
+.zenDomainTag {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: var(--zen-accent-soft, #e7f0ee);
+  color: var(--zen-accent, #1e5f56);
+  font-size: 11px;
+  font-weight: 620;
+  white-space: nowrap;
+}
+.zenSourceBadge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--zen-surface-soft, #f0ede6);
+  color: var(--zen-muted, #66706b);
+  font-size: 11px;
+  font-weight: 540;
+}
+.zenMissingNote {
+  font-size: 11.5px;
+  color: #8c5a13;
+  font-weight: 520;
+}
+.zenBuild3dBtn {
+  border: 1px solid var(--zen-accent, #1e5f56);
+  background: var(--zen-accent, #1e5f56);
+  color: #ffffff;
+  min-height: 31px;
+  padding: 4px 12px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 560;
+}
+.zenBuild3dBtn:not(:disabled):hover {
+  background: var(--zen-accent-hover, #174b44);
+  border-color: var(--zen-accent-hover, #174b44);
+}
+.zenIntakeInsights {
+  flex: 0 0 auto;
+  max-height: 250px;
+  overflow-y: auto;
+  padding: 10px 18px 12px;
+  background: rgba(251, 250, 247, 0.92);
+  border-top: 1px solid var(--zen-border-subtle, #eeebe3);
+  display: grid;
+  gap: 10px;
+}
+.zenRefBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.zenRefMeta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.zenRefToggleBtn {
+  min-height: 27px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--zen-border, #e5e1d8);
+  background: var(--zen-surface-elevated, #ffffff);
+  color: var(--zen-ink, #1d2421);
+  font-size: 11.5px;
+  font-weight: 540;
+}
+.zenRefToggleBtn:hover {
+  background: var(--zen-surface-soft, #f0ede6);
+}
+.zenReferenceCard {
+  padding: 8px;
+  border-radius: 10px;
+  border: 1px solid var(--zen-border, #e5e1d8);
+  background: var(--zen-surface-elevated, #ffffff);
+  display: grid;
+  gap: 6px;
+}
+#zenExpandViews { padding:0; background:transparent; border:none; cursor:zoom-in; }
+dialog.zenImageReview { width:min(940px,94vw); max-height:94dvh; }
+.zenViewChoices { display:flex; gap:6px; overflow-x:auto; margin:12px 0; }
+.zenViewChoices button { white-space:nowrap; }
+.zenViewChoices button[aria-pressed=true] { background:#1e5f56; color:white; }
+#zenLargeView { display:block; width:100%; height:66dvh; object-fit:contain; border-radius:8px; background:#f4f6f5; }
+.zenReferenceCard img {
+  max-width: 100%;
+  max-height: 150px;
+  width: auto;
+  object-fit: contain;
+  border-radius: 6px;
+  margin: 0 auto;
+}
+.zenRefMissingList {
+  margin: 0;
+  font-size: 11.5px;
+  color: #8c5a13;
+}
+.zenConfirmDims {
+  display: grid;
+  gap: 8px;
+}
+.zenConfirmHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.zenConfirmTitleRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+}
+.zenConfirmTitleRow strong {
+  font-size: 12px;
+  font-weight: 620;
+  color: var(--zen-ink, #1d2421);
+}
+.zenConfirmCounts {
+  font-size: 11.5px;
+  color: var(--zen-muted, #66706b);
+}
+.zenApplyDimsBtn {
+  min-height: 28px;
+  padding: 3px 12px;
+  border-radius: 999px;
+  background: var(--zen-accent, #1e5f56);
+  border-color: var(--zen-accent, #1e5f56);
+  color: #ffffff;
+  font-size: 11.5px;
+  font-weight: 560;
+}
+.zenApplyDimsBtn:not(:disabled):hover {
+  background: var(--zen-accent-hover, #174b44);
+}
+.zenDimGrid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.zenDimChip {
+  flex: 1 1 150px;
+  max-width: 220px;
+  padding: 7px 9px;
+  border-radius: 10px;
+  border: 1px solid var(--zen-border, #e5e1d8);
+  background: var(--zen-surface-elevated, #ffffff);
+  display: grid;
+  gap: 5px;
+}
+.zenDimChipTop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.zenDimLabel {
+  font-size: 11.5px;
+  font-weight: 540;
+  color: var(--zen-ink, #1d2421);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.zenProvBadge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 620;
+  flex: none;
+  cursor: help;
+}
+.zenProvBadge.isMeasured {
+  background: #e4f4ef;
+  color: #0d6a5a;
+}
+.zenProvBadge.isEstimated {
+  background: #fef3dc;
+  color: #8b5a14;
+}
+.zenDimInputRow {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.zenDimInput {
+  width: 100%;
+  min-width: 0;
+  min-height: 28px;
+  padding: 3px 7px;
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  border-radius: 7px;
+  border: 1px solid var(--zen-border, #e5e1d8);
+  background: var(--zen-surface, #fbfaf7);
+  color: var(--zen-ink, #1d2421);
+}
+.zenDimUnit {
+  font-size: 11.5px;
+  color: var(--zen-muted, #66706b);
+  flex: none;
+}
+
+.zenIntakeBar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-auto-rows: max-content;
+  min-width: 0;
+  max-height: min(44dvh, 380px);
+  overflow-y: auto;
+  gap: 8px;
+  padding: 9px 10px;
+  border-radius: 12px;
+  background: var(--zen-surface, #fbfaf7);
+  border: 1px solid var(--zen-border, #e5e1d8);
+}
+.zenBatchHeader {
+  display:flex;
+  align-items:center;
+  gap:8px;
+  font-size:11px;
+  color:var(--zen-muted, #66706b);
+}
+.zenBatchHeader strong { color:var(--zen-ink, #1d2421); font-size:12px; }
+.zenBatchHeader button {
+  margin-left:auto;
+  min-height:22px;
+  padding:2px 5px;
+  color:var(--zen-accent, #1e5f56);
+  background:transparent;
+  border:0;
+  font-size:11px;
+}
+.zenReferenceStrip {
+  display:flex;
+  gap:9px;
+  overflow-x:auto;
+  scrollbar-width:thin;
+  padding:4px 4px 4px 1px;
+}
+.zenReferenceTile { position:relative; flex:0 0 clamp(58px, calc((100% - 18px) / 3), 82px); min-width:0; }
+.zenReferenceTile [data-primary-view] {
+  display:grid;
+  grid-template-rows:49px auto;
+  gap:3px;
+  align-items:center;
+  padding:3px;
+  width:100%;
+  font-size:10px;
+  border:1px solid var(--zen-border, #e5e1d8);
+  color:var(--zen-muted, #66706b);
+  background:var(--zen-surface-elevated,#fff);
+  border-radius:10px;
+}
+.zenReferenceTile [aria-pressed=true] {
+  background:#e6f3ef;
+  border-color:#1e7964;
+  color:#0f5346;
+  font-weight:650;
+}
+.zenReferenceTile img { min-width:0; width:100%; height:49px; object-fit:contain; border-radius:6px; }
+.zenReferenceTile [data-remove-view] {
+  position:absolute;
+  top:-4px;
+  right:-4px;
+  width:22px;
+  height:22px;
+  min-height:22px;
+  padding:0;
+  border-radius:50%;
+  background:white;
+  color:#234339;
+  border:1px solid #cad8d2;
+  font-size:15px;
+  line-height:1;
+}
+.zenBatchNote { font-size:11px; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+.zenIntakeFileRow {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+}
+.zenIntakeThumb {
+  width: 36px;
+  height: 36px;
+  border-radius: 7px;
+  object-fit: cover;
+  border: 1px solid var(--zen-border, #e5e1d8);
+  flex: none;
+}
+.zenIntakePdfBadge {
+  display: inline-grid;
+  place-items: center;
+  min-width: 32px;
+  height: 24px;
+  padding: 0 6px;
+  border-radius: 6px;
+  background: #fdeae8;
+  color: #9e3229;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  flex: none;
+}
+.zenIntakeFileMeta {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: grid;
+  gap: 1px;
+}
+.zenIntakeFilename {
+  font-size: 12.5px;
+  color: var(--zen-ink, #1d2421);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.zenIntakeFileMeta small {
+  font-size: 11px;
+  color: var(--zen-muted, #66706b);
+}
+.zenIntakeClearBtn {
+  min-height: 26px;
+  width: 26px;
+  padding: 0;
+  border-radius: 999px;
+  border: 1px solid var(--zen-border, #e5e1d8);
+  background: var(--zen-surface-elevated, #ffffff);
+  color: var(--zen-muted, #66706b);
+  font-size: 15px;
+  line-height: 1;
+  flex: none;
+}
+.zenIntakeClearBtn:hover {
+  background: var(--zen-surface-soft, #f0ede6);
+  color: var(--zen-ink, #1d2421);
+}
+.zenIntakeControls {
+  display: grid;
+  gap: 7px;
+}
+.zenIntakeToggleWrap,
+.zenIntakeSelectRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+}
+.zenIntakeFieldLabel {
+  font-size: 11px;
+  font-weight: 560;
+  color: var(--zen-muted, #66706b);
+}
+.zenSegmented {
+  display: inline-flex;
+  padding: 2px;
+  gap: 2px;
+  border-radius: 999px;
+  border: 1px solid var(--zen-border, #e5e1d8);
+  background: var(--zen-surface-elevated, #ffffff);
+}
+.zenSegmented button {
+  border: 0;
+  background: transparent;
+  border-radius: 999px;
+  min-height: 25px;
+  padding: 2px 9px;
+  font-size: 11px;
+  font-weight: 540;
+  color: var(--zen-muted, #66706b);
+}
+.zenSegmented button[aria-pressed="true"] {
+  background: var(--zen-accent-soft, #e7f0ee);
+  color: var(--zen-accent, #1e5f56);
+  font-weight: 620;
+}
+.zenIntakeDomainWrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.zenIntakeDomainWrap:has(#zenVisionChoice) {
+  min-width: 0;
+}
+#zenVisionChoice {
+  min-width: 0;
+  text-overflow: ellipsis;
+}
+.zenIntakeDomainWrap select {
+  min-height: 28px;
+  padding: 2px 8px;
+  font-size: 11.5px;
+  border-radius: 8px;
+  border: 1px solid var(--zen-border, #e5e1d8);
+  background: var(--zen-surface-elevated, #ffffff);
+  color: var(--zen-ink, #1d2421);
+}
+.zenCalibrateBtn {
+  min-height: 28px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--zen-border, #e5e1d8);
+  background: var(--zen-surface-elevated, #ffffff);
+  color: var(--zen-ink, #1d2421);
+  font-size: 11.5px;
+  font-weight: 540;
+}
+.zenCalibrateBtn.isCalibrated {
+  border-color: var(--zen-accent, #1e5f56);
+  background: var(--zen-accent-soft, #e7f0ee);
+  color: var(--zen-accent, #1e5f56);
+}
+.zenIntakePdfHint {
+  font-size: 11px;
+  color: var(--zen-muted, #66706b);
+}
+.zenAttachBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 28px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--zen-border, #e5e1d8);
+  background: var(--zen-surface, #fbfaf7);
+  color: var(--zen-ink, #1d2421);
+  font-size: 11.5px;
+  font-weight: 540;
+}
+.zenAttachBtn:not(:disabled):hover {
+  background: var(--zen-accent-soft, #e7f0ee);
+  border-color: #b7d0cb;
+  color: var(--zen-accent, #1e5f56);
+}
+.zenMsgAttachment {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  margin-bottom: 6px;
+  padding: 4px 8px;
+  border-radius: 8px;
+  background: var(--zen-surface-elevated, #ffffff);
+  border: 1px solid var(--zen-border, #e5e1d8);
+  font-size: 11.5px;
+}
+.zenMsgAttachmentThumb {
+  width: 28px;
+  height: 28px;
+  border-radius: 5px;
+  object-fit: cover;
+}
+.zenCalibDialog {
+  width: min(740px, calc(100vw - 24px));
+}
+.zenCalibLead {
+  margin: 8px 0 10px;
+  font-size: 13px;
+  color: var(--muted, #556168);
+}
+.zenCalibStage {
+  display: grid;
+  place-items: center;
+  padding: 8px;
+  border-radius: 10px;
+  border: 1px solid var(--line, #dce3e6);
+  background: #f5f3ee;
+}
+.zenCalibCanvas {
+  max-width: 100%;
+  height: auto;
+  cursor: crosshair;
+  border-radius: 6px;
+}
+.zenCalibStatus {
+  margin-top: 8px;
+  font-size: 12.5px;
+  font-weight: 540;
+  color: #1e5f56;
+}
+.zenCalibFormRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px;
+  margin: 12px 0;
+}
+.zenCalibDistField,
+.zenCalibUnitField {
+  display: grid;
+  gap: 4px;
+  font-size: 12px;
+  font-weight: 560;
+}
+.zenCalibDistField {
+  flex: 1 1 160px;
+}
+.zenCalibDistField input,
+.zenCalibUnitField select {
+  min-height: 36px;
+  padding: 5px 10px;
+}
+.zenFffTitleRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.zenVerifyList li.isItemWarn .zenVerifyItemVal {
+  color: #8b5a14;
+}
+
+@container (inline-size < 940px) {
+  .zenFffGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 1120px) {
+  .zenBrandName {
+    display: none;
+  }
+}
+
+@media (max-width: 1050px) {
+  body.zen-mode #bar {
+    padding: 0 14px;
+    gap: 6px 10px;
+  }
+  .zenProjectSelect {
+    max-inline-size: clamp(110px, 14vw, 175px);
+  }
+  .zenTab {
+    padding: 6px 8px;
+    font-size: 12px;
+  }
+  .zenQuietBtn {
+    padding: 4px 9px;
+    font-size: 12px;
+  }
+}
+
+@media (max-width: 960px) {
+  body.zen-mode #bar {
+    height: auto;
+    min-height: 48px;
+    flex-wrap: wrap;
+    padding: 8px 14px;
+    gap: 6px 10px;
+  }
+  body.zen-mode #bar .zenTopLeft {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+  body.zen-mode #bar .zenTopRight {
+    flex: 0 0 auto;
+    margin-inline-start: auto;
+  }
+  body.zen-mode #bar .zenStepper {
+    order: 3;
+    flex: 1 1 100%;
+    width: 100%;
+    max-width: 100%;
+    padding-top: 2px;
+    border-top: 1px solid var(--zen-border-subtle);
+  }
+}
+
+@media (max-width: 800px) {
+  .zenDesignGrid,
+  .zenFffGrid {
+    grid-template-columns: minmax(0, 1fr);
+    height: auto;
+    min-height: 0;
+  }
+  .zenDesignGrid .zenStageCard {
+    height: auto;
+  }
+  .zenCanvasHost {
+    height: clamp(320px, 48vh, 480px);
+    min-height: 320px;
+  }
+  .zenChatCard {
+    height: auto;
+    border-inline-start: 0;
+    border-top: 1px solid var(--zen-border, #e5e1d8);
+    padding: 18px 20px 22px;
+  }
+  .zenThread {
+    max-height: 360px;
+  }
+}
+
+@media (max-width: 760px) {
+  body.zen-mode #bar {
+    height: auto;
+    flex-wrap: wrap;
+    padding: 8px 14px;
+    gap: 6px 10px;
+  }
+}
+
+@media (max-width: 640px) {
+  .zenStepCard {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .zenManualSection {
+    padding: 16px;
+  }
+  .zenViewportTopBar {
+    position: static;
+    padding: 12px 14px 4px;
+  }
+  .zenCanvasHost {
+    height: 280px;
+    min-height: 260px;
+  }
+  .zenCanvasCamBar {
+    position: static;
+    align-self: center;
+    margin: 4px auto 10px;
+    padding: 3px 4px;
+    opacity: 0.95;
+  }
+  .zenTopRight {
+    gap: 6px;
+  }
+  .zenTab {
+    padding: 5px 8px;
+    font-size: 12px;
+  }
+}

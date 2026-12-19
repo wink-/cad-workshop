@@ -264,6 +264,34 @@ export function download(name, blob) {
   setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 }
 
+export function safeInlineSvg(svgText) {
+  if (!svgText || typeof svgText !== "string") return "";
+  const cleaned = svgText
+    .replace(/^\s*(?:<\?[^?]*\?>\s*|<!DOCTYPE[^>]*>\s*)+/gi, "")
+    .trim();
+  if (!cleaned.toLowerCase().includes("<svg")) return "";
+  if (/<script\b/i.test(cleaned) || /\bon\w+\s*=/i.test(cleaned)) return "";
+  return cleaned;
+}
+
+export function cloneJson(val, fallback = null) {
+  if (val === null || val === undefined) return fallback;
+  try {
+    return JSON.parse(JSON.stringify(val));
+  } catch {
+    return fallback;
+  }
+}
+
+export function readFileAsDataUrl(file, errMsg = "Could not read the local file.") {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = reader.onabort = () => reject(new Error(errMsg));
+    reader.readAsDataURL(file);
+  });
+}
+
 let dialogFallbackInstalled = false;
 let activeDialogCleanup = null;
 
