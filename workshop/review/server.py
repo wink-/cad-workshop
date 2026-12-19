@@ -2,7 +2,6 @@
 
 import importlib
 import json
-import math
 import os
 import platform
 import re
@@ -12,103 +11,34 @@ from pathlib import Path
 from .. import core
 from . import records
 from .delta import compare
-
-VERSIONS = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
-TOOLS = {
-    "list_revisions": ("List this project's build IDs, newest last.", []),
-    "describe_revision": (
-        "Get source and record hashes for a build ID from list_revisions.",
-        ["revision"],
-    ),
-    "review_revision": (
-        "Read measurements, assumptions and access warnings. Use the record hash from describe_revision.",
-        ["revision", "record_sha256"],
-    ),
-    "compare_revisions": (
-        "Compare two described revisions. Supply both build IDs and record hashes.",
-        ["base", "base_sha256", "target", "target_sha256"],
-    ),
-    "get_preview": (
-        "Read the checked review sheet as SVG. It can contain private project details.",
-        ["revision", "record_sha256"],
-    ),
-}
-STUDIO_REVIEW_TOOLS = (
-    "list_revisions",
-    "describe_revision",
-    "review_revision",
-    "compare_revisions",
+from .mcp_schemas import (
+    ACTION_TOOLS,
+    ARSENAL_TOOLS,
+    CATALOG_TOOLS,
+    CLOUD_GPU_TOOLS,
+    MACHINE_TOOLS,
+    MAX_3D_PREVIEW_BYTES,
+    MAX_CATALOG_BYTES,
+    MAX_MACHINE_BYTES,
+    MAX_STUDIO_BYTES,
+    PAGE_SIZE,
+    SETTINGS_CATEGORIES,
+    SETTINGS_READ_TOOLS,
+    SETTINGS_WRITE_TOOLS,
+    STUDIO_REVIEW_TOOLS,
+    STUDIO_TOOLS,
+    TEMPLATE_INFO,
+    TOOLS,
+    UI_MIME_TYPE,
+    UI_RESOURCE_URI,
+    VERSIONS,
+    lookup_args as _lookup_args,
+    tools_for,
 )
-PAGE_SIZE = 12
-MAX_CATALOG_BYTES = 16_384
-MAX_MACHINE_BYTES = 65_536
-MAX_STUDIO_BYTES = 65_536
-MAX_3D_PREVIEW_BYTES = 900_000
-UI_RESOURCE_URI = "ui://cad-workshop/viewer.html"
-UI_MIME_TYPE = "text/html;profile=mcp-app"
-ACTION_TOOLS = ("validate_project", "build_project")
-
-SETTINGS_CATEGORIES = ("units", "ai_roles", "designer", "wood", "printing", "viewer")
-
-SETTINGS_READ_TOOLS = {
-    "list_settings": (
-        "Read workspace preferences, defaults, and settings schema without exposing paths or secrets.",
-        {
-            "category": {
-                "type": "string",
-                "enum": list(SETTINGS_CATEGORIES),
-                "description": "Optional settings category filter.",
-            }
-        },
-        [],
-    ),
-}
-
-SETTINGS_WRITE_TOOLS = {
-    "set_settings": (
-        "Validate and update personal workspace settings (or preview with dry_run=true).",
-        {
-            "patch": {
-                "type": "object",
-                "maxProperties": 64,
-                "description": "Mapping of dotted setting keys (or category objects) to new values.",
-            },
-            "dry_run": {
-                "type": "boolean",
-                "description": "When true, validate and preview changes without saving.",
-            },
-        },
-        ["patch"],
-    ),
-    "reset_settings": (
-        "Reset selected or all workspace settings back to their defaults.",
-        {
-            "keys": {
-                "type": "array",
-                "items": {"type": "string", "maxLength": 128},
-                "maxItems": 64,
-                "description": "Optional list of dotted setting keys to reset.",
-            },
-            "category": {
-                "type": "string",
-                "enum": list(SETTINGS_CATEGORIES),
-                "description": "Optional settings category to reset.",
-            },
-        },
-        [],
-    ),
-}
-
-MACHINE_TOOLS = {
-    "machine_inventory": "Read this station's hardware and software inventory.",
-    "machine_capabilities": "Check available capabilities and verification status.",
-    "machine_resources": "Read local resource availability for planning.",
-    "machine_benchmarks": "Read saved benchmark summaries without running a trial.",
-    "machine_limitations": "Check machine limits and missing verification.",
-    "machine_recommend": "Plan a task using optional per-job requirements in MiB.",
-}
 
 _INVALID_WORKSPACE = object()
+_WS_UNAVAILABLE = "Workspace unavailable. Check cad workspace show locally."
+_WS_CHANGED = "Workspace changed. Restart the MCP server."
 _HOME_PATH_RE = re.compile(
     r"(?:[A-Za-z]:[\\/]+Users[\\/]+|/(?:Users|home|workspace)/)[\w./-]+",
     re.IGNORECASE,
@@ -123,298 +53,20 @@ _SECRET_RE = re.compile(
     r"|\bAKIA[A-Z0-9]{16}\b"
     r"|\bAIza[0-9A-Za-z_-]{20,}"
 )
-
-_TEMPLATE_INFO = {
-    "part": {
-        "description": "Parametric fastener hardware parts (spacer, standoff, plate, flange, coupon) with STEP, 3MF, STL and review checks.",
-        "default_units": "mm",
-        "units": ["mm"],
-        "skill": "parts",
-    },
-    "custom": {
-        "description": "Declarative custom 3D enclosures and solids with named parameters, through-bores and print estimates.",
-        "default_units": "mm",
-        "units": ["mm"],
-        "skill": "fabrication",
-    },
-    "profile": {
-        "description": "2D measured/traced polygon outline and through-holes extruded to STEP, 3MF, STL and DXF.",
-        "default_units": "mm",
-        "units": ["mm"],
-        "skill": "fabrication",
-    },
-    "cabinet": {
-        "description": "Open-front sheet-goods shelving cabinet with adjustable shelves, panel cut list, drilling and DXF.",
-        "default_units": "mm",
-        "units": ["mm"],
-        "skill": "fabrication",
-    },
-    "wood": {
-        "description": "Framed furniture, shop benches, cabinetry and two-piece joinery with cut plans and 1:1 drilling templates.",
-        "default_units": "mm",
-        "units": ["mm"],
-        "skill": "fabrication",
-    },
-    "plan": {
-        "description": "Orthogonal 2D architectural floor plan with walls, rooms, doors, windows, DXF and scaled vector PDF.",
-        "default_units": "in",
-        "units": ["in", "mm"],
-        "skill": "plans",
-    },
-    "building": {
-        "description": "Single-storey framed shed or small building derived from a plan with timber framing, roof, sections and takeoff.",
-        "default_units": "in",
-        "units": ["in", "mm"],
-        "skill": "buildings",
-    },
-    "architecture": {
-        "description": "Multi-storey or irregular building model with site setbacks, stairs, utilities, coordinated PDF sheets and IFC4 exchange.",
-        "default_units": "mm",
-        "units": ["mm"],
-        "skill": "buildings",
-    },
-}
-
-
-def _string(limit, description):
-    return {
-        "type": "string",
-        "minLength": 1,
-        "maxLength": limit,
-        "description": description,
-    }
-
-
-CATALOG_TOOLS = {
-    "search_catalog": (
-        f"Search public built-in CAD references. Returns up to {PAGE_SIZE} summaries and next_offset. Omit filters to browse.",
-        {
-            "query": _string(128, "Search text, e.g. bearing."),
-            "category": _string(48, "Category from a search result."),
-            "filter": _string(
-                96,
-                "One dimension or property comparison using <, <=, =, >= or >, e.g. width_mm>=10.",
-            ),
-            "offset": {"type": "integer", "minimum": 0, "maximum": 50_000},
-        },
-        [],
-    ),
-    "get_catalog_item": (
-        "Read a public built-in CAD reference by exact ID. Confirm nominal dimensions against the actual part.",
-        {"id": _string(96, "Exact built-in ID from search_catalog, e.g. M4.")},
-        ["id"],
-    ),
-}
-
-ARSENAL_TOOLS = {
-    "search_arsenal": (
-        "Search curated personal hardware & design patterns alongside built-in catalog via offline ranked FTS5, returning compact AI decision cards.",
-        {
-            "query": _string(128, "Problem, mechanism, or keyword search, e.g. retractable workbench wheel."),
-            "kind": {
-                "type": "string",
-                "enum": ["all", "hardware", "pattern"],
-                "description": "Filter by hardware item, design pattern, or all.",
-            },
-            "scope": {
-                "type": "string",
-                "enum": ["all", "arsenal", "builtin"],
-                "description": "Search personal arsenal, built-in references, or both.",
-            },
-            "category": _string(48, "Hardware category, e.g. caster, hinge, latch, fastener."),
-            "verification": {
-                "type": "string",
-                "enum": ["bookmark", "datasheet", "measured", "pattern"],
-                "description": "Verification tier filter.",
-            },
-            "cad_ready": {
-                "type": "boolean",
-                "description": "When true, return only datasheet or measured CAD-ready hardware.",
-            },
-            "filter": _string(
-                96,
-                "Numeric comparison with alias support, e.g. load_kg>=100 or height_mm<=95.",
-            ),
-            "limit": {"type": "integer", "minimum": 1, "maximum": 50},
-        },
-        [],
-    ),
-    "get_arsenal_item": (
-        "Read a full hardware or pattern record by exact ID, including mount interface, missing_for_cad, links, and used_in_patterns.",
-        {"id": _string(96, "Exact ID from search_arsenal.")},
-        ["id"],
-    ),
-    "get_arsenal_rubric": (
-        "Read standardized hardware categories, mount kinds, intake rules, and category rubric before drafting an arsenal intake.",
-        {"category": _string(48, "Optional category or 'pattern'; omit for all rubrics.")},
-        [],
-    ),
-}
-
-STUDIO_TOOLS = {
-    "list_skills": (
-        "List vetted CAD Workshop skills with names and short descriptions.",
-        {},
-        [],
-    ),
-    "get_skill": (
-        "Read a vetted CAD Workshop skill guide by exact skill name, e.g. start, parts, buildings.",
-        {
-            "name": _string(
-                64,
-                "Exact skill name without the workshop- prefix, e.g. start, parts, buildings.",
-            )
-        },
-        ["name"],
-    ),
-    "list_templates": (
-        "List vetted CAD Workshop project templates, part types, hardware sizes, wood families and units.",
-        {},
-        [],
-    ),
-    "list_projects": (
-        "List active workspace projects with kind, status and metrics, without filesystem paths.",
-        {},
-        [],
-    ),
-    "station_profile": (
-        "Read this station's adapted capability profile without exposing local paths or API keys.",
-        {},
-        [],
-    ),
-}
-
-CLOUD_GPU_TOOLS = {
-    "cloud_gpu_status": (
-        "Inspect station readiness for Google AI Ultra cloud GPU workflows (CLI tools, GPU tiers, and workload routing).",
-        {},
-        [],
-    ),
-    "list_cloud_jobs": (
-        "List recent cloud GPU jobs and unacknowledged watchdog alerts in this workspace without exposing approval codes.",
-        {
-            "project": _string(
-                64, "Optional workspace project name to filter cloud jobs."
-            )
-        },
-        [],
-    ),
-    "propose_cloud_job": (
-        "Propose a pending_approval cloud GPU job with watchdog overrun and timeout thresholds. Does NOT approve or spend cloud credits.",
-        {
-            "project": _string(64, "Approved workspace project name from list_projects."),
-            "task": {
-                "type": "string",
-                "enum": ["studio_render", "simulation"],
-                "description": "Cloud workload kind (default studio_render).",
-            },
-            "provider": {
-                "type": "string",
-                "enum": ["colab", "gcp-batch"],
-                "description": "Cloud provider target (default colab).",
-            },
-            "gpu_tier": {
-                "type": "string",
-                "enum": ["T4", "L4", "G4", "A100", "H100"],
-                "description": "GPU tier for studio_render (default L4).",
-            },
-            "device": {
-                "type": "string",
-                "enum": ["OPTIX", "CUDA"],
-                "description": "Cycles device for studio_render (default OPTIX).",
-            },
-            "size": _string(
-                24, "Optional render resolution formatted as WxH, e.g. 1280x800."
-            ),
-            "samples": {
-                "type": "integer",
-                "minimum": 8,
-                "maximum": 1024,
-                "description": "Cycles path-tracing samples (8..1024).",
-            },
-            "assembly": {
-                "type": "boolean",
-                "description": "Render full assembly instead of single part.",
-            },
-            "framing": {
-                "type": "boolean",
-                "description": "Include structural framing view for buildings.",
-            },
-            "high_mem": {
-                "type": "boolean",
-                "description": "Request Colab high-memory runtime when supported by GPU tier.",
-            },
-            "spot": {
-                "type": "boolean",
-                "description": "Use spot provisioning when provider is gcp-batch.",
-            },
-            "auth": {
-                "type": "string",
-                "enum": ["oauth2", "adc"],
-                "description": "Colab CLI auth mode (default oauth2).",
-            },
-            "study": {
-                "type": "string",
-                "enum": [
-                    "airflow",
-                    "circuit",
-                    "energy",
-                    "motion",
-                    "optimization",
-                    "solid_thermal",
-                    "structural",
-                    "thermal",
-                ],
-                "description": "Simulation study name when task is simulation.",
-            },
-            "native": {
-                "type": "boolean",
-                "description": "Stage native solver inputs when task is simulation.",
-            },
-            "compute": {
-                "type": "string",
-                "enum": ["CPU", "T4", "L4", "G4", "A100", "H100"],
-                "description": "Compute profile when task is simulation (default CPU).",
-            },
-            "expected_s": {
-                "type": "integer",
-                "minimum": 60,
-                "maximum": 10800,
-                "description": "Optional expected runtime override in seconds (60..10800).",
-            },
-            "expected_minutes": {
-                "type": "number",
-                "minimum": 1,
-                "maximum": 180,
-                "description": "Optional expected runtime override in minutes (1..180).",
-            },
-            "hard_timeout_s": {
-                "type": "integer",
-                "minimum": 60,
-                "maximum": 14400,
-                "description": "Optional hard kill timeout in seconds (60..14400).",
-            },
-            "heartbeat_timeout_s": {
-                "type": "integer",
-                "minimum": 30,
-                "maximum": 14400,
-                "description": "Optional hung-job heartbeat timeout in seconds (30..14400).",
-            },
-        },
-        ["project"],
-    ),
-    "cloud_job_alerts": (
-        "List cloud GPU watchdog overrun, hung-job, and cancellation alerts in this workspace.",
-        {
-            "unacknowledged_only": {
-                "type": "boolean",
-                "description": "When true, return only unacknowledged alerts.",
-            },
-            "job_id": _string(12, "Optional 12-character hex cloud job ID filter."),
-        },
-        [],
-    ),
-}
+_BOX_FACES = (
+    [0, 3, 2],
+    [0, 2, 1],
+    [4, 5, 6],
+    [4, 6, 7],
+    [0, 1, 5],
+    [0, 5, 4],
+    [2, 3, 7],
+    [2, 7, 6],
+    [0, 4, 7],
+    [0, 7, 3],
+    [1, 2, 6],
+    [1, 6, 5],
+)
 
 
 def register(sub):
@@ -477,7 +129,8 @@ def register(sub):
         help="also allow cloud GPU readiness, alert inspection and approval-gated job proposals",
     )
     p.add_argument(
-        "--allow-designer", action="store_true",
+        "--allow-designer",
+        action="store_true",
         help="opt into workspace Designer drafts, offline intake, studies and staged CAD (requires --studio without a project)",
     )
     p.add_argument(
@@ -521,30 +174,21 @@ def config(
     ]
     if name is not None:
         args.append(name)
-    if studio:
-        args.append("--studio")
-    if preview and has_project:
-        args.append("--allow-preview")
-    if catalog:
-        args.append("--allow-catalog")
-    if machine:
-        args.append("--allow-machine")
-    if jobs and has_project:
-        args.append("--allow-jobs")
-    if ai_review and has_project:
-        args.append("--allow-ai-review")
-    if skills:
-        args.append("--allow-skills")
-    if actions and has_project:
-        args.append("--allow-actions")
-    if arsenal:
-        args.append("--allow-arsenal")
-    if cloud_gpu:
-        args.append("--allow-cloud-gpu")
-    if designer:
-        args.append("--allow-designer")
-    if settings and studio:
-        args.append("--allow-settings")
+    flag_specs = (
+        (studio, "--studio"),
+        (preview and has_project, "--allow-preview"),
+        (catalog, "--allow-catalog"),
+        (machine, "--allow-machine"),
+        (jobs and has_project, "--allow-jobs"),
+        (ai_review and has_project, "--allow-ai-review"),
+        (skills, "--allow-skills"),
+        (actions and has_project, "--allow-actions"),
+        (arsenal, "--allow-arsenal"),
+        (cloud_gpu, "--allow-cloud-gpu"),
+        (designer, "--allow-designer"),
+        (settings and studio, "--allow-settings"),
+    )
+    args.extend(flag for enabled, flag in flag_specs if enabled)
     return {
         "mcpServers": {
             server_name: {
@@ -557,313 +201,18 @@ def config(
 
 def text_result(data, failed=False):
     value = json.dumps(data, ensure_ascii=True, allow_nan=False)
-    content = {"type": "text", "text": value}
-    return {"content": [content], "isError": failed}
+    return {"content": [{"type": "text", "text": value}], "isError": failed}
 
 
-def tools_for(
-    preview=False,
-    catalog=False,
-    machine=False,
-    jobs=False,
-    ai_review=False,
-    skills=False,
-    studio=False,
-    project=None,
-    actions=False,
-    ui=False,
-    agy_ui=False,
-    arsenal=False,
-    cloud_gpu=False,
-    settings=False,
-):
-    if project is None:
-        project = not studio
-    if studio:
-        skills = True
-        catalog = True
-        machine = True
-    schemas = {}
-    if project:
-        schemas.update(
-            {
-                name: (description, {k: {"type": "string"} for k in keys}, keys)
-                for name, (description, keys) in TOOLS.items()
-                if preview or name != "get_preview"
-            }
-        )
-        if ui:
-            schemas["get_3d_preview"] = (
-                "Load interactive 3D mesh preview, dimensions and findings for a checked revision.",
-                {k: {"type": "string"} for k in ("revision", "record_sha256")},
-                ["revision", "record_sha256"],
-            )
-            schemas["open_3d_viewer"] = (
-                "Open the interactive 3D CAD viewer for this project (defaults to the latest checked revision).",
-                {
-                    "revision": _string(
-                        64, "Optional checked revision ID; defaults to the latest revision."
-                    )
-                },
-                [],
-            )
-    elif studio:
-        project_prop = _string(64, "Approved workspace project name from list_projects.")
-        for name in STUDIO_REVIEW_TOOLS:
-            description, keys = TOOLS[name]
-            props = {"project": project_prop, **{k: {"type": "string"} for k in keys}}
-            schemas[name] = (description, props, ["project", *keys])
-        if ui:
-            schemas["get_3d_preview"] = (
-                "Load interactive 3D mesh preview, dimensions and findings for a checked revision.",
-                {
-                    "project": project_prop,
-                    "revision": {"type": "string"},
-                    "record_sha256": {"type": "string"},
-                },
-                ["project", "revision", "record_sha256"],
-            )
-            schemas["open_3d_viewer"] = (
-                "Open the interactive 3D CAD viewer (defaults to the most recently built project and latest revision).",
-                {
-                    "project": _string(
-                        64,
-                        "Optional workspace project name; defaults to the most recently built project.",
-                    ),
-                    "revision": _string(
-                        64, "Optional checked revision ID; defaults to the latest revision."
-                    ),
-                },
-                [],
-            )
-    if skills:
-        schemas.update(STUDIO_TOOLS)
-    if studio:
-        schemas.update(SETTINGS_READ_TOOLS)
-    if catalog:
-        schemas.update(CATALOG_TOOLS)
-    if arsenal:
-        schemas.update(ARSENAL_TOOLS)
-    if cloud_gpu:
-        for tool_name, (description, props, req) in CLOUD_GPU_TOOLS.items():
-            if project and tool_name in ("list_cloud_jobs", "propose_cloud_job"):
-                scoped_props = {k: v for k, v in props.items() if k != "project"}
-                scoped_req = [k for k in req if k != "project"]
-                schemas[tool_name] = (description, scoped_props, scoped_req)
-            else:
-                schemas[tool_name] = (description, props, req)
-    if project and jobs:
-        schemas["list_jobs"] = (
-            "Read the latest 50 local job outcomes for the selected project.",
-            {},
-            [],
-        )
-    if project and ai_review:
-        schemas["ai_review_summary"] = (
-            "Read this project's independent review status and counts offline.",
-            {},
-            [],
-        )
-    if machine:
-        from ..capabilities import TASKS
-
-        schemas.update({k: (desc, {}, []) for k, desc in MACHINE_TOOLS.items()})
-        fields = {
-            key: {"type": "integer", "minimum": 1, "maximum": 2_147_483_647}
-            for key in ("ram_mib", "vram_mib", "disk_mib")
-        }
-        fields["task"] = {"type": "string", "enum": sorted(TASKS)}
-        schemas["machine_recommend"] = (
-            MACHINE_TOOLS["machine_recommend"],
-            fields,
-            ["task"],
-        )
-    result = {
-        name: {
-            "name": name,
-            "description": description,
-            "annotations": {
-                "readOnlyHint": True,
-                "destructiveHint": False,
-                "openWorldHint": False,
-                "idempotentHint": True,
-            },
-            "inputSchema": {
-                "type": "object",
-                "properties": properties,
-                "required": keys,
-                "additionalProperties": False,
-            },
-        }
-        for name, (description, properties, keys) in schemas.items()
+def _structured_result(payload):
+    text = json.dumps(
+        payload, ensure_ascii=True, allow_nan=False, separators=(",", ":")
+    )
+    return {
+        "content": [{"type": "text", "text": text}],
+        "structuredContent": payload,
+        "isError": False,
     }
-    if cloud_gpu and "propose_cloud_job" in result:
-        result["propose_cloud_job"]["annotations"] = {
-            "readOnlyHint": False,
-            "destructiveHint": False,
-            "openWorldHint": False,
-            "idempotentHint": False,
-        }
-    if studio and (settings or actions):
-        for tool_name, (description, properties, keys) in SETTINGS_WRITE_TOOLS.items():
-            result[tool_name] = {
-                "name": tool_name,
-                "description": description,
-                "annotations": {
-                    "readOnlyHint": False,
-                    "destructiveHint": False,
-                    "openWorldHint": False,
-                    "idempotentHint": True,
-                },
-                "inputSchema": {
-                    "type": "object",
-                    "properties": properties,
-                    "required": keys,
-                    "additionalProperties": False,
-                },
-            }
-    if project and actions:
-        result["validate_project"] = {
-            "name": "validate_project",
-            "description": "Validate this project's latest build and intent checks against design.toml.",
-            "annotations": {
-                "readOnlyHint": False,
-                "destructiveHint": False,
-                "openWorldHint": False,
-                "idempotentHint": True,
-            },
-            "inputSchema": {
-                "type": "object",
-                "properties": {},
-                "required": [],
-                "additionalProperties": False,
-            },
-        }
-        result["build_project"] = {
-            "name": "build_project",
-            "description": "Rebuild this project's verified CAD exports and return the new revision summary.",
-            "annotations": {
-                "readOnlyHint": False,
-                "destructiveHint": False,
-                "openWorldHint": False,
-                "idempotentHint": False,
-            },
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "profile": _string(
-                        64, "Optional printer profile name for part projects."
-                    )
-                },
-                "required": [],
-                "additionalProperties": False,
-            },
-        }
-    if ui:
-        for tool_name in ("review_revision", "get_3d_preview", "open_3d_viewer"):
-            if tool_name in result:
-                meta = {"ui": {"resourceUri": UI_RESOURCE_URI}}
-                if agy_ui:
-                    meta["com.google.antigravity/ui"] = {
-                        "entrypoints": [
-                            {"type": "aux_pane", "title": "CAD Workshop 3D Viewer"}
-                        ]
-                    }
-                result[tool_name]["_meta"] = meta
-    if agy_ui:
-        result["view_cad_file"] = {
-            "name": "view_cad_file",
-            "description": "Open a local STL, 3MF, or GLB file in the interactive CAD Workshop 3D Viewer.",
-            "annotations": {
-                "readOnlyHint": True,
-                "destructiveHint": False,
-                "openWorldHint": False,
-                "idempotentHint": True,
-            },
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "file": {
-                        "type": "object",
-                        "properties": {
-                            "uri": {"type": "string"},
-                            "name": {"type": "string"},
-                            "mimeType": {"type": "string"},
-                        },
-                        "additionalProperties": True,
-                    }
-                },
-                "required": [],
-                "additionalProperties": False,
-            },
-            "_meta": {
-                "ui": {
-                    "resourceUri": UI_RESOURCE_URI,
-                    "visibility": ["app"],
-                },
-                "com.google.antigravity/ui": {
-                    "entrypoints": [
-                        {
-                            "type": "file",
-                            "title": "CAD Workshop 3D Viewer",
-                            "extensions": [".stl", ".3mf", ".glb"],
-                        }
-                    ]
-                },
-            },
-        }
-    return result
-
-
-def _lookup_args(schema, args):
-    fields, required = schema["properties"], schema["required"]
-    if not isinstance(args, dict) or not set(required) <= args.keys() <= fields.keys():
-        return False
-    for key, value in args.items():
-        field = fields[key]
-        if field["type"] == "integer":
-            if (
-                type(value) is not int
-                or not field["minimum"] <= value <= field["maximum"]
-            ):
-                return False
-        elif field["type"] == "number":
-            if (
-                type(value) not in (int, float)
-                or not math.isfinite(value)
-                or not field["minimum"] <= value <= field["maximum"]
-            ):
-                return False
-        elif field["type"] == "boolean":
-            if type(value) is not bool:
-                return False
-        elif field["type"] == "object":
-            if not isinstance(value, dict) or len(value) > field.get("maxProperties", 64):
-                return False
-        elif field["type"] == "array":
-            if not isinstance(value, list) or len(value) > field.get("maxItems", 64):
-                return False
-            item_spec = field.get("items") or {}
-            if item_spec.get("type") == "string":
-                for item in value:
-                    if not (
-                        isinstance(item, str)
-                        and 1 <= len(item) <= item_spec.get("maxLength", 128)
-                        and item.strip()
-                        and item.isprintable()
-                    ):
-                        return False
-        elif "enum" in field:
-            if not isinstance(value, str) or value not in field["enum"]:
-                return False
-        elif not (
-            isinstance(value, str)
-            and len(value) <= field["maxLength"]
-            and value.strip()
-            and value.isprintable()
-        ):
-            return False
-    return True
 
 
 def _known_roots(workspace_root=None):
@@ -896,9 +245,7 @@ def _scrub_text(text, roots):
 def _scrub_studio(value, roots):
     if isinstance(value, str):
         return _scrub_text(value, roots)
-    if isinstance(value, list):
-        return [_scrub_studio(item, roots) for item in value]
-    if isinstance(value, tuple):
+    if isinstance(value, (list, tuple)):
         return [_scrub_studio(item, roots) for item in value]
     if isinstance(value, dict):
         return {str(k): _scrub_studio(v, roots) for k, v in value.items()}
@@ -927,6 +274,7 @@ def _station_fallback():
         slicer_ok = bool(sw.get("prusaslicer", {}).get("installed"))
         kicad_ok = bool(sw.get("kicad", {}).get("installed"))
         ngspice_ok = bool(sw.get("ngspice", {}).get("installed"))
+        elec_ok = kicad_ok and ngspice_ok
         ollama_ok = bool(sw.get("ollama", {}).get("installed"))
         codex_ok = bool(sw.get("codex", {}).get("installed"))
         ref_ok = bool(caps.get("reference"))
@@ -942,6 +290,97 @@ def _station_fallback():
             summary_parts.append(f"{ram_total / 1024:.1f} GiB RAM")
         summary_parts.append(
             "Core CAD ready" if (ref_ok and rt_ok) else "Run ./cad doctor to check Core CAD"
+        )
+        workflow_rows = (
+            (
+                "core_cad",
+                "Core CAD",
+                "ready" if (ref_ok and rt_ok) else "check",
+                "Built-in Python CAD",
+                "Parametric parts, custom solids, cabinets, woodworking, 2D plans and conceptual buildings.",
+                "./cad doctor",
+                None,
+            ),
+            (
+                "assembly",
+                "Assemblies",
+                "check",
+                "Component layouts and native assemblies",
+                "Check the SolidCraft CLI before running native assembly studies.",
+                "./cad stack rollout status --slot assembly --probe",
+                None,
+            ),
+            (
+                "bim_architecture",
+                "BIM & Architecture",
+                "ready" if freecad_ok else "adapted",
+                "Core + FreeCAD 26.3 NativeIFC" if freecad_ok else "Core DXF / PDF / IFC4",
+                "Multi-storey models, site setbacks, coordinated drawings and IFC4 exchange.",
+                "./cad example architecture",
+                None if freecad_ok else "./cad apps bim --install",
+            ),
+            (
+                "simulation",
+                "Engineering Simulation",
+                "ready" if (caps.get("tested_studies") or freecad_ok) else "adapted",
+                "Native + Core screening" if freecad_ok else "Core analytical screening",
+                "Stress, deflection, door kinematics, bore flow and wall heat studies.",
+                "./cad example simulation",
+                None if freecad_ok else "./cad apps bim --install",
+            ),
+            (
+                "rendering",
+                "Rendering",
+                "ready"
+                if (blender_ok and (caps.get("verified") or caps.get("vulkan_verified")))
+                else ("check" if blender_ok else "optional"),
+                "Stock Blender" if blender_ok else "Interactive 3D web preview",
+                "Cycles and preview rendering.",
+                "./cad hardware-probe --save" if blender_ok else "./cad start",
+                None if blender_ok else "./cad apps render --install",
+            ),
+            (
+                "manufacturing",
+                "Manufacturing & Slicing",
+                "ready" if slicer_ok else "adapted",
+                "PrusaSlicer + Verified Packages"
+                if slicer_ok
+                else "Verified STEP / 3MF / DXF / ZIP packages",
+                "Print orientation, CNC, laser, sheet metal and router templates.",
+                "./cad example manufacturing",
+                None if slicer_ok else "./cad apps print --install",
+            ),
+            (
+                "enclosure_editing",
+                "Enclosure Editing",
+                "adapted",
+                "Mesh inspection & STL assemblies",
+                "Browser mesh inspection and assembly validation.",
+                "./cad start",
+                None,
+            ),
+            (
+                "electronics",
+                "Electronics & PCB",
+                "ready" if elec_ok else "adapted",
+                "Core + KiCad CLI & ngspice"
+                if elec_ok
+                else "Core KiCad PCB, IPC-2221 & MNA circuit",
+                "KiCad .kicad_pcb parsing, enclosure generation, IPC-2221 trace sizing, and MNA circuit screening.",
+                "./cad example electronics",
+                None if elec_ok else "./cad apps electronics --install",
+            ),
+            (
+                "ai_agent",
+                "AI Agent & Assistant",
+                "ready" if ollama_ok else "adapted",
+                "Local Ollama / Offline commands"
+                if ollama_ok
+                else "Offline commands / BYO API keys",
+                "Studio chat, skill guidance and read-only MCP discovery.",
+                "./cad start",
+                None,
+            ),
         )
         return {
             "station": {
@@ -959,102 +398,15 @@ def _station_fallback():
             "summary_text": " · ".join(summary_parts),
             "workflows": [
                 {
-                    "id": "core_cad",
-                    "title": "Core CAD",
-                    "status": "ready" if (ref_ok and rt_ok) else "check",
-                    "mode": "Built-in Python CAD",
-                    "summary": "Parametric parts, custom solids, cabinets, woodworking, 2D plans and conceptual buildings.",
-                    "command": "./cad doctor",
-                    "optional_install": None,
-                },
-                {
-                    "id": "assembly",
-                    "title": "Assemblies",
-                    "status": "check",
-                    "mode": "Component layouts and native assemblies",
-                    "summary": "Check the SolidCraft CLI before running native assembly studies.",
-                    "command": "./cad stack rollout status --slot assembly --probe",
-                    "optional_install": None,
-                },
-                {
-                    "id": "bim_architecture",
-                    "title": "BIM & Architecture",
-                    "status": "ready" if freecad_ok else "adapted",
-                    "mode": "Core + FreeCAD 26.3 NativeIFC"
-                    if freecad_ok
-                    else "Core DXF / PDF / IFC4",
-                    "summary": "Multi-storey models, site setbacks, coordinated drawings and IFC4 exchange.",
-                    "command": "./cad example architecture",
-                    "optional_install": None if freecad_ok else "./cad apps bim --install",
-                },
-                {
-                    "id": "simulation",
-                    "title": "Engineering Simulation",
-                    "status": "ready"
-                    if (caps.get("tested_studies") or freecad_ok)
-                    else "adapted",
-                    "mode": "Native + Core screening"
-                    if freecad_ok
-                    else "Core analytical screening",
-                    "summary": "Stress, deflection, door kinematics, bore flow and wall heat studies.",
-                    "command": "./cad example simulation",
-                    "optional_install": None if freecad_ok else "./cad apps bim --install",
-                },
-                {
-                    "id": "rendering",
-                    "title": "Rendering",
-                    "status": "ready"
-                    if (blender_ok and (caps.get("verified") or caps.get("vulkan_verified")))
-                    else ("check" if blender_ok else "optional"),
-                    "mode": "Stock Blender" if blender_ok else "Interactive 3D web preview",
-                    "summary": "Cycles and preview rendering.",
-                    "command": "./cad hardware-probe --save" if blender_ok else "./cad start",
-                    "optional_install": None if blender_ok else "./cad apps render --install",
-                },
-                {
-                    "id": "manufacturing",
-                    "title": "Manufacturing & Slicing",
-                    "status": "ready" if slicer_ok else "adapted",
-                    "mode": "PrusaSlicer + Verified Packages"
-                    if slicer_ok
-                    else "Verified STEP / 3MF / DXF / ZIP packages",
-                    "summary": "Print orientation, CNC, laser, sheet metal and router templates.",
-                    "command": "./cad example manufacturing",
-                    "optional_install": None if slicer_ok else "./cad apps print --install",
-                },
-                {
-                    "id": "enclosure_editing",
-                    "title": "Enclosure Editing",
-                    "status": "adapted",
-                    "mode": "Mesh inspection & STL assemblies",
-                    "summary": "Browser mesh inspection and assembly validation.",
-                    "command": "./cad start",
-                    "optional_install": None,
-                },
-                {
-                    "id": "electronics",
-                    "title": "Electronics & PCB",
-                    "status": "ready" if (kicad_ok and ngspice_ok) else "adapted",
-                    "mode": "Core + KiCad CLI & ngspice"
-                    if (kicad_ok and ngspice_ok)
-                    else "Core KiCad PCB, IPC-2221 & MNA circuit",
-                    "summary": "KiCad .kicad_pcb parsing, enclosure generation, IPC-2221 trace sizing, and MNA circuit screening.",
-                    "command": "./cad example electronics",
-                    "optional_install": None
-                    if (kicad_ok and ngspice_ok)
-                    else "./cad apps electronics --install",
-                },
-                {
-                    "id": "ai_agent",
-                    "title": "AI Agent & Assistant",
-                    "status": "ready" if ollama_ok else "adapted",
-                    "mode": "Local Ollama / Offline commands"
-                    if ollama_ok
-                    else "Offline commands / BYO API keys",
-                    "summary": "Studio chat, skill guidance and read-only MCP discovery.",
-                    "command": "./cad start",
-                    "optional_install": None,
-                },
+                    "id": wid,
+                    "title": title,
+                    "status": status,
+                    "mode": mode,
+                    "summary": summary,
+                    "command": cmd,
+                    "optional_install": opt,
+                }
+                for wid, title, status, mode, summary, cmd, opt in workflow_rows
             ],
             "ai": {
                 "demo": False,
@@ -1235,6 +587,44 @@ class Server:
         except (OSError, ValueError):
             return _INVALID_WORKSPACE
 
+    def _check_workspace(self, *, allow_invalid=False, require_invalid_init=False):
+        current_ws = self._resolve_studio_workspace()
+        if current_ws is _INVALID_WORKSPACE:
+            if allow_invalid and (
+                not require_invalid_init
+                or self.studio_workspace is _INVALID_WORKSPACE
+            ):
+                return current_ws, _known_roots(None), None
+            return None, None, text_result(_WS_UNAVAILABLE, True)
+        if (
+            self.studio_workspace is _INVALID_WORKSPACE
+            or current_ws != self.studio_workspace
+        ):
+            return None, None, text_result(_WS_CHANGED, True)
+        return current_ws, _known_roots(current_ws), None
+
+    def _finish_reply(
+        self,
+        data,
+        current_ws,
+        roots,
+        *,
+        max_bytes=MAX_STUDIO_BYTES,
+        too_large="Studio response too large. Review locally.",
+        check_workspace=True,
+    ):
+        if (
+            check_workspace
+            and current_ws is not _INVALID_WORKSPACE
+            and self._resolve_studio_workspace() != current_ws
+        ):
+            return text_result(_WS_CHANGED, True)
+        cleaned = _scrub_studio(data, roots)
+        reply = text_result(cleaned)
+        if len(reply["content"][0]["text"]) > max_bytes:
+            return text_result(too_large, True)
+        return reply
+
     def _build_tools(self):
         has_project = self.name is not None
         available = tools_for(
@@ -1283,20 +673,15 @@ class Server:
 
     def _studio_call(self, name, args):
         """Read-only studio discovery. Never expose local paths or API keys."""
-        current_ws = self._resolve_studio_workspace()
-        if current_ws is _INVALID_WORKSPACE:
-            if name == "list_projects":
-                return text_result(
-                    "Workspace unavailable. Check cad workspace show locally.", True
-                )
-            roots = _known_roots(None)
-        else:
-            if (
-                self.studio_workspace is _INVALID_WORKSPACE
-                or current_ws != self.studio_workspace
-            ):
-                return text_result("Workspace changed. Restart the MCP server.", True)
-            roots = _known_roots(current_ws)
+        if not _lookup_args(self.tools[name]["inputSchema"], args):
+            return text_result(
+                "Invalid studio arguments. Check the tool schema.", True
+            )
+        current_ws, roots, err = self._check_workspace(
+            allow_invalid=(name != "list_projects")
+        )
+        if err is not None:
+            return err
         try:
             if name in ("list_skills", "get_skill"):
                 from ..app import assistant
@@ -1307,8 +692,7 @@ class Server:
                         core.valid_name(skill_name)
                     except ValueError:
                         return text_result("Unknown skill. Check list_skills.", True)
-                    guides = assistant.skills()
-                    item = guides.get(skill_name)
+                    item = assistant.skills().get(skill_name)
                     if item is None:
                         return text_result("Unknown skill. Check list_skills.", True)
                     data = {
@@ -1317,11 +701,10 @@ class Server:
                         "guide": item["guide"],
                     }
                 else:
-                    guides = assistant.skills()
                     data = {
                         "skills": [
-                            {"name": skill_name, "description": info["description"]}
-                            for skill_name, info in guides.items()
+                            {"name": s_name, "description": info["description"]}
+                            for s_name, info in assistant.skills().items()
                         ]
                     }
             elif name == "list_templates":
@@ -1331,7 +714,7 @@ class Server:
                 data = {
                     "kinds": list(core.TEMPLATES),
                     "templates": {
-                        kind: _TEMPLATE_INFO[kind] for kind in core.TEMPLATES
+                        kind: TEMPLATE_INFO[kind] for kind in core.TEMPLATES
                     },
                     "parts": dict(design.PARTS),
                     "hardware": list(catalog.hardware()),
@@ -1348,16 +731,10 @@ class Server:
                     and not projects_dir.is_junction()
                 ):
                     if self._resolve_studio_workspace() != current_ws:
-                        return text_result(
-                            "Workspace changed. Restart the MCP server.", True
-                        )
+                        return text_result(_WS_CHANGED, True)
                     return text_result({"projects": [], "total": 0})
                 records.regular(projects_dir, True)
                 items = app_projects.projects(projects_dir)
-                if self._resolve_studio_workspace() != current_ws:
-                    return text_result(
-                        "Workspace changed. Restart the MCP server.", True
-                    )
                 projected = []
                 for item in items:
                     row = {
@@ -1385,15 +762,12 @@ class Server:
                     data = None
                 if data is None:
                     data = _station_fallback()
-            if self._resolve_studio_workspace() != current_ws:
-                return text_result("Workspace changed. Restart the MCP server.", True)
-            cleaned = _scrub_studio(data, roots)
-            reply = text_result(cleaned)
-            if len(reply["content"][0]["text"]) > MAX_STUDIO_BYTES:
-                return text_result(
-                    "Studio response too large. Review locally.", True
-                )
-            return reply
+            return self._finish_reply(
+                data,
+                current_ws,
+                roots,
+                too_large="Studio response too large. Review locally.",
+            )
         except Exception:  # noqa: BLE001 - contain local paths and parser diagnostics
             return text_result(
                 "Studio tool unavailable. Check the workspace locally.", True
@@ -1402,24 +776,9 @@ class Server:
     def _resolve_review_target(self, args):
         if self.name is not None:
             return self.name, None, None, None
-        current_ws = self._resolve_studio_workspace()
-        if current_ws is _INVALID_WORKSPACE:
-            return (
-                None,
-                None,
-                None,
-                text_result("Workspace unavailable. Check cad workspace show locally.", True),
-            )
-        if (
-            self.studio_workspace is _INVALID_WORKSPACE
-            or current_ws != self.studio_workspace
-        ):
-            return (
-                None,
-                None,
-                None,
-                text_result("Workspace changed. Restart the MCP server.", True),
-            )
+        current_ws, roots, err = self._check_workspace()
+        if err is not None:
+            return None, None, None, err
         project_name = args.get("project")
         try:
             if not isinstance(project_name, str) or not project_name.strip():
@@ -1432,17 +791,16 @@ class Server:
                 None,
                 text_result("Invalid project name. Check list_projects.", True),
             )
-        return project_name, current_ws, _known_roots(current_ws), None
+        return project_name, current_ws, roots, None
 
     def _build_3d_preview_payload(
         self, target_name, rec, current_ws, roots, available_projects=None
     ):
-        from ..exchange import tessellate_shape
         from . import model
 
         desc = records.describe(rec)
         if self.name is None and self._resolve_studio_workspace() != current_ws:
-            return text_result("Workspace changed. Restart the MCP server.", True)
+            return text_result(_WS_CHANGED, True)
         if roots is None:
             roots = _known_roots(core.data_root())
         base = {
@@ -1455,128 +813,68 @@ class Server:
         if available_projects is not None:
             base["available_projects"] = list(available_projects)
         if rec.kind == "plan":
-            payload = {**base, "bodies": []}
-            scrubbed = _scrub_studio(payload, roots)
-            text = json.dumps(
-                scrubbed, ensure_ascii=True, allow_nan=False, separators=(",", ":")
-            )
-            return {
-                "content": [{"type": "text", "text": text}],
-                "structuredContent": scrubbed,
-                "isError": False,
-            }
+            return _structured_result(_scrub_studio({**base, "bodies": []}, roots))
 
         items, _ = model.bodies(rec)
         # Try standard preview resolution first, then progressively coarser tessellations.
-        for linear, angular, relative, decimals, use_model_mesh in (
-            (0.04, 0.12, True, 3, True),
-            (0.5, 0.5, True, 2, False),
-            (2.0, 0.8, False, 2, False),
-            (5.0, 1.0, False, 1, False),
+        for linear, angular, relative, decimals in (
+            (0.04, 0.12, True, 3),
+            (0.5, 0.5, True, 2),
+            (2.0, 0.8, False, 2),
+            (5.0, 1.0, False, 1),
         ):
             bodies_out = []
             for item in items:
-                if use_model_mesh:
-                    entry = model.mesh(item)
-                    pts = [
-                        [round(x, decimals), round(y, decimals), round(z, decimals)]
-                        for x, y, z in entry["points"]
-                    ]
-                    faces = entry["faces"]
-                    role = entry["role"]
-                    detail = entry["detail"]
-                else:
-                    raw_pts, raw_faces = tessellate_shape(
-                        item.body, linear, angular, relative=relative
-                    )
-                    pts = [
-                        [round(x, decimals), round(y, decimals), round(z, decimals)]
-                        for x, y, z in raw_pts
-                    ]
-                    faces = [list(f) for f in raw_faces]
-                    role = (
-                        item.source.split(":")[0].split("-")[0]
-                        if item.source.startswith(("bearing-", "washer-", "screw:"))
-                        else item.source
-                    )
-                    bounds = item.body.bounding_box()
-                    size = " x ".join(f"{s:.2f}" for s in bounds.size)
-                    detail = f"{item.name} / {item.source} - {size} mm"
+                entry = model.mesh(
+                    item,
+                    linear=linear,
+                    angular=angular,
+                    relative=relative,
+                    decimals=decimals,
+                )
                 bodies_out.append(
                     {
-                        "id": item.name,
-                        "detail": detail,
-                        "role": role,
-                        "points": pts,
-                        "faces": faces,
+                        "id": entry["id"],
+                        "detail": entry["detail"],
+                        "role": entry["role"],
+                        "points": entry["points"],
+                        "faces": entry["faces"],
                     }
                 )
             payload = _scrub_studio({**base, "bodies": bodies_out}, roots)
-            text = json.dumps(
-                payload, ensure_ascii=True, allow_nan=False, separators=(",", ":")
-            )
-            if len(text.encode("ascii")) <= MAX_3D_PREVIEW_BYTES:
-                return {
-                    "content": [{"type": "text", "text": text}],
-                    "structuredContent": payload,
-                    "isError": False,
-                }
+            reply = _structured_result(payload)
+            if len(reply["content"][0]["text"].encode("ascii")) <= MAX_3D_PREVIEW_BYTES:
+                return reply
 
         # Final fallback: axis-aligned bounding boxes per body stay compact on huge models.
-        box_faces = [
-            [0, 3, 2],
-            [0, 2, 1],
-            [4, 5, 6],
-            [4, 6, 7],
-            [0, 1, 5],
-            [0, 5, 4],
-            [2, 3, 7],
-            [2, 7, 6],
-            [0, 4, 7],
-            [0, 7, 3],
-            [1, 2, 6],
-            [1, 6, 5],
-        ]
         fallback_bodies = []
         for item in items:
             box = item.body.bounding_box()
             x0, y0, z0 = [round(v, 2) for v in box.min]
             x1, y1, z1 = [round(v, 2) for v in box.max]
-            pts = [
-                [x0, y0, z0],
-                [x1, y0, z0],
-                [x1, y1, z0],
-                [x0, y1, z0],
-                [x0, y0, z1],
-                [x1, y0, z1],
-                [x1, y1, z1],
-                [x0, y1, z1],
-            ]
-            role = (
-                item.source.split(":")[0].split("-")[0]
-                if item.source.startswith(("bearing-", "washer-", "screw:"))
-                else item.source
-            )
             fallback_bodies.append(
                 {
                     "id": item.name,
                     "detail": item.name,
-                    "role": role,
-                    "points": pts,
-                    "faces": box_faces,
+                    "role": model.item_role(item.source),
+                    "points": [
+                        [x0, y0, z0],
+                        [x1, y0, z0],
+                        [x1, y1, z0],
+                        [x0, y1, z0],
+                        [x0, y0, z1],
+                        [x1, y0, z1],
+                        [x1, y1, z1],
+                        [x0, y1, z1],
+                    ],
+                    "faces": _BOX_FACES,
                 }
             )
         payload = _scrub_studio({**base, "bodies": fallback_bodies}, roots)
-        text = json.dumps(
-            payload, ensure_ascii=True, allow_nan=False, separators=(",", ":")
-        )
-        if len(text.encode("ascii")) > MAX_3D_PREVIEW_BYTES:
+        reply = _structured_result(payload)
+        if len(reply["content"][0]["text"].encode("ascii")) > MAX_3D_PREVIEW_BYTES:
             return text_result("3D preview too large. Review locally.", True)
-        return {
-            "content": [{"type": "text", "text": text}],
-            "structuredContent": payload,
-            "isError": False,
-        }
+        return reply
 
     def _open_3d_viewer_call(self, args):
         schema_def = self.tools.get("open_3d_viewer") or self.tools.get("get_3d_preview")
@@ -1588,17 +886,9 @@ class Server:
             target_name, current_ws, roots = self.name, None, None
             available_projects = [self.name]
         else:
-            current_ws = self._resolve_studio_workspace()
-            if current_ws is _INVALID_WORKSPACE:
-                return text_result(
-                    "Workspace unavailable. Check cad workspace show locally.", True
-                )
-            if (
-                self.studio_workspace is _INVALID_WORKSPACE
-                or current_ws != self.studio_workspace
-            ):
-                return text_result("Workspace changed. Restart the MCP server.", True)
-            roots = _known_roots(current_ws)
+            current_ws, roots, err = self._check_workspace()
+            if err is not None:
+                return err
             from ..app import projects as app_projects
 
             projects_dir = current_ws / "projects"
@@ -1636,17 +926,7 @@ class Server:
                     },
                     roots,
                 )
-                text = json.dumps(
-                    empty_payload,
-                    ensure_ascii=True,
-                    allow_nan=False,
-                    separators=(",", ":"),
-                )
-                return {
-                    "content": [{"type": "text", "text": text}],
-                    "structuredContent": empty_payload,
-                    "isError": False,
-                }
+                return _structured_result(empty_payload)
         try:
             folder = records.project(target_name)
             rec = records.read(folder, args.get("revision"))
@@ -1693,22 +973,13 @@ class Server:
     def _action_call(self, name, args):
         if not self.actions or self.name is None:
             return text_result("Project actions are disabled.", True)
-        try:
-            current_ws = core.data_root()
-        except (OSError, ValueError):
-            return text_result(
-                "Workspace unavailable. Check cad workspace show locally.", True
-            )
-        if (
-            self.studio_workspace is _INVALID_WORKSPACE
-            or current_ws != self.studio_workspace
-        ):
-            return text_result("Workspace changed. Restart the MCP server.", True)
+        current_ws, roots, err = self._check_workspace()
+        if err is not None:
+            return err
         if not _lookup_args(self.tools[name]["inputSchema"], args):
             return text_result(
                 "Invalid action arguments. Check the tool schema.", True
             )
-        roots = _known_roots(current_ws)
         try:
             folder = records.project(self.name)
             kind = records.kind_of(folder)
@@ -1716,8 +987,7 @@ class Server:
             if name == "validate_project":
                 from .. import intent
 
-                res = engine.validate(folder)
-                dest = res[0]
+                dest = engine.validate(folder)[0]
                 rec = records.read(folder, dest.name)
                 spec = intent.current(folder)
                 if spec is not None:
@@ -1737,8 +1007,6 @@ class Server:
                 else:
                     dest, _ = engine.build(folder)
                 rec = records.read(folder, dest.name)
-            if self._resolve_studio_workspace() != current_ws:
-                return text_result("Workspace changed. Restart the MCP server.", True)
             desc = records.describe(rec)
             summary = {
                 "action": "validate" if name == "validate_project" else "build",
@@ -1748,11 +1016,12 @@ class Server:
                 "metrics": desc.get("metrics"),
                 "findings": desc.get("findings"),
             }
-            cleaned = _scrub_studio(summary, roots)
-            reply = text_result(cleaned)
-            if len(reply["content"][0]["text"]) > MAX_STUDIO_BYTES:
-                return text_result("Action summary too large. Review locally.", True)
-            return reply
+            return self._finish_reply(
+                summary,
+                current_ws,
+                roots,
+                too_large="Action summary too large. Review locally.",
+            )
         except Exception:  # noqa: BLE001 - contain local paths and parser diagnostics
             verb = "validate" if name == "validate_project" else "build"
             label = "Validation" if name == "validate_project" else "Build"
@@ -1765,18 +1034,13 @@ class Server:
         """Read-only curated hardware arsenal search. Never expose local filesystem paths."""
         if not self._arsenal:
             return text_result("Arsenal access is disabled.", True)
-        try:
-            current_ws = core.data_root()
-        except (OSError, ValueError):
+        if not _lookup_args(self.tools[name]["inputSchema"], args):
             return text_result(
-                "Workspace unavailable. Check cad workspace show locally.", True
+                "Invalid arsenal arguments. Check the tool schema.", True
             )
-        if (
-            self.studio_workspace is _INVALID_WORKSPACE
-            or current_ws != self.studio_workspace
-        ):
-            return text_result("Workspace changed. Restart the MCP server.", True)
-        roots = _known_roots(current_ws)
+        current_ws, roots, err = self._check_workspace()
+        if err is not None:
+            return err
         try:
             from ..arsenal import index as arsenal_index
             from ..arsenal import intake as arsenal_intake
@@ -1797,13 +1061,13 @@ class Server:
                     where=(args["filter"],) if "filter" in args else (),
                     limit=args.get("limit", 20),
                 )
-            if self._resolve_studio_workspace() != current_ws:
-                return text_result("Workspace changed. Restart the MCP server.", True)
-            cleaned = _scrub_studio(data, roots)
-            reply = text_result(cleaned)
-            if len(reply["content"][0]["text"]) > MAX_CATALOG_BYTES:
-                return text_result("Arsenal response too large. Review locally.", True)
-            return reply
+            return self._finish_reply(
+                data,
+                current_ws,
+                roots,
+                max_bytes=MAX_CATALOG_BYTES,
+                too_large="Arsenal response too large. Review locally.",
+            )
         except Exception:  # noqa: BLE001 - contain local paths and parser diagnostics
             return text_result(
                 "Arsenal lookup failed. Check query and personal workspace locally.",
@@ -1821,38 +1085,23 @@ class Server:
             return text_result(
                 "Invalid cloud GPU arguments. Check the tool schema.", True
             )
-        current_ws = self._resolve_studio_workspace()
-        if current_ws is _INVALID_WORKSPACE:
-            if name != "cloud_gpu_status" or self.studio_workspace is not _INVALID_WORKSPACE:
-                return text_result(
-                    "Workspace unavailable. Check cad workspace show locally.", True
-                )
-            roots = _known_roots(None)
-        else:
-            if (
-                self.studio_workspace is _INVALID_WORKSPACE
-                or current_ws != self.studio_workspace
-            ):
-                return text_result("Workspace changed. Restart the MCP server.", True)
-            roots = _known_roots(current_ws)
+        current_ws, roots, err = self._check_workspace(
+            allow_invalid=(name == "cloud_gpu_status"),
+            require_invalid_init=True,
+        )
+        if err is not None:
+            return err
 
         if name == "cloud_gpu_status":
             try:
                 from .. import cloud_gpu
 
-                data = cloud_gpu.status()
-                if (
-                    current_ws is not _INVALID_WORKSPACE
-                    and self._resolve_studio_workspace() != current_ws
-                ):
-                    return text_result("Workspace changed. Restart the MCP server.", True)
-                cleaned = _scrub_studio(data, roots)
-                reply = text_result(cleaned)
-                if len(reply["content"][0]["text"]) > MAX_STUDIO_BYTES:
-                    return text_result(
-                        "Cloud GPU status too large. Review locally.", True
-                    )
-                return reply
+                return self._finish_reply(
+                    cloud_gpu.status(),
+                    current_ws,
+                    roots,
+                    too_large="Cloud GPU status too large. Review locally.",
+                )
             except Exception:  # noqa: BLE001 - contain local paths and station diagnostics
                 return text_result(
                     "Cloud GPU status unavailable. Check the station locally.", True
@@ -1929,8 +1178,7 @@ class Server:
                     )
             else:
                 records.project(target_project)
-                propose_kwargs = {"requested_by": "ai"}
-                for key in (
+                propose_keys = (
                     "task",
                     "provider",
                     "gpu_tier",
@@ -1949,9 +1197,11 @@ class Server:
                     "expected_minutes",
                     "hard_timeout_s",
                     "heartbeat_timeout_s",
-                ):
-                    if key in args:
-                        propose_kwargs[key] = args[key]
+                )
+                propose_kwargs = {
+                    "requested_by": "ai",
+                    **{k: args[k] for k in propose_keys if k in args},
+                }
                 created = cloud_jobs.propose(target_project, **propose_kwargs)
                 job_id = created["job_id"]
                 code = created["approval_code"]
@@ -1979,16 +1229,12 @@ class Server:
                         "web_studio": "Open CAD Workshop Web Studio (./cad start) -> Fleet tab -> Cloud GPU Compute -> Verify & Approve.",
                     },
                 }
-
-            if self._resolve_studio_workspace() != current_ws:
-                return text_result("Workspace changed. Restart the MCP server.", True)
-            cleaned = _scrub_studio(data, roots)
-            reply = text_result(cleaned)
-            if len(reply["content"][0]["text"]) > MAX_STUDIO_BYTES:
-                return text_result(
-                    "Cloud GPU response too large. Review locally.", True
-                )
-            return reply
+            return self._finish_reply(
+                data,
+                current_ws,
+                roots,
+                too_large="Cloud GPU response too large. Review locally.",
+            )
         except Exception:  # noqa: BLE001 - contain local paths and internal diagnostics
             messages = {
                 "list_cloud_jobs": "Cloud job listing unavailable. Inspect locally.",
@@ -2010,17 +1256,9 @@ class Server:
             return text_result(
                 "Invalid settings arguments. Check the tool schema.", True
             )
-        current_ws = self._resolve_studio_workspace()
-        if current_ws is _INVALID_WORKSPACE:
-            return text_result(
-                "Workspace unavailable. Check cad workspace show locally.", True
-            )
-        if (
-            self.studio_workspace is _INVALID_WORKSPACE
-            or current_ws != self.studio_workspace
-        ):
-            return text_result("Workspace changed. Restart the MCP server.", True)
-        roots = _known_roots(current_ws)
+        current_ws, roots, err = self._check_workspace()
+        if err is not None:
+            return err
         try:
             from .. import settings as studio_settings
 
@@ -2040,15 +1278,12 @@ class Server:
                     category=args.get("category"),
                     root=current_ws,
                 )
-            if self._resolve_studio_workspace() != current_ws:
-                return text_result("Workspace changed. Restart the MCP server.", True)
-            cleaned = _scrub_studio(data, roots)
-            reply = text_result(cleaned)
-            if len(reply["content"][0]["text"]) > MAX_STUDIO_BYTES:
-                return text_result(
-                    "Settings response too large. Review locally.", True
-                )
-            return reply
+            return self._finish_reply(
+                data,
+                current_ws,
+                roots,
+                too_large="Settings response too large. Review locally.",
+            )
         except ValueError as exc:
             return text_result(_scrub_text(str(exc), roots), True)
         except Exception:  # noqa: BLE001 - contain local paths and internal diagnostics
@@ -2056,120 +1291,94 @@ class Server:
                 "Settings operation failed. Inspect workspace settings locally.", True
             )
 
-    def call(self, name, args):
-        if name in SETTINGS_WRITE_TOOLS and not self._allow_settings:
-            return text_result(
-                "Settings writes are disabled. Restart cad mcp with --allow-settings.",
-                True,
+    def _designer_call(self, name, args):
+        from ..zen import service
+
+        def guard():
+            if (
+                self.studio_workspace is _INVALID_WORKSPACE
+                or self._resolve_studio_workspace() != self.studio_workspace
+            ):
+                raise ValueError(_WS_CHANGED)
+
+        try:
+            guard()
+            data = service.run(self.studio_workspace, name[9:], args, guard=guard)
+            return self._finish_reply(
+                data,
+                self.studio_workspace,
+                _known_roots(self.studio_workspace),
+                max_bytes=MAX_3D_PREVIEW_BYTES,
+                too_large="Draft response too large. Inspect it locally.",
             )
-        if name not in self.tools:
-            return text_result("Unknown tool", True)
-        if name == "ai_review_summary":
-            if args != {}:
-                return text_result({"state": "unavailable"}, True)
-            return self._ai_review()
-        if name == "list_jobs":
-            if args != {}:
-                return text_result("Job status accepts no arguments.", True)
-            from .. import jobs
+        except ValueError as exc:
+            msg = _scrub_text(str(exc), _known_roots(self.studio_workspace))
+            return text_result(msg[:320], True)
+        except Exception:
+            return text_result(
+                "Designer operation failed. Check the draft and workspace locally.", True
+            )
 
-            try:
-                records.project(self.name)
-                result = jobs.listing(project=self.name)
-                keys = (
-                    "id",
-                    "task",
-                    "study",
-                    "native",
-                    "status",
-                    "reason",
-                    "updated",
-                    "retry_of",
-                    "elapsed_s",
-                )
-                return text_result(
-                    {
-                        "items": [
-                            {key: row[key] for key in keys} for row in result["items"]
-                        ],
-                        "counts": result["counts"],
-                    }
-                )
-            except Exception:
-                return text_result("Job status unavailable. Inspect locally.", True)
-        if self._designer and name.startswith("designer_"):
-            from ..zen import service
+    def _jobs_call(self, args):
+        if args != {}:
+            return text_result("Job status accepts no arguments.", True)
+        from .. import jobs
 
-            def guard():
-                if (
-                    self.studio_workspace is _INVALID_WORKSPACE
-                    or self._resolve_studio_workspace() != self.studio_workspace
-                ):
-                    raise ValueError("Workspace changed. Restart the MCP server.")
-
-            try:
-                guard()
-                data = service.run(self.studio_workspace, name[9:], args, guard=guard)
-                guard()
-                safe = _scrub_studio(data, _known_roots(self.studio_workspace))
-                reply = text_result(safe)
-                if len(reply["content"][0]["text"]) > MAX_3D_PREVIEW_BYTES:
-                    return text_result("Draft response too large. Inspect it locally.", True)
-                return reply
-            except ValueError as exc:
-                msg = _scrub_text(str(exc), _known_roots(self.studio_workspace))
-                return text_result(msg[:320], True)
-            except Exception:
-                return text_result("Designer operation failed. Check the draft and workspace locally.", True)
-        if name in STUDIO_TOOLS:
-            if not _lookup_args(self.tools[name]["inputSchema"], args):
-                return text_result(
-                    "Invalid studio arguments. Check the tool schema.", True
-                )
-            return self._studio_call(name, args)
-        if name in CATALOG_TOOLS or name in MACHINE_TOOLS:
-            if not _lookup_args(self.tools[name]["inputSchema"], args):
-                kind = "catalog" if name in CATALOG_TOOLS else "machine"
-                return text_result(
-                    f"Invalid {kind} arguments. Check the tool schema.", True,
-                )
-            if name in MACHINE_TOOLS:
-                return _machine_call(name, args)
-            return _catalog_call(name, args)
-        if name in ARSENAL_TOOLS:
-            if not _lookup_args(self.tools[name]["inputSchema"], args):
-                return text_result(
-                    "Invalid arsenal arguments. Check the tool schema.", True
-                )
-            return self._arsenal_call(name, args)
-        if name in CLOUD_GPU_TOOLS:
-            return self._cloud_gpu_call(name, args)
-        if name in ACTION_TOOLS:
-            return self._action_call(name, args)
-        if name in SETTINGS_READ_TOOLS or name in SETTINGS_WRITE_TOOLS:
-            return self._settings_call(name, args)
-        if name == "get_3d_preview":
-            return self._preview_3d_call(args)
-        if name == "open_3d_viewer":
-            return self._open_3d_viewer_call(args)
-        if name == "view_cad_file":
-            if not isinstance(args, dict) or not set(args) <= {"file"}:
-                return text_result("Invalid file viewer arguments.", True)
-            file_arg = args.get("file")
-            if file_arg is not None and not isinstance(file_arg, dict):
-                return text_result("Invalid file metadata.", True)
-            raw_name = file_arg.get("name") if isinstance(file_arg, dict) else None
-            safe_name = (
-                Path(raw_name).name
-                if isinstance(raw_name, str) and raw_name.strip()
-                else "model"
+        try:
+            records.project(self.name)
+            result = jobs.listing(project=self.name)
+            keys = (
+                "id",
+                "task",
+                "study",
+                "native",
+                "status",
+                "reason",
+                "updated",
+                "retry_of",
+                "elapsed_s",
             )
             return text_result(
-                _scrub_studio(
-                    {"viewer": "CAD Workshop 3D Viewer", "name": safe_name},
-                    _known_roots(),
-                )
+                {
+                    "items": [
+                        {key: row[key] for key in keys} for row in result["items"]
+                    ],
+                    "counts": result["counts"],
+                }
             )
+        except Exception:
+            return text_result("Job status unavailable. Inspect locally.", True)
+
+    def _catalog_or_machine_call(self, name, args):
+        if not _lookup_args(self.tools[name]["inputSchema"], args):
+            kind = "catalog" if name in CATALOG_TOOLS else "machine"
+            return text_result(
+                f"Invalid {kind} arguments. Check the tool schema.", True
+            )
+        if name in MACHINE_TOOLS:
+            return _machine_call(name, args)
+        return _catalog_call(name, args)
+
+    def _view_cad_file_call(self, args):
+        if not isinstance(args, dict) or not set(args) <= {"file"}:
+            return text_result("Invalid file viewer arguments.", True)
+        file_arg = args.get("file")
+        if file_arg is not None and not isinstance(file_arg, dict):
+            return text_result("Invalid file metadata.", True)
+        raw_name = file_arg.get("name") if isinstance(file_arg, dict) else None
+        safe_name = (
+            Path(raw_name).name
+            if isinstance(raw_name, str) and raw_name.strip()
+            else "model"
+        )
+        return text_result(
+            _scrub_studio(
+                {"viewer": "CAD Workshop 3D Viewer", "name": safe_name},
+                _known_roots(),
+            )
+        )
+
+    def _review_call(self, name, args):
         keys = TOOLS[name][1]
         expected_keys = set(keys) if self.name is not None else {"project", *keys}
         if (
@@ -2207,12 +1416,18 @@ class Server:
                 else:
                     data = records.describe(rec)
             if self.name is None:
-                if self._resolve_studio_workspace() != current_ws:
-                    return text_result("Workspace changed. Restart the MCP server.", True)
-                data = _scrub_studio(data, roots)
-            reply = text_result(data)
-            if self.name is None and len(reply["content"][0]["text"]) > MAX_3D_PREVIEW_BYTES:
-                return text_result("Review response too large. Review locally.", True)
+                reply = self._finish_reply(
+                    data,
+                    current_ws,
+                    roots,
+                    max_bytes=MAX_3D_PREVIEW_BYTES,
+                    too_large="Review response too large. Review locally.",
+                )
+                if reply["isError"]:
+                    return reply
+                data = json.loads(reply["content"][0]["text"])
+            else:
+                reply = text_result(data)
             if name == "review_revision" and self.ui_enabled:
                 reply["structuredContent"] = (
                     {**data, "project": target_name} if self.name is None else data
@@ -2224,6 +1439,45 @@ class Server:
                 "Review unavailable. Check project, IDs and hashes locally with cad validate.",
                 True,
             )
+
+    def _tool_dispatch_table(self):
+        return (
+            (STUDIO_TOOLS, self._studio_call),
+            (CATALOG_TOOLS, self._catalog_or_machine_call),
+            (MACHINE_TOOLS, self._catalog_or_machine_call),
+            (ARSENAL_TOOLS, self._arsenal_call),
+            (CLOUD_GPU_TOOLS, self._cloud_gpu_call),
+            (ACTION_TOOLS, self._action_call),
+            (SETTINGS_READ_TOOLS, self._settings_call),
+            (SETTINGS_WRITE_TOOLS, self._settings_call),
+        )
+
+    def call(self, name, args):
+        if name in SETTINGS_WRITE_TOOLS and not self._allow_settings:
+            return text_result(
+                "Settings writes are disabled. Restart cad mcp with --allow-settings.",
+                True,
+            )
+        if name not in self.tools:
+            return text_result("Unknown tool", True)
+        if name == "ai_review_summary":
+            if args != {}:
+                return text_result({"state": "unavailable"}, True)
+            return self._ai_review()
+        if name == "list_jobs":
+            return self._jobs_call(args)
+        if self._designer and name.startswith("designer_"):
+            return self._designer_call(name, args)
+        for group, handler in self._tool_dispatch_table():
+            if name in group:
+                return handler(name, args)
+        if name == "get_3d_preview":
+            return self._preview_3d_call(args)
+        if name == "open_3d_viewer":
+            return self._open_3d_viewer_call(args)
+        if name == "view_cad_file":
+            return self._view_cad_file_call(args)
+        return self._review_call(name, args)
 
     def process(self, req):
         id = req.get("id") if isinstance(req, dict) else None
@@ -2374,25 +1628,25 @@ def run(args):
             parser.error(message)
         print(f"cad mcp: error: {message}", file=sys.stderr)
         raise SystemExit(2)
-    flags = (
-        args.allow_preview,
-        args.allow_catalog,
-        args.allow_machine,
-        args.allow_jobs,
-        args.allow_ai_review,
-        bool(getattr(args, "allow_skills", False)),
-        studio,
-        bool(getattr(args, "allow_actions", False)),
-        bool(getattr(args, "allow_arsenal", False)),
-        bool(getattr(args, "allow_cloud_gpu", False)),
-        bool(getattr(args, "allow_settings", False)),
-        bool(getattr(args, "allow_designer", False)),
-    )
-    if flags[-1] and (not studio or name is not None):
+    kwargs = {
+        "preview": args.allow_preview,
+        "catalog": args.allow_catalog,
+        "machine": args.allow_machine,
+        "jobs": args.allow_jobs,
+        "ai_review": args.allow_ai_review,
+        "skills": bool(getattr(args, "allow_skills", False)),
+        "studio": studio,
+        "actions": bool(getattr(args, "allow_actions", False)),
+        "arsenal": bool(getattr(args, "allow_arsenal", False)),
+        "cloud_gpu": bool(getattr(args, "allow_cloud_gpu", False)),
+        "settings": bool(getattr(args, "allow_settings", False)),
+        "designer": bool(getattr(args, "allow_designer", False)),
+    }
+    if kwargs["designer"] and (not studio or name is not None):
         print("Use --allow-designer with --studio and no project.", file=sys.stderr)
         return 2
     if args.config:
-        print(json.dumps(config(name, *flags), indent=2))
+        print(json.dumps(config(name, **kwargs), indent=2))
         return 0
     if args.allow_machine or studio:
         from .. import machine
@@ -2402,7 +1656,7 @@ def run(args):
         except Exception:  # noqa: BLE001 - avoid leaking private paths to the client
             print("Check local machine settings before starting MCP.", file=sys.stderr)
             return 1
-    return _serve(Server(name, *flags))
+    return _serve(Server(name, **kwargs))
 
 
 def _serve(server):

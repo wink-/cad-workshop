@@ -20,6 +20,11 @@ from ..review import records
 READY_ENV = "CAD_WORKSHOP_READY_FILE"
 _ALREADY_RUNNING = "Studio is already running for this workspace. Use cad restart to replace it."
 _FORBIDDEN_KEYS = frozenset({"secret", "csrf_token", "url", "token"})
+_BIRTH_TOL_S = 0.05
+
+
+def _is_link(path: Path) -> bool:
+    return path.is_symlink() or path.is_junction()
 
 
 def state_path(home: Path) -> Path:
@@ -28,7 +33,7 @@ def state_path(home: Path) -> Path:
 
 
 def _same_birth(proc: psutil.Process, birth: float) -> bool:
-    return abs(float(proc.create_time()) - float(birth)) < 0.05
+    return abs(float(proc.create_time()) - float(birth)) < _BIRTH_TOL_S
 
 
 def is_running(record: dict | None) -> bool:
@@ -50,7 +55,7 @@ def is_running(record: dict | None) -> bool:
 
 def _unlink_regular(path: Path) -> None:
     try:
-        if path.is_symlink() or path.is_junction():
+        if _is_link(path):
             return
         if path.is_file():
             path.unlink(missing_ok=True)
@@ -59,7 +64,7 @@ def _unlink_regular(path: Path) -> None:
 
 
 def _read_raw_state(path: Path) -> dict | None:
-    if path.is_symlink() or path.is_junction():
+    if _is_link(path):
         raise ValueError("Linked runtime state file is not supported.")
     if not path.exists():
         return None
@@ -74,7 +79,7 @@ def _read_raw_state(path: Path) -> dict | None:
 def read_state(home: Path) -> dict | None:
     """Read `.cad/server.json`; clean up and return None if missing or stale."""
     path = state_path(home)
-    if not path.exists() and not path.is_symlink():
+    if not path.exists() and not _is_link(path):
         return None
     with state_lock(path):
         rec = _read_raw_state(path)
@@ -117,7 +122,7 @@ def write_state(home: Path, record: dict) -> Path:
 
     root = Path(home)
     cad_dir = root / ".cad"
-    if cad_dir.is_symlink() or cad_dir.is_junction():
+    if _is_link(cad_dir):
         raise ValueError("Linked .cad directory is not supported.")
     if not cad_dir.exists():
         cad_dir.mkdir(parents=True, exist_ok=True)
@@ -129,7 +134,7 @@ def write_state(home: Path, record: dict) -> Path:
     records.regular(cad_dir, True)
 
     target = cad_dir / "server.json"
-    if target.is_symlink() or target.is_junction():
+    if _is_link(target):
         raise ValueError("Linked runtime state file is not supported.")
 
     tmp_path = None
@@ -166,7 +171,7 @@ def clear_state(home: Path, pid: int, birth: float) -> None:
         with state_lock(path):
             rec = _read_raw_state(path)
             if rec and rec.get("pid") == pid and isinstance(rec.get("birth"), (int, float)):
-                if abs(float(rec["birth"]) - float(birth)) < 0.05:
+                if abs(float(rec["birth"]) - float(birth)) < _BIRTH_TOL_S:
                     _unlink_regular(path)
     except ValueError:
         return

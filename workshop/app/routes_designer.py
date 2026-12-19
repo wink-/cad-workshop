@@ -1,0 +1,686 @@
+"""Zen Visual Designer and zen-draft route handlers for the local Web Studio."""
+
+import copy
+import re
+import secrets
+from datetime import datetime, timezone
+
+from .. import core
+from ..parts.catalog import require
+from .routes_agent import AGENT_IDENTITY, dispatch_turn_control, run_async_turn
+
+
+def _handle_zen_draft(session, q):
+    from ..zen import service
+
+    args = {k: v for k, v in q.items() if k not in ("op", "action")}
+    action = q.get("action")
+    try:
+        with session._project_lock(args.get("name") if action == "accept" else None):
+            result = service.run(
+                session.home,
+                action,
+                args,
+                config=session.config,
+                browser=True,
+                guard=session.guard_workspace,
+            )
+        if action == "accept":
+            session._publish_event(
+                "project_updated", {"project": result["saved"], "op": "new"}
+            )
+        return result
+    except (TypeError, KeyError, OSError, OverflowError, RecursionError) as exc:
+        raise ValueError("Check the local draft, name and input fields.") from exc
+
+
+def _prepare_designer_prompt(session, q, projects_mod):
+    from ..intelligence import agent, designer
+
+    require(
+        q.keys()
+        <= (
+            {
+                "op",
+                "action",
+                "message",
+                "name",
+                "spec",
+                "mode",
+                "provider",
+                "model",
+                "engine",
+                "engine_model",
+                "previous_concept_id",
+                "previous_image_data_url",
+                "reference_png",
+            }
+            | AGENT_IDENTITY
+        ),
+        "Unexpected designer prompt options.",
+    )
+    message = q.get("message")
+    require(
+        isinstance(message, str) and 1 <= len(message.strip()) <= 2000,
+        "Enter a prompt of 1 to 2,000 characters.",
+    )
+    raw_mode = q.get("mode")
+    mode = "grounded3d" if raw_mode == "3d" else (raw_mode or "auto")
+    require(
+        isinstance(mode, str) and mode in ("auto", "grounded3d", "photoreal"),
+        "Choose mode auto, grounded3d, or photoreal.",
+    )
+    req_provider = q.get("provider")
+    if req_provider is not None:
+        require(
+            isinstance(req_provider, str)
+            and req_provider in ("grounded3d", "gemini", "openai"),
+            "Choose provider grounded3d, gemini, or openai.",
+        )
+    raw_req_model = q.get("model")
+    if raw_req_model is not None:
+        require(isinstance(raw_req_model, str), "Model must be a string.")
+    req_model = (
+        raw_req_model.strip()
+        if isinstance(raw_req_model, str) and raw_req_model.strip()
+        else None
+    )
+    req_engine = q.get("engine")
+    if req_engine is not None:
+        require(
+            isinstance(req_engine, str) and bool(req_engine.strip()),
+            "Choose a valid designer engine.",
+        )
+    engine_id = req_engine.strip().lower() if req_engine else "offline"
+    require(
+        engine_id == "offline"
+        or engine_id == "ollama"
+        or engine_id in agent.SUBSCRIPTION_PROVIDERS
+        or engine_id in agent.CLOUD_PROVIDERS,
+        "Choose a supported AI engine.",
+    )
+    req_engine_model = q.get("engine_model")
+    if req_engine_model is not None:
+        require(isinstance(req_engine_model, str), "Engine model must be a string.")
+    engine_model = (
+        req_engine_model.strip()
+        if isinstance(req_engine_model, str) and req_engine_model.strip()
+        else None
+    )
+    if session.demo and (
+        engine_id in agent.SUBSCRIPTION_PROVIDERS
+        or engine_id in agent.CLOUD_PROVIDERS
+    ):
+        raise ValueError(
+            "Subscription and cloud AI engines require a personal session without --demo."
+        )
+
+    prev_cid = q.get("previous_concept_id")
+    if prev_cid is not None:
+        require(
+            isinstance(prev_cid, str) and 1 <= len(prev_cid.strip()) <= 64,
+            "Previous concept ID is invalid.",
+        )
+        prev_cid = prev_cid.strip()
+    prev_img = q.get("previous_image_data_url")
+    ref_png = q.get("reference_png")
+    for img_val in (prev_img, ref_png):
+        if img_val is not None:
+            require(
+                isinstance(img_val, str) and len(img_val) <= 16_000_000,
+                "Reference image payload is invalid or too large.",
+            )
+
+    use_photoreal = mode == "photoreal" or (
+        mode == "auto" and req_provider in ("gemini", "openai")
+    )
+    if use_photoreal:
+        require(
+            not session.demo,
+            "Photoreal AI providers require a personal session without --demo.",
+        )
+
+    folder = None
+    current_spec = None
+    existing_concepts = []
+    if q.get("name"):
+        folder = projects_mod.folder_at(session.projects, q["name"])
+        current_spec = designer.spec_from_project(folder)
+        _, existing_concepts = designer.load_concepts(folder)
+    if prev_img is None and prev_cid:
+        cached = session.concept_images.get(prev_cid)
+        if isinstance(cached, str) and cached:
+            prev_img = cached
+        else:
+            for item in reversed(existing_concepts):
+                if (
+                    isinstance(item, dict)
+                    and item.get("id") == prev_cid
+                    and isinstance(item.get("image_data_url"), str)
+                    and item["image_data_url"]
+                ):
+                    prev_img = item["image_data_url"]
+                    break
+    if isinstance(q.get("spec"), dict):
+        current_spec = designer.normalize_spec(q["spec"])
+    elif current_spec is None:
+        current_spec = designer.default_spec()
+
+    return {
+        "message": message,
+        "mode": mode,
+        "req_provider": req_provider,
+        "req_model": req_model,
+        "engine_id": engine_id,
+        "engine_model": engine_model,
+        "prev_img": prev_img,
+        "ref_png": ref_png,
+        "use_photoreal": use_photoreal,
+        "folder": folder,
+        "current_spec": current_spec,
+        "existing_concepts": existing_concepts,
+    }
+
+
+def _execute_designer_prompt(
+    session, ctx, projects_mod, *, emit=None, cancel_event=None
+):
+    from ..intelligence import designer
+
+    message = ctx["message"]
+    engine_id = ctx["engine_id"]
+    engine_model = ctx["engine_model"]
+    current_spec = ctx["current_spec"]
+    folder = ctx["folder"]
+    existing_concepts = ctx["existing_concepts"]
+    use_photoreal = ctx["use_photoreal"]
+    req_provider = ctx["req_provider"]
+    req_model = ctx["req_model"]
+    prev_img = ctx["prev_img"]
+    ref_png = ctx["ref_png"]
+
+    def _on_delta(chunk):
+        if emit is not None and isinstance(chunk, str) and chunk:
+            emit({"type": "delta", "text": chunk})
+
+    is_photoreal_edit = bool(use_photoreal and prev_img)
+    if emit is not None:
+        emit(
+            {
+                "type": "status",
+                "text": (
+                    "Preparing photorealistic edit…"
+                    if is_photoreal_edit
+                    else "Interpreting design request…"
+                ),
+            }
+        )
+
+    if is_photoreal_edit:
+        interpreted = {
+            "spec": copy.deepcopy(current_spec),
+            "reply": "",
+            "warnings": [],
+        }
+    elif engine_id == "offline":
+        interpreted = designer.interpret_prompt(message, current_spec)
+    else:
+        interpreted = designer.interpret_with_engine(
+            message,
+            current_spec,
+            engine=engine_id,
+            model=engine_model,
+            on_delta=_on_delta if emit is not None else None,
+            cancel_event=cancel_event,
+            demo=session.demo,
+        )
+
+    if (cancel_event is not None and cancel_event.is_set()) or interpreted.get(
+        "cancelled"
+    ):
+        return None
+
+    new_spec = interpreted["spec"]
+    if use_photoreal and new_spec == current_spec and (
+        folder is not None or is_photoreal_edit
+    ):
+        preview_res = {
+            "meshes": [],
+            "metrics": None,
+            "toml_preview": "",
+            "warnings": [],
+        }
+    else:
+        if emit is not None:
+            emit({"type": "status", "text": "Building 3D preview…"})
+        cache_dir = projects_mod._safe_cache_dir(folder) if folder else None
+        preview_res = designer.preview_spec(new_spec, cache_dir=cache_dir)
+
+    concept_mode = "grounded3d"
+    concept_provider = "grounded3d"
+    image_data_url = ref_png or ""
+    reply_text = interpreted["reply"]
+    concept_label = new_spec["title"]
+    if folder is not None and new_spec == current_spec:
+        concept_label = folder.name.replace("-", " ").replace("_", " ").title()
+
+    if use_photoreal:
+        require(
+            not session.demo,
+            "Photoreal AI providers require a personal session without --demo.",
+        )
+        chosen_provider = req_provider if req_provider in ("gemini", "openai") else None
+        if chosen_provider is None:
+            providers = designer.provider_status(demo=session.demo)
+            chosen_provider = next(
+                (
+                    row["id"]
+                    for row in providers
+                    if row.get("remote") and row.get("ready")
+                ),
+                None,
+            )
+        require(
+            chosen_provider in ("gemini", "openai"),
+            "Save a Gemini or OpenAI API key in Settings → API keys first.",
+        )
+        if emit is not None:
+            emit(
+                {
+                    "type": "status",
+                    "text": (
+                        "Editing photorealistic view…"
+                        if is_photoreal_edit
+                        else "Generating photoreal concept…"
+                    ),
+                }
+            )
+        photo = designer.generate_photoreal(
+            chosen_provider,
+            message,
+            new_spec,
+            model=req_model,
+            previous_image_data_url=prev_img,
+            reference_png=ref_png,
+            demo=session.demo,
+        )
+        session.guard_workspace()
+        if cancel_event is not None and cancel_event.is_set():
+            return None
+        concept_mode = "photoreal"
+        concept_provider = photo["provider"]
+        image_data_url = photo["image_data_url"]
+        caption = (photo.get("caption") or "").strip()
+        if caption:
+            reply_text = caption
+        elif is_photoreal_edit:
+            reply_text = f"Updated the photorealistic view: {message.strip()}"
+        else:
+            reply_text = f"Rendered a photorealistic view of {concept_label}."
+
+    concept_id = secrets.token_hex(6)
+    concept = {
+        "id": concept_id,
+        "label": concept_label,
+        "prompt": message.strip()[:500],
+        "image_data_url": image_data_url,
+        "mode": concept_mode,
+        "provider": concept_provider,
+        "ts": datetime.now(timezone.utc).isoformat(),
+    }
+    if concept_mode == "photoreal" and image_data_url:
+        while len(session.concept_images) >= 24:
+            session.concept_images.pop(next(iter(session.concept_images)))
+        session.concept_images[concept_id] = image_data_url
+    if folder is not None:
+        with session._project_lock(folder.name):
+            designer.save_concepts(folder, new_spec, [*existing_concepts, concept])
+
+    warnings = list(
+        dict.fromkeys(
+            w
+            for w in (
+                *(interpreted.get("warnings") or []),
+                *(preview_res.get("warnings") or []),
+            )
+            if isinstance(w, str) and w
+        )
+    )
+    return {
+        "reply": reply_text,
+        "spec": new_spec,
+        "preview_meshes": preview_res["meshes"],
+        "preview_metrics": preview_res["metrics"],
+        "concept": concept,
+        "toml_preview": preview_res["toml_preview"],
+        "warnings": warnings,
+        "engine": interpreted.get("engine", engine_id),
+        "model": interpreted.get("model", engine_model),
+    }
+
+
+def _handle_designer(session, q, projects_mod):
+    """Dispatch Zen Visual Designer actions for conversational 3D/photoreal CAD concepts and visual intake."""
+    from ..intelligence import agent, designer, intake
+    from ..review import records
+
+    action = q.get("action")
+    require(
+        isinstance(action, str)
+        and action
+        in (
+            "status",
+            "prompt",
+            "start_prompt",
+            "events",
+            "interrupt",
+            "intake",
+            "build_from_photoreal",
+            "apply_dimensions",
+            "promote",
+            "fff",
+            "instructions",
+        ),
+        "Choose a designer action.",
+    )
+
+    if action in ("events", "interrupt"):
+        return dispatch_turn_control(session, q)
+
+    if action == "status":
+        require(
+            q.keys() <= ({"op", "action", "name"} | AGENT_IDENTITY),
+            "Unexpected designer status options.",
+        )
+        proj_info = None
+        spec = designer.default_spec()
+        concepts = []
+        if q.get("name"):
+            folder = projects_mod.folder_at(session.projects, q["name"])
+            proj_info = projects_mod.describe(folder)
+            spec = designer.spec_from_project(folder)
+            _, concepts = designer.load_concepts(folder)
+        providers = designer.provider_status(demo=session.demo)
+        remote_ready = any(row.get("remote") and row.get("ready") for row in providers)
+        engines_list = agent.options(
+            demo=session.demo, default_ollama=session.model
+        ).get("engines", [])
+        return {
+            "providers": providers,
+            "engines": engines_list,
+            "domains": list(designer.SUPPORTED_DOMAINS),
+            "default_mode": "auto" if remote_ready else "grounded3d",
+            "demo": bool(session.demo),
+            "project": proj_info,
+            "spec": spec,
+            "concepts": concepts,
+            "finishes": dict(designer.FINISH_PRESETS),
+            "props": dict(designer.PROP_PRESETS),
+        }
+
+    if action == "intake":
+        require(
+            q.keys()
+            <= (
+                {
+                    "op",
+                    "action",
+                    "project",
+                    "filename",
+                    "mime_type",
+                    "data_url",
+                    "additional_references",
+                    "prompt",
+                    "start_mode",
+                    "domain_override",
+                    "calibration",
+                    "vision_provider",
+                    "vision_model",
+                    "image_provider",
+                    "image_model",
+                    "page",
+                }
+                | AGENT_IDENTITY
+            ),
+            "Unexpected designer intake options.",
+        )
+        proj_name = q.get("project") or q.get("name")
+        project_folder = None
+        cache_dir = None
+        if proj_name:
+            project_folder = projects_mod.folder_at(session.projects, proj_name)
+            cache_dir = projects_mod._safe_cache_dir(project_folder)
+        res = intake.process_intake(
+            filename=q.get("filename"),
+            mime_type=q.get("mime_type"),
+            data_url=q.get("data_url"),
+            additional_references=q.get("additional_references"),
+            prompt=q.get("prompt"),
+            start_mode=q.get("start_mode", "3d"),
+            domain_override=q.get("domain_override", "auto"),
+            calibration=q.get("calibration"),
+            vision_provider=q.get("vision_provider"),
+            vision_model=q.get("vision_model"),
+            image_provider=q.get("image_provider"),
+            image_model=q.get("image_model"),
+            page=q.get("page", 1),
+            project_folder=project_folder,
+            home=session.home,
+            demo=session.demo,
+            demo_store=session.demo_intake_files,
+            cache_dir=cache_dir,
+        )
+        session.guard_workspace()
+        return res
+
+    if action == "build_from_photoreal":
+        require(
+            q.keys()
+            <= (
+                {
+                    "op",
+                    "action",
+                    "image_data_url",
+                    "spec",
+                    "prompt",
+                    "domain_override",
+                    "vision_provider",
+                    "vision_model",
+                    "calibration",
+                }
+                | AGENT_IDENTITY
+            ),
+            "Unexpected designer build_from_photoreal options.",
+        )
+        cache_dir = None
+        if q.get("name"):
+            folder = projects_mod.folder_at(session.projects, q["name"])
+            cache_dir = projects_mod._safe_cache_dir(folder)
+        res = intake.build_from_photoreal(
+            image_data_url=q.get("image_data_url"),
+            spec=q.get("spec"),
+            prompt=q.get("prompt"),
+            domain_override=q.get("domain_override", "auto"),
+            vision_provider=q.get("vision_provider"),
+            vision_model=q.get("vision_model"),
+            calibration=q.get("calibration"),
+            home=session.home,
+            demo=session.demo,
+            cache_dir=cache_dir,
+        )
+        session.guard_workspace()
+        return res
+
+    if action == "apply_dimensions":
+        require(
+            q.keys() <= ({"op", "action", "spec", "overrides", "units"} | AGENT_IDENTITY),
+            "Unexpected designer apply_dimensions options.",
+        )
+        cache_dir = None
+        if q.get("name"):
+            folder = projects_mod.folder_at(session.projects, q["name"])
+            cache_dir = projects_mod._safe_cache_dir(folder)
+        return designer.apply_dimension_overrides(
+            q.get("spec"),
+            q.get("overrides"),
+            units=q.get("units"),
+            cache_dir=cache_dir,
+        )
+
+    if action == "prompt":
+        ctx = _prepare_designer_prompt(session, q, projects_mod)
+        return _execute_designer_prompt(session, ctx, projects_mod)
+
+    if action == "start_prompt":
+        ctx = _prepare_designer_prompt(session, q, projects_mod)
+        scope_key = (
+            f"designer:{ctx['folder'].name}"
+            if ctx["folder"] is not None
+            else "designer:concept"
+        )
+
+        def _run_designer_turn(emit, cancel_event):
+            run_async_turn(
+                emit,
+                cancel_event,
+                lambda e, c: _execute_designer_prompt(
+                    session, ctx, projects_mod, emit=e, cancel_event=c
+                ),
+                value_error_default="Designer prompt failed.",
+                fallback_error="Designer prompt failed. Check inputs and engine settings.",
+            )
+
+        turn_id = session.turns.start_turn(scope_key, _run_designer_turn)
+        return {
+            "turn_id": turn_id,
+            "status": "running",
+            "engine": ctx["engine_id"],
+            "model": ctx["engine_model"],
+        }
+
+    if action == "promote":
+        require(
+            q.keys()
+            <= (
+                {
+                    "op",
+                    "action",
+                    "spec",
+                    "name",
+                    "concepts",
+                    "intake_id",
+                    "intake_ids",
+                }
+                | AGENT_IDENTITY
+            ),
+            "Unexpected designer promote options.",
+        )
+        require(isinstance(q.get("spec"), dict), "Supply a designer spec to promote.")
+        spec = designer.normalize_spec(q["spec"])
+        domain = designer.spec_domain(spec)
+        intake_id = q.get("intake_id") or spec.get("intake_id")
+        intake_ids = q.get("intake_ids", [intake_id] if intake_id else [])
+        require(
+            isinstance(intake_ids, list)
+            and len(intake_ids) <= intake.MAX_REFERENCES
+            and (not intake_id or intake_ids[:1] == [intake_id])
+            and all(
+                isinstance(i, str) and re.fullmatch(r"[a-zA-Z0-9_-]{4,64}", i)
+                for i in intake_ids
+            )
+            and len(set(intake_ids)) == len(intake_ids),
+            "Check the main intake ID and list of reference IDs.",
+        )
+        concepts = q.get("concepts")
+        if concepts is not None:
+            require(isinstance(concepts, list), "Concepts must be a list.")
+
+        session._ensure_projects_dir()
+
+        req_name = q.get("name")
+        if req_name is not None and req_name != "":
+            require(isinstance(req_name, str), "Project name must be a string.")
+            core.valid_name(req_name)
+            name = req_name
+        else:
+            name = designer.suggest_project_name(spec, session.projects)
+
+        with session._project_lock(name):
+            target = session.projects / name
+            if target.exists() or target.is_symlink() or target.is_junction():
+                folder = projects_mod.folder_at(session.projects, name)
+                records.regular(folder / "design.toml")
+                require(
+                    records.kind_of(folder) == domain,
+                    f"Existing project kind must match {domain}.",
+                )
+                # Concept compilation only knows generated furniture frames.
+                # Never replace the stock, hardware and pivots of a custom build.
+                if domain == "wood":
+                    require(
+                        core.read_toml(folder / "design.toml").get("frame") != "explicit",
+                        "This project has an explicit frame. Save the concept under a "
+                        "new project name to preserve its custom stock and hardware.",
+                    )
+            else:
+                if domain == "wood":
+                    folder = core.new_project(
+                        "wood", name, session.projects, family=spec["family"]
+                    )
+                elif domain == "part":
+                    folder = core.new_project(
+                        "part",
+                        name,
+                        session.projects,
+                        part=spec["part"],
+                        fastener=spec["hardware"],
+                    )
+                elif domain == "plan":
+                    folder = core.new_project(
+                        "plan", name, session.projects, units=spec["units"]
+                    )
+                else:
+                    folder = core.new_project(domain, name, session.projects)
+            toml_text = designer.compile_for_domain(name, spec)
+            (folder / "design.toml").write_text(toml_text, encoding="utf-8")
+            for reference_id in intake_ids:
+                intake.attach_intake_to_project(
+                    reference_id,
+                    folder,
+                    home=session.home,
+                    demo=session.demo,
+                    demo_store=session.demo_intake_files,
+                )
+            designer.save_concepts(folder, spec, concepts)
+            projects_mod.build(folder, session.config)
+            info = projects_mod.describe(folder)
+            rec = records.read(folder)
+            mesh = projects_mod.mesh(rec)
+            fff = designer.evaluate_fff(folder, rec, rec.data)
+
+        session._publish_event(
+            "project_updated",
+            {
+                "project": info["name"],
+                "op": "designer-promote",
+                "revision": info.get("revision", ""),
+                "sha": info.get("sha", ""),
+                "status": info.get("status", ""),
+            },
+        )
+        return {"project": info, "mesh": mesh, "fff": fff}
+
+    # action in ("fff", "instructions")
+    require(
+        q.keys() <= ({"op", "action", "name"} | AGENT_IDENTITY),
+        f"Unexpected designer {action} options.",
+    )
+    name = q.get("name")
+    require(isinstance(name, str) and bool(name), "Select a project.")
+    folder = projects_mod.folder_at(session.projects, name)
+    rec = records.read(folder)
+    if q.get("digest"):
+        require(q["digest"] == rec.digest, "Refresh this project first.")
+    if action == "fff":
+        return designer.evaluate_fff(folder, rec, rec.data)
+    return designer.build_guide(folder, rec, rec.data)

@@ -1,8 +1,6 @@
 """Local CAD Workshop application. Only trusted static assets are served directly."""
 
 import argparse
-import base64
-import copy
 import hashlib
 import hmac
 import ipaddress
@@ -12,7 +10,6 @@ import queue
 import re
 import secrets
 import signal
-import subprocess
 import threading
 import time
 from contextlib import nullcontext
@@ -26,7 +23,22 @@ import psutil
 
 from .. import core, machine
 from ..parts.catalog import require
-from . import lifecycle
+from . import lifecycle, routes_agent, routes_cloud, routes_designer, routes_settings
+from .routes_agent import (
+    AGENT_IDENTITY,
+    _FallbackTurnManager,
+    _get_engines,
+    _make_turn_manager,
+)
+from .routes_cloud import (
+    CLOUD_JOB_ACTIONS,
+    CLOUD_JOB_FIELDS,
+    CLOUD_PROPOSE_KEYS,
+    CLOUD_RECEIPT_FIELDS,
+    _safe_cloud_alert,
+    _safe_cloud_job,
+)
+from .routes_settings import _get_settings
 
 try:
     from . import auth
@@ -38,151 +50,8 @@ try:
 except ImportError:  # pragma: no cover - populated when engines-core merges
     _engines = None
 
-
-def _get_engines():
-    global _engines
-    if _engines is None:
-        try:
-            from ..intelligence import engines as eng_mod
-
-            _engines = eng_mod
-        except ImportError:
-            return None
-    return _engines
-
-
-def _get_settings():
-    try:
-        from .. import settings as settings_mod
-
-        return settings_mod
-    except ImportError:
-        return None
-
-
-class _FallbackTurnManager:
-    """In-memory bounded turn manager used if workshop.intelligence.engines is absent."""
-
-    MAX_EVENTS = 512
-    MAX_TEXT_BYTES = 256 * 1024
-    TURN_TTL_S = 180.0
-
-    def __init__(self):
-        self._lock = threading.Lock()
-        self._turns = {}
-
-    def _prune_locked(self):
-        now = time.monotonic()
-        expired = [
-            tid
-            for tid, entry in self._turns.items()
-            if entry["status"] != "running" and now - entry["updated_at"] > self.TURN_TTL_S
-        ]
-        for tid in expired:
-            self._turns.pop(tid, None)
-
-    def start_turn(self, scope_key, fn):
-        turn_id = secrets.token_urlsafe(16)
-        cancel_event = threading.Event()
-        entry = {
-            "turn_id": turn_id,
-            "scope_key": scope_key,
-            "status": "running",
-            "events": [],
-            "text_bytes": 0,
-            "result": None,
-            "error": None,
-            "cancel_event": cancel_event,
-            "updated_at": time.monotonic(),
-        }
-        with self._lock:
-            self._prune_locked()
-            self._turns[turn_id] = entry
-
-        def emit(ev):
-            if not isinstance(ev, dict):
-                return
-            ev_type = str(ev.get("type") or "status")
-            with self._lock:
-                if turn_id not in self._turns:
-                    return
-                entry["updated_at"] = time.monotonic()
-                if ev_type == "delta":
-                    chunk = str(ev.get("text") or "")
-                    chunk_bytes = len(chunk.encode("utf8"))
-                    if entry["text_bytes"] + chunk_bytes > self.MAX_TEXT_BYTES:
-                        return
-                    entry["text_bytes"] += chunk_bytes
-                if len(entry["events"]) < self.MAX_EVENTS:
-                    entry["events"].append(dict(ev))
-                if ev_type == "done":
-                    entry["status"] = "done"
-                    entry["result"] = ev.get("result")
-                elif ev_type == "error":
-                    entry["status"] = "error"
-                    entry["error"] = ev.get("error") or "Turn failed."
-                elif ev_type == "cancelled":
-                    entry["status"] = "cancelled"
-
-        def worker():
-            try:
-                fn(emit, cancel_event)
-                with self._lock:
-                    if entry["status"] == "running":
-                        entry["status"] = "cancelled" if cancel_event.is_set() else "done"
-                        entry["updated_at"] = time.monotonic()
-            except Exception as exc:  # noqa: BLE001
-                with self._lock:
-                    if entry["status"] == "running":
-                        entry["status"] = "cancelled" if cancel_event.is_set() else "error"
-                        entry["error"] = str(exc)[:400] or "Turn failed."
-                        entry["updated_at"] = time.monotonic()
-
-        thread = threading.Thread(target=worker, name=f"cad-turn-{turn_id[:8]}", daemon=True)
-        thread.start()
-        return turn_id
-
-    def poll_events(self, turn_id, cursor=0):
-        with self._lock:
-            self._prune_locked()
-            entry = self._turns.get(turn_id)
-            require(entry is not None, "Unknown or expired turn.")
-            events = entry["events"][cursor:]
-            next_cursor = cursor + len(events)
-            return {
-                "turn_id": turn_id,
-                "status": entry["status"],
-                "events": [dict(e) for e in events],
-                "cursor": next_cursor,
-                "result": entry["result"],
-                "error": entry["error"],
-            }
-
-    def interrupt_turn(self, turn_id):
-        with self._lock:
-            entry = self._turns.get(turn_id)
-            require(entry is not None, "Unknown or expired turn.")
-            entry["cancel_event"].set()
-            entry["updated_at"] = time.monotonic()
-            return {
-                "turn_id": turn_id,
-                "status": entry["status"],
-                "interrupted": True,
-            }
-
-    def close_all(self):
-        with self._lock:
-            for entry in self._turns.values():
-                entry["cancel_event"].set()
-
-
-def _make_turn_manager():
-    eng_mod = _get_engines()
-    if eng_mod is not None and hasattr(eng_mod, "TurnManager"):
-        return eng_mod.TurnManager()
-    return _FallbackTurnManager()
-
 _HOST_RE = re.compile(r"^(\[[0-9a-f:]+\]|[a-z0-9.-]+)(:\d{1,5})?$")
+_LOCK_NAME_RE = re.compile(r"[A-Za-z0-9._-]+")
 _CSP_BASE = (
     "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'; "
     "script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' blob: data:; media-src blob:"
@@ -190,6 +59,10 @@ _CSP_BASE = (
 _CSP_LOGIN = (
     "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; "
     "script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' blob: data:"
+)
+_SERVE_AUTH_ERROR = (
+    "Self-host mode (--serve) requires a configured passphrase or --trusted-proxy. "
+    "Run: cad auth set-passphrase"
 )
 
 
@@ -200,6 +73,14 @@ def _auth():
 
         auth = auth_mod
     return auth
+
+
+def _require_serve_auth(home, trusted_proxies):
+    auth_mod = _auth()
+    require(
+        auth_mod.has_passphrase(home) or bool(trusted_proxies),
+        _SERVE_AUTH_ERROR,
+    )
 
 
 def _normalize_sse_item(item):
@@ -270,6 +151,7 @@ def _login_html(error_message="", *, passphrase_configured=True):
         "</html>\n"
     ).encode("utf-8")
 
+
 STATIC = {
     "/": ("index.html", "text/html"),
     "/style.css": ("style.css", "text/css"),
@@ -280,7 +162,7 @@ STATIC = {
     "/js/cart-motion.js": ("js/cart-motion.js", "text/javascript"),
     "/js/cart-collisions.js": ("js/cart-collisions.js", "text/javascript"),
     "/cart-motion.css": ("cart-motion.css", "text/css"),
-    "/js/settings.js": ("js/settings.js", "application/javascript"),
+    "/js/settings.js": ("js/settings.js", "text/javascript"),
     "/js/shared.js": ("js/shared.js", "text/javascript"),
     "/js/table.js": ("js/table.js", "text/javascript"),
     "/js/ui.js": ("js/ui.js", "text/javascript"),
@@ -313,153 +195,6 @@ JOB_FIELDS = (
     "cpu",
     "elapsed_s",
 )
-AGENT_IDENTITY = frozenset(
-    {"name", "sha", "revision", "digest", "intent_sha", "edit_id"}
-)
-CLOUD_JOB_ACTIONS = (
-    "status",
-    "list",
-    "usage",
-    "preview",
-    "propose",
-    "approve",
-    "reject",
-    "run",
-    "kill",
-    "sweep",
-    "alerts",
-    "ack-alert",
-)
-CLOUD_JOB_FIELDS = (
-    "id",
-    "job_id",
-    "project",
-    "task",
-    "provider",
-    "gpu_tier",
-    "device",
-    "size",
-    "samples",
-    "assembly",
-    "framing",
-    "high_mem",
-    "spot",
-    "auth",
-    "compute",
-    "study",
-    "native",
-    "requested_by",
-    "status",
-    "human_action_required",
-    "approved_by",
-    "approved_at",
-    "rejected_reason",
-    "revision",
-    "source_sha256",
-    "record_sha256",
-    "live_sha256",
-    "expected_s",
-    "notice_s",
-    "warn_s",
-    "critical_s",
-    "hard_timeout_s",
-    "heartbeat_timeout_s",
-    "session_id",
-    "session_active",
-    "progress_stage",
-    "last_heartbeat",
-    "started_at",
-    "elapsed_s",
-    "overrun_level",
-    "error",
-    "created",
-    "updated",
-)
-CLOUD_RECEIPT_FIELDS = (
-    "execution",
-    "provider",
-    "gpu_tier",
-    "gpu_info",
-    "device",
-    "size",
-    "samples",
-    "runtime_stopped",
-    "checks",
-    "components",
-    "session",
-    "submitted",
-    "study",
-    "compute",
-    "native",
-    "spot",
-    "high_mem",
-    "solver_compute_class",
-    "live_sha256",
-    "bundle_sha256",
-    "output_name",
-    "batch_job_id",
-    "gcs_output_uri",
-    "watchdog",
-)
-CLOUD_PROPOSE_KEYS = frozenset(
-    {
-        "op",
-        "action",
-        "project",
-        "task",
-        "provider",
-        "gpu_tier",
-        "device",
-        "size",
-        "samples",
-        "assembly",
-        "framing",
-        "high_mem",
-        "spot",
-        "auth",
-        "study",
-        "native",
-        "compute",
-        "expected_minutes",
-        "expected_s",
-        "hard_timeout_s",
-        "heartbeat_timeout_s",
-    }
-)
-
-
-def _safe_cloud_job(job, cloud_jobs_mod):
-    """Project safe browser fields for a cloud GPU job without host paths."""
-    projected = {key: job.get(key) for key in CLOUD_JOB_FIELDS}
-    projected["approval_code"] = (
-        job.get("approval_code")
-        if job.get("status") == "pending_approval"
-        else None
-    )
-    projected["error"] = cloud_jobs_mod._sanitize_text(projected.get("error"))
-    projected["rejected_reason"] = cloud_jobs_mod._sanitize_text(
-        projected.get("rejected_reason")
-    )
-    receipt = job.get("receipt")
-    projected["receipt"] = (
-        {k: receipt[k] for k in CLOUD_RECEIPT_FIELDS if k in receipt}
-        if isinstance(receipt, dict)
-        else None
-    )
-    return projected
-
-
-def _safe_cloud_alert(alert, cloud_jobs_mod):
-    """Project safe browser fields for a cloud GPU alert without host paths."""
-    return {
-        "id": alert.get("id"),
-        "job_id": alert.get("job_id"),
-        "severity": alert.get("severity"),
-        "kind": alert.get("kind"),
-        "message": cloud_jobs_mod._sanitize_text(alert.get("message")),
-        "created": alert.get("created"),
-        "acknowledged": bool(alert.get("acknowledged")),
-    }
 
 
 def register(sub):
@@ -544,6 +279,26 @@ class Session:
         self.event_hub = auth.EventHub() if auth is not None else None
         self.project_locks = auth.ProjectLocks() if auth is not None else None
 
+    @staticmethod
+    def _safe_lock_name(q, key="name"):
+        name = q.get(key)
+        return (
+            name
+            if isinstance(name, str) and _LOCK_NAME_RE.fullmatch(name)
+            else None
+        )
+
+    def _ensure_projects_dir(self):
+        from ..review import records
+
+        if (
+            not self.projects.exists()
+            and not self.projects.is_symlink()
+            and not self.projects.is_junction()
+        ):
+            self.projects.mkdir(mode=0o700, parents=True)
+        records.regular(self.projects, True)
+
     def _project_lock(self, name):
         if self.project_locks is None or not isinstance(name, str) or not name:
             return nullcontext()
@@ -607,197 +362,13 @@ class Session:
             ) from None
 
     def dispatch_turn_control(self, q):
-        """Poll active turn events or interrupt a turn without holding session.lock."""
-        self.guard_workspace()
-        op = q.get("op")
-        action = q.get("action")
-        require(
-            op in ("agent", "designer") and action in ("events", "interrupt"),
-            "Unsupported turn control request.",
-        )
-        if action == "events":
-            require(
-                q.keys() <= {"op", "action", "turn_id", "cursor"},
-                f"Unexpected {op} events options.",
-            )
-            turn_id = q.get("turn_id")
-            require(isinstance(turn_id, str) and bool(turn_id), "Missing turn_id.")
-            cursor = q.get("cursor", 0)
-            require(type(cursor) is int and cursor >= 0, "Invalid event cursor.")
-            return self.turns.poll_events(turn_id, cursor=cursor)
-        require(
-            q.keys() == {"op", "action", "turn_id"},
-            f"Unexpected {op} interrupt options.",
-        )
-        turn_id = q.get("turn_id")
-        require(isinstance(turn_id, str) and bool(turn_id), "Missing turn_id.")
-        return self.turns.interrupt_turn(turn_id)
+        return routes_agent.dispatch_turn_control(self, q)
 
     def dispatch_agent_models(self, q):
-        """Probe subscription engine models without holding session.lock."""
-        from ..intelligence import agent
+        return routes_agent.dispatch_agent_models(self, q)
 
-        self.guard_workspace()
-        require(
-            q.keys() == {"op", "action", "provider"},
-            "Unexpected agent models options.",
-        )
-        provider = q.get("provider")
-        require(
-            isinstance(provider, str)
-            and provider in agent.SUBSCRIPTION_PROVIDERS,
-            "Choose a subscription engine (opencode or codex).",
-        )
-        require(
-            not self.demo,
-            "Subscription engines require a personal session without --demo.",
-        )
-        eng_mod = _get_engines()
-        require(eng_mod is not None, "Subscription engines are unavailable.")
-        res = eng_mod.probe_engine_models(provider, demo=self.demo)
-        self.guard_workspace()
-        return res
-
-    def _start_agent_turn(self, entry, info):
-        """Launch an asynchronous background agent turn."""
-        from ..intelligence import agent
-
-        scope_key = f"agent:{entry['project_key'] or 'home'}"
-
-        def _run_agent_turn(emit, cancel_event):
-            emit(
-                {
-                    "type": "status",
-                    "text": f"Connecting to {entry['provider_name']}…",
-                }
-            )
-
-            def _on_delta(chunk):
-                if isinstance(chunk, str) and chunk:
-                    emit({"type": "delta", "text": chunk})
-
-            try:
-                if entry["provider"] in agent.SUBSCRIPTION_PROVIDERS:
-                    raw = agent.run_subscription(
-                        entry["provider"],
-                        entry["model"],
-                        entry["payload"],
-                        on_delta=_on_delta,
-                        cancel_event=cancel_event,
-                    )
-                elif entry["remote"]:
-                    raw = agent.run_remote(
-                        entry["provider"], entry["model"], entry["payload"]
-                    )
-                    if raw:
-                        _on_delta(raw)
-                else:
-                    raw = agent.run_ollama(entry["model"], entry["payload"])
-                    if raw:
-                        _on_delta(raw)
-                if cancel_event.is_set():
-                    emit({"type": "cancelled"})
-                    return
-                parsed = agent.parse_reply(raw, info)
-                emit(
-                    {
-                        "type": "done",
-                        "result": {
-                            "provider": entry["provider"],
-                            "provider_name": entry["provider_name"],
-                            "model": entry["model"],
-                            "remote": entry["remote"],
-                            **parsed,
-                        },
-                    }
-                )
-            except ValueError as exc:
-                if cancel_event.is_set():
-                    emit({"type": "cancelled"})
-                else:
-                    emit(
-                        {
-                            "type": "error",
-                            "error": agent._clean_text(str(exc), limit=400)
-                            or "Agent request failed.",
-                        }
-                    )
-            except Exception:  # noqa: BLE001
-                if cancel_event.is_set():
-                    emit({"type": "cancelled"})
-                else:
-                    emit(
-                        {
-                            "type": "error",
-                            "error": "The selected AI engine failed. Check status and try again.",
-                        }
-                    )
-
-        turn_id = self.turns.start_turn(scope_key, _run_agent_turn)
-        return {
-            "turn_id": turn_id,
-            "status": "running",
-            "provider": entry["provider"],
-            "provider_name": entry["provider_name"],
-            "model": entry["model"],
-            "remote": entry["remote"],
-        }
-
-    def _consume_agent_challenge(self, q, projects_mod):
-        from ..review import records
-
-        require(
-            q.keys() <= ({"op", "action", "challenge", "remember"} | AGENT_IDENTITY),
-            "Unexpected confirmation options.",
-        )
-        challenge = q.get("challenge")
-        require(
-            isinstance(challenge, str) and bool(challenge),
-            "The request confirmation expired. Submit again.",
-        )
-        if "remember" in q:
-            require(type(q["remember"]) is bool, "Remember flag must be a boolean.")
-        entry = self.agent_challenges.pop(challenge, None)
-        require(
-            entry is not None,
-            "The request confirmation expired. Submit again.",
-        )
-        self.guard_workspace()
-        from ..intelligence import agent
-
-        if self.demo and (
-            entry["remote"] or entry["provider"] in agent.SUBSCRIPTION_PROVIDERS
-        ):
-            raise ValueError(
-                "API keys and subscription engines require a personal session without --demo."
-            )
-        if entry["project_key"] is not None:
-            if "name" in q:
-                require(
-                    q["name"] == entry["project_key"],
-                    "The project changed before sending. Review again.",
-                )
-            if "digest" in q:
-                require(
-                    q["digest"] == entry["digest"],
-                    "The project changed before sending. Review again.",
-                )
-            folder = projects_mod.folder_at(self.projects, entry["project_key"])
-            rec = records.read(folder)
-            require(
-                rec.digest == entry["digest"],
-                "The project changed before sending. Review again.",
-            )
-            info = projects_mod.describe(folder)
-        else:
-            require(
-                not (q.keys() & AGENT_IDENTITY),
-                "The project changed before sending. Review again.",
-            )
-            info = None
-        if q.get("remember") is True:
-            self.agent_consents.add((entry["provider"], entry["project_key"]))
-        return entry, info
+    def _handle_designer(self, q, projects_mod):
+        return routes_designer._handle_designer(self, q, projects_mod)
 
     def dispatch(self, q):
         from .. import rollout
@@ -816,30 +387,11 @@ class Session:
         op = q["op"]
         self.guard_workspace()
         if op == "zen-draft":
-            from ..zen import service
-
-            args = {k: v for k, v in q.items() if k not in ("op", "action")}
-            action = q.get("action")
-            try:
-                with self._project_lock(args.get("name") if action == "accept" else None):
-                    result = service.run(
-                        self.home, action, args, config=self.config,
-                        browser=True, guard=self.guard_workspace,
-                    )
-                if action == "accept":
-                    self._publish_event("project_updated", {"project": result["saved"], "op": "new"})
-                return result
-            except (TypeError, KeyError, OSError, OverflowError, RecursionError) as exc:
-                raise ValueError("Check the local draft, name and input fields.") from exc
+            return routes_designer._handle_zen_draft(self, q)
         if op == "assembly-edit":
             from . import assembly_edits
 
-            name = q.get("name")
-            safe_name = (
-                name
-                if isinstance(name, str) and re.fullmatch(r"[A-Za-z0-9._-]+", name)
-                else None
-            )
+            safe_name = self._safe_lock_name(q)
             with self._project_lock(safe_name):
                 result = assembly_edits.handle(self, q)
             if safe_name and q.get("action") in ("approve", "reject", "restore"):
@@ -859,18 +411,13 @@ class Session:
             "assembly-file",
         ):
             if op == "assembly-build":
-                name = q.get("name")
-                safe_name = (
-                    name
-                    if isinstance(name, str) and re.fullmatch(r"[A-Za-z0-9._-]+", name)
-                    else None
-                )
+                safe_name = self._safe_lock_name(q)
                 with self._project_lock(safe_name):
                     result = p.assembly_action(self.projects, q)
                 self._publish_event(
                     "build_finished",
                     {
-                        "project": safe_name or name,
+                        "project": safe_name or q.get("name"),
                         "op": "assembly-build",
                         "revision": result.get("revision", "")
                         if isinstance(result, dict)
@@ -949,274 +496,14 @@ class Session:
         if op == "station-profile":
             return self.dispatch_station_profile(q)
         if op == "settings":
-            return self._handle_settings(q)
+            return routes_settings._handle_settings(self, q)
         if op == "agent":
-            from ..intelligence import agent
-
-            action = q.get("action")
-            require(
-                isinstance(action, str)
-                and action
-                in (
-                    "options",
-                    "models",
-                    "prepare",
-                    "confirm",
-                    "start",
-                    "events",
-                    "interrupt",
-                    "cancel",
-                ),
-                "Choose an agent action.",
+            return routes_agent._handle_agent(
+                self, q, p, assistant, capabilities, records
             )
-            if action in ("events", "interrupt"):
-                return self.dispatch_turn_control(q)
-            if action == "options":
-                require(q.keys() == {"op", "action"}, "Unexpected agent options.")
-                return agent.options(demo=self.demo, default_ollama=self.model) | {
-                    "consented_providers": sorted(
-                        {prov for prov, _ in self.agent_consents}
-                    )
-                }
-            if action == "models":
-                return self.dispatch_agent_models(q)
-            if action == "cancel":
-                require(
-                    q.keys() <= ({"op", "action", "challenge"} | AGENT_IDENTITY),
-                    "Unexpected cancel options.",
-                )
-                challenge = q.get("challenge")
-                if isinstance(challenge, str):
-                    self.agent_challenges.pop(challenge, None)
-                return {"cancelled": True}
-            if action == "confirm":
-                entry, info = self._consume_agent_challenge(q, p)
-                if entry["provider"] in agent.SUBSCRIPTION_PROVIDERS:
-                    raw = agent.run_subscription(
-                        entry["provider"], entry["model"], entry["payload"]
-                    )
-                elif entry["remote"]:
-                    raw = agent.run_remote(
-                        entry["provider"], entry["model"], entry["payload"]
-                    )
-                else:
-                    raw = agent.run_ollama(entry["model"], entry["payload"])
-                parsed = agent.parse_reply(raw, info)
-                return {
-                    "provider": entry["provider"],
-                    "provider_name": entry["provider_name"],
-                    "model": entry["model"],
-                    "remote": entry["remote"],
-                    **parsed,
-                }
-            if action == "start":
-                entry, info = self._consume_agent_challenge(q, p)
-                return self._start_agent_turn(entry, info)
-            # action == "prepare"
-            require(
-                q.keys()
-                <= (
-                    {
-                        "op",
-                        "action",
-                        "provider",
-                        "model",
-                        "message",
-                        "history",
-                        "skills",
-                        "review",
-                    }
-                    | AGENT_IDENTITY
-                ),
-                "Unexpected agent options.",
-            )
-            provider = q.get("provider")
-            require(
-                isinstance(provider, str)
-                and (
-                    provider == "offline"
-                    or provider in agent.SUPPORTED_PROVIDERS
-                    or provider in agent.SUBSCRIPTION_PROVIDERS
-                ),
-                "Choose a supported AI provider.",
-            )
-            message = q.get("message")
-            require(
-                isinstance(message, str)
-                and 1 <= len(message.strip()) <= 2000
-                and len(message) <= 2000,
-                "Enter a message of 1 to 2,000 characters.",
-            )
-            if "review" in q:
-                require(type(q["review"]) is bool, "Review flag must be a boolean.")
-            review = bool(q.get("review", False))
-            skills = q.get("skills")
-            if skills is not None:
-                installed = assistant.skills()
-                require(
-                    isinstance(skills, (list, tuple))
-                    and all(isinstance(k, str) and k in installed for k in skills),
-                    "Choose installed skills.",
-                )
-            if "name" in q:
-                require(isinstance(q["name"], str), "Select a project.")
-                folder = p.folder_at(self.projects, q["name"])
-                p.guard(folder, q)
-                rec = records.read(folder)
-                require(
-                    q.get("digest") == rec.digest,
-                    "Refresh this project first.",
-                )
-                info = p.describe(folder)
-                project_key = folder.name
-                digest = rec.digest
-            else:
-                require(
-                    not (q.keys() & AGENT_IDENTITY),
-                    "Unexpected project identity.",
-                )
-                info = None
-                project_key = None
-                digest = None
-            try:
-                cap_profile = capabilities.adapt.profile(demo=self.demo)
-            except Exception:  # noqa: BLE001 - station profile is advisory
-                cap_profile = None
-            if provider == "offline":
-                require(
-                    q.get("model") in (None, ""),
-                    "Offline commands do not use a model.",
-                )
-                result = agent.offline_reply(
-                    message,
-                    project_info=info,
-                    active_skills=skills,
-                    capability_profile=cap_profile,
-                )
-                return {
-                    "provider": "offline",
-                    "provider_name": "Offline commands",
-                    "model": None,
-                    "remote": False,
-                    "local": result.get("local", False),
-                    **result,
-                }
-            if self.demo and (
-                provider in agent.CLOUD_PROVIDERS
-                or provider in agent.SUBSCRIPTION_PROVIDERS
-            ):
-                raise ValueError(
-                    "API keys and subscription engines require a personal session without --demo."
-                )
-            model = q.get("model")
-            if model is None or model == "":
-                opts = agent.options(demo=self.demo, default_ollama=self.model)
-                if provider in agent.SUBSCRIPTION_PROVIDERS:
-                    eng_opts = next(
-                        (
-                            item
-                            for item in opts.get("engines", [])
-                            if item["id"] == provider
-                        ),
-                        None,
-                    )
-                    model = (
-                        eng_opts["default_model"]
-                        if eng_opts and eng_opts.get("default_model")
-                        else None
-                    )
-                else:
-                    prov_opts = next(
-                        (item for item in opts["providers"] if item["id"] == provider),
-                        None,
-                    )
-                    model = (
-                        prov_opts["default_model"]
-                        if prov_opts and prov_opts.get("default_model")
-                        else (
-                            self.model
-                            if provider == "ollama" and self.model
-                            else agent.CHAT_MODELS[provider][0]
-                        )
-                    )
-            else:
-                require(isinstance(model, str), "Choose a valid model ID.")
-            prepared = agent.prepare(
-                provider,
-                model,
-                message,
-                history=q.get("history"),
-                project_info=info,
-                active_skills=skills,
-                capability_profile=cap_profile,
-                demo=self.demo,
-            )
-            if (provider, project_key) in self.agent_consents and not review:
-                if provider in agent.SUBSCRIPTION_PROVIDERS:
-                    return self._start_agent_turn(
-                        {
-                            "provider": provider,
-                            "model": prepared["model"],
-                            "remote": prepared["remote"],
-                            "provider_name": prepared["provider_name"],
-                            "payload": prepared["payload"],
-                            "project_key": project_key,
-                            "digest": digest,
-                        },
-                        info,
-                    )
-                if prepared["remote"]:
-                    raw = agent.run_remote(
-                        provider, prepared["model"], prepared["payload"]
-                    )
-                else:
-                    raw = agent.run_ollama(prepared["model"], prepared["payload"])
-                self.guard_workspace()
-                parsed = agent.parse_reply(raw, info)
-                return {
-                    "provider": provider,
-                    "provider_name": prepared["provider_name"],
-                    "model": prepared["model"],
-                    "remote": prepared["remote"],
-                    **parsed,
-                }
-            while len(self.agent_challenges) >= 8:
-                self.agent_challenges.pop(next(iter(self.agent_challenges)))
-            challenge = secrets.token_urlsafe()
-            self.agent_challenges[challenge] = {
-                "provider": provider,
-                "model": prepared["model"],
-                "remote": prepared["remote"],
-                "provider_name": prepared["provider_name"],
-                "payload": prepared["payload"],
-                "project_key": project_key,
-                "digest": digest,
-            }
-            return {
-                "challenge": challenge,
-                "provider": provider,
-                "provider_name": prepared["provider_name"],
-                "model": prepared["model"],
-                "remote": prepared["remote"],
-                "context_summary": prepared["context_summary"],
-                "prompt_preview": prepared["prompt_preview"],
-            }
         if op == "new":
-            if (
-                not self.projects.exists()
-                and not self.projects.is_symlink()
-                and not self.projects.is_junction()
-            ):
-                self.projects.mkdir(mode=0o700, parents=True)
-            records.regular(self.projects, True)
-            new_name = q.get("name")
-            safe_name = (
-                new_name
-                if isinstance(new_name, str)
-                and re.fullmatch(r"[A-Za-z0-9._-]+", new_name)
-                else None
-            )
-            with self._project_lock(safe_name):
+            self._ensure_projects_dir()
+            with self._project_lock(self._safe_lock_name(q)):
                 folder = core.new_project(
                     q["kind"],
                     q["name"],
@@ -1268,7 +555,7 @@ class Session:
             from .. import jobs
 
             try:
-                queue = jobs.listing()
+                items = jobs.listing()
             except (ValueError, OSError):
                 raise ValueError(
                     "Cannot read the local queue. Check cad jobs list."
@@ -1276,17 +563,17 @@ class Session:
             self.guard_workspace()
             # Keep receipts and any future worker details out of browser responses.
             return {
-                "counts": queue["counts"],
+                "counts": items["counts"],
                 "items": [
                     {
                         **{key: job.get(key) for key in JOB_FIELDS},
                         "recorded_renderer": (job.get("receipt") or {}).get("renderer"),
                     }
-                    for job in queue["items"][:50]
+                    for job in items["items"][:50]
                 ],
             }
         if op == "cloud-jobs":
-            return self._handle_cloud_jobs(q, p)
+            return routes_cloud._handle_cloud_jobs(self, q, p)
         if op == "designer":
             return self._handle_designer(q, p)
         if op == "fleet":
@@ -1463,1262 +750,6 @@ class Session:
             return {"text": assistant.chat(info, q, self.model)}
         raise ValueError("Unknown action.")
 
-    def _ensure_demo_settings(self, settings_mod):
-        if self.demo_settings is None:
-            self.demo_settings = {
-                entry["key"]: copy.deepcopy(entry["default"])
-                for entry in settings_mod.schema_info()
-            }
-            self.demo_settings_version = 1
-        return self.demo_settings
-
-    def _handle_settings(self, q):
-        settings_mod = _get_settings()
-        require(settings_mod is not None, "Workspace settings are unavailable.")
-        action = q.get("action")
-        require(
-            isinstance(action, str) and action in ("get", "set", "reset"),
-            "Choose a settings action.",
-        )
-        if action == "get":
-            require(
-                q.keys() <= {"op", "action", "category"},
-                "Unexpected settings options.",
-            )
-            category = q.get("category")
-            if category is not None:
-                require(
-                    isinstance(category, str) and bool(category.strip()),
-                    "Choose a valid settings category.",
-                )
-            if not self.demo:
-                return settings_mod.describe(self.home, category=category)
-            schema = settings_mod.schema_info(category=category)
-            if category is not None:
-                require(bool(schema), f"Unknown settings category: {category}.")
-            current = self._ensure_demo_settings(settings_mod)
-            allowed_keys = {entry["key"] for entry in schema}
-            filtered = {
-                k: copy.deepcopy(v)
-                for k, v in current.items()
-                if k in allowed_keys
-            }
-            return {
-                "settings": filtered,
-                "schema": schema,
-                "version": self.demo_settings_version,
-            }
-
-        if action == "set":
-            require(
-                q.keys() <= {"op", "action", "patch", "dry_run"},
-                "Unexpected settings update options.",
-            )
-            patch = q.get("patch")
-            require(isinstance(patch, dict), "Supply a settings patch object.")
-            dry_run = q.get("dry_run", False)
-            require(isinstance(dry_run, bool), "dry_run must be a boolean.")
-            if not self.demo:
-                res = settings_mod.update(patch, root=self.home, dry_run=dry_run)
-                if not dry_run and res.get("changed"):
-                    self._publish_event(
-                        "settings_changed",
-                        {"changed": res["changed"], "settings": res["settings"]},
-                    )
-                return res
-
-            current = self._ensure_demo_settings(settings_mod)
-            with TemporaryDirectory() as tmp_dir:
-                next_settings, changed = settings_mod.apply_patch(
-                    current, patch, root=Path(tmp_dir)
-                )
-            if not dry_run:
-                self.demo_settings = next_settings
-                if changed:
-                    self.demo_settings_version += 1
-                    self._publish_event(
-                        "settings_changed",
-                        {
-                            "changed": changed,
-                            "settings": copy.deepcopy(self.demo_settings),
-                        },
-                    )
-            return {
-                "changed": changed,
-                "settings": copy.deepcopy(next_settings),
-                "dry_run": dry_run,
-            }
-
-        require(
-            q.keys() <= {"op", "action", "keys", "category"},
-            "Unexpected settings reset options.",
-        )
-        keys = q.get("keys")
-        category = q.get("category")
-        if keys is not None:
-            require(
-                isinstance(keys, list) and all(isinstance(k, str) for k in keys),
-                "keys must be a list of setting names.",
-            )
-        if category is not None:
-            require(
-                isinstance(category, str) and bool(category.strip()),
-                "Choose a valid settings category.",
-            )
-        if not self.demo:
-            res = settings_mod.reset(keys=keys, category=category, root=self.home)
-            if res.get("changed"):
-                self._publish_event(
-                    "settings_changed",
-                    {"changed": res["changed"], "settings": res["settings"]},
-                )
-            return res
-
-        current = self._ensure_demo_settings(settings_mod)
-        all_schema = settings_mod.schema_info()
-        by_key = {entry["key"]: entry for entry in all_schema}
-        if category is not None:
-            cat_keys = {
-                entry["key"] for entry in all_schema if entry["category"] == category
-            }
-            require(bool(cat_keys), f"Unknown settings category: {category}.")
-        else:
-            cat_keys = set(by_key.keys())
-        if keys is not None:
-            for k in keys:
-                require(k in by_key, f"Unknown setting key: {k}.")
-            target_keys = set(keys) & cat_keys if category is not None else set(keys)
-        else:
-            target_keys = cat_keys
-        changed = {}
-        for k in target_keys:
-            before = copy.deepcopy(current.get(k))
-            after = copy.deepcopy(by_key[k]["default"])
-            if before != after:
-                changed[k] = {"before": before, "after": after}
-            current[k] = after
-        if changed:
-            self.demo_settings_version += 1
-            self._publish_event(
-                "settings_changed",
-                {"changed": changed, "settings": copy.deepcopy(current)},
-            )
-        return {"changed": changed, "settings": copy.deepcopy(current)}
-
-    def _handle_cloud_jobs(self, q, projects_mod):
-        """Dispatch approval-gated cloud GPU operations for the local Studio UI."""
-        action = q.get("action")
-        require(
-            isinstance(action, str) and action in CLOUD_JOB_ACTIONS,
-            "Choose a cloud GPU job action.",
-        )
-        if action == "status":
-            require(
-                q.keys() == {"op", "action"},
-                "Cloud GPU status accepts no extra options.",
-            )
-        elif action == "list":
-            require(
-                q.keys() <= {"op", "action", "project"},
-                "Unexpected cloud job list options.",
-            )
-        elif action == "usage":
-            require(
-                q.keys() <= {"op", "action", "auth"},
-                "Unexpected cloud usage options.",
-            )
-        elif action == "preview":
-            require(
-                q.keys() == {"op", "action", "job_id"},
-                "Unexpected cloud preview options.",
-            )
-        elif action == "propose":
-            require(
-                q.keys() <= CLOUD_PROPOSE_KEYS,
-                "Unexpected cloud job proposal options.",
-            )
-        elif action == "approve":
-            require(
-                q.keys() == {"op", "action", "job_id", "approval_code"},
-                "Unexpected cloud job approval options.",
-            )
-        elif action in ("reject", "kill"):
-            require(
-                q.keys() <= {"op", "action", "job_id", "reason"} and "job_id" in q,
-                f"Unexpected cloud job {action} options.",
-            )
-        elif action == "run":
-            require(
-                q.keys() <= {"op", "action", "job_id", "force_stage_only"}
-                and "job_id" in q,
-                "Unexpected cloud job run options.",
-            )
-        elif action == "sweep":
-            require(
-                q.keys() == {"op", "action"},
-                "Cloud job sweep accepts no extra options.",
-            )
-        elif action == "alerts":
-            require(
-                q.keys() <= {"op", "action", "unacknowledged_only", "job_id"},
-                "Unexpected cloud alert options.",
-            )
-        elif action == "ack-alert":
-            require(
-                q.keys() <= {"op", "action", "alert_id", "ack_all"},
-                "Unexpected cloud alert acknowledgement options.",
-            )
-
-        if self.demo:
-            if action in ("status", "list", "alerts"):
-                return {
-                    "demo": True,
-                    "items": [],
-                    "counts": {},
-                    "alerts": [],
-                    "unacknowledged_alerts": 0,
-                }
-            if action == "usage":
-                return {"demo": True, "available": False}
-            raise ValueError("Open a personal session to manage cloud GPU jobs.")
-
-        from .. import cloud_gpu, cloud_jobs, simulation
-        from ..review import records
-
-        try:
-            if action == "status":
-                data = cloud_gpu.status()
-                self.guard_workspace()
-                return {
-                    "demo": False,
-                    "studies": list(simulation.STUDIES),
-                    **data,
-                }
-
-            if action == "list":
-                project = q.get("project")
-                if project is not None:
-                    require(isinstance(project, str), "Select a project.")
-                    core.valid_name(project)
-                data = cloud_jobs.listing(
-                    project=project,
-                    include_alerts=True,
-                    include_approval_code=True,
-                )
-                self.guard_workspace()
-                return {
-                    "demo": False,
-                    "counts": data.get("counts", {}),
-                    "items": [
-                        _safe_cloud_job(item, cloud_jobs)
-                        for item in data.get("items", [])[:50]
-                    ],
-                    "alerts": [
-                        _safe_cloud_alert(alert, cloud_jobs)
-                        for alert in data.get("alerts", [])[:100]
-                    ],
-                    "unacknowledged_alerts": int(
-                        data.get("unacknowledged_alerts", 0)
-                    ),
-                }
-
-            if action == "usage":
-                auth = q.get("auth", "oauth2")
-                require(
-                    isinstance(auth, str) and auth in cloud_gpu.AUTH_MODES,
-                    "Choose auth mode oauth2 or adc.",
-                )
-                self.guard_workspace()
-                try:
-                    data = cloud_gpu.colab_usage(auth=auth)
-                except (ValueError, OSError, subprocess.SubprocessError) as exc:
-                    return {
-                        "available": False,
-                        "balance_cu": None,
-                        "usage_rate_per_hr": None,
-                        "active_assignments": None,
-                        "error": cloud_jobs._sanitize_text(str(exc))
-                        or "Unable to check Colab CU balance.",
-                    }
-                self.guard_workspace()
-                return {
-                    "available": bool(data.get("available", True)),
-                    "balance_cu": data.get("balance_cu"),
-                    "usage_rate_per_hr": data.get("usage_rate_per_hr"),
-                    "active_assignments": data.get("active_assignments"),
-                }
-
-            if action == "preview":
-                job_id = q.get("job_id")
-                require(isinstance(job_id, str), "Invalid cloud job ID.")
-                self.guard_workspace()
-                job = cloud_jobs.show(job_id)
-                require(
-                    job.get("status") == "succeeded"
-                    and job.get("task") == "studio_render",
-                    "Preview is only available for succeeded studio render jobs.",
-                )
-                receipt = job.get("receipt") or {}
-                output_name = (
-                    receipt.get("output_name") if isinstance(receipt, dict) else None
-                )
-                require(
-                    isinstance(output_name, str)
-                    and bool(
-                        re.fullmatch(r"studio-cloud-\d{8}-\d{6}-\d{6}Z", output_name)
-                    ),
-                    "Cloud render output directory is not available.",
-                )
-                project_name = job.get("project")
-                require(isinstance(project_name, str), "Invalid project name.")
-                core.valid_name(project_name)
-                projects_root = records.regular(self.projects, True)
-                project_dir = records.regular(projects_root / project_name, True)
-                out_root = records.regular(project_dir / "out", True)
-                out_dir = records.regular(out_root / output_name, True)
-
-                max_png_bytes = 8 * 1024 * 1024
-
-                def _png_data_url(filename):
-                    file_path = records.regular(out_dir / filename)
-                    require(
-                        file_path.stat().st_size <= max_png_bytes,
-                        f"{filename} exceeds 8 MiB preview limit.",
-                    )
-                    raw = file_path.read_bytes()
-                    require(
-                        len(raw) <= max_png_bytes,
-                        f"{filename} exceeds 8 MiB preview limit.",
-                    )
-                    return "data:image/png;base64," + base64.b64encode(raw).decode(
-                        "ascii"
-                    )
-
-                hero_data_url = _png_data_url("hero.png")
-                detail_data_url = _png_data_url("detail.png")
-                checks_path = records.regular(out_dir / "checks.json")
-                require(
-                    checks_path.stat().st_size <= 2_000_000,
-                    "checks.json exceeds preview limit.",
-                )
-                checks_doc = json.loads(checks_path.read_bytes())
-                require(isinstance(checks_doc, dict), "Invalid checks.json format.")
-                cloud_meta = (
-                    checks_doc.get("cloud")
-                    if isinstance(checks_doc.get("cloud"), dict)
-                    else {}
-                )
-                self.guard_workspace()
-                return {
-                    "job_id": job.get("job_id"),
-                    "project": project_name,
-                    "output_name": output_name,
-                    "hero_data_url": hero_data_url,
-                    "detail_data_url": detail_data_url,
-                    "gpu_info": (
-                        cloud_meta.get("gpu_info")
-                        if cloud_meta.get("gpu_info") is not None
-                        else receipt.get("gpu_info")
-                    ),
-                    "device": (
-                        checks_doc.get("device")
-                        or cloud_meta.get("device")
-                        or receipt.get("device")
-                        or job.get("device")
-                    ),
-                    "size": (
-                        cloud_meta.get("size")
-                        or receipt.get("size")
-                        or job.get("size")
-                    ),
-                    "samples": (
-                        cloud_meta.get("samples")
-                        if cloud_meta.get("samples") is not None
-                        else (
-                            receipt.get("samples")
-                            if receipt.get("samples") is not None
-                            else job.get("samples")
-                        )
-                    ),
-                    "checks": (
-                        checks_doc.get("checks")
-                        if isinstance(checks_doc.get("checks"), dict)
-                        else (
-                            receipt.get("checks")
-                            if isinstance(receipt.get("checks"), dict)
-                            else {}
-                        )
-                    ),
-                    "metrics": (
-                        checks_doc.get("metrics")
-                        if isinstance(checks_doc.get("metrics"), dict)
-                        else {}
-                    ),
-                }
-
-            if action == "propose":
-                project = q.get("project")
-                require(isinstance(project, str), "Select a project.")
-                projects_mod.folder_at(self.projects, project)
-                kwargs = {}
-                for key in (
-                    "task",
-                    "provider",
-                    "gpu_tier",
-                    "device",
-                    "auth",
-                    "study",
-                    "compute",
-                ):
-                    if key in q and q[key] is not None:
-                        require(
-                            isinstance(q[key], str),
-                            f"Invalid {key.replace('_', ' ')} option.",
-                        )
-                        kwargs[key] = q[key]
-                for key in ("assembly", "framing", "high_mem", "spot", "native"):
-                    if key in q:
-                        require(
-                            type(q[key]) is bool,
-                            f"{key.replace('_', ' ')} must be a boolean.",
-                        )
-                        kwargs[key] = q[key]
-                if "size" in q and q["size"] is not None:
-                    require(
-                        isinstance(q["size"], (str, list)),
-                        "Size must be formatted as WxH, e.g. 1280x800.",
-                    )
-                    kwargs["size"] = q["size"]
-                for key in ("samples", "expected_s", "hard_timeout_s", "heartbeat_timeout_s"):
-                    if key in q and q[key] is not None:
-                        require(
-                            type(q[key]) is int,
-                            f"{key.replace('_', ' ')} must be a whole number.",
-                        )
-                        kwargs[key] = q[key]
-                if "expected_minutes" in q and q["expected_minutes"] is not None:
-                    require(
-                        isinstance(q["expected_minutes"], (int, float))
-                        and type(q["expected_minutes"]) is not bool,
-                        "Expected minutes must be a number.",
-                    )
-                    kwargs["expected_minutes"] = q["expected_minutes"]
-                job = cloud_jobs.propose(
-                    project,
-                    **kwargs,
-                    requested_by="human",
-                )
-                self.guard_workspace()
-                return {"job": _safe_cloud_job(job, cloud_jobs)}
-
-            if action == "approve":
-                job_id = q.get("job_id")
-                approval_code = q.get("approval_code")
-                require(isinstance(job_id, str), "Invalid cloud job ID.")
-                require(isinstance(approval_code, str), "Approval code is required.")
-                job = cloud_jobs.approve(
-                    job_id,
-                    approval_code=approval_code,
-                    approved_by="human-studio",
-                )
-                self.guard_workspace()
-                return {"job": _safe_cloud_job(job, cloud_jobs)}
-
-            if action == "reject":
-                job_id = q.get("job_id")
-                require(isinstance(job_id, str), "Invalid cloud job ID.")
-                reason = q.get("reason")
-                if reason is not None:
-                    require(
-                        isinstance(reason, str) and len(reason) <= 300,
-                        "Enter a rejection reason up to 300 characters.",
-                    )
-                job = cloud_jobs.reject(job_id, reason=reason or "")
-                self.guard_workspace()
-                return {"job": _safe_cloud_job(job, cloud_jobs)}
-
-            if action == "run":
-                job_id = q.get("job_id")
-                require(isinstance(job_id, str), "Invalid cloud job ID.")
-                if "force_stage_only" in q:
-                    require(
-                        type(q["force_stage_only"]) is bool,
-                        "force_stage_only must be a boolean.",
-                    )
-                force_stage_only = bool(q.get("force_stage_only", False))
-                job = cloud_jobs.show(job_id)
-                require(
-                    job.get("status") == "approved",
-                    f"Cloud job {job_id} has status '{job.get('status')}'; only approved jobs may run.",
-                )
-                for active_id in [
-                    k for k, thread in self.cloud_runs.items() if not thread.is_alive()
-                ]:
-                    self.cloud_runs.pop(active_id, None)
-                require(
-                    job_id not in self.cloud_runs,
-                    f"Cloud job {job_id} is already running.",
-                )
-                self.guard_workspace()
-
-                def _runner():
-                    try:
-                        cloud_jobs.run_approved(
-                            job_id,
-                            force_stage_only=force_stage_only,
-                        )
-                    except Exception:  # noqa: BLE001 - cloud_jobs records sanitized failure state in SQLite
-                        pass
-
-                thread = threading.Thread(
-                    target=_runner,
-                    name=f"cad-cloud-{job_id}",
-                    daemon=True,
-                )
-                self.cloud_runs[job_id] = thread
-                thread.start()
-                return {"started": True, "job": _safe_cloud_job(job, cloud_jobs)}
-
-            if action == "kill":
-                job_id = q.get("job_id")
-                require(isinstance(job_id, str), "Invalid cloud job ID.")
-                reason = q.get("reason")
-                if reason is not None:
-                    require(
-                        isinstance(reason, str) and len(reason) <= 300,
-                        "Enter a cancellation reason up to 300 characters.",
-                    )
-                job = cloud_jobs.kill_job(
-                    job_id,
-                    reason=reason or "Cancelled by operator",
-                )
-                self.guard_workspace()
-                return {"job": _safe_cloud_job(job, cloud_jobs)}
-
-            if action == "sweep":
-                res = cloud_jobs.sweep_lingering()
-                self.guard_workspace()
-                return {
-                    "swept": res.get("swept", []),
-                    "stopped_sessions": res.get("stopped_sessions", []),
-                    "errors": [
-                        {
-                            "job_id": err.get("job_id"),
-                            "error": cloud_jobs._sanitize_text(err.get("error")),
-                        }
-                        for err in res.get("errors", [])
-                    ],
-                }
-
-            if action == "alerts":
-                unacked_only = q.get("unacknowledged_only", False)
-                require(
-                    type(unacked_only) is bool,
-                    "unacknowledged_only must be a boolean.",
-                )
-                job_id = q.get("job_id")
-                if job_id is not None:
-                    require(isinstance(job_id, str), "Invalid cloud job ID.")
-                res = cloud_jobs.alerts(
-                    unacknowledged_only=unacked_only,
-                    job_id=job_id,
-                )
-                self.guard_workspace()
-                return {
-                    "demo": False,
-                    "items": [
-                        _safe_cloud_alert(alert, cloud_jobs)
-                        for alert in res.get("items", [])[:100]
-                    ],
-                    "unacknowledged": int(res.get("unacknowledged", 0)),
-                    "count": int(res.get("count", 0)),
-                }
-
-            # action == "ack-alert"
-            ack_all = q.get("ack_all", False)
-            require(type(ack_all) is bool, "ack_all must be a boolean.")
-            alert_id = q.get("alert_id")
-            if alert_id is not None:
-                require(
-                    type(alert_id) is int and alert_id > 0,
-                    "Invalid alert ID.",
-                )
-            res = cloud_jobs.ack_alert(alert_id=alert_id, ack_all=ack_all)
-            self.guard_workspace()
-            return {
-                "acknowledged": int(res.get("acknowledged", 0)),
-                "unacknowledged": int(res.get("unacknowledged", 0)),
-            }
-        except ValueError as exc:
-            raise ValueError(
-                cloud_jobs._sanitize_text(str(exc)) or "Cloud GPU request failed."
-            ) from None
-        except OSError:
-            raise ValueError(
-                "Cannot access cloud GPU jobs. Check cad jobs cloud-gpu list."
-            ) from None
-
-    def _prepare_designer_prompt(self, q, projects_mod):
-        from ..intelligence import agent, designer
-
-        require(
-            q.keys()
-            <= (
-                {
-                    "op",
-                    "action",
-                    "message",
-                    "name",
-                    "spec",
-                    "mode",
-                    "provider",
-                    "model",
-                    "engine",
-                    "engine_model",
-                    "previous_concept_id",
-                    "previous_image_data_url",
-                    "reference_png",
-                }
-                | AGENT_IDENTITY
-            ),
-            "Unexpected designer prompt options.",
-        )
-        message = q.get("message")
-        require(
-            isinstance(message, str) and 1 <= len(message.strip()) <= 2000,
-            "Enter a prompt of 1 to 2,000 characters.",
-        )
-        raw_mode = q.get("mode")
-        mode = "grounded3d" if raw_mode == "3d" else (raw_mode or "auto")
-        require(
-            isinstance(mode, str) and mode in ("auto", "grounded3d", "photoreal"),
-            "Choose mode auto, grounded3d, or photoreal.",
-        )
-        req_provider = q.get("provider")
-        if req_provider is not None:
-            require(
-                isinstance(req_provider, str)
-                and req_provider in ("grounded3d", "gemini", "openai"),
-                "Choose provider grounded3d, gemini, or openai.",
-            )
-        raw_req_model = q.get("model")
-        if raw_req_model is not None:
-            require(isinstance(raw_req_model, str), "Model must be a string.")
-        req_model = (
-            raw_req_model.strip()
-            if isinstance(raw_req_model, str) and raw_req_model.strip()
-            else None
-        )
-        req_engine = q.get("engine")
-        if req_engine is not None:
-            require(
-                isinstance(req_engine, str) and bool(req_engine.strip()),
-                "Choose a valid designer engine.",
-            )
-        engine_id = req_engine.strip().lower() if req_engine else "offline"
-        require(
-            engine_id == "offline"
-            or engine_id == "ollama"
-            or engine_id in agent.SUBSCRIPTION_PROVIDERS
-            or engine_id in agent.CLOUD_PROVIDERS,
-            "Choose a supported AI engine.",
-        )
-        req_engine_model = q.get("engine_model")
-        if req_engine_model is not None:
-            require(isinstance(req_engine_model, str), "Engine model must be a string.")
-        engine_model = (
-            req_engine_model.strip()
-            if isinstance(req_engine_model, str) and req_engine_model.strip()
-            else None
-        )
-        if self.demo and (
-            engine_id in agent.SUBSCRIPTION_PROVIDERS
-            or engine_id in agent.CLOUD_PROVIDERS
-        ):
-            raise ValueError(
-                "Subscription and cloud AI engines require a personal session without --demo."
-            )
-
-        prev_cid = q.get("previous_concept_id")
-        if prev_cid is not None:
-            require(
-                isinstance(prev_cid, str) and 1 <= len(prev_cid.strip()) <= 64,
-                "Previous concept ID is invalid.",
-            )
-            prev_cid = prev_cid.strip()
-        prev_img = q.get("previous_image_data_url")
-        ref_png = q.get("reference_png")
-        for img_val in (prev_img, ref_png):
-            if img_val is not None:
-                require(
-                    isinstance(img_val, str) and len(img_val) <= 16_000_000,
-                    "Reference image payload is invalid or too large.",
-                )
-
-        use_photoreal = mode == "photoreal" or (
-            mode == "auto" and req_provider in ("gemini", "openai")
-        )
-        if use_photoreal:
-            require(
-                not self.demo,
-                "Photoreal AI providers require a personal session without --demo.",
-            )
-
-        folder = None
-        current_spec = None
-        existing_concepts = []
-        if q.get("name"):
-            folder = projects_mod.folder_at(self.projects, q["name"])
-            current_spec = designer.spec_from_project(folder)
-            _, existing_concepts = designer.load_concepts(folder)
-        if prev_img is None and prev_cid:
-            cached = self.concept_images.get(prev_cid)
-            if isinstance(cached, str) and cached:
-                prev_img = cached
-            else:
-                for item in reversed(existing_concepts):
-                    if (
-                        isinstance(item, dict)
-                        and item.get("id") == prev_cid
-                        and isinstance(item.get("image_data_url"), str)
-                        and item["image_data_url"]
-                    ):
-                        prev_img = item["image_data_url"]
-                        break
-        if isinstance(q.get("spec"), dict):
-            current_spec = designer.normalize_spec(q["spec"])
-        elif current_spec is None:
-            current_spec = designer.default_spec()
-
-        return {
-            "message": message,
-            "mode": mode,
-            "req_provider": req_provider,
-            "req_model": req_model,
-            "engine_id": engine_id,
-            "engine_model": engine_model,
-            "prev_img": prev_img,
-            "ref_png": ref_png,
-            "use_photoreal": use_photoreal,
-            "folder": folder,
-            "current_spec": current_spec,
-            "existing_concepts": existing_concepts,
-        }
-
-    def _execute_designer_prompt(
-        self, ctx, projects_mod, *, emit=None, cancel_event=None
-    ):
-        from datetime import datetime, timezone
-        from ..intelligence import designer
-
-        message = ctx["message"]
-        engine_id = ctx["engine_id"]
-        engine_model = ctx["engine_model"]
-        current_spec = ctx["current_spec"]
-        folder = ctx["folder"]
-        existing_concepts = ctx["existing_concepts"]
-        use_photoreal = ctx["use_photoreal"]
-        req_provider = ctx["req_provider"]
-        req_model = ctx["req_model"]
-        prev_img = ctx["prev_img"]
-        ref_png = ctx["ref_png"]
-
-        def _on_delta(chunk):
-            if emit is not None and isinstance(chunk, str) and chunk:
-                emit({"type": "delta", "text": chunk})
-
-        is_photoreal_edit = bool(use_photoreal and prev_img)
-        if emit is not None:
-            emit(
-                {
-                    "type": "status",
-                    "text": (
-                        "Preparing photorealistic edit…"
-                        if is_photoreal_edit
-                        else "Interpreting design request…"
-                    ),
-                }
-            )
-
-        if is_photoreal_edit:
-            interpreted = {
-                "spec": copy.deepcopy(current_spec),
-                "reply": "",
-                "warnings": [],
-            }
-        elif engine_id == "offline":
-            interpreted = designer.interpret_prompt(message, current_spec)
-        else:
-            interpreted = designer.interpret_with_engine(
-                message,
-                current_spec,
-                engine=engine_id,
-                model=engine_model,
-                on_delta=_on_delta if emit is not None else None,
-                cancel_event=cancel_event,
-                demo=self.demo,
-            )
-
-        if (cancel_event is not None and cancel_event.is_set()) or interpreted.get(
-            "cancelled"
-        ):
-            return None
-
-        new_spec = interpreted["spec"]
-        if use_photoreal and new_spec == current_spec and (
-            folder is not None or is_photoreal_edit
-        ):
-            preview_res = {
-                "meshes": [],
-                "metrics": None,
-                "toml_preview": "",
-                "warnings": [],
-            }
-        else:
-            if emit is not None:
-                emit({"type": "status", "text": "Building 3D preview…"})
-            cache_dir = projects_mod._safe_cache_dir(folder) if folder else None
-            preview_res = designer.preview_spec(new_spec, cache_dir=cache_dir)
-
-        concept_mode = "grounded3d"
-        concept_provider = "grounded3d"
-        image_data_url = ref_png or ""
-        reply_text = interpreted["reply"]
-        concept_label = new_spec["title"]
-        if folder is not None and new_spec == current_spec:
-            concept_label = folder.name.replace("-", " ").replace("_", " ").title()
-
-        if use_photoreal:
-            require(
-                not self.demo,
-                "Photoreal AI providers require a personal session without --demo.",
-            )
-            chosen_provider = req_provider if req_provider in ("gemini", "openai") else None
-            if chosen_provider is None:
-                providers = designer.provider_status(demo=self.demo)
-                chosen_provider = next(
-                    (
-                        row["id"]
-                        for row in providers
-                        if row.get("remote") and row.get("ready")
-                    ),
-                    None,
-                )
-            require(
-                chosen_provider in ("gemini", "openai"),
-                "Save a Gemini or OpenAI API key in Settings → API keys first.",
-            )
-            if emit is not None:
-                emit(
-                    {
-                        "type": "status",
-                        "text": (
-                            "Editing photorealistic view…"
-                            if is_photoreal_edit
-                            else "Generating photoreal concept…"
-                        ),
-                    }
-                )
-            photo = designer.generate_photoreal(
-                chosen_provider,
-                message,
-                new_spec,
-                model=req_model,
-                previous_image_data_url=prev_img,
-                reference_png=ref_png,
-                demo=self.demo,
-            )
-            self.guard_workspace()
-            if cancel_event is not None and cancel_event.is_set():
-                return None
-            concept_mode = "photoreal"
-            concept_provider = photo["provider"]
-            image_data_url = photo["image_data_url"]
-            caption = (photo.get("caption") or "").strip()
-            if caption:
-                reply_text = caption
-            elif is_photoreal_edit:
-                reply_text = f"Updated the photorealistic view: {message.strip()}"
-            else:
-                reply_text = f"Rendered a photorealistic view of {concept_label}."
-
-        concept_id = secrets.token_hex(6)
-        concept = {
-            "id": concept_id,
-            "label": concept_label,
-            "prompt": message.strip()[:500],
-            "image_data_url": image_data_url,
-            "mode": concept_mode,
-            "provider": concept_provider,
-            "ts": datetime.now(timezone.utc).isoformat(),
-        }
-        if concept_mode == "photoreal" and image_data_url:
-            while len(self.concept_images) >= 24:
-                self.concept_images.pop(next(iter(self.concept_images)))
-            self.concept_images[concept_id] = image_data_url
-        if folder is not None:
-            with self._project_lock(folder.name):
-                designer.save_concepts(folder, new_spec, [*existing_concepts, concept])
-
-        warnings = list(
-            dict.fromkeys(
-                w
-                for w in (
-                    *(interpreted.get("warnings") or []),
-                    *(preview_res.get("warnings") or []),
-                )
-                if isinstance(w, str) and w
-            )
-        )
-        return {
-            "reply": reply_text,
-            "spec": new_spec,
-            "preview_meshes": preview_res["meshes"],
-            "preview_metrics": preview_res["metrics"],
-            "concept": concept,
-            "toml_preview": preview_res["toml_preview"],
-            "warnings": warnings,
-            "engine": interpreted.get("engine", engine_id),
-            "model": interpreted.get("model", engine_model),
-        }
-
-    def _handle_designer(self, q, projects_mod):
-        """Dispatch Zen Visual Designer actions for conversational 3D/photoreal CAD concepts and visual intake."""
-        from ..intelligence import agent, designer, intake
-        from ..review import records
-
-        action = q.get("action")
-        require(
-            isinstance(action, str)
-            and action
-            in (
-                "status",
-                "prompt",
-                "start_prompt",
-                "events",
-                "interrupt",
-                "intake",
-                "build_from_photoreal",
-                "apply_dimensions",
-                "promote",
-                "fff",
-                "instructions",
-            ),
-            "Choose a designer action.",
-        )
-
-        if action in ("events", "interrupt"):
-            return self.dispatch_turn_control(q)
-
-        if action == "status":
-            require(
-                q.keys() <= ({"op", "action", "name"} | AGENT_IDENTITY),
-                "Unexpected designer status options.",
-            )
-            proj_info = None
-            spec = designer.default_spec()
-            concepts = []
-            if q.get("name"):
-                folder = projects_mod.folder_at(self.projects, q["name"])
-                proj_info = projects_mod.describe(folder)
-                spec = designer.spec_from_project(folder)
-                _, concepts = designer.load_concepts(folder)
-            providers = designer.provider_status(demo=self.demo)
-            remote_ready = any(row.get("remote") and row.get("ready") for row in providers)
-            engines_list = agent.options(demo=self.demo, default_ollama=self.model).get(
-                "engines", []
-            )
-            return {
-                "providers": providers,
-                "engines": engines_list,
-                "domains": list(designer.SUPPORTED_DOMAINS),
-                "default_mode": "auto" if remote_ready else "grounded3d",
-                "demo": bool(self.demo),
-                "project": proj_info,
-                "spec": spec,
-                "concepts": concepts,
-                "finishes": dict(designer.FINISH_PRESETS),
-                "props": dict(designer.PROP_PRESETS),
-            }
-
-        if action == "intake":
-            require(
-                q.keys()
-                <= (
-                    {
-                        "op",
-                        "action",
-                        "project",
-                        "filename",
-                        "mime_type",
-                        "data_url",
-                        "additional_references",
-                        "prompt",
-                        "start_mode",
-                        "domain_override",
-                        "calibration",
-                        "vision_provider",
-                        "vision_model",
-                        "image_provider",
-                        "image_model",
-                        "page",
-                    }
-                    | AGENT_IDENTITY
-                ),
-                "Unexpected designer intake options.",
-            )
-            proj_name = q.get("project") or q.get("name")
-            project_folder = None
-            cache_dir = None
-            if proj_name:
-                project_folder = projects_mod.folder_at(self.projects, proj_name)
-                cache_dir = projects_mod._safe_cache_dir(project_folder)
-            res = intake.process_intake(
-                filename=q.get("filename"),
-                mime_type=q.get("mime_type"),
-                data_url=q.get("data_url"),
-                additional_references=q.get("additional_references"),
-                prompt=q.get("prompt"),
-                start_mode=q.get("start_mode", "3d"),
-                domain_override=q.get("domain_override", "auto"),
-                calibration=q.get("calibration"),
-                vision_provider=q.get("vision_provider"),
-                vision_model=q.get("vision_model"),
-                image_provider=q.get("image_provider"),
-                image_model=q.get("image_model"),
-                page=q.get("page", 1),
-                project_folder=project_folder,
-                home=self.home,
-                demo=self.demo,
-                demo_store=self.demo_intake_files,
-                cache_dir=cache_dir,
-            )
-            self.guard_workspace()
-            return res
-
-        if action == "build_from_photoreal":
-            require(
-                q.keys()
-                <= (
-                    {
-                        "op",
-                        "action",
-                        "image_data_url",
-                        "spec",
-                        "prompt",
-                        "domain_override",
-                        "vision_provider",
-                        "vision_model",
-                        "calibration",
-                    }
-                    | AGENT_IDENTITY
-                ),
-                "Unexpected designer build_from_photoreal options.",
-            )
-            cache_dir = None
-            if q.get("name"):
-                folder = projects_mod.folder_at(self.projects, q["name"])
-                cache_dir = projects_mod._safe_cache_dir(folder)
-            res = intake.build_from_photoreal(
-                image_data_url=q.get("image_data_url"),
-                spec=q.get("spec"),
-                prompt=q.get("prompt"),
-                domain_override=q.get("domain_override", "auto"),
-                vision_provider=q.get("vision_provider"),
-                vision_model=q.get("vision_model"),
-                calibration=q.get("calibration"),
-                home=self.home,
-                demo=self.demo,
-                cache_dir=cache_dir,
-            )
-            self.guard_workspace()
-            return res
-
-        if action == "apply_dimensions":
-            require(
-                q.keys() <= ({"op", "action", "spec", "overrides", "units"} | AGENT_IDENTITY),
-                "Unexpected designer apply_dimensions options.",
-            )
-            cache_dir = None
-            if q.get("name"):
-                folder = projects_mod.folder_at(self.projects, q["name"])
-                cache_dir = projects_mod._safe_cache_dir(folder)
-            return designer.apply_dimension_overrides(
-                q.get("spec"),
-                q.get("overrides"),
-                units=q.get("units"),
-                cache_dir=cache_dir,
-            )
-
-        if action == "prompt":
-            ctx = self._prepare_designer_prompt(q, projects_mod)
-            return self._execute_designer_prompt(ctx, projects_mod)
-
-        if action == "start_prompt":
-            ctx = self._prepare_designer_prompt(q, projects_mod)
-            scope_key = (
-                f"designer:{ctx['folder'].name}"
-                if ctx["folder"] is not None
-                else "designer:concept"
-            )
-
-            def _run_designer_turn(emit, cancel_event):
-                try:
-                    res = self._execute_designer_prompt(
-                        ctx, projects_mod, emit=emit, cancel_event=cancel_event
-                    )
-                    if res is None or cancel_event.is_set():
-                        emit({"type": "cancelled"})
-                    else:
-                        emit({"type": "done", "result": res})
-                except ValueError as exc:
-                    if cancel_event.is_set():
-                        emit({"type": "cancelled"})
-                    else:
-                        emit(
-                            {
-                                "type": "error",
-                                "error": agent._clean_text(str(exc), limit=400)
-                                or "Designer prompt failed.",
-                            }
-                        )
-                except Exception:  # noqa: BLE001
-                    if cancel_event.is_set():
-                        emit({"type": "cancelled"})
-                    else:
-                        emit(
-                            {
-                                "type": "error",
-                                "error": "Designer prompt failed. Check inputs and engine settings.",
-                            }
-                        )
-
-            turn_id = self.turns.start_turn(scope_key, _run_designer_turn)
-            return {
-                "turn_id": turn_id,
-                "status": "running",
-                "engine": ctx["engine_id"],
-                "model": ctx["engine_model"],
-            }
-
-        if action == "promote":
-            require(
-                q.keys() <= ({"op", "action", "spec", "name", "concepts", "intake_id", "intake_ids"} | AGENT_IDENTITY),
-                "Unexpected designer promote options.",
-            )
-            require(isinstance(q.get("spec"), dict), "Supply a designer spec to promote.")
-            spec = designer.normalize_spec(q["spec"])
-            domain = designer.spec_domain(spec)
-            intake_id = q.get("intake_id") or spec.get("intake_id")
-            intake_ids = q.get("intake_ids", [intake_id] if intake_id else [])
-            require(
-                isinstance(intake_ids, list) and len(intake_ids) <= intake.MAX_REFERENCES
-                and (not intake_id or intake_ids[:1] == [intake_id])
-                and all(isinstance(i, str) and re.fullmatch(r"[a-zA-Z0-9_-]{4,64}", i)
-                        for i in intake_ids)
-                and len(set(intake_ids)) == len(intake_ids),
-                "Check the main intake ID and list of reference IDs.",
-            )
-            concepts = q.get("concepts")
-            if concepts is not None:
-                require(isinstance(concepts, list), "Concepts must be a list.")
-
-            if (
-                not self.projects.exists()
-                and not self.projects.is_symlink()
-                and not self.projects.is_junction()
-            ):
-                self.projects.mkdir(mode=0o700, parents=True)
-            records.regular(self.projects, True)
-
-            req_name = q.get("name")
-            if req_name is not None and req_name != "":
-                require(isinstance(req_name, str), "Project name must be a string.")
-                core.valid_name(req_name)
-                name = req_name
-            else:
-                name = designer.suggest_project_name(spec, self.projects)
-
-            with self._project_lock(name):
-                target = self.projects / name
-                if target.exists() or target.is_symlink() or target.is_junction():
-                    folder = projects_mod.folder_at(self.projects, name)
-                    records.regular(folder / "design.toml")
-                    require(
-                        records.kind_of(folder) == domain,
-                        f"Existing project kind must match {domain}.",
-                    )
-                    # Concept compilation only knows generated furniture frames.
-                    # Never replace the stock, hardware and pivots of a custom build.
-                    if domain == "wood":
-                        require(
-                            core.read_toml(folder / "design.toml").get("frame") != "explicit",
-                            "This project has an explicit frame. Save the concept under a "
-                            "new project name to preserve its custom stock and hardware.",
-                        )
-                else:
-                    if domain == "wood":
-                        folder = core.new_project(
-                            "wood", name, self.projects, family=spec["family"]
-                        )
-                    elif domain == "part":
-                        folder = core.new_project(
-                            "part",
-                            name,
-                            self.projects,
-                            part=spec["part"],
-                            fastener=spec["hardware"],
-                        )
-                    elif domain == "plan":
-                        folder = core.new_project(
-                            "plan", name, self.projects, units=spec["units"]
-                        )
-                    else:
-                        folder = core.new_project(domain, name, self.projects)
-                toml_text = designer.compile_for_domain(name, spec)
-                (folder / "design.toml").write_text(toml_text, encoding="utf-8")
-                for reference_id in intake_ids:
-                    intake.attach_intake_to_project(
-                        reference_id,
-                        folder,
-                        home=self.home,
-                        demo=self.demo,
-                        demo_store=self.demo_intake_files,
-                    )
-                designer.save_concepts(folder, spec, concepts)
-                projects_mod.build(folder, self.config)
-                info = projects_mod.describe(folder)
-                rec = records.read(folder)
-                mesh = projects_mod.mesh(rec)
-                fff = designer.evaluate_fff(folder, rec, rec.data)
-
-            self._publish_event(
-                "project_updated",
-                {
-                    "project": info["name"],
-                    "op": "designer-promote",
-                    "revision": info.get("revision", ""),
-                    "sha": info.get("sha", ""),
-                    "status": info.get("status", ""),
-                },
-            )
-            return {"project": info, "mesh": mesh, "fff": fff}
-
-        # action in ("fff", "instructions")
-        require(
-            q.keys() <= ({"op", "action", "name"} | AGENT_IDENTITY),
-            f"Unexpected designer {action} options.",
-        )
-        name = q.get("name")
-        require(isinstance(name, str) and bool(name), "Select a project.")
-        folder = projects_mod.folder_at(self.projects, name)
-        rec = records.read(folder)
-        if q.get("digest"):
-            require(q["digest"] == rec.digest, "Refresh this project first.")
-        if action == "fff":
-            return designer.evaluate_fff(folder, rec, rec.data)
-        return designer.build_guide(folder, rec, rec.data)
-
 
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, *args):
@@ -2762,6 +793,21 @@ class Handler(BaseHTTPRequestHandler):
         for name, value in extra_headers:
             self.send_header(name, value)
         self.end_headers()
+
+    def _read_bounded_body(self, max_bytes, allowed_ctypes, *, max_len_digits=8):
+        ctype = self.headers.get_content_type()
+        size = self.headers.get("Content-Length", "")
+        if (
+            ctype not in allowed_ctypes
+            or "Transfer-Encoding" in self.headers
+            or len(self.headers.get_all("Content-Length", [])) != 1
+            or not size.isascii()
+            or not size.isdecimal()
+            or len(size) > max_len_digits
+            or not 0 < int(size) <= max_bytes
+        ):
+            return ctype, None
+        return ctype, self.rfile.read(int(size))
 
     def _peer_ip(self):
         raw = str(self.client_address[0] if self.client_address else "")
@@ -2930,6 +976,12 @@ class Handler(BaseHTTPRequestHandler):
         self.close_connection = True
         from ..zen import store as drafts
 
+        def _send_event(event_type, data):
+            payload = json.dumps(data, allow_nan=False, ensure_ascii=True)
+            self.wfile.write(f"event: {event_type}\ndata: {payload}\n\n".encode("utf-8"))
+            self.wfile.flush()
+            return time.monotonic()
+
         last_draft = drafts.stamp(session.home)
         settings_mod = _get_settings()
         last_settings_mtime = None
@@ -2939,20 +991,14 @@ class Handler(BaseHTTPRequestHandler):
             except (ValueError, OSError):
                 last_settings_mtime = None
         try:
-            self.wfile.write(b'event: connected\ndata: {"ok": true}\n\n')
-            self.wfile.flush()
+            last_beat = _send_event("connected", {"ok": True})
             heartbeat_s = float(getattr(self.server, "sse_heartbeat_s", 15.0))
-            last_beat = time.monotonic()
             while not self.server.stop_event.is_set():
                 wait_s = min(0.25, max(0.05, heartbeat_s))
                 try:
                     item = q.get(timeout=wait_s)
                     event_type, data = _normalize_sse_item(item)
-                    payload = json.dumps(data, allow_nan=False, ensure_ascii=True)
-                    frame = f"event: {event_type}\ndata: {payload}\n\n".encode("utf-8")
-                    self.wfile.write(frame)
-                    self.wfile.flush()
-                    last_beat = time.monotonic()
+                    last_beat = _send_event(event_type, data)
                     if (
                         event_type == "settings_changed"
                         and not session.demo
@@ -2968,9 +1014,7 @@ class Handler(BaseHTTPRequestHandler):
                     current_draft = drafts.stamp(session.home)
                     if current_draft != last_draft:
                         last_draft = current_draft
-                        self.wfile.write(b'event: designer_changed\ndata: {}\n\n')
-                        self.wfile.flush()
-                        last_beat = time.monotonic()
+                        last_beat = _send_event("designer_changed", {})
                     if not session.demo and settings_mod is not None:
                         try:
                             cur_mtime = settings_mod.settings_mtime_ns(session.home)
@@ -2983,21 +1027,14 @@ class Handler(BaseHTTPRequestHandler):
                             except (ValueError, OSError):
                                 loaded = None
                             if loaded is not None:
-                                payload = json.dumps(
+                                last_beat = _send_event(
+                                    "settings_changed",
                                     {
                                         "changed": {},
                                         "settings": loaded,
                                         "source": "external",
                                     },
-                                    allow_nan=False,
-                                    ensure_ascii=True,
                                 )
-                                frame = (
-                                    f"event: settings_changed\ndata: {payload}\n\n"
-                                ).encode("utf-8")
-                                self.wfile.write(frame)
-                                self.wfile.flush()
-                                last_beat = time.monotonic()
                                 continue
                     now = time.monotonic()
                     if now - last_beat >= heartbeat_s:
@@ -3012,19 +1049,14 @@ class Handler(BaseHTTPRequestHandler):
     def _handle_login(self, effective_scheme):
         session = self.server.session
         auth_mod = _auth()
-        ctype = self.headers.get_content_type()
+        ctype, raw = self._read_bounded_body(
+            4096,
+            ("application/x-www-form-urlencoded", "application/json"),
+            max_len_digits=6,
+        )
         is_form = ctype == "application/x-www-form-urlencoded"
         is_json = ctype == "application/json"
-        size = self.headers.get("Content-Length", "")
-        if (
-            (not is_form and not is_json)
-            or "Transfer-Encoding" in self.headers
-            or len(self.headers.get_all("Content-Length", [])) != 1
-            or not size.isascii()
-            or not size.isdecimal()
-            or len(size) > 6
-            or not 0 < int(size) <= 4096
-        ):
+        if raw is None:
             if is_form:
                 return self.send_data(
                     400,
@@ -3052,7 +1084,6 @@ class Handler(BaseHTTPRequestHandler):
                 403, {"error": "Passphrase sign-in is not configured."}
             )
 
-        raw = self.rfile.read(int(size))
         passphrase = None
         if is_json:
             try:
@@ -3234,19 +1265,11 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_data(403, {"error": "Invalid CSRF token."})
         max_body = INTAKE_BODY_LIMIT if path == "/api/intake" else LIMIT
         size_label = "18 MB" if path == "/api/intake" else "2 MB"
-        size = self.headers.get("Content-Length", "")
-        if (
-            self.headers.get_content_type() != "application/json"
-            or "Transfer-Encoding" in self.headers
-            or len(self.headers.get_all("Content-Length", [])) != 1
-            or not size.isascii()
-            or not size.isdecimal()
-            or len(size) > 8
-            or not 0 < int(size) <= max_body
-        ):
+        _, raw = self._read_bounded_body(max_body, ("application/json",))
+        if raw is None:
             return self.send_data(400, {"error": f"Expected up to {size_label} of JSON."})
         try:
-            query = json.loads(self.rfile.read(int(size)))
+            query = json.loads(raw)
             require(isinstance(query, dict), "Expected a request object.")
             op_name = query.get("op")
             action_name = query.get("action")
@@ -3374,10 +1397,7 @@ class Server(ThreadingHTTPServer):
             self.public_netloc = netloc
             self.public_origin = f"{scheme}://{netloc}"
 
-        require(
-            auth_mod.has_passphrase(session.home) or bool(self.trusted_proxies),
-            "Self-host mode (--serve) requires a configured passphrase or --trusted-proxy. Run: cad auth set-passphrase",
-        )
+        _require_serve_auth(session.home, self.trusted_proxies)
 
         self.daemon_threads = True
         self.cookie_store = auth_mod.SessionCookieStore(
@@ -3448,11 +1468,7 @@ def run(args):
 
     if getattr(args, "background", False):
         if serve:
-            auth_mod = _auth()
-            require(
-                auth_mod.has_passphrase(core.data_root()) or bool(trusted_proxies),
-                "Self-host mode (--serve) requires a configured passphrase or --trusted-proxy. Run: cad auth set-passphrase",
-            )
+            _require_serve_auth(core.data_root(), trusted_proxies)
         home_opt = None if args.demo else core.data_root()
         res = lifecycle.spawn_background(
             {
@@ -3487,11 +1503,7 @@ def run(args):
     with TemporaryDirectory() if args.demo else nullcontext(core.data_root()) as home:
         home_path = Path(home)
         if serve:
-            auth_mod = _auth()
-            require(
-                auth_mod.has_passphrase(home_path) or bool(trusted_proxies),
-                "Self-host mode (--serve) requires a configured passphrase or --trusted-proxy. Run: cad auth set-passphrase",
-            )
+            _require_serve_auth(home_path, trusted_proxies)
         session = Session(
             home_path,
             machine.defaults() if args.demo else machine.load(),
@@ -3561,20 +1573,12 @@ def run(args):
                     except (ValueError, OSError):
                         pass
 
-            if serve:
-                print(
-                    "CAD Workshop · Self-hosted server · Ctrl+C to stop",
-                    url,
-                    sep="\n",
-                    flush=True,
-                )
-            else:
-                print(
-                    "CAD Workshop · Private session link · Ctrl+C to stop",
-                    url,
-                    sep="\n",
-                    flush=True,
-                )
+            banner = (
+                "CAD Workshop · Self-hosted server · Ctrl+C to stop"
+                if serve
+                else "CAD Workshop · Private session link · Ctrl+C to stop"
+            )
+            print(banner, url, sep="\n", flush=True)
             if should_open:
                 import webbrowser
 
