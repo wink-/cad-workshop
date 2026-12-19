@@ -527,15 +527,8 @@ def _verify(dest, files, report):
     )
 
 
-def validate(folder):
-    rec = records.read(folder)
-    builds = sorted(
-        p
-        for p in (folder / "out").iterdir()
-        if re.fullmatch(r"cutting-\d{8}-\d{6}-\d{6}Z", p.name)
-    )
-    require(builds, "Run cad cut first")
-    dest = records.regular(builds[-1], True)
+def plan_inputs(rec, dest):
+    """Resolve a saved plan against the checked revision and current stock settings."""
     previous = json.loads(records.regular(dest / "checks.json").read_bytes())
     flags = previous.get("overrides") if isinstance(previous, dict) else None
     require(
@@ -547,9 +540,28 @@ def validate(folder):
         and previous.get("revision") == rec.directory.name,
         "Different build. Run cad cut again.",
     )
-    files, report = layouts(rec, options(folder, flags, kind=rec.kind))
-    report.update(overrides=flags, sha256={k: records.sha(v) for k, v in files.items()})
+    return previous, options(rec.folder, flags, kind=rec.kind)
+
+
+def verify_plan(rec, dest, previous, cfg):
+    """Replay the exact inputs just read, including any one-time allowances."""
+    files, report = layouts(rec, cfg)
+    report.update(overrides=previous["overrides"], sha256={k: records.sha(v) for k, v in files.items()})
+    require(previous == report, "Cutting report changed")
     _verify(dest, files, report)
+    return report
+
+
+def validate(folder):
+    rec = records.read(folder)
+    builds = sorted(
+        p
+        for p in (folder / "out").iterdir()
+        if re.fullmatch(r"cutting-\d{8}-\d{6}-\d{6}Z", p.name)
+    )
+    require(builds, "Run cad cut first")
+    dest = records.regular(builds[-1], True)
+    report = verify_plan(rec, dest, *plan_inputs(rec, dest))
     return dest, report
 
 

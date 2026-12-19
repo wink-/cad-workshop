@@ -4,6 +4,7 @@ import json
 import math
 import os
 import re
+import shutil
 import tempfile
 import tomllib
 from pathlib import Path
@@ -267,7 +268,7 @@ def update_design_params(
     }
 
 
-def rebuild_project(folder: Path, *, run_cut: bool = True) -> dict:
+def rebuild_project(folder: Path, *, run_cut: bool = True, previous_cut=False) -> dict:
     """Rebuild and validate the wood project and optionally refresh its cut plan."""
     folder = records.regular(Path(folder), True)
     rev_dir, report = wood.build(folder)
@@ -280,7 +281,7 @@ def rebuild_project(folder: Path, *, run_cut: bool = True) -> dict:
         has_cut = out_dir.is_dir() and any(
             p.is_dir() and _CUT_DIR_RE.fullmatch(p.name) for p in out_dir.iterdir()
         )
-        if has_cfg or has_cut:
+        if has_cfg or has_cut or previous_cut:
             cut_dir, _ = cutting.build(folder)
             cutting.validate(folder)
 
@@ -289,3 +290,69 @@ def rebuild_project(folder: Path, *, run_cut: bool = True) -> dict:
         "checks": report["checks"],
         "cutting": cut_dir.name if cut_dir else None,
     }
+
+
+def stage_edit(folder, updates, *, stock_preset=None, before_publish=None):
+    """Build from isolated input bytes. Only promote a validated, current edit."""
+    from . import intent
+
+    folder = records.regular(folder, True)
+    out = records.regular(folder / "out", True)
+    design = folder / "design.toml"
+    source = records.read(folder)
+    spec = intent.current(folder)
+
+    def stock_input():
+        src = folder / "src"
+        if src.exists() or src.is_symlink() or src.is_junction():
+            cfg = records.regular(src, True) / "cutting.toml"
+            if cfg.exists() or cfg.is_symlink() or cfg.is_junction():
+                return records.regular(cfg).read_bytes()
+        return None
+
+    def newest_cut():
+        return max((p.name for p in out.iterdir() if _CUT_DIR_RE.fullmatch(p.name)), default=None)
+
+    stock, previous_cut = stock_input(), newest_cut()
+    with tempfile.TemporaryDirectory(dir=out) as tmp:
+        staged = Path(tmp) / folder.name
+        staged.mkdir()
+        target = staged / "design.toml"
+        target.write_bytes(source.files["design.toml"])
+        if stock is not None:
+            (staged / "src").mkdir()
+            (staged / "src" / "cutting.toml").write_bytes(stock)
+        update_design_params(staged, updates, stock_preset=stock_preset)
+        shutil.copymode(design, target)
+        result = rebuild_project(staged, previous_cut=bool(previous_cut))
+        intent.enforce(records.read(staged), spec)
+        lock = out / ".workshop-save"
+        lock.mkdir()
+        published = []
+        try:
+            if before_publish:
+                before_publish()
+            require(
+                records.read(folder).identity() == source.identity()
+                and intent.digest(intent.current(folder)) == intent.digest(spec)
+                and stock == stock_input() and previous_cut == newest_cut()
+                and result["revision"] > source.directory.name
+                and (not previous_cut or result["cutting"] > previous_cut),
+                "Project changed during rebuild. Review and retry.",
+            )
+            for name in (result["revision"], result["cutting"]):
+                if not name:
+                    continue
+                new = staged / "out" / name
+                dest = out / name
+                require(not dest.exists() and not dest.is_symlink(), "Existing revision.")
+                new.rename(dest)
+                published.append((new, dest))
+            os.replace(target, design)
+        except BaseException:
+            for new, dest in reversed(published):
+                dest.rename(new)
+            raise
+        finally:
+            lock.rmdir()
+    return result
