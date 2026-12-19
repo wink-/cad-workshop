@@ -6,17 +6,19 @@ import math
 import re
 import shutil
 import subprocess
-from contextlib import closing
 
 from .. import core, settings, wood
 from ..parts import catalog, design
 from ..parts.catalog import require
-from . import keys, ollama, vault
-
-try:
-    from . import engines
-except ImportError:  # pragma: no cover - populated when engines-core merges
-    engines = None
+from . import engines, keys, ollama, vault
+from ._providers import (
+    extract_provider_text,
+    post_https_json,
+    provider_headers,
+    verify_local_ollama,
+    verify_ollama_post_call,
+)
+from ._sanitize import clean_text as _clean_text
 
 CHAT_MODELS = {
     "openai": ["gpt-5-mini", "gpt-5"],
@@ -31,7 +33,7 @@ CHAT_MODELS = {
 }
 
 CLOUD_PROVIDERS = ("openai", "gemini", "anthropic", "openrouter")
-SUBSCRIPTION_PROVIDERS = ("opencode", "codex")
+SUBSCRIPTION_PROVIDERS = engines.SUBSCRIPTION_ENGINES
 SUBSCRIPTION_NAMES = {
     "opencode": "OpenCode (ACP)",
     "codex": "Codex (App Server)",
@@ -66,24 +68,7 @@ READ_LIMIT = 1_048_576
 ANSWER_LIMIT = 32_768
 MAX_OUTPUT = 2_048
 
-_HOME_PATH_RE = re.compile(
-    r"(?:[A-Za-z]:[\\/]+Users[\\/]+|/(?:Users|home|workspace)/)[^\s\"',;)}\]]+",
-    re.IGNORECASE,
-)
-_TEMP_PATH_RE = re.compile(
-    r"(?:/tmp/|/var/folders/|/private/var/)[^\s\"',;)}\]]+",
-)
-_EMAIL_RE = re.compile(
-    r"(?<![A-Za-z0-9.+_%-])[a-z0-9.+_%-]+@[a-z0-9.-]+\.[a-z]{2,}",
-    re.IGNORECASE,
-)
 _SURROGATE_RE = re.compile(r"[\ud800-\udfff]")
-_STRIP_CTRL_RE = re.compile(r"[\x00-\x08\x0b-\x1f\ud800-\udfff]")
-_SECRET_RE = re.compile(
-    r"-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----"
-    r"|\b(?:gh[pousr]_|github_pat_|sk-proj-|sk-ant-|sk-or-|AIza)[\w-]{10,}"
-    r"|\bAKIA[A-Z0-9]{16}\b"
-)
 
 _TEMPLATE_INFO = {
     "part": (
@@ -131,28 +116,6 @@ _TEMPLATE_INFO = {
 
 def _has_surrogate(text):
     return bool(_SURROGATE_RE.search(text))
-
-
-def _scrub_email(match):
-    addr = match[0]
-    if addr == "git@github.com" or addr.lower().endswith("@users.noreply.github.com"):
-        return addr
-    return "[email]"
-
-
-def _clean_text(value, limit=4000):
-    if not isinstance(value, str):
-        value = str(value)
-    text = _STRIP_CTRL_RE.sub("", value)
-    if "/" in text or "\\" in text:
-        text = _HOME_PATH_RE.sub("[path]", text)
-    if "/" in text:
-        text = _TEMP_PATH_RE.sub("[temp-path]", text)
-    if "-" in text or "_" in text or "AIza" in text or "AKIA" in text:
-        text = _SECRET_RE.sub("[redacted]", text)
-    if "@" in text:
-        text = _EMAIL_RE.sub(_scrub_email, text)
-    return text[:limit]
 
 
 def _sanitize_data(value, *, depth=0, text_limit=1200):
@@ -206,11 +169,6 @@ def _decode_json_object(raw, *, limit=READ_LIMIT):
     return data
 
 
-def _single(items):
-    require(isinstance(items, list) and len(items) == 1, "Expected a single reply.")
-    return items[0]
-
-
 def _validate_model(provider, model):
     require(
         isinstance(provider, str)
@@ -239,90 +197,6 @@ def _validate_model(provider, model):
             model in CHAT_MODELS[provider],
             f"Choose a supported model for {provider}.",
         )
-
-
-def _model_matches(expected, actual):
-    if not isinstance(actual, str) or not actual:
-        return False
-    clean = actual.removeprefix("models/")
-    if clean == expected:
-        return True
-    return bool(
-        re.fullmatch(re.escape(expected) + r"-(?:\d{4}-\d{2}-\d{2}|\d{8})", clean)
-    )
-
-
-def _discover_engines_fallback(*, demo=False, providers=None):
-    rows = []
-    by_id = {p["id"]: p for p in (providers or [])}
-    off = by_id.get("offline", {})
-    rows.append(
-        {
-            "id": "offline",
-            "name": "Offline commands",
-            "category": "local",
-            "auth_route": "Local",
-            "installed": True,
-            "ready": True,
-            "remote": False,
-            "version": None,
-            "models": [],
-            "default_model": "",
-            "detail": off.get("detail", "Deterministic local commands."),
-            "setup_hint": "",
-        }
-    )
-    for eid, name, hint in (
-        ("opencode", "OpenCode (ACP)", "Install opencode and sign in with your subscription."),
-        ("codex", "Codex (App Server)", "Install Codex CLI and run codex login."),
-    ):
-        installed = bool(shutil.which(eid))
-        rows.append(
-            {
-                "id": eid,
-                "name": name,
-                "category": "subscription",
-                "auth_route": "Subscription" if installed else "Unknown",
-                "installed": installed,
-                "ready": (not demo) and installed,
-                "remote": True,
-                "version": None,
-                "models": [],
-                "default_model": "",
-                "detail": (
-                    "Subscription engines require a personal session without --demo."
-                    if demo
-                    else (
-                        f"{name} CLI detected. Connect to list models."
-                        if installed
-                        else hint
-                    )
-                ),
-                "setup_hint": hint,
-            }
-        )
-    for p in providers or []:
-        pid = p["id"]
-        if pid == "offline":
-            continue
-        is_ollama = pid == "ollama"
-        rows.append(
-            {
-                "id": pid,
-                "name": p["name"],
-                "category": "local_model" if is_ollama else "api_key",
-                "auth_route": "Local" if is_ollama else ("API key" if p.get("saved") else "Unknown"),
-                "installed": bool(p.get("ready")) if is_ollama else True,
-                "ready": bool(p.get("ready")),
-                "remote": bool(p.get("remote")),
-                "version": None,
-                "models": list(p.get("models") or []),
-                "default_model": p.get("default_model") or "",
-                "detail": p.get("detail", ""),
-                "setup_hint": "",
-            }
-        )
-    return rows
 
 
 def _legacy_options(*, demo=False, default_ollama=None):
@@ -432,20 +306,9 @@ def _legacy_options(*, demo=False, default_ollama=None):
 def options(*, demo=False, default_ollama=None):
     """Passive provider discovery. Never starts services, probes network, or leaks secrets."""
     base = _legacy_options(demo=demo, default_ollama=default_ollama)
-    providers = base["providers"]
-    if engines is not None:
-        try:
-            discovered_engines = engines.discover_engines(
-                demo=demo, default_ollama=default_ollama, providers=providers
-            )
-        except (vault.Unavailable, OSError, ValueError):
-            discovered_engines = _discover_engines_fallback(
-                demo=demo, providers=providers
-            )
-    else:
-        discovered_engines = _discover_engines_fallback(
-            demo=demo, providers=providers
-        )
+    discovered_engines = engines.discover_engines(
+        demo=demo, default_ollama=default_ollama, providers=base["providers"]
+    )
     return {**base, "engines": discovered_engines}
 
 
@@ -957,70 +820,7 @@ def prepare(
 
 
 def _extract_remote_text(provider, model, data):
-    require(
-        isinstance(data, dict) and data.get("error") is None and not data.get("errors"),
-        "Provider error.",
-    )
-    require(_model_matches(model, data.get("model")), "Unexpected model.")
-    if provider == "openrouter":
-        if "provider" in data:
-            vendor = model.split("/")[0].casefold()
-            route = data["provider"]
-            require(
-                isinstance(route, str) and route.casefold().startswith(vendor),
-                "Unexpected route.",
-            )
-        choice = _single(data["choices"])
-        msg = choice["message"]
-        require(
-            choice.get("finish_reason") == "stop"
-            and msg.get("role") == "assistant"
-            and not msg.get("tool_calls")
-            and not msg.get("function_call")
-            and not msg.get("refusal"),
-            "Expected a completed chat reply.",
-        )
-        return msg["content"]
-    if provider == "anthropic":
-        require(
-            data.get("stop_reason") == "end_turn" and data.get("role") == "assistant",
-            "Expected a completed message.",
-        )
-        block = _single(data["content"])
-        require(block.get("type") == "text", "Expected text.")
-        return block["text"]
-    require(
-        data.get("status") == "completed"
-        and not data.get("tools")
-        and not data.get("continuation_token"),
-        "Incomplete response.",
-    )
-    if provider == "openai":
-        items = data["output"]
-        require(
-            isinstance(items, list)
-            and len(items) >= 1
-            and all(x.get("type") == "reasoning" for x in items[:-1])
-            and items[-1].get("type") == "message"
-            and items[-1].get("role") == "assistant"
-            and items[-1].get("status") == "completed",
-            "Unexpected OpenAI output.",
-        )
-        block = _single(items[-1]["content"])
-        require(block.get("type") == "output_text", "Expected OpenAI text.")
-        return block["text"]
-    # Gemini Interactions API
-    steps = data["steps"]
-    require(
-        isinstance(steps, list)
-        and len(steps) >= 1
-        and all(x.get("type") in ("user_input", "thought") for x in steps[:-1])
-        and steps[-1].get("type") == "model_output",
-        "Unexpected Gemini step.",
-    )
-    block = _single(steps[-1]["content"])
-    require(block.get("type") == "text", "Expected text.")
-    return block["text"]
+    return extract_provider_text(provider, data, strict=True, model=model)
 
 
 def run_remote(provider, model, payload):
@@ -1061,20 +861,20 @@ def run_remote(provider, model, payload):
 
     path = ENDPOINTS[provider]
     host = keys.ENDPOINTS[provider][1]
-    headers = {"Content-Type": "application/json", "Accept": "application/json"}
-    if provider == "gemini":
-        headers["x-goog-api-key"] = key
-    else:
-        headers["Authorization"] = "Bearer " + key
-    if provider == "anthropic":
-        headers["anthropic-version"] = "2026-10-21"
+    headers = provider_headers(provider, key)
 
     try:
-        with closing(http.client.HTTPSConnection(host, timeout=60)) as conn:
-            conn.request("POST", path, body=body, headers=headers)
-            with conn.getresponse() as response:
-                require(response.status == 200, "Provider refused the request.")
-                raw = response.read(READ_LIMIT + 1)
+        status, raw = post_https_json(
+            host,
+            path,
+            body,
+            headers,
+            timeout=60,
+            read_limit=READ_LIMIT,
+            check_status=False,
+            read_only_ok=True,
+        )
+        require(status == 200, "Provider refused the request.")
         data = _decode_json_object(raw, limit=READ_LIMIT)
         answer = _extract_remote_text(provider, model, data)
         require(
@@ -1126,25 +926,7 @@ def run_ollama(model, payload):
     require(len(body) <= REQUEST_LIMIT, "Request payload exceeds size limit.")
 
     try:
-        digest = ollama.manifest(model)
-        tags_data = ollama._call("/api/tags")
-        models = tags_data["models"]
-        tag = _single(
-            [item for item in models if isinstance(item, dict) and item.get("name") == model]
-        )
-        require(tag.get("digest") == digest, "Unexpected model digest.")
-        info = ollama._call("/api/show", {"model": model})
-        require(
-            all(
-                not item.get(k)
-                for k in ("remote_model", "remote_host", "cloud")
-                for item in (info, tag)
-            )
-            and isinstance(info.get("capabilities"), list)
-            and "completion" in info["capabilities"]
-            and ollama.manifest(model) == digest,
-            "Expected local completion weights.",
-        )
+        digest = verify_local_ollama(model, required_caps=("completion",))
         result = ollama._call("/api/chat", payload)
         msg = result["message"]
         require(
@@ -1153,10 +935,10 @@ def run_ollama(model, payload):
             and result.get("done_reason") == "stop"
             and isinstance(msg, dict)
             and msg.get("role") == "assistant"
-            and not msg.get("tool_calls")
-            and ollama.manifest(model) == digest,
+            and not msg.get("tool_calls"),
             "Local response not verified.",
         )
+        verify_ollama_post_call(model, digest)
         answer = msg["content"]
         require(
             isinstance(answer, str)
@@ -1198,7 +980,6 @@ def run_subscription(provider, model, payload, *, on_delta=None, cancel_event=No
         len(prompt_text.encode("utf8")) <= REQUEST_LIMIT,
         "Request payload exceeds size limit.",
     )
-    require(engines is not None, "Subscription engines are unavailable.")
     try:
         res = engines.run_engine_turn(
             provider,

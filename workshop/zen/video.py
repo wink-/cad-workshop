@@ -4,6 +4,7 @@ import re
 from fractions import Fraction
 from urllib.parse import parse_qs, urlsplit
 
+from ..intelligence._providers import UNIT_FACTORS
 from ..parts.catalog import require
 
 STAMP = re.compile(
@@ -132,15 +133,7 @@ def analyze(text, url=""):
                 continue
             consumed = max(0, match.end() - len(line) - 1)
             u = match["u"].lower()
-            mult = (
-                1
-                if u == "mm" or u.startswith("millimeter")
-                else 10
-                if u == "cm"
-                else 304.8
-                if u in ("ft", "foot", "feet", "'", "′")
-                else 25.4
-            )
+            mult = UNIT_FACTORS.get(u, 25.4)
             candidate(
                 match["n"],
                 mult,
@@ -160,15 +153,15 @@ def analyze(text, url=""):
             if not units:
                 continue
             unit = units[-1]["u"].lower()
-            label, scale = (
-                ("in", 25.4)
-                if unit.startswith("in") or unit in ('"', "″")
-                else ("mm", 1)
-                if unit == "mm" or unit.startswith("millimeter")
-                else ("cm", 10)
-                if unit == "cm"
-                else ("", 0)
-            )
+            raw_scale = UNIT_FACTORS.get(unit, 0.0)
+            if raw_scale == 25.4:
+                label, scale = "in", raw_scale
+            elif raw_scale == 1.0:
+                label, scale = "mm", raw_scale
+            elif raw_scale == 10.0:
+                label, scale = "cm", raw_scale
+            else:
+                label, scale = "", 0.0
             if scale:
                 candidate(
                     pair["n"],
