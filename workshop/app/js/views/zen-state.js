@@ -12,7 +12,7 @@ import {
   normalizeImageModelId,
 } from "../engines.js";
 import { getSetting } from "../settings.js";
-import { cloneJson, esc, fmtDims, icon, label } from "../ui.js";
+import { all, cloneJson, esc, fmtDims, icon, label } from "../ui.js";
 
 export const STARTER_CHIPS = [
   "Shelves for 27-gal black totes with yellow lids",
