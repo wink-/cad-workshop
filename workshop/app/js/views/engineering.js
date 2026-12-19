@@ -2,6 +2,7 @@
 
 import { api } from "../api.js";
 import {
+  bindEnclosurePlanner,
   getAllSettings,
   getSettingsSchema,
   isSettingsHydrated,
@@ -846,6 +847,25 @@ export async function renderSettings(ticket, ctx, initialSection = "workspacePre
       </div>
     </section>`;
 
+    const enclosureKey = "ai_roles.enclosure_edit";
+    const defaults = getAllSettings()[enclosureKey];
+    const catalog = getSettingsSchema().find((entry) => entry.key === enclosureKey)?.providers;
+    const editable = !db.demo && defaults && catalog?.length;
+    const enclosureRow = `<section class="roleRow" id="enclosureRole" aria-label="Enclosure edits">
+      <div class="roleMeta">
+        <h3>Enclosure edits</h3>
+        <p>Prepared OpenSCAD enclosures only. Review each request before sending.</p>
+        <p class="roleHint" id="enclosureDefault" role="status"></p>
+      </div>
+      ${editable ? `<div class="roleControls">
+        <select data-planner id="roleEngine-enclosure_edit" aria-label="Enclosure planner"></select>
+        <select data-planner-model id="roleModel-enclosure_edit" aria-label="Enclosure model" hidden></select>
+        <input data-planner-local type="text" list="enclosureTags" aria-label="Enclosure Ollama model" placeholder="name:tag" spellcheck="false" autocomplete="off" hidden>
+        <datalist id="enclosureTags"></datalist>
+        ${btn("saveEnclosureRole", "Save default", "", "primary")}
+        ${btn("resetEnclosureRole", "Reset to offline")}
+      </div>` : ""}</section>`;
+
     rolesCard.innerHTML = `<div class="keyIntro">
       <div class="row">
         <div class="grow">
@@ -858,8 +878,42 @@ export async function renderSettings(ticket, ctx, initialSection = "workspacePre
       </div>
     </div>
     ${primaryChatRowsHtml}
+    ${enclosureRow}
     ${visionRowHtml}
     ${imageRowHtml}`;
+
+    const status = $("#enclosureDefault", rolesCard);
+    if (!editable) {
+      status.textContent = db.demo ? "Demo uses offline commands." : "Workspace settings unavailable.";
+    } else {
+      const providers = catalog.map((p) => ({ ...p, model: defaults.models[p.id] || p.model }));
+      const saved = providers.find((p) => p.id === defaults.engine);
+      const current = saved ? saved.name + " / " + defaults.model : "Offline commands";
+      const row = $("#enclosureRole", rolesCard);
+      const save = $("#saveEnclosureRole", row);
+      const reset = $("#resetEnclosureRole", row);
+      const read = bindEnclosurePlanner(row, providers, defaults.engine, (choice) => {
+        status.textContent = [`Saved default · ${current}.`, choice.destination].filter(Boolean).join(" ");
+        save.disabled = choice.item && !choice.model;
+      });
+      const commit = async (clear) => {
+        const { engine, model } = read();
+        const controls = all("select, input, button", row);
+        controls.forEach((el) => (el.disabled = true));
+        try {
+          if (clear) await resetSettings({ keys: [enclosureKey] });
+          else await updateSettings({ [enclosureKey]: { engine, model } });
+          if (ticket !== getGeneration()) return;
+          renderModelRoles();
+          toast(clear ? "Enclosure model preferences cleared." : "Enclosure default saved.");
+        } catch (error) {
+          status.textContent = error.message;
+          controls.forEach((el) => (el.disabled = false));
+        }
+      };
+      save.onclick = () => commit(false);
+      reset.onclick = () => commit(true);
+    }
 
     click(
       "#resetAllRoles",

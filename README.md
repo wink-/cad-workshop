@@ -35,7 +35,7 @@ Run `./cad start` (or `./cad stop` / `./cad restart` to manage the background wo
 - **Unified WebGL 3D & Drawing Inspection**: inspect solid assemblies in the shared WebGL 1.0 viewport (with automatic 2D CPU fallback, GPU part picking, cutaway section planes, explode spread, keep-outs/hardware toggles, and 3D click-to-measure), plus 2D DXFs, scaled PDF sheets, revision diffs, material takeoffs, and manufacturing packages.
 - **Integrated Shop Packet Tab**: inspect inline `review.svg`, sortable/filterable Cut List, Panels, Hardware, and Keep-outs tables, Imperial (`1/16"`) / Metric (`mm`) toggling, persistent shop checklists, print views, and allowlisted HTML downloads directly inside Studio (alongside standalone `./cad view NAME`).
 - **Fast Geometry-Only Previews**: live parameter edits use geometry-only builds and a content-addressed sub-part/revision cache under `.cad/cache/` for snappy interactive feedback, while **Save revision** always runs the full deterministic build and SHA-256 verification. Non-blocking `station-profile` probing keeps Projects thumbnails and 3D views responsive on startup.
-- **[Settings](docs/app.md#workspace-settings--live-sync)** is available from Zen and the Advanced Studio sidebar. Use **Workspace** for units, design defaults, woodworking, printing and viewer preferences. Use **Subscriptions** to load Codex and OpenCode models, **Model roles** to choose models for chat, blueprint reading and image generation, and **API keys** to manage provider credentials. For vision, choose an image-capable model. Direct Gemini supports `gemini-helium`. OpenCode uses the selected provider's billing settings.
+- **[Settings](docs/app.md#workspace-settings--live-sync)** is available from Zen and the Advanced Studio sidebar. Use **Workspace** for units, design defaults, woodworking, printing and viewer preferences. Use **Subscriptions** to load Codex and OpenCode models, **Model roles** to choose models for chat, enclosure edits, blueprint reading and image generation, and **API keys** to manage provider credentials. For vision, choose an image-capable model. Direct Gemini supports `gemini-helium`. OpenCode uses the selected provider's billing settings.
 - **Workspace sync** keeps preferences and model roles in sync across Studio, `cad settings` and MCP. The sidebar layout stays in the browser. API keys stay in the local credential store.
 
 ## Machine-Aware Capabilities
@@ -79,7 +79,9 @@ This public source tree starts at **v0.14.5**. Use a fresh clone. Keep your proj
 
 Open an existing project with `./cad app --open --project NAME` or `.\cad.cmd app --open --project NAME` on Windows. Replace `NAME` with the project folder name. For a prepared two-bay OpenSCAD enclosure, the **Design** page shows **Edit enclosure** next to the 3D view.
 
-1. Try **20 mm taller → Preview change** offline. For an AI proposal, choose a provider in **Edit with** and review the request before sending it.
+Set a workspace default under [Settings → Model roles → Enclosure edits](docs/app.md#enclosure-planner-defaults) or run `./cad ai settings --json` to inspect the available choices. Enclosure edits start offline and have their own planner, independent of Studio chat.
+
+1. Try **20 mm taller → Preview change** offline. For an AI proposal, choose a provider and model under **Edit with** and review the request before sending it.
 2. Compare **Saved** and **Preview**, then inspect the dimensions, affected parts and fit warnings. Revise the proposal or reject it.
 3. **Approve** saves a new local version with its editable master and checked exports. **Version history** lets you restore a previous design as another version.
 

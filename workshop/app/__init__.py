@@ -1529,19 +1529,9 @@ class Session:
 
             current = self._ensure_demo_settings(settings_mod)
             with TemporaryDirectory() as tmp_dir:
-                validated = settings_mod.update(
-                    patch, root=Path(tmp_dir), dry_run=True
+                next_settings, changed = settings_mod.apply_patch(
+                    current, patch, root=Path(tmp_dir)
                 )
-            validated_settings = validated.get("settings", {})
-            next_settings = copy.deepcopy(current)
-            changed = {}
-            for k in patch:
-                if k in validated_settings:
-                    before = copy.deepcopy(current.get(k))
-                    after = copy.deepcopy(validated_settings[k])
-                    if before != after:
-                        changed[k] = {"before": before, "after": after}
-                    next_settings[k] = after
             if not dry_run:
                 self.demo_settings = next_settings
                 if changed:

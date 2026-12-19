@@ -221,6 +221,59 @@ class AssemblyEdits(unittest.TestCase):
         self.assertIsNone(self.session.edit_preview)
         self.assertIsNone(self.session.edit_consent)
 
+    def test_saved_choice_and_override_are_separate_from_consent(self):
+        with patch.object(enclosure.scad_runtime, "status", return_value={"ready": True}):
+            self.session.dispatch(dict(
+                op="settings", action="set",
+                patch={"ai_roles.enclosure_edit": {"engine": "gemini", "model": "gemini-3.6-flash"}},
+            ))
+            options = self.call("options")
+            self.assertEqual(options["provider"], "gemini")
+            item = next(p for p in options["providers"] if p["id"] == "gemini")
+            self.assertEqual(item["model"], "gemini-3.6-flash")
+            prompt = self.call(
+                "prepare",
+                provider="openai",
+                model="gpt-5-nano",
+                message="6 vents",
+                previous=None,
+            )
+            self.send.assert_not_called()
+            self.assertEqual(prompt["model"], "gpt-5-nano")
+            self.assertEqual(self.call("options")["provider"], "gemini")
+            self.session.dispatch(dict(
+                op="settings", action="set",
+                patch={"ai_roles.enclosure_edit": {"engine": "offline"}},
+            ))
+            preview = self.call("confirm", challenge=prompt["challenge"])
+            self.send.assert_called_once_with("openai", "gpt-5-nano", prompt["prompt"])
+            self.assertEqual(preview["planner"], "openai/gpt-5-nano")
+            self.assertEqual(self.call("options")["provider"], "offline")
+            with self.assertRaises(ValueError):
+                self.call(
+                    "prepare",
+                    provider="gemini",
+                    model="gpt-5-nano",
+                    message="6 vents",
+                    previous=None,
+                )
+
+    def test_missing_saved_cli_requires_explicit_alternative(self):
+        self.session.dispatch(dict(
+            op="settings", action="set",
+            patch={"ai_roles.enclosure_edit": {"engine": "ollama", "model": "example:small"}},
+        ))
+        with patch.object(edit_providers.shutil, "which", return_value=None), \
+                patch.object(enclosure.scad_runtime, "status", return_value={"ready": True}):
+            options = self.call("options")
+            self.assertEqual(options["provider"], "ollama")
+            self.assertFalse(next(p["ready"] for p in options["providers"] if p["id"] == "ollama"))
+            with self.assertRaisesRegex(ValueError, "available provider"):
+                self.call("prepare", provider="ollama", model="example:small",
+                          message="add 1 vent", previous=None)
+        self.assertIsNone(self.session.edit_consent)
+        self.send.assert_not_called()
+
     def test_failure_preserves_previous_preview_and_never_retries(self):
         preview = self.plan()
         for raw in (

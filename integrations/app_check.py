@@ -71,11 +71,40 @@ def check_vision_panel(page):
     expect(page.locator("#runSelect")).to_have_count(0)
 
 
+def check_enclosure_role(page):
+    """Exercise the role against transient demo settings with no model calls."""
+    from playwright.sync_api import expect
+
+    page.click('[aria-controls="modelRolesCard"]')
+    engine = page.locator("#roleEngine-enclosure_edit")
+    model = page.locator("#roleModel-enclosure_edit")
+    status = page.locator("#enclosureDefault")
+    engine.select_option("openai")
+    model.select_option("gpt-5-nano")
+    page.click("#saveEnclosureRole")
+    expect(status).to_contain_text("gpt-5-nano")
+    engine.select_option("offline")
+    page.click("#saveEnclosureRole")
+    expect(status).to_contain_text("Offline commands")
+    engine.select_option("openai")
+    expect(model).to_have_value("gpt-5-nano")
+    engine.select_option("openrouter")
+    model.select_option("anthropic/claude-sonnet-4.6")
+    expect(status).to_contain_text("Anthropic")
+    page.click("#resetEnclosureRole")
+    expect(engine).to_have_value("offline")
+    engine.select_option("openai")
+    expect(model).to_have_value("gpt-5-mini")
+
+
 def check_key_panel(page):
     """Use synthetic browser fixtures only. The server remains in demo mode."""
     from playwright.sync_api import expect
 
     page.click('[data-tab="keys"]')
+    page.click('[aria-controls="modelRolesCard"]')
+    expect(page.locator("#enclosureDefault")).to_contain_text("Demo uses offline")
+    page.click('[aria-controls="keyStore"]')
     expect(page.locator("#keyStore")).to_contain_text("disabled in the demo")
     expect(page.locator("#newKey")).to_have_count(0)
     secret = "disposable-synthetic-example"
@@ -122,6 +151,9 @@ def check_key_panel(page):
 
     page.route("**/api", fixture)
     page.click("#reload")
+    expect(page.locator(".demo")).to_have_count(0)
+    check_enclosure_role(page)
+    page.click('[aria-controls="keyStore"]')
     page.click("#set-openai")
     field = page.locator("#newKey")
     expect(field).to_have_attribute("type", "password")

@@ -182,7 +182,7 @@ With the machine skill enabled, type `machine recommend render` in the Workshop 
 | Skills | Enable or disable built-in guidance for this browser session. Inspect the actual guide text. Selection changes assistant context only. It grants no extra permissions. |
 | Benchmarks | Download the [challenge pack](benchmarks.md), score agent submissions, review drawings, replay evidence and compare trial results. Inspect [software stack inventory, incumbent comparisons and adoption/skill readiness](#inspect-the-software-stack-and-candidate-benchmarks). Save JSON reports before stopping the server. Use [Vision comparison](#compare-vision-reports-offline) for separate drawing qualification results. |
 | Fleet | Use **Inspect hardware** for CPU, memory, GPU, driver and [verified renderer](hardware.md) details. Use **Check availability** to plan a job and **Refresh queue** to monitor [local jobs](jobs.md). Run a local acceptance check, save its portable JSON, and import reports from other installations. Compare version, Python, dependency lock, engine fingerprint and measured results. Recheck each computer after updates. |
-| Settings | In a personal session, configure per-role model routing (**Visual Design**, **CAD Edits**, **Photoreal Image**, **Vision & Blueprint Reading**), **Workspace Preferences** (units, imperial precision, Designer start mode/finish/props, wood stock/kerf/trim, default printer profile, viewer overlays/camera), discover/probe **Subscription AI Engines** (**OpenCode ACP**, **Codex**), and [manage local BYO API keys](#manage-api-keys) one provider at a time. |
+| Settings | In a personal session, configure per-role model routing (**Visual Design**, **CAD Edits**, **Enclosure edits**, **Photoreal Image**, **Vision & Blueprint Reading**), **Workspace Preferences** (units, imperial precision, Designer start mode/finish/props, wood stock/kerf/trim, default printer profile, viewer overlays/camera), discover/probe **Subscription AI Engines** (**OpenCode ACP**, **Codex**), and [manage local BYO API keys](#manage-api-keys) one provider at a time. |
 
 The [manufacturing](manufacturing.md), [engineering](simulation.md) and [catalog](catalog-project.md) guides describe the data required for a real project. Verify physical fit, material properties, stock, loading, machine setup and professional requirements independently.
 
@@ -210,6 +210,24 @@ Each build creates a new timestamped directory under `out/`. The app can retrian
 ### Edit enclosure
 
 Prepared two-bay OpenSCAD assemblies have an **Edit enclosure** panel beside the 3D view. Select **20 mm taller → Preview change** for a local example. To use AI, choose a planner in **Edit with**, describe a supported change, then select **Review AI request**. Inspect the proposed dimensions and 3D geometry before saving. [Enclosure editing](enclosure-editing.md) covers the compiler, consent, limits, warnings and restore workflow.
+
+### Enclosure planner defaults
+
+In a personal workspace, open **Settings → Model roles → Enclosure edits**. Choose a provider and model, then click **Save default**. For Local Ollama, enter the full installed `name:tag`. The list shows the request formats supported by the enclosure editor. Saving a choice does not check account access, download a model or authorize a request.
+
+Open **Design** on a [prepared enclosure](enclosure-editing.md) to use the saved planner. Changes under **Edit with** affect only the open editor. Reopening Design loads the workspace default. If a saved CLI is unavailable, choose an available planner explicitly. Review the destination, model and exact prompt for each request. Approving a new design version is a separate step. The demo uses offline commands.
+
+**Offline commands** keeps the last saved model for each provider. **Reset to offline** clears the enclosure choices and leaves API keys and other model roles intact. The enclosure role is independent of **CAD Edits & Engineering Q&A**.
+
+The CLI and Studio use the same `ai_roles.enclosure_edit` entry in the active workspace settings. Use `.\cad.cmd` in Windows PowerShell. These examples show how to inspect, select, return to offline commands and reset the role.
+
+```sh
+./cad ai settings --json
+./cad ai settings --provider openai --model gpt-5-nano
+./cad settings get ai_roles.enclosure_edit --json
+./cad ai settings --provider offline
+./cad ai settings --reset
+```
 
 ## Manage API keys
 
@@ -313,7 +331,7 @@ By default (`./cad start` without `--serve`), CAD Workshop stays strictly bound 
 
 Workspace preferences and model role assignments are stored in `.cad/settings.json` inside the active personal workspace (in `--demo`, changes stay in session memory and never touch `.cad/settings.json` on disk):
 
-- **Studio UI**: open **Settings** from the Zen header or Studio sidebar. Use **Subscriptions** to load models and **API keys** to manage credentials. Use **Model roles** (**Visual Design & Ideation**, **CAD Edits & Engineering Q&A**, **Photoreal Concept Images**, **Vision & Blueprint Reading**) and **Workspace** (display units, `1/8"` / `1/16"` / `1/32"` imperial precision, Designer start mode, default finish, prop visibility, woodworking stock preset/kerf/trim, default printer profile, and 3D viewport overlays/camera).
+- **Studio UI**: open **Settings** from the Zen header or Studio sidebar. Use **Subscriptions** to load models and **API keys** to manage credentials. Use **Model roles** (**Visual Design & Ideation**, **CAD Edits & Engineering Q&A**, **Enclosure edits**, **Photoreal Concept Images**, **Vision & Blueprint Reading**) and **Workspace** (display units, `1/8"` / `1/16"` / `1/32"` imperial precision, Designer start mode, default finish, prop visibility, woodworking stock preset/kerf/trim, default printer profile, and 3D viewport overlays/camera).
 - **CLI**: inspect and update the same schema from the terminal:
 
 ```text

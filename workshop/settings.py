@@ -47,6 +47,7 @@ CHAT_ENGINES: tuple[str, ...] = (
 )
 IMAGE_ENGINES: tuple[str, ...] = ("grounded3d", "gemini", "openai")
 VISION_ENGINES = ("offline", "codex", "opencode", "gemini", "openai", "anthropic", "ollama")
+ENCLOSURE_ROLE = "ai_roles.enclosure_edit"
 
 _PRINTER_SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,63}$")
 _RESERVED_DEVICE_RE = re.compile(r"^(?:con|prn|aux|nul|com[0-9]|lpt[0-9])$")
@@ -119,6 +120,12 @@ SETTINGS_SCHEMA: dict[str, dict] = {
         "default": {"engine": "offline", "model": None},
         "allowed_engines": list(CHAT_ENGINES),
         "description": "AI engine and model for Studio CAD editing and engineering Q&A.",
+    },
+    ENCLOSURE_ROLE: {
+        "category": "ai_roles",
+        "type": "object",
+        "default": {"engine": "offline", "model": None, "models": {}},
+        "description": "Planner and remembered models for prepared enclosure edits.",
     },
     "ai_roles.design_image": {
         "category": "ai_roles",
@@ -347,6 +354,26 @@ def _validate_ai_role(key: str, value: object, allowed_engines: list[str]) -> di
     return {"engine": engine, "model": model}
 
 
+def _validate_enclosure_role(value: object) -> dict:
+    from .intelligence import edit_providers
+
+    if not isinstance(value, dict) or set(value) - {"engine", "model", "models"}:
+        raise ValueError("Choose an enclosure planner and model.")
+    engine, model = value.get("engine"), value.get("model")
+    models = value.get("models", {})
+    if not isinstance(models, dict):
+        raise ValueError("Expected a mapping of enclosure providers to models.")
+    for provider, remembered in models.items():
+        edit_providers.validate_model(provider, remembered)
+    if engine == "offline":
+        if model is not None:
+            raise ValueError("Offline commands do not use a model.")
+    else:
+        edit_providers.validate_model(engine, model)
+        models = {**models, engine: model}
+    return {"engine": engine, "model": model, "models": dict(models)}
+
+
 def _validate_value(key: str, value: object, *, root: Path | None) -> object:
     if key not in SETTINGS_SCHEMA:
         if _is_secret_key(key):
@@ -355,6 +382,8 @@ def _validate_value(key: str, value: object, *, root: Path | None) -> object:
     if _contains_secret(value):
         raise ValueError(f"Secret values are not permitted in {key}")
 
+    if key == ENCLOSURE_ROLE:
+        return _validate_enclosure_role(value)
     spec = SETTINGS_SCHEMA[key]
     kind = spec["type"]
 
@@ -486,6 +515,11 @@ def schema_info(
             entry["max"] = spec["max"]
         if "allowed_engines" in spec:
             entry["allowed_engines"] = list(spec["allowed_engines"])
+        if key == ENCLOSURE_ROLE:
+            from .intelligence import edit_providers
+
+            entry["allowed_engines"] = ["offline", *edit_providers.CHOICES]
+            entry["providers"] = edit_providers.catalog()
         if key == "printing.default_printer_profile":
             choices = _available_printer_profiles(root)
             if choices:
@@ -568,6 +602,9 @@ def apply_patch(
     for key, raw_val in flat.items():
         validated = _validate_value(key, raw_val, root=root)
         old_val = updated[key]
+        if key == ENCLOSURE_ROLE:
+            # Selecting Offline keeps remembered models. Reset clears them.
+            validated["models"] = {**old_val["models"], **validated["models"]}
         if not _values_equal(old_val, validated):
             changed[key] = {
                 "before": copy.deepcopy(old_val),

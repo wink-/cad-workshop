@@ -9,7 +9,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from .. import core, intent
-from ..intelligence import edit_providers
+from ..intelligence import ai_settings, edit_providers
 from ..parts.catalog import require
 from ..review.records import regular, sha
 from . import edit_plan, enclosure, mesh_assembly as mesh, scad_runtime
@@ -262,7 +262,7 @@ def handle(session, q):
     if action == "options":
         return dict(
             runtime=scad_runtime.status(),
-            providers=[] if session.demo else edit_providers.options(),
+            **ai_settings.inspect(session.home, demo=session.demo),
             controls={
                 k: [edit_plan.FIELDS[k][0], v, *design.profile["limits"][k]]
                 for k, v in design.values.items()
@@ -319,28 +319,13 @@ def handle(session, q):
         message = q["message"]
         prompt = edit_plan.prompt(message, design.profile, values)
         if provider != "offline":
+            require(not session.demo, "Enclosure models require a personal session.")
             model = q["model"]
             item = next(
                 (p for p in edit_providers.options() if provider == p["id"]), None
             )
-            require(
-                not session.demo
-                and item
-                and item["ready"]
-                and isinstance(model, str)
-                and (
-                    item["model"] == model
-                    or (
-                        provider == "ollama"
-                        and re.fullmatch(
-                            r"[a-z0-9][a-z0-9._-]{0,46}:[a-z0-9][a-z0-9._-]{0,46}",
-                            model,
-                        )
-                        and "cloud" not in model
-                    )
-                ),
-                "Choose an available provider and model.",
-            )
+            require(item and item["ready"], "Choose an available provider.")
+            edit_providers.validate_model(provider, model)
             payload = dict(
                 challenge=secrets.token_urlsafe(),
                 prompt=prompt,

@@ -14,6 +14,7 @@ export const FALLBACK_DEFAULTS = {
   "units.imperial_precision": 16,
   "ai_roles.design_chat": { engine: "offline", model: null },
   "ai_roles.studio_cad": { engine: "offline", model: null },
+  "ai_roles.enclosure_edit": { engine: "offline", model: null, models: {} },
   "ai_roles.design_image": { engine: "grounded3d", model: null },
   "ai_roles.design_vision": { engine: "offline", model: null },
   "designer.default_start_mode": "3d",
@@ -368,6 +369,59 @@ export function getAllSettings() {
 
 export function getSettingsSchema() {
   return cloneValue(currentSchema);
+}
+
+// The enclosure editor has a stricter provider catalog than Studio chat.
+// Keep temporary choices on the form until the user explicitly saves a default.
+export function bindEnclosurePlanner(host, providers, engine, onChange) {
+  const provider = host.querySelector("[data-planner]");
+  const model = host.querySelector("[data-planner-model]");
+  const local = host.querySelector("[data-planner-local]");
+  const choices = new Map(providers.map((p) => [p.id, p.model]));
+  provider.replaceChildren(new Option("Offline commands", "offline"));
+  for (const item of providers) {
+    const option = new Option(item.name, item.id);
+    if (item.ready === false) {
+      option.text += " · Unavailable";
+      option.disabled = true;
+    }
+    provider.add(option);
+  }
+  provider.value = engine;
+  const read = () => {
+    const item = providers.find((p) => p.id === provider.value);
+    const id = item?.id === "ollama" ? local.value.trim() : model.value;
+    const route = item?.routes?.[id];
+    return {
+      item,
+      engine: provider.value,
+      model: item ? id : null,
+      destination: route ? "OpenRouter forwards this request to " + route + "." : "",
+    };
+  };
+  const change = () => {
+    const selection = read();
+    if (selection.item) choices.set(selection.engine, selection.model);
+    onChange(selection);
+  };
+  provider.onchange = () => {
+    const item = providers.find((p) => p.id === provider.value);
+    const models = item?.models || [];
+    const isLocal = item?.id === "ollama";
+    model.hidden = !item || isLocal;
+    local.hidden = !isLocal;
+    model.replaceChildren(...models.map((m) => new Option(m, m)));
+    if (isLocal) {
+      local.list.replaceChildren(...models.map((m) => new Option(m, m)));
+      local.value = choices.get(item.id);
+    } else if (item) {
+      model.value = choices.get(item.id);
+    }
+    change();
+  };
+  model.onchange = local.oninput = change;
+  provider.onchange();
+  return read;
 }
 
 export function applySettingsSnapshot(data, opts = {}) {

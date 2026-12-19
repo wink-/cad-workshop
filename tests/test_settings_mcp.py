@@ -32,7 +32,7 @@ class SettingsCoreTests(TestCase):
 
     def test_defaults_and_schema_info(self):
         all_schema = settings.schema_info()
-        self.assertEqual(len(all_schema), 17)
+        self.assertEqual(len(all_schema), 18)
         keys = [item["key"] for item in all_schema]
         self.assertEqual(len(keys), len(set(keys)))
         self.assertEqual(set(keys), set(settings.SETTINGS_SCHEMA))
@@ -499,7 +499,11 @@ class SettingsMCPTests(TestCase):
         self.assertEqual(reset_data["settings"]["wood.default_kerf_mm"], 2.4)
 
         final_data = _unpack(final_all["result"])
-        self.assertEqual(len(final_data["settings"]), 17)
+        self.assertEqual(set(final_data["settings"]), set(settings.SETTINGS_SCHEMA))
+        self.assertEqual(
+            final_data["settings"]["ai_roles.enclosure_edit"],
+            {"engine": "offline", "model": None, "models": {}},
+        )
         self.assertGreater(final_data["version"], 0)
 
         # Ensure no private paths leaked over stdio

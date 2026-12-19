@@ -10,6 +10,7 @@ import {
   submitAgent,
 } from "../agent.js";
 import { api, geo, isAbortError } from "../api.js";
+import { bindEnclosurePlanner } from "../settings.js";
 import {
   bindExports,
   bindValidation,
@@ -388,7 +389,7 @@ async function assemblyEditor(p, ticket, show, ctx) {
   const panel = $("#assemblyEditor");
   const request = (action, data = {}) =>
     api("assembly-edit", { action, ...data }, p);
-  const { controls, runtime, providers } = await request("options");
+  const { controls, runtime, providers, provider: initial, warning } = await request("options");
   if (ticket !== getGeneration()) return;
   let preview = null;
   const commands = [
@@ -404,9 +405,11 @@ async function assemblyEditor(p, ticket, show, ctx) {
     ${
       runtime.ready
         ? `<label for="planner">Edit with</label>
-    <select id="planner"><option value="offline">Offline commands · No AI</option>
-    ${providers.map((x) => `<option value="${esc(x.id)}" ${x.ready ? "" : "disabled"}>${esc(x.name)} · ${x.remote ? "Cloud" : "Local AI"}</option>`).join("")}</select>
-    <input id="localModel" aria-label="Installed Ollama model and tag" hidden>
+    <select id="planner" data-planner></select>
+    <select id="plannerModel" data-planner-model aria-label="Enclosure model" hidden></select>
+    <input id="localModel" data-planner-local list="plannerTags" aria-label="Installed Ollama model and tag" spellcheck="false" autocomplete="off" hidden>
+    <datalist id="plannerTags"></datalist>
+    <p class="minor">Changes here apply until you reopen Design. Save defaults in Settings → Model roles.</p>
     <p id="plannerNote"></p>
     <textarea id="instruction" rows="3" maxlength="1000" aria-label="Describe an enclosure change" placeholder="Make the enclosure 20 mm taller" spellcheck="false"></textarea>
     <div class="row examples">${commands.map((x) => `<button type="button">${x}</button>`).join("")}</div>
@@ -434,7 +437,6 @@ async function assemblyEditor(p, ticket, show, ctx) {
   const fields = $("#editFields"),
     progress = $("#editProgress"),
     provider = $("#planner");
-  const selected = () => providers.find((x) => x.id === provider.value);
   function commandExample(field, value, low, high) {
     const example = value === high ? low : high;
     if (field === "rear_switch")
@@ -450,13 +452,12 @@ async function assemblyEditor(p, ticket, show, ctx) {
     }[field];
     return "Set " + name + " to " + example + (field.endsWith("_mm") ? " mm" : "");
   }
-  function providerChanged() {
-    const item = selected();
-    $("#localModel").hidden = item?.id !== "ollama";
-    $("#localModel").value = item?.model || "";
-    $("#plannerNote").textContent = item
-      ? (item.id === "ollama" ? "" : item.model + " · ") + item.detail
-      : "Use a short command or choose an AI provider above.";
+  function providerChanged({ item, model, destination }) {
+    $("#plannerNote").textContent = warning || (item
+      ? [item.ready ? "" : "Planner unavailable. Choose another option.", destination, item.detail]
+          .filter(Boolean).join(" ")
+      : "Use a short offline command.");
+    $("#planEdit").disabled = Boolean(item && (!item.ready || !model));
     $("#planEdit").textContent = item
       ? "Review AI request"
       : preview
@@ -492,7 +493,7 @@ async function assemblyEditor(p, ticket, show, ctx) {
     $("#files").disabled = $("#validate").disabled = isDirty;
     if ($("#restorePanel")) $("#restorePanel").hidden = isDirty;
     if (provider) {
-      providerChanged();
+      providerChanged(readPlanner());
       $("#instruction").value = "";
       $("#instruction").placeholder = isDirty
         ? "Revise this preview, e.g. 5 mm shorter"
@@ -551,8 +552,7 @@ async function assemblyEditor(p, ticket, show, ctx) {
       );
   }
   if (!provider) return;
-  provider.onchange = providerChanged;
-  providerChanged();
+  const readPlanner = bindEnclosurePlanner(fields, providers, initial, providerChanged);
   all("#assemblyEditor .examples button").forEach(
     (b) =>
       (b.onclick = () => {
@@ -562,12 +562,12 @@ async function assemblyEditor(p, ticket, show, ctx) {
   );
   $("#planEdit").onclick = () =>
     run(
-      selected() ? "Preparing the request locally…" : building,
+      readPlanner().item ? "Preparing the request locally…" : building,
       async () => {
-        const item = selected();
+        const { item, engine, model, destination } = readPlanner();
         const result = await request("prepare", {
-          provider: provider.value,
-          model: $("#localModel").value,
+          provider: engine,
+          model: model ?? "",
           message: $("#instruction").value.trim(),
           previous: preview?.token || null,
         });
@@ -576,6 +576,7 @@ async function assemblyEditor(p, ticket, show, ctx) {
         progressText("");
         const html = `<h1 class="dialogTitle" id="planTitle">Review one ${item.remote ? "cloud" : "local"} request</h1>
       <p><strong>${esc(item.name)} · ${esc(result.model)}</strong></p>
+      ${destination ? `<p>${esc(destination)}</p>` : ""}
       <p>${esc(item.detail)}</p>
       <p>Review the full Workshop prompt below. It includes your text and dimensions. Remove sensitive details before sending. Approval to save the result is separate.</p>
       <pre class="editPrompt">${esc(result.prompt)}</pre>

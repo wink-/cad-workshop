@@ -16,16 +16,16 @@ Open **Available changes and limits** for project-specific ranges. Examples incl
 
 ## Choose an AI planner
 
-Select a provider under **Edit with**. Enter a request like “Give me one extra slot above the processor and round the outside corners to 2 mm.” Choose **Review AI request**. Check the destination, model and full Workshop prompt. **Cancel** stops here. **Send once** or **Run once locally** authorizes one planning turn. Review the resulting local preview separately. Never type keys, personal data or private notes into the request.
+Save a default under [Settings → Model roles → Enclosure edits](app.md#enclosure-planner-defaults), or choose a provider and model under **Edit with** for the open editor. Enter a request like “Give me one extra slot above the processor and round the outside corners to 2 mm.” Choose **Review AI request**. Check the destination, model and full Workshop prompt. **Cancel** stops here. **Send once** or **Run once locally** authorizes one planning turn. Review the resulting local preview separately. Never type keys, personal data or private notes into the request.
 
 | Planner | Requirements and scope |
 |---|---|
 | Offline commands | No model or inference account. Fixed grammar, local geometry only. |
-| OpenAI, Google Gemini, Anthropic, OpenRouter | [Save the selected key](app.md#manage-api-keys) on this computer. Each confirmed request can incur charges. OpenRouter routes through OpenAI. A key access check does not verify model access. |
+| OpenAI, Google Gemini, Anthropic, OpenRouter | [Save the selected key](app.md#manage-api-keys) on this computer. Each confirmed request can incur charges. For OpenRouter the selected model determines the displayed upstream provider, either OpenAI or Anthropic. Routing fallback is disabled. A key access check does not verify model access. |
 | Codex CLI | Installed CLI 0.177.4 with a ChatGPT login. A single ephemeral turn runs in a temporary directory with tools disabled. The CLI adds system context, which can include the temporary directory path, and may consume subscription limits. Global Codex instruction files block this mode. |
 | Local Ollama | Installed CLI, running trusted local-only server, accessible local weights and an explicit model tag. Check the service's network and retention settings. Workshop downloads no model. |
 
-The app constructs a prompt from the typed request and the supported control names, descriptions, current values and limits. It attaches no files, project names, renderings or chat history. Typed text and dimensions can identify a design. Check the provider's privacy terms before sharing. The demo has no AI editing. Model choices are adapters, not provider qualification results. The app does not retry a failed plan, switch providers, or authorize a separate trial. Synthetic benchmark budgets do not cover interactive edits. See the [planner evaluation](opencode-planner.md).
+The app constructs a prompt from the typed request and the supported control names, descriptions, current values and limits. It attaches no files, project names, renderings or chat history. Typed text and dimensions can identify a design. Check the provider's privacy terms before sharing. The demo has no AI editing. The model list describes supported request formats. Verify account access separately. The app does not retry a failed plan, switch providers, or authorize a separate trial. Synthetic benchmark budgets do not cover interactive edits. See the [planner evaluation](opencode-planner.md).
 
 The model can propose absolute numeric values only. The app rejects invalid JSON, duplicate fields, unsupported controls, out-of-range values, insufficient base height and inadequate material between vents. Only numeric literals enter the prepared template. Model text never becomes CAD code. Check for misinterpreted requests before approving.
 
