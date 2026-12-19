@@ -96,9 +96,10 @@ class TestAdapterRegistry(unittest.TestCase):
         for item in all_adapters:
             self.assertEqual(
                 set(item.keys()),
-                {"id", "name", "slot", "role", "available", "description"},
+                {"id", "name", "slot", "role", "available", "detail", "description"},
             )
-            self.assertIsInstance(item["available"], bool)
+            self.assertIn(item["available"], (True, False, None))
+            self.assertTrue(item["detail"])
 
         self.assertEqual([a["id"] for a in brep_adapters], ["build123d", "solidcraft"])
         self.assertEqual([a["id"] for a in mesh_adapters], ["openscad", "sculta"])
@@ -111,6 +112,35 @@ class TestAdapterRegistry(unittest.TestCase):
             adapters.SLOT_INCUMBENTS,
             {"brep_kernel": "build123d", "mesh_compiler": "openscad"},
         )
+
+    def test_openscad_under_wsl_is_unverified_until_probed(self):
+        with TemporaryDirectory() as tmp:
+            system_root = Path(tmp)
+            (system_root / "System32").mkdir()
+            (system_root / "System32" / "wsl.exe").write_bytes(b"stub")
+            with (
+                patch("workshop.stack._openscad_bundle_exists", return_value=False),
+                patch.object(adapters.sys, "platform", "win32"),
+                patch.dict(os.environ, {"SystemRoot": str(system_root)}),
+                patch.object(subprocess, "run", side_effect=AssertionError("passive must not spawn")),
+            ):
+                passive = adapters.get_adapter("mesh_compiler", "openscad")
+                self.assertIsNone(passive["available"])
+                self.assertIn("--probe", passive["detail"])
+            with (
+                patch("workshop.stack._openscad_bundle_exists", return_value=False),
+                patch.object(adapters.sys, "platform", "win32"),
+                patch.dict(os.environ, {"SystemRoot": str(system_root)}),
+                patch("workshop.app.scad_runtime.status", return_value={"ready": True}) as status,
+            ):
+                probed = adapters.list_adapters("mesh_compiler", probe=True)
+                self.assertTrue(next(a for a in probed if a["id"] == "openscad")["available"])
+                status.assert_called_once()
+            with (
+                patch("workshop.stack._openscad_bundle_exists", return_value=False),
+                patch.object(adapters.sys, "platform", "linux"),
+            ):
+                self.assertFalse(adapters.get_adapter("mesh_compiler", "openscad")["available"])
 
     def test_get_adapter_unknown_raises(self):
         with self.assertRaises(ValueError):
@@ -247,13 +277,15 @@ class TestSolidCraftSpecsAndExport(unittest.TestCase):
                 patch.object(solidcraft, "find_cli", return_value=fake_cli),
                 patch.object(subprocess, "run", side_effect=fake_run) as run_mock,
             ):
-                info = solidcraft.export_part(out_dir, nominal, printable)
+                info = solidcraft.export_part(out_dir, nominal, printable, mesh="native")
 
             self.assertEqual(run_mock.call_count, 1)
             cmd = run_mock.call_args.args[0]
             self.assertEqual(cmd.count("--out"), 2)
             self.assertIn("--chord", cmd)
+            self.assertIn("compact", cmd)
             self.assertEqual(info["backend"], "solidcraft")
+            self.assertEqual(info["mesh"], "native")
             self.assertEqual(info["files"], ["model.step", "print.3mf", "print.stl"])
             self.assertTrue((out_dir / "model.step").is_file())
             self.assertTrue((out_dir / "print.stl").is_file())
@@ -295,7 +327,7 @@ class TestSolidCraftSpecsAndExport(unittest.TestCase):
                 patch.object(solidcraft, "find_cli", return_value=fake_cli),
                 patch.object(subprocess, "run", side_effect=fake_run) as run_mock,
             ):
-                solidcraft.export_part(tmp_path / "same", nominal, same_printable)
+                solidcraft.export_part(tmp_path / "same", nominal, same_printable, mesh="native")
                 self.assertEqual(run_mock.call_count, 1)
                 single_cmd = run_mock.call_args.args[0]
                 self.assertEqual(single_cmd.count("--out"), 2)
@@ -305,7 +337,7 @@ class TestSolidCraftSpecsAndExport(unittest.TestCase):
                 patch.object(solidcraft, "find_cli", return_value=fake_cli),
                 patch.object(subprocess, "run", side_effect=fake_run) as run_mock,
             ):
-                solidcraft.export_part(tmp_path / "diff", nominal, diff_printable)
+                solidcraft.export_part(tmp_path / "diff", nominal, diff_printable, mesh="native")
                 self.assertEqual(run_mock.call_count, 2)
                 step_cmd = run_mock.call_args_list[0].args[0]
                 stl_cmd = run_mock.call_args_list[1].args[0]
@@ -314,6 +346,56 @@ class TestSolidCraftSpecsAndExport(unittest.TestCase):
                 self.assertEqual(stl_cmd.count("--out"), 1)
                 self.assertTrue(stl_cmd[stl_cmd.index("--out") + 1].endswith(".stl"))
                 self.assertIn("--chord", stl_cmd)
+
+    def test_neutral_mesh_mode_exports_step_only_and_tessellates(self):
+        nominal, same_printable = _make_layout("spacer")
+        compensated = replace(catalog.profile("generic-pla"), hole_correction_mm=0.2)
+        diff_printable = nominal.printable(compensated)
+
+        with TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            fake_cli = tmp_path / "solidcraft-cli.exe"
+            fake_cli.write_bytes(b"stub")
+            meshed_from = []
+
+            def fake_run(cmd, capture_output, text, timeout, check):
+                for idx, token in enumerate(cmd):
+                    if token == "--out":
+                        Path(cmd[idx + 1]).write_text("ISO-10303-21;\nEND-ISO-10303-21;\n", encoding="utf-8")
+                result = MagicMock()
+                result.returncode = 0
+                result.stderr = ""
+                result.stdout = ""
+                return result
+
+            def fake_tessellate(step_path, path_3mf, path_stl):
+                meshed_from.append(Path(step_path).name)
+                _write_unit_cube_stl(path_stl)
+                solidcraft.write_3mf_from_stl(path_stl, path_3mf)
+
+            for label, printable, calls, mesh_name in (
+                ("same", same_printable, 1, "model.step"),
+                ("diff", diff_printable, 2, "printable.step"),
+            ):
+                with (
+                    patch.object(solidcraft, "find_cli", return_value=fake_cli),
+                    patch.object(solidcraft, "_tessellate_step", side_effect=fake_tessellate),
+                    patch.object(subprocess, "run", side_effect=fake_run) as run_mock,
+                ):
+                    info = solidcraft.export_part(tmp_path / label, nominal, printable)
+                self.assertEqual(info["mesh"], "neutral")
+                self.assertEqual(run_mock.call_count, calls)
+                for call in run_mock.call_args_list:
+                    cmd = call.args[0]
+                    self.assertEqual(cmd.count("--out"), 1)
+                    self.assertTrue(cmd[cmd.index("--out") + 1].endswith(".step"))
+                    self.assertNotIn("--chord", cmd)
+                self.assertEqual(meshed_from[-1], mesh_name)
+                for name in ("model.step", "print.stl", "print.3mf"):
+                    self.assertTrue((tmp_path / label / name).is_file())
+
+        with self.assertRaises(ValueError):
+            solidcraft.export_part(Path("."), nominal, same_printable, mesh="bogus")
 
     def test_find_cli_env_override_rejects_missing_and_symlink(self):
         with TemporaryDirectory() as tmp:
@@ -438,6 +520,19 @@ class TestSolidCraftLive(unittest.TestCase):
                         inc_dir, cand_dir, nominal, printable
                     )
                     self.assertTrue(cmp_res["passed"], cmp_res["error"])
+                    # Neutral meshing keeps print files the same density as the incumbent.
+                    inc_tris = cmp_res["incumbent_checks"]["stl"]["triangles"]
+                    cand_tris = checks["stl"]["triangles"]
+                    self.assertLessEqual(cand_tris, inc_tris * 1.5)
+
+    def test_live_native_mesh_mode_passes_inspection(self):
+        nominal, printable = _make_layout("plate", hardware="M4")
+        with TemporaryDirectory() as tmp:
+            cand_dir = Path(tmp)
+            res = solidcraft.export_part(cand_dir, nominal, printable, mesh="native")
+            self.assertEqual(res["mesh"], "native")
+            checks = inspection.inspect(cand_dir, nominal, printable)
+            self.assertEqual(checks["stl"]["edge_pairing"], "passed")
 
 
 if __name__ == "__main__":

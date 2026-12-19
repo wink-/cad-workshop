@@ -88,9 +88,22 @@ def _elapsed_ms(start, result=None):
     return round(max(0.0, (time.perf_counter() - start) * 1000.0), 3)
 
 
-def _export_with_rollout(data_home, folder, stage, nominal, printed):
+def _record_proof(notes, home, **fields):
+    """Record a rollout proof; bookkeeping failures never break a build."""
+    from .. import rollout
+
+    try:
+        rollout.record_proof(home, **fields)
+    except (ValueError, OSError) as exc:
+        notes.append(_safe_rollout_error(exc) or exc.__class__.__name__)
+
+
+def _export_with_rollout(data_home, folder, stage, nominal, printed, notes):
     from .. import adapters, rollout
 
+    if data_home is None:
+        geometry.export(stage, nominal, printed)
+        return inspection.inspect(stage, nominal, printed), None
     state = rollout.get_slot(data_home, "brep_kernel", "build123d")
     rollout_stage = state["stage"]
     backend_id = state["backend_id"]
@@ -128,7 +141,8 @@ def _export_with_rollout(data_home, folder, stage, nominal, printed):
         except Exception as exc:
             shadow_passed = False
             shadow_err = _safe_rollout_error(exc) or exc.__class__.__name__
-        rollout.record_proof(
+        _record_proof(
+            notes,
             data_home,
             slot="brep_kernel",
             incumbent_id="build123d",
@@ -172,7 +186,8 @@ def _export_with_rollout(data_home, folder, stage, nominal, printed):
             geometry.export(stage, nominal, printed)
             checks = inspection.inspect(stage, nominal, printed)
             inc_ms = round(max(0.0, (time.perf_counter() - inc_t0) * 1000.0), 3)
-            rollout.record_proof(
+            _record_proof(
+                notes,
                 data_home,
                 slot="brep_kernel",
                 incumbent_id="build123d",
@@ -192,7 +207,8 @@ def _export_with_rollout(data_home, folder, stage, nominal, printed):
                 "fallback_used": True,
                 "fallback_reason": safe_err,
             }
-        rollout.record_proof(
+        _record_proof(
+            notes,
             data_home,
             slot="brep_kernel",
             incumbent_id="build123d",
@@ -220,7 +236,8 @@ def _export_with_rollout(data_home, folder, stage, nominal, printed):
         cand_ms = _elapsed_ms(t0, cand_res)
     except Exception as exc:
         safe_err = _safe_rollout_error(exc) or exc.__class__.__name__
-        rollout.record_proof(
+        _record_proof(
+            notes,
             data_home,
             slot="brep_kernel",
             incumbent_id="build123d",
@@ -234,7 +251,8 @@ def _export_with_rollout(data_home, folder, stage, nominal, printed):
         raise ValueError(
             f"{safe_err} Run: cad stack rollout rollback brep_kernel"
         ) from None
-    rollout.record_proof(
+    _record_proof(
+        notes,
         data_home,
         slot="brep_kernel",
         incumbent_id="build123d",
@@ -262,9 +280,14 @@ def build(folder, profile_name):
         stage = Path(tmp) / "verified"
         stage.mkdir()
         (stage / "design.toml").write_bytes(source)
+        from .. import rollout
+
+        notes = []
         checks, rollout_info = _export_with_rollout(
-            core.data_root(), folder, stage, nominal, printed
+            rollout.home_for(folder), folder, stage, nominal, printed, notes
         )
+        if rollout_info is not None and notes:
+            rollout_info["proof_not_recorded"] = notes[-1]
         review.write_files(stage, folder.name, nominal, printed, printer, profile_name)
         report = metadata(
             folder,

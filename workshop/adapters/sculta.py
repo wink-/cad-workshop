@@ -198,40 +198,89 @@ def _fmt_num(value: float) -> str:
     return f"{rounded:.6f}".rstrip("0").rstrip(".")
 
 
-def layout_to_pipe(layout: Any, *, segs: int = 64) -> str:
-    """Translate a CAD Workshop Layout (plate, spacer, flange) into Sculta-Pipe source."""
-    if not isinstance(segs, int) or isinstance(segs, bool) or segs < 8:
-        raise ValueError("segs must be an integer >= 8.")
-    if layout.polygon:
-        raise ValueError(
-            f"Sculta adapter does not yet support polygon part '{layout.part}'."
-        )
+DEFAULT_CHORD_MM = 0.004
+_MAX_ARC_SEGMENTS = 720
+
+
+def _arc_segments(radius: float, sweep: float, chord_mm: float) -> int:
+    """Segments for an inscribed arc whose sagitta stays within chord_mm."""
+    if radius <= chord_mm:
+        return max(4, int(math.ceil(sweep / (math.pi / 2))))
+    step = 2.0 * math.acos(1.0 - chord_mm / radius)
+    return max(4, min(_MAX_ARC_SEGMENTS, int(math.ceil(sweep / step))))
+
+
+def _circle_loop(cx: float, cy: float, radius: float, chord_mm: float) -> list[tuple[float, float]]:
+    n = max(16, _arc_segments(radius, 2.0 * math.pi, chord_mm))
+    return [
+        (cx + radius * math.cos(2.0 * math.pi * k / n), cy + radius * math.sin(2.0 * math.pi * k / n))
+        for k in range(n)
+    ]
+
+
+def _rounded_rect_loop(w: float, d: float, r: float, chord_mm: float) -> list[tuple[float, float]]:
+    a, b = w / 2.0, d / 2.0
+    if r <= 0.0:
+        return [(-a, -b), (a, -b), (a, b), (-a, b)]
+    n = _arc_segments(r, math.pi / 2.0, chord_mm)
+    pts: list[tuple[float, float]] = []
+    # Counter-clockwise, starting at the bottom-right corner arc.
+    for cx, cy, start in ((a - r, -b + r, -math.pi / 2), (a - r, b - r, 0.0), (-a + r, b - r, math.pi / 2), (-a + r, -b + r, math.pi)):
+        for k in range(n + 1):
+            t = start + (math.pi / 2.0) * k / n
+            pts.append((cx + r * math.cos(t), cy + r * math.sin(t)))
+    return pts
+
+
+def _signed_area(loop: list[tuple[float, float]]) -> float:
+    return 0.5 * sum(x0 * y1 - x1 * y0 for (x0, y0), (x1, y1) in zip(loop, loop[1:] + loop[:1]))
+
+
+def _loop_text(loop: list[tuple[float, float]]) -> str:
+    return "[" + ", ".join(f"({_fmt_num(x)}, {_fmt_num(y)})" for x, y in loop) + "]"
+
+
+def layout_to_pipe(layout: Any, *, chord_mm: float = DEFAULT_CHORD_MM) -> str:
+    """Translate any CAD Workshop part Layout into one exact Sculta-Pipe extrude2d.
+
+    All five families (spacer, standoff, plate, flange, coupon) are a planar
+    outline with vertical through-holes on Z=0..height, so a single watertight
+    ``extrude2d(outer, 0, h, holes=[...])`` reproduces them with no booleans.
+    Arc segment counts follow ``chord_mm`` (sagitta), matching the incumbent's
+    0.004 mm tessellation so bores pass the same mesh inspection.
+    """
+    if (
+        not isinstance(chord_mm, (int, float))
+        or isinstance(chord_mm, bool)
+        or not math.isfinite(chord_mm)
+        or not 0.0005 <= chord_mm <= 1.0
+    ):
+        raise ValueError("chord_mm must be a finite number between 0.0005 and 1.0.")
 
     height = float(layout.height)
-    if layout.part == "plate":
-        lines = [
-            f"plate = box({_fmt_num(layout.width)}, {_fmt_num(layout.depth)}, {_fmt_num(height)}, z0=0)"
-        ]
+    if layout.polygon:
+        outer = [(float(x), float(y)) for x, y in layout.polygon]
+    elif layout.part == "plate":
         corner = float(layout.dims.get("corner_mm", 0.0) or 0.0)
-        if corner > 0.0:
-            corner_segs = max(8, segs // 4)
-            lines.append(f"  | bevel(vertical, {_fmt_num(corner)}, segs={corner_segs})")
+        outer = _rounded_rect_loop(float(layout.width), float(layout.depth), corner, chord_mm)
     elif layout.part in ("spacer", "flange"):
-        radius = float(layout.width) / 2.0
-        lines = [
-            f"{layout.part} = cyl({_fmt_num(radius)}, {_fmt_num(height)}, segs={segs}, z0=0)"
-        ]
+        outer = _circle_loop(0.0, 0.0, float(layout.width) / 2.0, chord_mm)
     else:
         raise ValueError(f"Sculta adapter does not support part '{layout.part}'.")
+    if _signed_area(outer) < 0.0:
+        outer.reverse()
 
-    cut_h = height + 2.0
+    holes = []
     for hole in layout.holes:
-        radius = float(hole.diameter) / 2.0
-        lines.append(
-            f"  | cut(cyl({_fmt_num(radius)}, {_fmt_num(cut_h)}, segs={segs}, "
-            f"z0=-1, at=({_fmt_num(hole.x)}, {_fmt_num(hole.y)}, 0)))"
-        )
-    return "\n".join(lines) + "\n"
+        loop = _circle_loop(float(hole.x), float(hole.y), float(hole.diameter) / 2.0, chord_mm)
+        holes.append(list(reversed(loop)))  # clockwise inner loops
+
+    name = re.sub(r"[^a-z0-9_]", "_", str(layout.part).lower()) or "part"
+    holes_text = "[" + ", ".join(_loop_text(h) for h in holes) + "]"
+    return (
+        f"{name} = extrude2d({_loop_text(outer)}, 0, {_fmt_num(height)}, holes={holes_text})\n"
+        f"{name}\n"
+    )
 
 
 def _validate_step_file(path: Path) -> None:

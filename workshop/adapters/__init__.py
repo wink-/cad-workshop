@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import math
+import os
+import sys
 import time
 from pathlib import Path
 from typing import Any
@@ -48,55 +50,78 @@ _ADAPTER_SPECS: tuple[dict[str, Any], ...] = (
 _PART_FILES = ["model.step", "print.3mf", "print.stl"]
 
 
-def _openscad_available() -> bool:
+def _openscad_available() -> bool | None:
+    """Passive OpenSCAD check. ``None`` means it runs inside WSL and needs a probe."""
     from ..stack import _openscad_bundle_exists
 
-    return bool(_openscad_bundle_exists())
+    if _openscad_bundle_exists():
+        return True
+    if sys.platform == "win32":
+        system_root = os.environ.get("SystemRoot")
+        if system_root and (Path(system_root) / "System32" / "wsl.exe").is_file():
+            return None
+    return False
 
 
-def _is_available(adapter_id: str) -> bool:
+def _probe_openscad() -> bool:
+    from ..app import scad_runtime
+
+    return bool(scad_runtime.status().get("ready"))
+
+
+def _is_available(adapter_id: str, *, probe: bool = False) -> bool | None:
     if adapter_id == "build123d":
         return True
     if adapter_id == "solidcraft":
         return solidcraft.find_cli() is not None
     if adapter_id == "openscad":
-        return _openscad_available()
+        passive = _openscad_available()
+        if passive is None and probe:
+            return _probe_openscad()
+        return passive
     if adapter_id == "sculta":
         return sculta.find_cli() is not None
     return False
 
 
-def list_adapters(slot: str | None = None) -> list[dict[str, Any]]:
-    """Return passive metadata for registered adapters without spawning subprocesses."""
-    items: list[dict[str, Any]] = []
-    for spec in _ADAPTER_SPECS:
-        if slot is not None and spec["slot"] != slot:
-            continue
-        items.append(
-            {
-                "id": spec["id"],
-                "name": spec["name"],
-                "slot": spec["slot"],
-                "role": spec["role"],
-                "available": _is_available(spec["id"]),
-                "description": spec["description"],
-            }
-        )
-    return items
+_DETAIL = {
+    True: "Detected.",
+    False: "Not found.",
+    None: "Runs inside WSL; verify with `cad stack rollout status --probe`.",
+}
+
+
+def _descriptor(spec: dict[str, Any], probe: bool) -> dict[str, Any]:
+    available = _is_available(spec["id"], probe=probe)
+    return {
+        "id": spec["id"],
+        "name": spec["name"],
+        "slot": spec["slot"],
+        "role": spec["role"],
+        "available": available,
+        "detail": _DETAIL[available],
+        "description": spec["description"],
+    }
+
+
+def list_adapters(slot: str | None = None, *, probe: bool = False) -> list[dict[str, Any]]:
+    """Return adapter metadata. Passive (no subprocesses) unless ``probe=True``.
+
+    ``available`` is ``True``/``False`` when known passively and ``None`` when the
+    tool runs in an isolated runtime (OpenSCAD under WSL) that only a probe can verify.
+    """
+    return [
+        _descriptor(spec, probe)
+        for spec in _ADAPTER_SPECS
+        if slot is None or spec["slot"] == slot
+    ]
 
 
 def get_adapter(slot: str, backend_id: str) -> dict[str, Any]:
     """Return the passive adapter descriptor for (slot, backend_id) or raise ValueError."""
     for spec in _ADAPTER_SPECS:
         if spec["slot"] == slot and spec["id"] == backend_id:
-            return {
-                "id": spec["id"],
-                "name": spec["name"],
-                "slot": spec["slot"],
-                "role": spec["role"],
-                "available": _is_available(spec["id"]),
-                "description": spec["description"],
-            }
+            return _descriptor(spec, False)
     raise ValueError(f"Unknown adapter '{backend_id}' for slot '{slot}'.")
 
 

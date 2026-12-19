@@ -797,6 +797,13 @@ class Session:
         return entry, info
 
     def dispatch(self, q):
+        from .. import rollout
+
+        # Engine rollouts follow this session's workspace (a throwaway home in --demo).
+        with rollout.active_home(self.home):
+            return self._dispatch(q)
+
+    def _dispatch(self, q):
         from .. import capabilities, fleet, wood
         from ..parts import catalog, design
         from ..review import records

@@ -25,6 +25,17 @@ from ..review.records import regular
 ENV_CLI = "CAD_WORKSHOP_SOLIDCRAFT_CLI"
 DEFAULT_TIMEOUT_S = 60
 DEFAULT_CHORD_MM = 0.004
+MESH_MODES = ("neutral", "native")
+DEFAULT_MESH_MODE = "neutral"
+# Native SolidCraft tessellation: planar faces from their boundary, curves to the chord.
+_NATIVE_MESH_FLAGS = (
+    "--chord",
+    str(DEFAULT_CHORD_MM),
+    "--flat-faces",
+    "compact",
+    "--curved-faces",
+    "chord",
+)
 _MAX_ERROR_LEN = 400
 _PATH_PATTERN = re.compile(
     r"(?:[A-Za-z]:[\\/][^\s'\";,)]+|/(?:Users|home|workspace|tmp|var|usr|opt)/[^\s'\";,)]+)"
@@ -276,12 +287,39 @@ def _run_cli(cmd: list[str], timeout_s: int, label: str) -> None:
         )
 
 
+def _tessellate_step(step_path: Path, path_3mf: Path, path_stl: Path) -> None:
+    """Mesh an exact STEP with the same neutral OCCT tessellation the incumbent uses."""
+    from build123d import import_step
+
+    from ..exchange import write_3mf_and_stl
+
+    shape = import_step(step_path)
+    solids = shape.solids()
+    if not shape.is_valid or len(solids) != 1:
+        raise RuntimeError("SolidCraft STEP must contain one valid solid.")
+    write_3mf_and_stl(solids[0], path_3mf, path_stl)
+
+
 def export_part(
-    folder: Path, nominal, printable, *, timeout_s: int = DEFAULT_TIMEOUT_S
+    folder: Path,
+    nominal,
+    printable,
+    *,
+    timeout_s: int = DEFAULT_TIMEOUT_S,
+    mesh: str = DEFAULT_MESH_MODE,
 ) -> dict[str, Any]:
-    """Export model.step, print.stl, and print.3mf via solidcraft-cli."""
+    """Export model.step, print.stl, and print.3mf via solidcraft-cli.
+
+    ``mesh="neutral"`` (default) has SolidCraft produce exact STEP B-Rep only and
+    meshes it with the shared OCCT tessellator, so print files match the incumbent's
+    size and density. ``mesh="native"`` uses SolidCraft's own STL tessellation.
+    """
     if not isinstance(timeout_s, (int, float)) or isinstance(timeout_s, bool) or not math.isfinite(timeout_s) or timeout_s <= 0:
         raise ValueError("timeout_s must be a positive finite number.")
+    if mesh not in MESH_MODES:
+        raise ValueError(f"mesh must be one of {', '.join(MESH_MODES)}.")
+    if mesh == "neutral":
+        return _export_part_neutral(folder, nominal, printable, int(timeout_s))
 
     nominal_spec = layout_to_commands(nominal)
     printable_spec = layout_to_commands(printable)
@@ -313,8 +351,7 @@ def export_part(
                     str(staged_step),
                     "--out",
                     str(staged_stl),
-                    "--chord",
-                    str(DEFAULT_CHORD_MM),
+                    *_NATIVE_MESH_FLAGS,
                     "--quiet",
                 ],
                 int(timeout_s),
@@ -342,8 +379,7 @@ def export_part(
                     str(prt_json),
                     "--out",
                     str(staged_stl),
-                    "--chord",
-                    str(DEFAULT_CHORD_MM),
+                    *_NATIVE_MESH_FLAGS,
                     "--quiet",
                 ],
                 int(timeout_s),
@@ -365,6 +401,66 @@ def export_part(
     return {
         "backend": "solidcraft",
         "elapsed_ms": elapsed_ms,
+        "mesh": "native",
+        "files": ["model.step", "print.3mf", "print.stl"],
+    }
+
+
+def _export_part_neutral(folder: Path, nominal, printable, timeout_s: int) -> dict[str, Any]:
+    nominal_spec = layout_to_commands(nominal)
+    printable_spec = layout_to_commands(printable)
+
+    cli = find_cli()
+    if cli is None:
+        raise RuntimeError("SolidCraft CLI is not available.")
+
+    target = Path(folder)
+    target.mkdir(parents=True, exist_ok=True)
+
+    start = time.perf_counter()
+    with TemporaryDirectory() as tmp:
+        tmp_dir = Path(tmp)
+        nom_json = tmp_dir / "nominal.json"
+        staged_step = tmp_dir / "model.step"
+        mesh_step = staged_step
+        staged_stl = tmp_dir / "print.stl"
+        staged_3mf = tmp_dir / "print.3mf"
+
+        nom_json.write_text(json.dumps(nominal_spec), encoding="utf-8")
+        _run_cli(
+            [str(cli), "run", str(nom_json), "--out", str(staged_step), "--quiet"],
+            timeout_s,
+            "STEP export",
+        )
+        if not staged_step.is_file() or staged_step.stat().st_size == 0:
+            raise RuntimeError("SolidCraft STEP export produced no output file.")
+
+        if nominal != printable:
+            prt_json = tmp_dir / "printable.json"
+            mesh_step = tmp_dir / "printable.step"
+            prt_json.write_text(json.dumps(printable_spec), encoding="utf-8")
+            _run_cli(
+                [str(cli), "run", str(prt_json), "--out", str(mesh_step), "--quiet"],
+                timeout_s,
+                "printable STEP export",
+            )
+            if not mesh_step.is_file() or mesh_step.stat().st_size == 0:
+                raise RuntimeError("SolidCraft printable STEP export produced no output file.")
+
+        _tessellate_step(mesh_step, staged_3mf, staged_stl)
+
+        for name, src in (
+            ("model.step", staged_step),
+            ("print.stl", staged_stl),
+            ("print.3mf", staged_3mf),
+        ):
+            shutil.copyfile(src, target / name)
+
+    elapsed_ms = round((time.perf_counter() - start) * 1000.0, 3)
+    return {
+        "backend": "solidcraft",
+        "elapsed_ms": elapsed_ms,
+        "mesh": "neutral",
         "files": ["model.step", "print.3mf", "print.stl"],
     }
 
@@ -372,6 +468,7 @@ def export_part(
 __all__ = [
     "DEFAULT_TIMEOUT_S",
     "ENV_CLI",
+    "MESH_MODES",
     "export_part",
     "find_cli",
     "layout_to_commands",

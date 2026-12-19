@@ -244,7 +244,13 @@ function renderStackSubtabs(overview, invSlot, cmpSlot) {
               const candidateOpts = candidates.length
                 ? candidates
                     .map((a) => {
-                      const labelText = `${a.name || a.id} (${a.available ? "installed" : "missing"})`;
+                      const state =
+                        a.available === true
+                          ? "installed"
+                          : a.available === false
+                            ? "missing"
+                            : "unverified";
+                      const labelText = `${a.name || a.id} (${state})`;
                       const selected =
                         a.id === r.backend_id ? " selected" : "";
                       return `<option value="${esc(a.id)}"${selected}>${esc(labelText)}</option>`;

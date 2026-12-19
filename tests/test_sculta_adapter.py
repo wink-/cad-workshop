@@ -100,26 +100,37 @@ def _parse_stack_cli(argv: list[str]) -> argparse.Namespace:
 
 
 class ScultaAdapterTests(unittest.TestCase):
-    def test_layout_to_pipe_supported_and_polygon_rejected(self) -> None:
-        plate_src = sculta.layout_to_pipe(_make_layout("plate"))
-        self.assertIn("plate = box(", plate_src)
-        self.assertIn("z0=0)", plate_src)
-        self.assertIn("bevel(vertical, 5, segs=16)", plate_src)
-        self.assertEqual(plate_src.count("z0=-1"), 4)
+    def test_layout_to_pipe_all_families_use_exact_extrude2d(self) -> None:
+        for part in ("plate", "spacer", "flange", "standoff", "coupon"):
+            with self.subTest(part=part):
+                layout = _make_layout(part)
+                src = sculta.layout_to_pipe(layout)
+                self.assertTrue(src.startswith(f"{part} = extrude2d(["), src[:80])
+                self.assertIn(f", 0, {sculta._fmt_num(layout.height)}, holes=[", src)
+                self.assertNotIn("cut(", src)
+                # One closed loop per bore, inside the holes list.
+                holes_part = src.split("holes=", 1)[1]
+                self.assertEqual(holes_part.count("[("), len(layout.holes))
+                sculta.validate_source(src.encode("utf-8"))
 
-        spacer_src = sculta.layout_to_pipe(_make_layout("spacer"))
-        self.assertIn("spacer = cyl(", spacer_src)
-        self.assertIn("z0=0)", spacer_src)
-        self.assertEqual(spacer_src.count("z0=-1"), 1)
+        hexagon = sculta.layout_to_pipe(_make_layout("standoff")).split("holes=")[0]
+        self.assertEqual(hexagon.count("("), 1 + 6)  # extrude2d( + six vertices
 
-        flange_src = sculta.layout_to_pipe(_make_layout("flange"))
-        self.assertIn("flange = cyl(", flange_src)
-        self.assertIn("z0=0)", flange_src)
-        self.assertEqual(flange_src.count("z0=-1"), 7)  # 1 center bore + 6 bolt holes
+        coarse = sculta.layout_to_pipe(_make_layout("spacer"), chord_mm=0.05)
+        fine = sculta.layout_to_pipe(_make_layout("spacer"), chord_mm=0.002)
+        self.assertLess(len(coarse), len(fine))
+        for bad in (0.0, -1.0, 2.0, float("nan"), True):
+            with self.assertRaises(ValueError):
+                sculta.layout_to_pipe(_make_layout("spacer"), chord_mm=bad)
 
-        for poly_part in ("standoff", "coupon"):
-            with self.assertRaisesRegex(ValueError, f"polygon part '{poly_part}'"):
-                sculta.layout_to_pipe(_make_layout(poly_part))
+    def test_arc_segments_respect_inspection_tolerance(self) -> None:
+        import math as _m
+
+        for radius in (1.6, 2.25, 10.0, 40.0):
+            n = sculta._arc_segments(radius, 2 * _m.pi, sculta.DEFAULT_CHORD_MM)
+            gap = 2 * _m.pi / n
+            # inspection.mesh requires diameter * (1 - cos(gap / 2)) <= 0.01 mm
+            self.assertLessEqual(2 * radius * (1 - _m.cos(gap / 2)), 0.01)
 
     def test_export_pipe_mocked_formats_and_validation(self) -> None:
         fake_cli = Path("C:/fake/sculta.exe")
@@ -371,6 +382,40 @@ class ScultaAdapterTests(unittest.TestCase):
             with zipfile.ZipFile(tmf_path, "r") as zf:
                 self.assertIn("3D/3dmodel.model", zf.namelist())
                 self.assertGreater(zf.getinfo("3D/3dmodel.model").file_size, 0)
+
+    @unittest.skipUnless(sculta.find_cli() is not None, "Sculta CLI not installed")
+    def test_live_all_part_families_pass_workshop_mesh_inspection(self) -> None:
+        from workshop.parts import inspection
+
+        for part in ("spacer", "standoff", "plate", "flange", "coupon"):
+            with self.subTest(part=part):
+                layout = _make_layout(part)
+                with tempfile.TemporaryDirectory() as td:
+                    out = Path(td) / "print.stl"
+                    sculta.compile_pipe(sculta.layout_to_pipe(layout).encode("utf-8"), out)
+                    info = sculta.inspect_stl_bytes(out.read_bytes())
+                    self.assertTrue(info["watertight"])
+                    vol_pct = abs(info["volume_mm3"] - layout.volume) / layout.volume * 100.0
+                    # Inscribed facets at the 0.004 mm chord sit within 0.1% of exact volume.
+                    self.assertLessEqual(vol_pct, 0.1)
+                    checks = inspection.mesh(inspection.triangles_stl(out), layout)
+                    self.assertEqual(checks["edge_pairing"], "passed")
+                    self.assertEqual(checks["verified_bores"], len(layout.holes))
+
+    @unittest.skipUnless(sculta.find_cli() is not None, "Sculta CLI not installed")
+    def test_live_enclosure_pipe_template_compiles_with_filled_values(self) -> None:
+        from workshop.app import enclosure
+
+        config = {
+            enclosure.PIPE_TEMPLATE: {
+                "lid": "lid = extrude2d([(0, 0), (60, 0), (60, 10), (0, 10)], 0, @lid_mm@, holes=[])\nlid\n"
+            }
+        }
+        with patch.object(enclosure.edit_plan, "check", return_value=1.0):
+            parts = enclosure._compile_sculta(config, {"lid_mm": 4}, ["lid"])
+        info = sculta.inspect_stl_bytes(parts["lid"])
+        self.assertTrue(info["watertight"])
+        self.assertEqual([round(v, 6) for v in info["bbox_mm"]], [60.0, 10.0, 4.0])
 
 
 if __name__ == "__main__":

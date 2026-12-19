@@ -8,11 +8,47 @@ import math
 import os
 import re
 import secrets
+from contextlib import contextmanager
+from contextvars import ContextVar
 from datetime import UTC, datetime
 from pathlib import Path
 
 from .parts.catalog import require
 from .review import records
+
+# The workspace whose rollout governs the current request (set per app session).
+_ACTIVE_HOME: ContextVar[Path | None] = ContextVar("cad_rollout_home", default=None)
+
+
+@contextmanager
+def active_home(home):
+    """Scope rollout reads and proof writes to ``home`` (an app session's workspace)."""
+    token = _ACTIVE_HOME.set(Path(home))
+    try:
+        yield
+    finally:
+        _ACTIVE_HOME.reset(token)
+
+
+def home_for(folder) -> Path | None:
+    """Return the workspace whose rollout applies to a build of ``folder``.
+
+    An explicit session scope wins (so ``--demo`` sessions use their throwaway
+    home). Otherwise only projects inside the active workspace's ``projects/``
+    follow its rollout; builds anywhere else (tests, scratch folders) stay on the
+    incumbent and record nothing.
+    """
+    explicit = _ACTIVE_HOME.get()
+    if explicit is not None:
+        return explicit
+    from . import core
+
+    try:
+        home = Path(core.data_root())
+        Path(folder).resolve().relative_to((home / "projects").resolve())
+    except (ValueError, OSError):
+        return None
+    return home
 
 STAGES: tuple[str, ...] = ("incumbent", "shadow", "canary", "promoted")
 REQUIRED_PROOF_PASSES = 3

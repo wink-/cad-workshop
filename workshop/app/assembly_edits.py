@@ -168,6 +168,7 @@ def _preview(session, root, current, values, planner, restore=None):
                 current.values,
                 values,
                 before,
+                rollout_home=session.home,
             )
             proposal = Design(
                 folder,

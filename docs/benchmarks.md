@@ -181,11 +181,21 @@ Manage rollouts from the terminal (`cad stack rollout`) or in **Benchmarks → A
 
 ```sh
 ./cad stack rollout status
+./cad stack rollout status --probe   # actively verify OpenSCAD inside WSL
 ./cad stack rollout set ...
 ./cad stack rollout prove brep_kernel --backend solidcraft --json
 ./cad stack rollout prove mesh_compiler --backend sculta --json
 ./cad stack rollout rollback ...
 ```
+
+Where each slot takes effect:
+
+| Slot | Honored by | Notes |
+|---|---|---|
+| `brep_kernel` | `cad build` for parts (spacer, standoff, plate, flange, coupon) | SolidCraft writes exact STEP; print meshes use the shared OCCT tessellator so file sizes match build123d. `canary` falls back to build123d on any failure. |
+| `mesh_compiler` | Enclosure edits (`Design → Edit enclosure`) | Needs a reviewed `pipe_template` per selector in the private edit profile ([enclosure editing](enclosure-editing.md)). Selectors without one are reported as skipped in `shadow` and fall back to OpenSCAD in `canary`. |
+
+The adapter list is passive. On Windows, OpenSCAD runs inside WSL and is reported as `available: null` until `--probe` runs the real check. `prove` records into the active workspace; set `CAD_WORKSPACE` to a prepared scratch workspace for disposable trials.
 
 Companion skills for dual-engine neutral-exchange workflows: [workshop-stack-solidcraft](../.agents/skills/workshop-stack-solidcraft/SKILL.md) (`brep_kernel`) and [workshop-stack-sculta](../.agents/skills/workshop-stack-sculta/SKILL.md) (`mesh_compiler`).
 

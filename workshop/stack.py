@@ -811,7 +811,7 @@ def overview(home: Path) -> dict:
 _UNSET = object()
 
 
-def _rollout_status(home: Path, slot: object = _UNSET) -> dict:
+def _rollout_status(home: Path, slot: object = _UNSET, *, probe: bool = False) -> dict:
     from . import adapters, rollout
 
     if slot is not _UNSET:
@@ -822,11 +822,11 @@ def _rollout_status(home: Path, slot: object = _UNSET) -> dict:
         incumbent_id = adapters.SLOT_INCUMBENTS[slot]
         return {
             "rollouts": {slot: rollout.get_slot(home, slot, incumbent_id)},
-            "adapters": adapters.list_adapters(slot),
+            "adapters": adapters.list_adapters(slot, probe=probe),
         }
     return {
         "rollouts": rollout.status_all(home, slot_defaults=adapters.SLOT_INCUMBENTS),
-        "adapters": adapters.list_adapters(),
+        "adapters": adapters.list_adapters(probe=probe),
     }
 
 
@@ -1111,6 +1111,11 @@ def register(sub) -> None:
     ro_actions = ro.add_subparsers(dest="rollout_action", required=True)
     ro_status = ro_actions.add_parser("status", help="show rollout state and registered adapters")
     ro_status.add_argument("--slot", help="filter to a single rollout slot")
+    ro_status.add_argument(
+        "--probe",
+        action="store_true",
+        help="actively verify isolated runtimes (starts the OpenSCAD WSL check)",
+    )
     ro_status.add_argument("--json", action="store_true")
     ro_set = ro_actions.add_parser("set", help="set rollout stage for a slot")
     ro_set.add_argument("slot", help="rollout slot id")
@@ -1220,7 +1225,11 @@ def run(args) -> int:
         )
     elif args.action == "rollout":
         if args.rollout_action == "status":
-            out = _rollout_status(home, args.slot if args.slot is not None else _UNSET)
+            out = _rollout_status(
+                home,
+                args.slot if args.slot is not None else _UNSET,
+                probe=bool(getattr(args, "probe", False)),
+            )
         elif args.rollout_action == "set":
             out = _rollout_set(
                 home,

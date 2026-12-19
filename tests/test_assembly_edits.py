@@ -328,3 +328,112 @@ class AssemblyEdits(unittest.TestCase):
         self.assertEqual(
             edit_plan.target(self.profile, values, {"lid_mm": 6})["height_mm"], 42
         )
+
+
+def sculta_fixture(config, values, names):
+    """Stand-in for Sculta that returns the same exact meshes as compile_fixture."""
+    parts = solids(int(values["vent_count"]), float(values["height_mm"]))
+    return {name: parts[int(name[-1])] for name in names}
+
+
+class MeshCompilerRollout(AssemblyEdits):
+    """The enclosure editor honors the mesh_compiler rollout stage."""
+
+    def stage(self, stage, *, templates=True):
+        from workshop import rollout
+
+        if templates:
+            self.profile[enclosure.PIPE_TEMPLATE] = {
+                s: f"{s} = box(1, 1, @height_mm@, z0=0)\n{s}\n" for s in self.profile["selectors"]
+            }
+            (self.src / "edit-profile.json").write_text(json.dumps(self.profile))
+        home = self.session.home
+        if stage != "incumbent":
+            rollout.set_stage(
+                home, slot="mesh_compiler", incumbent_id="openscad",
+                backend_id="sculta", stage=stage, force=True,
+            )
+        self.refresh()
+        return home
+
+    def proofs(self):
+        from workshop import rollout
+
+        return rollout.get_slot(self.session.home, "mesh_compiler", "openscad")["proofs"]
+
+    def test_mesh_rollout_incumbent_is_unchanged_and_template_keeps_fingerprint(self):
+        before = enclosure.inputs(self.root)[0]["fingerprint"]
+        self.stage("incumbent")
+        self.assertEqual(enclosure.inputs(self.root)[0]["fingerprint"], before)
+        with patch.object(enclosure, "_compile_sculta") as sculta:
+            preview = self.plan()
+        sculta.assert_not_called()
+        self.assertNotIn("rollout", preview["checks"])
+        self.assertEqual(self.compiler.call_count, 1)
+        self.assertFalse((self.session.home / ".cad" / "stack_rollouts.json").exists())
+
+    def test_mesh_rollout_shadow_records_parity_and_keeps_openscad(self):
+        self.stage("shadow")
+        with patch.object(enclosure, "_compile_sculta", side_effect=sculta_fixture):
+            preview = self.plan()
+        roll = preview["checks"]["rollout"]
+        self.assertEqual((roll["stage"], roll["backend"]), ("shadow", "openscad"))
+        self.assertTrue(roll["shadow_parity"]["passed"], roll["shadow_parity"])
+        self.assertEqual(roll["shadow_parity"]["max_bbox_delta_mm"], 0.0)
+        self.assertEqual(self.compiler.call_count, 1)
+        self.assertTrue(self.proofs()[-1]["passed"])
+
+    def test_mesh_rollout_shadow_candidate_failure_never_breaks_edit(self):
+        self.stage("shadow")
+        with patch.object(enclosure, "_compile_sculta", side_effect=RuntimeError("boom")):
+            preview = self.plan()
+        self.assertEqual(preview["changed"], ["Part 6"])
+        self.assertFalse(preview["checks"]["rollout"]["shadow_parity"]["passed"])
+        self.assertFalse(self.proofs()[-1]["passed"])
+
+    def test_mesh_rollout_shadow_without_template_is_skipped_not_failed(self):
+        self.stage("shadow", templates=False)
+        preview = self.plan()
+        roll = preview["checks"]["rollout"]
+        self.assertIn("no Sculta-Pipe template", roll["shadow_skipped"])
+        self.assertTrue(any("Mesh compiler rollout" in w for w in preview["checks"]["warnings"]))
+        self.assertEqual(self.proofs(), [])
+
+    def test_mesh_rollout_canary_uses_sculta_then_falls_back_on_bad_mesh(self):
+        self.stage("canary")
+        with patch.object(enclosure, "_compile_sculta", side_effect=sculta_fixture):
+            good = self.plan()
+        self.assertEqual(good["checks"]["rollout"]["backend"], "sculta")
+        self.assertEqual(self.compiler.call_count, 0)
+        self.assertTrue(self.proofs()[-1]["passed"])
+        self.call("reject", token=good["token"])
+
+        wrong = lambda config, values, names: {names[0]: solids()[-1]}  # noqa: E731
+        with patch.object(enclosure, "_compile_sculta", side_effect=wrong):
+            fallback = self.plan("10 mm taller")
+        roll = fallback["checks"]["rollout"]
+        self.assertEqual(roll["backend"], "openscad")
+        self.assertTrue(roll["fallback_used"])
+        self.assertEqual(self.compiler.call_count, 1)
+        self.assertTrue(self.proofs()[-1]["fallback_used"])
+        self.call("approve", token=fallback["token"])  # fallback output is a valid version
+
+    def test_mesh_rollout_promoted_requires_template_and_hints_rollback(self):
+        self.stage("promoted", templates=False)
+        with self.assertRaisesRegex(ValueError, "rollback mesh_compiler"):
+            self.plan()
+        self.stage("promoted")
+        with patch.object(enclosure, "_compile_sculta", side_effect=sculta_fixture):
+            preview = self.plan()
+        self.assertEqual(preview["checks"]["rollout"]["backend"], "sculta")
+        self.assertEqual(self.compiler.call_count, 0)
+        with patch.object(enclosure, "_compile_sculta", side_effect=RuntimeError("down")):
+            with self.assertRaisesRegex(ValueError, "rollback mesh_compiler"):
+                self.plan("10 mm taller", preview["token"])
+
+
+# Reuse the fixture without re-running every inherited assembly test.
+for _name in dir(AssemblyEdits):
+    if _name.startswith("test_") and not _name.startswith("test_mesh_rollout"):
+        setattr(MeshCompilerRollout, _name, None)
+del _name

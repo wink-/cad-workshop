@@ -2,7 +2,11 @@
 
 import json
 import re
+import shutil
+import time
 from copy import deepcopy
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
 import numpy as np
 
@@ -13,6 +17,72 @@ from . import edit_plan, mesh_assembly as mesh, scad_runtime
 
 PROFILE = "edit-profile.json"
 ROLES = ["coupon", "base", "base", "panel", "panel", "lid", "lid"]
+# Optional reviewed Sculta-Pipe sources per selector, for the mesh_compiler rollout.
+# Excluded from the profile fingerprint so adding one never invalidates history.
+PIPE_TEMPLATE = "pipe_template"
+ROLLBACK_HINT = "Run: cad stack rollout rollback mesh_compiler"
+
+
+def _check_pipe_templates(config):
+    templates = config.get(PIPE_TEMPLATE)
+    if templates is None:
+        return
+    require(
+        isinstance(templates, dict)
+        and set(templates) <= set(config["selectors"])
+        and all(isinstance(t, str) and 0 < len(t) <= 128 * 1024 for t in templates.values())
+        and all(
+            set(re.findall("@([a-z_]+)@", t)) <= set(config["defaults"])
+            for t in templates.values()
+        ),
+        "Invalid Sculta-Pipe templates in the edit profile.",
+    )
+
+
+def _fill(template, values):
+    return re.sub("@([a-z_]+)@", lambda m: str(values[m[1]]), template).encode()
+
+
+def _compile_sculta(config, values, names):
+    from ..adapters import sculta
+
+    templates = config[PIPE_TEMPLATE]
+    edit_plan.check(config, values)
+    parts = {}
+    with TemporaryDirectory() as tmp:
+        for name in names:
+            out = Path(tmp) / f"{name}.stl"
+            sculta.compile_pipe(_fill(templates[name], values), out)
+            parts[name] = out.read_bytes()
+    return parts
+
+
+def _mesh_parity(incumbent, candidate):
+    from .. import adapters
+    from ..adapters import sculta
+
+    worst_bbox, worst_vol, errors = 0.0, 0.0, []
+    for name, inc in incumbent.items():
+        ref = sculta.inspect_stl_bytes(inc)
+        res = adapters.compare_mesh_outputs(
+            inc, candidate[name], tuple(ref["bbox_mm"]), ref["volume_mm3"]
+        )
+        worst_bbox = max(worst_bbox, res["max_bbox_delta_mm"] or 0.0)
+        worst_vol = max(worst_vol, res["volume_delta_pct"] or 0.0)
+        if not res["passed"]:
+            errors.append(f"{name}: {res['error']}")
+    return {
+        "passed": not errors,
+        "max_bbox_delta_mm": round(worst_bbox, 6),
+        "volume_delta_pct": round(worst_vol, 6),
+        "error": "; ".join(errors)[:480],
+    }
+
+
+def _safe(exc):
+    from ..adapters import solidcraft
+
+    return solidcraft.sanitize_error(str(exc))[:480] or type(exc).__name__
 
 
 def inputs(folder):
@@ -32,7 +102,10 @@ def inputs(folder):
         and sha(manifest) == config["manifest_sha"],
         "The original design changed. Recheck the edit profile.",
     )
-    config["fingerprint"] = intent.digest(config)
+    config["fingerprint"] = intent.digest(
+        {k: v for k, v in config.items() if k != PIPE_TEMPLATE}
+    )
+    _check_pipe_templates(config)
     # Validate all filenames and transforms, including when an approved version
     # is active and the original manifest is used as the rebuild template.
     require(mesh._source(folder)["sha"] == sha(manifest), "Manifest changed.")
@@ -253,15 +326,123 @@ def inspect(config, old, values, before, after, previous, bodies, *, restoring=F
     return dict(web_mm=web, sections=count, overlap=overlap, warnings=warnings)
 
 
-def rebuild(current_folder, dest, config, data, old, values, before):
+def rebuild(current_folder, dest, config, data, old, values, before, *, rollout_home=None):
+    """Rebuild changed parts, honoring the mesh_compiler rollout when a home is given.
+
+    With no ``rollout_home`` (or stage ``incumbent``) OpenSCAD compiles exactly as
+    before. ``shadow`` keeps OpenSCAD authoritative and records Sculta parity when
+    the profile carries a ``pipe_template`` for every changed selector. ``canary``
+    uses Sculta and falls back to OpenSCAD on any compile or inspection failure.
+    ``promoted`` uses Sculta and fails with a rollback hint.
+    """
     source = master(config, values)
-    manifest = deepcopy(data)
-    height = values["height_mm"]
-    manifest["size_mm"][2] = height
     changed = affected(old, values)
     require(changed, "Change a supported parameter.")
     selectors = config["selectors"]
-    compiled = scad_runtime.compile_parts(source, [selectors[i] for i in changed])
+    names = [selectors[i] for i in changed]
+
+    def finish(compiled):
+        return _assemble(current_folder, dest, config, data, old, values, before, source, changed, compiled)
+
+    state = None
+    if rollout_home is not None:
+        from .. import rollout
+
+        state = rollout.get_slot(rollout_home, "mesh_compiler", "openscad")
+    if state is None or state["stage"] == "incumbent":
+        return finish(scad_runtime.compile_parts(source, names))
+
+    from .. import rollout
+
+    stage, backend = state["stage"], state["backend_id"]
+    templates = config.get(PIPE_TEMPLATE) or {}
+    missing = [n for n in names if n not in templates]
+    case = f"enclosure {len(names)} part(s)"
+    info = {"slot": "mesh_compiler", "stage": stage, "candidate": backend}
+    skip = (
+        f"Edit profile has no Sculta-Pipe template for: {', '.join(missing)}."
+        if missing
+        else ("Only the sculta mesh_compiler adapter is supported." if backend != "sculta" else "")
+    )
+
+    def proof(passed, *, fallback=False, bbox=None, vol=None, inc_ms=None, cand_ms=None, error=""):
+        rollout.record_proof(
+            rollout_home,
+            slot="mesh_compiler",
+            incumbent_id="openscad",
+            backend_id=backend,
+            stage=stage,
+            passed=passed,
+            fallback_used=fallback,
+            max_bbox_delta_mm=bbox,
+            volume_delta_pct=vol,
+            incumbent_ms=inc_ms,
+            candidate_ms=cand_ms,
+            case_name=case,
+            error=error,
+        )
+
+    def timed(fn):
+        t0 = time.perf_counter()
+        out = fn()
+        return out, round((time.perf_counter() - t0) * 1000.0, 3)
+
+    if stage == "shadow":
+        incumbent, inc_ms = timed(lambda: scad_runtime.compile_parts(source, names))
+        info["backend"] = "openscad"
+        if skip:
+            info["shadow_skipped"] = skip
+        else:
+            try:
+                candidate, cand_ms = timed(lambda: _compile_sculta(config, values, names))
+                parity = _mesh_parity(incumbent, candidate)
+            except Exception as exc:  # candidate failures never break the incumbent edit
+                cand_ms, parity = None, {"passed": False, "max_bbox_delta_mm": None, "volume_delta_pct": None, "error": _safe(exc)}
+            proof(parity["passed"], bbox=parity["max_bbox_delta_mm"], vol=parity["volume_delta_pct"], inc_ms=inc_ms, cand_ms=cand_ms, error=parity["error"])
+            info["shadow_parity"] = parity
+        after, bodies, checks = finish(incumbent)
+    elif stage == "canary":
+        if skip:
+            info.update(backend="openscad", fallback_used=True, fallback_reason=skip)
+            after, bodies, checks = finish(scad_runtime.compile_parts(source, names))
+        else:
+            try:
+                candidate, cand_ms = timed(lambda: _compile_sculta(config, values, names))
+                after, bodies, checks = finish(candidate)
+            except Exception as exc:
+                reason = _safe(exc)
+                shutil.rmtree(dest, ignore_errors=True)
+                incumbent, inc_ms = timed(lambda: scad_runtime.compile_parts(source, names))
+                after, bodies, checks = finish(incumbent)
+                proof(False, fallback=True, inc_ms=inc_ms, error=reason)
+                info.update(backend="openscad", fallback_used=True, fallback_reason=reason)
+            else:
+                proof(True, cand_ms=cand_ms)
+                info.update(backend=backend, fallback_used=False)
+    else:  # promoted
+        require(not skip, f"{skip} {ROLLBACK_HINT}")
+        try:
+            candidate, cand_ms = timed(lambda: _compile_sculta(config, values, names))
+            after, bodies, checks = finish(candidate)
+        except Exception as exc:
+            reason = _safe(exc)
+            proof(False, error=reason)
+            raise ValueError(f"{reason} {ROLLBACK_HINT}") from None
+        proof(True, cand_ms=cand_ms)
+        info.update(backend=backend, fallback_used=False)
+    checks["rollout"] = info
+    if info.get("shadow_skipped") or info.get("fallback_used"):
+        checks["warnings"].append(
+            "Mesh compiler rollout: " + (info.get("shadow_skipped") or info.get("fallback_reason"))
+        )
+    return after, bodies, checks
+
+
+def _assemble(current_folder, dest, config, data, old, values, before, source, changed, compiled):
+    manifest = deepcopy(data)
+    height = values["height_mm"]
+    manifest["size_mm"][2] = height
+    selectors = config["selectors"]
     src = dest / "src"
     src.mkdir(parents=True)
     (src / config["master"]).write_bytes(source)

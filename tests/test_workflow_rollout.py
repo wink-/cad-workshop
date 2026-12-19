@@ -284,6 +284,86 @@ class WorkflowRolloutTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             workflow.validate(self.folder)
 
+    def test_out_of_workspace_build_stays_on_incumbent_and_never_records(self) -> None:
+        _record_passes(self.home, "solidcraft", 1)
+        rollout.set_stage(
+            self.home,
+            slot="brep_kernel",
+            incumbent_id="build123d",
+            backend_id="solidcraft",
+            stage="canary",
+        )
+        before_count = len(rollout.get_slot(self.home, "brep_kernel", "build123d")["proofs"])
+        with tempfile.TemporaryDirectory() as other_tmp:
+            external_folder = _make_part_project(Path(other_tmp).resolve(), "external_spacer")
+            with patch.object(
+                adapters,
+                "export_part_with_adapter",
+                side_effect=AssertionError("candidate must not run outside workspace"),
+            ):
+                dest, report = workflow.build(external_folder, catalog.DEFAULT_PROFILE)
+            self.assertNotIn("rollout", report)
+            val_dest, val_report, *_ = workflow.validate(external_folder)
+            self.assertEqual(val_dest, dest)
+            self.assertNotIn("rollout", val_report)
+        after_count = len(rollout.get_slot(self.home, "brep_kernel", "build123d")["proofs"])
+        self.assertEqual(after_count, before_count)
+
+    def test_session_scopes_rollout_to_session_home_in_demo_mode(self) -> None:
+        from workshop import machine
+        from workshop.app import Session
+
+        _record_passes(self.home, "solidcraft", 1)
+        rollout.set_stage(
+            self.home,
+            slot="brep_kernel",
+            incumbent_id="build123d",
+            backend_id="solidcraft",
+            stage="canary",
+        )
+        before_count = len(rollout.get_slot(self.home, "brep_kernel", "build123d")["proofs"])
+        with tempfile.TemporaryDirectory() as demo_tmp:
+            demo_home = Path(demo_tmp).resolve()
+            demo_folder = _make_part_project(demo_home, "demo_part")
+            session = Session(demo_home, machine.defaults(), demo=True)
+            with patch.object(
+                adapters,
+                "export_part_with_adapter",
+                side_effect=AssertionError("demo session must not inherit personal canary"),
+            ):
+                built_in_demo = {}
+                with rollout.active_home(session.home):
+                    _, built_in_demo = workflow.build(demo_folder, catalog.DEFAULT_PROFILE)
+            self.assertNotIn("rollout", built_in_demo)
+            self.assertFalse((demo_home / ".cad" / rollout.ROLLOUT_FILE).exists())
+        after_count = len(rollout.get_slot(self.home, "brep_kernel", "build123d")["proofs"])
+        self.assertEqual(after_count, before_count)
+
+    def test_proof_write_failure_never_breaks_build(self) -> None:
+        _record_passes(self.home, "solidcraft", 1)
+        rollout.set_stage(
+            self.home,
+            slot="brep_kernel",
+            incumbent_id="build123d",
+            backend_id="solidcraft",
+            stage="canary",
+        )
+        with (
+            patch.object(adapters, "export_part_with_adapter", side_effect=_fake_candidate_copy),
+            patch.object(
+                rollout,
+                "record_proof",
+                side_effect=ValueError("Failed to write rollout state file (.cad/stack_rollouts.json)"),
+            ),
+        ):
+            dest, report = workflow.build(self.folder, catalog.DEFAULT_PROFILE)
+        self.assertIn("rollout", report)
+        self.assertEqual(report["rollout"]["backend"], "solidcraft")
+        self.assertIn("Failed to write rollout state file", report["rollout"]["proof_not_recorded"])
+        val_dest, val_report, *_ = workflow.validate(self.folder)
+        self.assertEqual(val_dest, dest)
+        self.assertIn("proof_not_recorded", val_report["rollout"])
+
 
 class StackRolloutApiAndCliTests(unittest.TestCase):
     def setUp(self) -> None:

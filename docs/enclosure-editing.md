@@ -49,6 +49,7 @@ Place a reviewed, private `edit-profile.json` beside `src/assembly.json`. Use th
 | `defaults`, `limits` | Original numeric values and inclusive low/high pairs for the same keys. Require `height_mm`, `lid_mm`, `vent_count`, `vent_width_mm`. Optional controls are `corner_mm`, `grip_mm`, `rear_switch` and `gland_x_mm`. |
 | `min_base_mm`, `min_web_mm` | Reviewed lower bounds on base height and material between slots |
 | `vent_origin`, `vent_span_mm` | First slot's left X edge and interior Y sample in lid print coordinates, plus the distance from first to last left edge |
+| `pipe_template` (optional) | Reviewed Sculta-Pipe source per selector, using the same `@name@` placeholders as `template`. Only used when the `mesh_compiler` rollout is in `shadow`, `canary` or `promoted` (see [staged slot rollouts](benchmarks.md#staged-slot-rollouts-strangler-mode) and the [Sculta skill](../.agents/skills/workshop-stack-sculta/SKILL.md)). Excluded from the profile fingerprint, so adding it does not invalidate saved versions. |
 
 Check the dependencies in [enclosure.py](../workshop/app/enclosure.py) against the actual source. Bases grow along print Z, front panels along print Y and inverted lids sit at the assembled height. Verify the default geometry and affected selectors before enabling a profile. Keep profiles with their project. Never commit private profiles or their masters.
 
