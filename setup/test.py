@@ -56,6 +56,19 @@ HEAVY_MODULES = (
     "test_cutting",
     "test_vet",
     "test_bim",
+    "test_workflow_rollout",
+    "test_adapters",
+    "test_sculta_adapter",
+    "test_native_assembly",
+    "test_cart_motion",
+    "test_lab_handoff",
+    "test_packet_validation",
+    "test_studio_engines",
+    "test_visual_intake",
+    "test_zen_designer",
+    "test_stack",
+    "test_settings_mcp",
+    "test_studio_mcp",
 )
 HEAVY_FIRST = {
     name: weight for weight, name in enumerate(reversed(HEAVY_MODULES), start=1)
@@ -368,6 +381,25 @@ def _format_details(result):
     return "\n".join(parts)
 
 
+def _error_result(target):
+    return {
+        "target": target,
+        "tests_run": 0,
+        "failures": 0,
+        "errors": 1,
+        "skipped": 0,
+        "expected_failures": 0,
+        "unexpected_successes": 0,
+        "elapsed": 0.0,
+        "details": (
+            f"{'=' * 70}\nERROR: {target}\n{'-' * 70}\n"
+            f"{traceback.format_exc().rstrip()}\n"
+        ),
+        "output": "",
+        "ok": False,
+    }
+
+
 def _run_unit(
     target,
     root_str,
@@ -383,22 +415,7 @@ def _run_unit(
     try:
         suite = loader.loadTestsFromName(target)
     except Exception:
-        return {
-            "target": target,
-            "tests_run": 0,
-            "failures": 0,
-            "errors": 1,
-            "skipped": 0,
-            "expected_failures": 0,
-            "unexpected_successes": 0,
-            "elapsed": 0.0,
-            "details": (
-                f"{'=' * 70}\nERROR: {target}\n{'-' * 70}\n"
-                f"{traceback.format_exc().rstrip()}\n"
-            ),
-            "output": "",
-            "ok": False,
-        }
+        return _error_result(target)
     buf = io.StringIO()
     runner = unittest.TextTestRunner(
         stream=buf,
@@ -644,22 +661,7 @@ def run(args):
                             try:
                                 res = fut.result()
                             except Exception:
-                                res = {
-                                    "target": target,
-                                    "tests_run": 0,
-                                    "failures": 0,
-                                    "errors": 1,
-                                    "skipped": 0,
-                                    "expected_failures": 0,
-                                    "unexpected_successes": 0,
-                                    "elapsed": 0.0,
-                                    "details": (
-                                        f"{'=' * 70}\nERROR: {target}\n{'-' * 70}\n"
-                                        f"{traceback.format_exc().rstrip()}\n"
-                                    ),
-                                    "output": "",
-                                    "ok": False,
-                                }
+                                res = _error_result(target)
                             results.append(res)
                             if not _is_empty_filtered(res, name_patterns):
                                 _print_unit_progress(

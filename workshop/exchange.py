@@ -108,13 +108,12 @@ def tessellate_shape(shape, linear=0.004, angular=0.12, relative=False):
     return verts, tris
 
 
-def write_3mf_and_stl(shape, path_3mf, path_stl, linear=0.004, angular=0.12):
-    """Tessellate once and export classic non-ZIP64 3MF and vectorized binary STL."""
-    pts, raw_faces = tessellate_shape(shape, linear, angular, relative=False)
-    if not pts or not raw_faces:
-        raise ValueError("Empty tessellation")
-    raw_verts = np.asarray(pts, dtype=np.float64)
-    vertices, inverse = unique_vertices(np.round(raw_verts, 6))
+def clean_mesh(raw_verts, raw_faces):
+    """Deduplicate vertices, drop degenerate faces, and orient closed shells outward."""
+    verts = np.asarray(raw_verts, dtype=np.float64)
+    if len(verts) == 0 or not np.isfinite(verts).all():
+        raise ValueError("Empty or nonfinite tessellation")
+    vertices, inverse = unique_vertices(np.round(verts, 6))
     faces = inverse[np.asarray(raw_faces, dtype=np.int64)]
     valid = (
         (faces[:, 0] != faces[:, 1])
@@ -138,7 +137,11 @@ def write_3mf_and_stl(shape, path_3mf, path_stl, linear=0.004, angular=0.12):
         tris = vertices[faces]
         v0, v1, v2 = tris[:, 0], tris[:, 1], tris[:, 2]
         cross = np.cross(v1 - v0, v2 - v0)
+    return vertices, faces, tris, cross
 
+
+def write_3mf_mesh(vertices, faces, path_3mf):
+    """Write a clean untransformed mm non-ZIP64 3MF container from vertices and faces."""
     verts_xml = "".join(
         f'<vertex x="{x:.6f}" y="{y:.6f}" z="{z:.6f}"/>'
         for x, y, z in vertices.tolist()
@@ -162,6 +165,15 @@ def write_3mf_and_stl(shape, path_3mf, path_stl, linear=0.004, angular=0.12):
         archive.writestr(
             ZipInfo("3D/3dmodel.model"), model_xml, compress_type=ZIP_DEFLATED
         )
+
+
+def write_3mf_and_stl(shape, path_3mf, path_stl, linear=0.004, angular=0.12):
+    """Tessellate once and export classic non-ZIP64 3MF and vectorized binary STL."""
+    pts, raw_faces = tessellate_shape(shape, linear, angular, relative=False)
+    if not pts or not raw_faces:
+        raise ValueError("Empty tessellation")
+    vertices, faces, tris, cross = clean_mesh(pts, raw_faces)
+    write_3mf_mesh(vertices, faces, path_3mf)
 
     lengths = np.linalg.norm(cross, axis=1, keepdims=True)
     normals = np.divide(cross, lengths, out=np.zeros_like(cross), where=lengths > 0)

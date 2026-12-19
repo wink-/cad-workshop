@@ -3,23 +3,27 @@
 from __future__ import annotations
 
 import json
-import math
 import os
-import re
 import shutil
 import string
-import subprocess
 import time
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
-from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 import numpy as np
 
-from ..exchange import _CONTENT_TYPES, _RELS, unique_vertices
+from ..exchange import clean_mesh, write_3mf_mesh
 from ..parts.inspection import triangles_stl
 from ..review.records import regular
+from ._common import (
+    DEFAULT_MAX_ERROR_LEN as _MAX_ERROR_LEN,
+    find_binary_cli,
+    is_regular_file as _is_regular_file,
+    require_positive_timeout,
+    run_cli,
+    sanitize_error,
+)
 
 ENV_CLI = "CAD_WORKSHOP_SOLIDCRAFT_CLI"
 ASSEMBLY_ENV_CLI = "CAD_WORKSHOP_SOLIDCRAFT_ASSEMBLY_CLI"
@@ -36,44 +40,6 @@ _NATIVE_MESH_FLAGS = (
     "--curved-faces",
     "chord",
 )
-_MAX_ERROR_LEN = 400
-# CLI diagnostics may quote a whole path or leave even spaces unquoted.
-# Keep only the diagnostic prefix on such lines, including for UNC and WSL.
-_PATH_PATTERN = re.compile(
-    r"(?P<home><home>)|[A-Za-z]:[\\/]|\\\\|(?<![\w/])/(?=[^/\s])"
-)
-
-
-def sanitize_error(text: str) -> str:
-    """Redact local filesystem paths and bound error message length."""
-    cleaned = (text or "").strip()
-    if not cleaned:
-        return ""
-    try:
-        home_str = str(Path.home())
-        if home_str:
-            cleaned = cleaned.replace(home_str, "<home>")
-    except (OSError, RuntimeError):
-        pass
-    lines = []
-    for line in cleaned.splitlines():
-        match = _PATH_PATTERN.search(line)
-        if match:
-            line = line[:match.start()] + (match["home"] or "<path>")
-        lines.append(line)
-    cleaned = " ".join(lines)
-    cleaned = re.sub(r"\s+", " ", cleaned).strip()
-    if len(cleaned) > _MAX_ERROR_LEN:
-        return cleaned[: _MAX_ERROR_LEN - 3] + "..."
-    return cleaned
-
-
-def _is_regular_file(path: Path) -> bool:
-    try:
-        regular(path)
-        return True
-    except (OSError, ValueError):
-        return False
 
 
 def _candidate_paths() -> list[Path]:
@@ -99,21 +65,7 @@ def _candidate_paths() -> list[Path]:
 
 def find_cli() -> Path | None:
     """Passively locate a regular, non-symlink solidcraft-cli binary (zero subprocesses)."""
-    env_override = os.environ.get(ENV_CLI, "").strip()
-    if env_override:
-        candidate = Path(env_override)
-        return candidate if _is_regular_file(candidate) else None
-
-    found = shutil.which("solidcraft-cli")
-    if found:
-        candidate = Path(found)
-        if _is_regular_file(candidate):
-            return candidate
-
-    for candidate in _candidate_paths():
-        if _is_regular_file(candidate):
-            return candidate
-    return None
+    return find_binary_cli(ENV_CLI, "solidcraft-cli", _candidate_paths())
 
 
 def find_assembly_cli() -> Path | None:
@@ -241,75 +193,13 @@ def write_3mf_from_stl(stl_path: Path, path_3mf: Path) -> None:
     triangles = triangles_stl(stl_path)
     if len(triangles) == 0 or not np.isfinite(triangles).all():
         raise ValueError("Empty or nonfinite STL triangles.")
-
-    raw_verts = np.round(triangles.reshape(-1, 3).astype(np.float64), 6)
-    vertices, inverse = unique_vertices(raw_verts)
-    faces = inverse.reshape(-1, 3).astype(np.int64)
-    valid = (
-        (faces[:, 0] != faces[:, 1])
-        & (faces[:, 1] != faces[:, 2])
-        & (faces[:, 2] != faces[:, 0])
-    )
-    if not valid.all():
-        faces = faces[valid]
-        if not len(faces):
-            raise ValueError("Degenerate STL tessellation.")
-        used, remap = np.unique(faces.ravel(), return_inverse=True)
-        vertices = vertices[used]
-        faces = remap.reshape(-1, 3)
-
-    tris = vertices[faces]
-    v0, v1, v2 = tris[:, 0], tris[:, 1], tris[:, 2]
-    cross = np.cross(v1 - v0, v2 - v0)
-    signed_vol = float(np.einsum("ij,ij->", v0, cross) / 6.0)
-    if signed_vol <= 0.0:
-        faces = faces[:, [0, 2, 1]]
-
-    verts_xml = "".join(
-        f'<vertex x="{x:.6f}" y="{y:.6f}" z="{z:.6f}"/>'
-        for x, y, z in vertices.tolist()
-    )
-    faces_xml = "".join(
-        f'<triangle v1="{a}" v2="{b}" v3="{c}"/>'
-        for a, b, c in faces.tolist()
-    )
-    model_xml = (
-        '<?xml version="1.0" encoding="utf-8"?>'
-        '<model xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02" '
-        'unit="millimeter" xml:lang="en-US">'
-        '<resources><object id="1" type="model"><mesh>'
-        f"<vertices>{verts_xml}</vertices><triangles>{faces_xml}</triangles>"
-        '</mesh></object></resources><build><item objectid="1"/></build></model>'
-    ).encode("utf-8")
-
-    with ZipFile(path_3mf, "w", ZIP_DEFLATED, allowZip64=False) as archive:
-        archive.writestr(
-            ZipInfo("[Content_Types].xml"), _CONTENT_TYPES, compress_type=ZIP_DEFLATED
-        )
-        archive.writestr(ZipInfo("_rels/.rels"), _RELS, compress_type=ZIP_DEFLATED)
-        archive.writestr(
-            ZipInfo("3D/3dmodel.model"), model_xml, compress_type=ZIP_DEFLATED
-        )
+    raw_faces = np.arange(len(triangles) * 3, dtype=np.int64).reshape(-1, 3)
+    vertices, faces, _, _ = clean_mesh(triangles.reshape(-1, 3), raw_faces)
+    write_3mf_mesh(vertices, faces, path_3mf)
 
 
 def _run_cli(cmd: list[str], timeout_s: float, label: str) -> None:
-    try:
-        proc = subprocess.run(
-            [*cmd, "--param-check", "strict"],
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=timeout_s,
-            check=False,
-        )
-    except subprocess.TimeoutExpired as exc:
-        raise RuntimeError(f"SolidCraft {label} timed out after {timeout_s}s.") from exc
-    except OSError as exc:
-        raise RuntimeError(
-            f"SolidCraft {label} could not start: {sanitize_error(str(exc))}"
-        ) from exc
-
+    proc = run_cli([*cmd, "--param-check", "strict"], timeout_s=timeout_s, label=label, tool_name="SolidCraft")
     if proc.returncode != 0:
         detail = sanitize_error(proc.stderr or proc.stdout)
         suffix = f": {detail}" if detail else ""
@@ -345,8 +235,7 @@ def export_part(
     meshes it with the shared OCCT tessellator, so print files match the incumbent's
     size and density. ``mesh="native"`` uses SolidCraft's own STL tessellation.
     """
-    if not isinstance(timeout_s, (int, float)) or isinstance(timeout_s, bool) or not math.isfinite(timeout_s) or timeout_s <= 0:
-        raise ValueError("timeout_s must be a positive finite number.")
+    require_positive_timeout(timeout_s)
     if mesh not in MESH_MODES:
         raise ValueError(f"mesh must be one of {', '.join(MESH_MODES)}.")
     from ..parts.inspection import inspect
