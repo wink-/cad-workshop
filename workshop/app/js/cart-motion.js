@@ -48,7 +48,44 @@ export function cartScene(source) {
       if (!["hardware", "prop", "keepout"].includes(m.role)) m.color = color || source[i].color;
     }
   }
-  return { labels, bodies, place, previewFinish, check };
+  return { labels, bodies, place, previewFinish, check, comparison: source[0].cartComparison };
+}
+
+// Replay native observations against the current detector. Never present a nearby
+// sample as a native solve at an arbitrary playback angle.
+export function compareCartScan(check, evidence, first, radius) {
+  if (evidence && check.missing.length) return { ...check.scan(first), unavailable: "invalid" };
+  const run = evidence?.runs?.find((r) => r.first === first && r.radius === radius);
+  if (!run) return { ...check.scan(first), unavailable: evidence?.invalid ? "invalid" : "missing" };
+  const rows = run.rows;
+  let index = 0, aligned = true, differences = 0, mismatch = null;
+  const scan = check.scan(first, (angle, hits) => {
+    const row = rows[index++];
+    if (!row || row[0] !== angle) { aligned = false; return; }
+    const keys = hits.map((h) => [h.left.id, h.right.id].sort().join("|")).sort();
+    const native = row[2].slice().sort();
+    if (keys.length !== native.length || keys.some((key, i) => key !== native[i])) {
+      differences++;
+      mismatch ??= angle;
+    }
+  });
+  if (!aligned || index !== rows.length) return { ...scan, unavailable: "grid" };
+  return { ...scan, rows, differences, mismatch };
+}
+
+// The sample grid gets denser near an obstruction. From a pose between two
+// samples the arrows must reach those two neighbors, even near an endpoint.
+export function cartSampleIndices(rows, angle) {
+  let lo = 0, hi = rows.length - 1;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (rows[mid][0] < angle) lo = mid + 1;
+    else hi = mid;
+  }
+  const previous = lo - 1;
+  const nearest = lo && angle - rows[previous][0] < rows[lo][0] - angle ? previous : lo;
+  const next = rows[lo][0] === angle ? lo + 1 : lo;
+  return { previous, nearest, next };
 }
 
 // The two colliding primitives may be very different in size, such as a long
@@ -117,7 +154,7 @@ export function mountCartMotion(host, scene, update, formatSpan, viewport) {
     <div class="cartPlayback">
       <select data-route aria-label="Swing order" hidden><option value="">Together</option></select>
       <button type="button" data-play>Play</button>
-      <input type="range" min="0" max="180" step="0.25" value="0" aria-label="Wing angle">
+      <input type="range" min="0" max="180" step="any" value="0" aria-label="Wing angle">
       <span class="cartAngle"></span>
     </div>
     <div class="cartChecks">
@@ -132,6 +169,15 @@ export function mountCartMotion(host, scene, update, formatSpan, viewport) {
           <span data-trial></span>
         </div>
         <div class="cartMissing" role="status" hidden></div>
+        <div class="cartComparison" hidden>
+          <div><strong data-agreement></strong><span data-native></span></div>
+          <div class="cartSamples">
+            <button type="button" data-prev aria-label="Previous checked sample">‹</button>
+            <button type="button" data-snap>Snap to sample</button>
+            <button type="button" data-next aria-label="Next checked sample">›</button>
+            <button type="button" data-mismatch hidden>First difference</button>
+          </div>
+        </div>
         <div class="cartStudyHead">
           <strong data-total></strong>
           <button type="button" data-clear hidden>Show all parts</button>
@@ -162,6 +208,12 @@ export function mountCartMotion(host, scene, update, formatSpan, viewport) {
   const clear = strip.querySelector("[data-clear]");
   const total = strip.querySelector("[data-total]");
   const check = scene.check;
+  const compare = strip.querySelector(".cartComparison");
+  const agreement = compare.querySelector("[data-agreement]");
+  const readout = compare.querySelector("[data-native]");
+  const sampleControls = compare.querySelector(".cartSamples");
+  const mismatch = compare.querySelector("[data-mismatch]");
+  let previousSample, nearestSample, nextSample;
   let focus = null, results = null, items = [], first = null, testRadius = null;
   const degrees = (n) => +n.toFixed(3) + "°";
   const mm = (n) => (n > 1e-5 && n < .005 ? "<0.01" : n.toFixed(2)) + " mm";
@@ -180,7 +232,21 @@ export function mountCartMotion(host, scene, update, formatSpan, viewport) {
   missing.textContent = "No geometry for " + check.missing.join(", ");
 
   function showRanges() {
-    results ??= check.scan(first);
+    results ??= compareCartScan(check, scene.comparison, first, testRadius ?? check.saved);
+    compare.hidden = !scene.comparison;
+    sampleControls.hidden = !results.rows;
+    agreement.hidden = false;
+    mismatch.hidden = !results.differences;
+    compare.dataset.kind = results.differences || results.unavailable ? "warning" : "verified";
+    const unavailable = {
+      missing: "No native run for this radius or swing order",
+      invalid: "Saved run is stale or incomplete",
+      grid: "Sample angles differ",
+    };
+    agreement.textContent = "SolidCraft · " + (unavailable[results.unavailable] ||
+      (results.differences ? results.differences + " differing samples" :
+        "All " + results.samples.toLocaleString() + " samples match"));
+    readout.textContent = "";
     const { ranges, gaps, samples } = results;
     const issues = ranges.length;
     total.textContent = (issues ? issues + " conflict interval" + (issues === 1 ? "" : "s")
@@ -220,6 +286,42 @@ export function mountCartMotion(host, scene, update, formatSpan, viewport) {
     }
   }
 
+  function showSample() {
+    if (!results?.rows) return;
+    sampleControls.hidden = detached;
+    agreement.hidden = detached;
+    if (detached) {
+      readout.textContent = "No native sample for detached carts";
+      return;
+    }
+    const samples = results.rows;
+    const { previous, nearest, next } = cartSampleIndices(samples, angle);
+    previousSample = samples[previous];
+    nearestSample = samples[nearest];
+    nextSample = samples[next];
+    const [travel, gap, pairs] = nearestSample;
+    const exact = travel === angle;
+    const label = (exact ? "Sample " : "Nearest sample ") + (nearest + 1) + " at " + degrees(travel);
+    readout.textContent = label + " · " + (gap < 0 ? "Max swivel risk " : "Min swivel gap ") + mm(Math.abs(gap))
+      + (pairs.length ? " · " + pairs.map((p) => p.replace("|", " ↔ ")).join(", ") : " · No overlaps");
+    compare.querySelector("[data-snap]").disabled = exact;
+    compare.querySelector("[data-prev]").disabled = !previousSample;
+    compare.querySelector("[data-next]").disabled = !nextSample;
+  }
+  function jump(travel) {
+    stop();
+    angle = travel;
+    playTo = end();
+    render();
+  }
+  compare.querySelector("[data-prev]").onclick = () => jump(previousSample[0]);
+  compare.querySelector("[data-snap]").onclick = () => jump(nearestSample[0]);
+  compare.querySelector("[data-next]").onclick = () => jump(nextSample[0]);
+  mismatch.onclick = () => {
+    if (!results?.differences) return;
+    focus = null;
+    jump(results.mismatch);
+  };
   function checkPose() {
     const hits = check.at(angle, detached, first);
     const risks = hits.filter((h) => h.risk).length;
@@ -245,6 +347,7 @@ export function mountCartMotion(host, scene, update, formatSpan, viewport) {
       m.cartTint = null;
     }
     if (study.hidden) return;
+    showSample();
     for (const h of hits) {
       if (focus && h.key !== focus.key) continue;
       for (const i of [...h.left.meshes, ...h.right.meshes]) {
@@ -374,11 +477,19 @@ export function mountCartMotion(host, scene, update, formatSpan, viewport) {
     if (animation !== null) stop();
     else run(angle === end() ? 0 : angle === 0 ? end() : playTo, 25);
   };
-  slider.oninput = () => {
-    stop();
-    angle = +slider.value;
-    playTo = end();
-    render();
+  // Keep the exact pose on the thumb, even at refined angles below 0.25°.
+  // Preserve quarter-degree keyboard control away from a recorded scan.
+  slider.oninput = () => jump(+slider.value);
+  slider.onkeydown = (event) => {
+    const direction = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1 }[event.key];
+    if (!direction || detached) return;
+    event.preventDefault();
+    if (!study.hidden && results?.rows) {
+      const row = direction === 1 ? nextSample : previousSample;
+      if (row) jump(row[0]);
+    } else {
+      jump(Math.min(end(), Math.max(0, angle + direction * .25)));
+    }
   };
   frame.onclick = () => { focus = null; bare = !bare; render(); };
   render();

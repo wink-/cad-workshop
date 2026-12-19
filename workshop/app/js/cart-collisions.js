@@ -246,7 +246,7 @@ export function cartCollisions(source) {
     return inspect(angle, detached, first).hits;
   }
 
-  function scan(first = null) {
+  function scan(first = null, observe = null) {
     const last = new Map(), ranges = [], affected = new Set();
     const study = { nearest:new Map() };
     let samples = 0;
@@ -256,6 +256,7 @@ export function cartCollisions(source) {
     for (let angle = 0; angle <= end;) {
       const interval = Math.min(STEP_DEG - angle % STEP_DEG, end - angle);
       const { hits, advance } = inspect(angle, false, first, study, interval);
+      if (observe) observe(angle, hits);
       samples++;
       for (const hit of hits) {
         affected.add(category(hit.left, hit.right));

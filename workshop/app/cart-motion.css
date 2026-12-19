@@ -113,6 +113,23 @@
   background: #fff7df;
 }
 .cartStudy { padding-top: 6px; font-size: 12px; }
+.cartComparison {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+  padding: 8px 10px;
+  background: #edf7f4;
+  color: #174f46;
+  border-radius: 6px;
+  margin-top: 6px;
+}
+.cartComparison[data-kind="warning"] { color: #805000; background: #fff7df; }
+.cartComparison > div:first-child { flex: 1 1 245px; min-width: 0; }
+.cartComparison [data-native] { display: block; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.cartSamples { display: flex; gap: 4px; flex-wrap: wrap; }
+.cartMotion .cartSamples button { min-height: 26px; padding: 3px 8px; }
 .cartStudyHead { min-height: 32px; justify-content: space-between; }
 .cartStudyHead [data-clear] { min-height: 26px; padding: 3px 8px; }
 .cartFindings { display: grid; gap: 4px; overflow-y: auto; max-height: 182px; padding: 2px; }

@@ -85,6 +85,38 @@ stays local to this viewer. **Model** restores the saved assumptions. The
 results identify hardware stations without geometry. The **Saved pose** badge
 refers to the static CAD checks. Test the swing separately.
 
+### Compare a recorded SolidCraft swing
+
+When the checked revision has a SolidCraft comparison, **Inspect swing** also
+shows the number of matching samples. Change the swing order or test a radius
+to load the corresponding observations. During playback the readout identifies
+the nearest native sample. Use **Snap to sample** or the arrow buttons to move
+the 3D model to an exact recorded position. Select a pair and use the arrows
+to watch its gap change in isolation. The plan detail follows that pair while
+the SolidCraft readout shows the worst swivel gap across the assembly.
+**Show all parts** restores the assembly.
+**First difference** jumps to the first disagreement. Agreement compares the
+overlapping pair IDs at every sample. It can include a conflict reported by both.
+
+Studio reads an optional local `out/solidcraft-comparison.json` after loading the
+checked wood mesh. No native process runs in the browser. The file is a record
+of observations supplied by the project's comparison script. A matching digest
+links it to the revision but does not authenticate its author. Review the
+source run before relying on it. Draft geometry has no native comparison.
+
+The version 1 document has `schema` set to 1, the checked `revision` name,
+`record_sha256` for its checks.json, `source_sha256` for its design.toml and
+`detector_sha256` for the exact cart-collisions.js used. Other required fields
+are `assembly_sha256`, `swivels_sha256`, `engine_sha256`, zero `unchecked` and
+`excluded` counts, and a `runs` array. Each run has a `radius` in millimeters,
+`first` (the leading pivot ID, or null for simultaneous motion), and ordered
+`rows`. Each row holds travel in degrees, signed swivel gap in millimeters
+and an array of overlapping pairs. Pair identifiers are two station or piece
+IDs in ascending order joined by `|`. The detector's `scan(first, observe)`
+callback receives the exact travel and current findings at each sample.
+Studio checks that every angle matches and compares the pair sets itself.
+All runs together are limited to 2 MB, 24 routes and 50,000 samples.
+
 The screen checks [moving cart envelopes](furniture.md#cart-interference-checks).
 Hidden pieces remain in the analysis. A clear sample does not establish clearance
 between samples or verify the actual hardware.

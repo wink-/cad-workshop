@@ -323,6 +323,74 @@ assert.equal(check.scan().gaps[0].gap,1);
         subprocess.run(["node", "--input-type=module", "-e", script, url], check=True)
 
     @skipUnless(shutil.which("node"), "requires Node for browser math")
+    def test_native_swing_comparison_checks_angles_pairs_and_route(self):
+        url = (core.ROOT / "workshop/app/js/cart-motion.js").as_uri()
+        script = """
+import assert from 'node:assert/strict';
+const {compareCartScan, cartSampleIndices} = await import(process.argv[1]);
+const samples = [[0], [.008], [.25], [180]];
+for (const [angle, previous, nearest, next] of [
+  [0,-1,0,1], [.001,0,0,1], [.007,0,1,1], [.008,0,1,2],
+  [.009,1,1,2], [179,2,3,3], [180,2,3,4],
+]) {
+  assert.deepEqual(cartSampleIndices(samples,angle), {previous,nearest,next});
+}
+const check = { missing: [], scan(first, see) {
+  see?.(0, [{left:{id:'z'},right:{id:'a'}}]);
+  see?.(first?360:180, []);
+  return {samples:2,ranges:[],gaps:[]};
+}};
+const rows = [[0,-1,['a|z']], [360,2,[]]];
+const data = {runs:[{first:'left', radius:31, rows}]};
+const compare = () => compareCartScan(check,data,'left',31);
+assert.equal(compare().differences,0);
+assert.equal(compareCartScan(check,data,null,31).unavailable,'missing');
+assert.equal(compareCartScan(check,data,'left',32).unavailable,'missing');
+rows[0][2]=['a|x'];
+assert.equal(compare().differences,1);
+assert.equal(compare().mismatch,0);
+rows[1][0]=359;
+assert.equal(compare().unavailable,'grid');
+rows.pop();
+assert.equal(compare().unavailable,'grid');
+check.missing.push('b');
+assert.equal(compare().unavailable,'invalid');
+"""
+        subprocess.run(["node", "--input-type=module", "-e", script, url], check=True)
+
+    def test_native_motion_evidence_is_optional_revision_bound_and_outside_mesh_cache(self):
+        from workshop.app import cache
+
+        with TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            dest = base / "out" / "wood-checked"
+            dest.mkdir(parents=True)
+            source = b"example"
+            rec = records.Record(base, dest, {"kind": "wood"}, {}, {"design.toml": source}, "c"*64)
+            meshes = [{"cartLayouts": ["A", "B", "C"], "cartStations": ["a", "b"]}]
+            data = dict(schema=1, source_sha256=records.sha(source), revision=dest.name,
+                        record_sha256=rec.digest, excluded=0, unchecked=0,
+                        detector_sha256=records.sha((core.ROOT/"workshop/app/js/cart-collisions.js").read_bytes()),
+                        assembly_sha256="0"*64, swivels_sha256="1"*64, engine_sha256="2"*64,
+                        runs=[dict(radius=40, first=None, rows=[[0,-1,["a|b"]],[180,1,[]]])])
+            file = dest.parent/"solidcraft-comparison.json"
+            with patch.object(cache, "get_revision_mesh", return_value=meshes):
+                self.assertNotIn("cartComparison",projects.mesh(rec)[0])
+                file.write_text(json.dumps(data))
+                self.assertEqual(projects.mesh(rec)[0]["cartComparison"]["runs"],data["runs"])
+                self.assertNotIn("cartComparison",meshes[0])
+                for change in (dict(assembly_sha256="bad"),dict(revision="old"),dict(unchecked=1),
+                               dict(record_sha256="bad"),dict(source_sha256="bad"),dict(excluded=1),
+                               dict(detector_sha256="bad"),dict(runs=[]),dict(runs=[None]),
+                               dict(runs=[dict(radius=40, first=None, rows=[[0,0,[]],[180,2,["a|q"]]])])):
+                    file.write_text(json.dumps(data | change))
+                    self.assertTrue(projects.mesh(rec)[0]["cartComparison"]["invalid"])
+                file.write_text("{")
+                self.assertTrue(projects.mesh(rec)[0]["cartComparison"]["invalid"])
+                file.unlink()
+                self.assertNotIn("cartComparison",projects.mesh(rec)[0])
+
+    @skipUnless(shutil.which("node"), "requires Node for browser math")
     def test_pose_is_reversible_and_local_to_viewer(self):
         url = (core.ROOT / "workshop/app/js/cart-motion.js").as_uri()
         script = """

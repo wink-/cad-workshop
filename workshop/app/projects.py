@@ -11,7 +11,7 @@ from tempfile import TemporaryDirectory
 from .. import core, intent
 from ..parts.catalog import require
 from ..review import delta, model, records
-from . import cache, dimensions, preview
+from . import cache, cart_comparison, dimensions, preview
 
 
 def history(folder):
@@ -246,7 +246,7 @@ def mesh(rec, framing=False):
         return []
     cached = cache.get_revision_mesh(rec.digest, framing)
     if cached is not None:
-        return cached
+        return cart_comparison.attach(rec, cached)
     bodies, _ = model.bodies(rec, framing=framing)
     if rec.kind == "wood":
         from ..wood import parse as wood_parse
@@ -258,7 +258,7 @@ def mesh(rec, framing=False):
     else:
         meshes = [model.mesh(item) for item in bodies]
     cache.put_revision_mesh(rec.digest, framing, meshes)
-    return meshes
+    return cart_comparison.attach(rec, meshes)
 
 
 @contextmanager
