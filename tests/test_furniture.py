@@ -171,14 +171,21 @@ class Furniture(TestCase):
 
     def test_drawer_pulls_and_slide_stations(self):
         data = sample("workshop")
-        data["hardware"].update(slide_clearance_mm=15, pull_centers_mm=128)
+        lengths = [500, 500, 450]
+        data["hardware"].update(
+            slide_clearance_mm=15, pull_centers_mm=128, slide_length_mm=lengths
+        )
         data["case"].update(drawers=3)
         job = self.check_design(data)
         panels = {p.id: p for p in job.pieces}
         holes = {op.id: drill_envelope(op, panels[op.piece]) for op in job.operations}
-        for n in range(1, 4):
+        for n, length in enumerate(lengths, 1):
             drawer = f"case-drawer-{n:02}"
+            floor = panels[f"{drawer}-floor"]
+            self.assertEqual(floor.size[1], length)
+            self.assertEqual(span(panels[f"{drawer}-rear"])[1][1], span(floor)[1][1])
             for hand in ("left", "right"):
+                self.assertEqual(panels[f"{drawer}-{hand}"].size[1], length)
                 panel = holes[f"{drawer}-face-pull-{hand}"]
                 box = holes[f"{drawer}-front-pull-{hand}"]
                 self.assertAlmostEqual(panel[0][0], box[0][0])
@@ -187,12 +194,42 @@ class Furniture(TestCase):
                 for end in ("front", "rear"):
                     moving = holes[f"{drawer}-{hand}-slide-{end}"]
                     fixed = holes[f"case-{hand}-slide-{n:02}-{end}"]
+                    offset = 37 if end == "front" else length - 45
+                    self.assertAlmostEqual(
+                        sum(fixed[1]) / 2, panels[f"case-{hand}"].origin[1] + offset
+                    )
                     self.assertAlmostEqual(moving[1][0], fixed[1][0])
                     self.assertAlmostEqual(moving[2][0], fixed[2][0])
                     gap = max(moving[0][0], fixed[0][0]) - min(
                         moving[0][1], fixed[0][1]
                     )
                     self.assertAlmostEqual(gap, 15)
+
+    def test_slide_length_per_bay_and_scalar_compatibility(self):
+        data = sample()
+        data["frame"]["bays"][1] = "drawers"
+        scalar = furniture.parse(data)
+        data["hardware"]["slide_length_mm"] = [500, 500]
+        self.assertEqual(furniture.parse(data), scalar)
+        data["hardware"]["slide_length_mm"] = [500, 350]
+        slides = [h for h in furniture.parse(data).hardware if h.kind == "slide"]
+        self.assertEqual([h.length_mm for h in slides], [500, 500, 350, 350] * 2)
+
+    def test_invalid_slide_lengths(self):
+        data = sample()
+        for lengths in (
+            [], [500], [500, 450, 400], [149, 500], [500, 1001],
+            [500, True], [500, "450"], [500, float("nan")],
+        ):
+            data["hardware"]["slide_length_mm"] = lengths
+            with (
+                self.subTest(lengths=lengths),
+                self.assertRaisesRegex(ValueError, "slide_length"),
+            ):
+                furniture.parse(data)
+        data["hardware"]["slide_length_mm"] = [500, 800]
+        with self.assertRaisesRegex(ValueError, "setback.*drawer 2"):
+            furniture.parse(data)
 
     def test_custom_drawers_shelves_and_reversed_hinge(self):
         data = sample("workbench")

@@ -58,13 +58,13 @@ class Builder:
             Op(f"{p.id}-{name}", p.id, face, uv, (diameter,), depth, kind)
         )
 
-    def fitting(self, p, name, kind, face, uv):
+    def fitting(self, p, name, kind, face, uv, *, length_mm=None):
         axis = "xyz".index(face[0])
         local = list(uv)
         local.insert(axis, p.size[axis] if face[1] == "+" else 0)
         at = tuple(a + b for a, b in zip(p.origin, local))
         self.job.hardware.append(
-            Hardware(f"{p.id}-{name}", kind, p.id, at, self.costs[kind])
+            Hardware(f"{p.id}-{name}", kind, p.id, at, self.costs[kind], length_mm)
         )
 
     def wing(self, wing):
