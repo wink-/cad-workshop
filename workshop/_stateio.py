@@ -36,12 +36,14 @@ def ensure_regular_dir(path: Path, *, exist_ok: bool = True) -> Path:
     return path
 
 
-def write_atomic_0600(path: Path, data: bytes | str) -> None:
+def write_atomic_0600(path: Path, data: bytes | str, *, chmod_fn=None) -> None:
     """Atomically write bytes or UTF-8 text to a regular file with mode 0600."""
     target = Path(path)
     payload = data.encode("utf-8") if isinstance(data, str) else bytes(data)
     tmp_path = target.with_name(f".{target.name}.{secrets.token_hex(8)}.tmp")
-    fd = os.open(tmp_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    chmod = os.chmod if chmod_fn is None else chmod_fn
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0)
+    fd = os.open(tmp_path, flags, 0o600)
     try:
         try:
             view = memoryview(payload)
@@ -50,10 +52,10 @@ def write_atomic_0600(path: Path, data: bytes | str) -> None:
                 written += os.write(fd, view[written:])
         finally:
             os.close(fd)
-        os.chmod(tmp_path, 0o600)
+        chmod(tmp_path, 0o600)
         check_existing_regular(target, directory=False)
         os.replace(tmp_path, target)
-        os.chmod(target, 0o600)
+        chmod(target, 0o600)
     except BaseException:
         try:
             tmp_path.unlink(missing_ok=True)

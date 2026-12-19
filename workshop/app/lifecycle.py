@@ -14,6 +14,7 @@ import psutil
 
 from .. import core, workspace
 from .._filelock import state_lock
+from .._stateio import is_link as _is_link
 from ..parts.catalog import require
 from ..review import records
 
@@ -21,10 +22,6 @@ READY_ENV = "CAD_WORKSHOP_READY_FILE"
 _ALREADY_RUNNING = "Studio is already running for this workspace. Use cad restart to replace it."
 _FORBIDDEN_KEYS = frozenset({"secret", "csrf_token", "url", "token"})
 _BIRTH_TOL_S = 0.05
-
-
-def _is_link(path: Path) -> bool:
-    return path.is_symlink() or path.is_junction()
 
 
 def state_path(home: Path) -> Path:

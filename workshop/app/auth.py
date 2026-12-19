@@ -6,6 +6,7 @@ import getpass
 import hashlib
 import ipaddress
 import json
+import os
 import queue
 import secrets
 import threading
@@ -36,7 +37,10 @@ def _auth_file(root: Path) -> Path:
 
 _check_existing_regular = _stateio.check_existing_regular
 _ensure_regular_dir = _stateio.ensure_regular_dir
-_write_atomic_0600 = _stateio.write_atomic_0600
+
+
+def _write_atomic_0600(path: Path, data: bytes | str) -> None:
+    _stateio.write_atomic_0600(path, data, chmod_fn=os.chmod)
 
 
 def _load_passphrase_record(root: Path) -> tuple[int, int, int, int, bytes, bytes] | None:

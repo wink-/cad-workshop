@@ -622,27 +622,10 @@ def _handle_designer(session, q, projects_mod):
                         "This project has an explicit frame. Save the concept under a "
                         "new project name to preserve its custom stock and hardware.",
                     )
+                toml_text = designer.compile_for_domain(name, spec)
+                (folder / "design.toml").write_text(toml_text, encoding="utf-8")
             else:
-                if domain == "wood":
-                    folder = core.new_project(
-                        "wood", name, session.projects, family=spec["family"]
-                    )
-                elif domain == "part":
-                    folder = core.new_project(
-                        "part",
-                        name,
-                        session.projects,
-                        part=spec["part"],
-                        fastener=spec["hardware"],
-                    )
-                elif domain == "plan":
-                    folder = core.new_project(
-                        "plan", name, session.projects, units=spec["units"]
-                    )
-                else:
-                    folder = core.new_project(domain, name, session.projects)
-            toml_text = designer.compile_for_domain(name, spec)
-            (folder / "design.toml").write_text(toml_text, encoding="utf-8")
+                folder = designer.scaffold_project(domain, name, session.projects, spec)
             for reference_id in intake_ids:
                 intake.attach_intake_to_project(
                     reference_id,

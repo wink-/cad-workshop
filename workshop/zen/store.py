@@ -6,8 +6,8 @@ import os
 import re
 from contextlib import contextmanager
 from pathlib import Path
-from tempfile import NamedTemporaryFile
 
+from .._stateio import write_atomic_0600
 from ..core import valid_name
 from ..parts.catalog import require
 from ..review.records import regular
@@ -45,13 +45,7 @@ def folder(home, name, create=False):
 
 
 def atomic(path, data):
-    with NamedTemporaryFile(dir=path.parent, delete=False) as f:
-        tmp = Path(f.name)
-        f.write(data)
-    try:
-        os.replace(tmp, path)
-    finally:
-        tmp.unlink(missing_ok=True)
+    write_atomic_0600(path, data)
 
 
 @contextmanager

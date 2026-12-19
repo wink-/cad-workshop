@@ -140,6 +140,8 @@ def drawers(b, name, sides, front):
     count = b.case["drawers"]
     stock = b.case["drawer_mm"]
     lengths = b.fittings["slide_length_mm"]
+    if not isinstance(lengths, list):
+        lengths = [lengths] * count
     gap = b.fittings["reveal_mm"]
     clearance = b.fittings["slide_clearance_mm"]
     pitch = b.fittings["pull_centers_mm"]

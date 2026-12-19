@@ -13,7 +13,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from xml.etree import ElementTree as ET
 
-from .. import core
+from .. import _stateio, core
 from ..parts.catalog import require
 from ..review import records
 from ._providers import DATA_URL_RE, decode_data_url
@@ -44,6 +44,9 @@ _SVG_UNSAFE_RE = re.compile(
 
 
 def _atomic_write_bytes(path: Path, data: bytes, *, mode: int = 0o600) -> None:
+    if mode == 0o600:
+        _stateio.write_atomic_0600(path, data)
+        return
     tmp = path.with_name(f".{path.name}.{secrets.token_hex(6)}.tmp")
     try:
         tmp.write_bytes(data)
@@ -58,6 +61,8 @@ def _atomic_write_bytes(path: Path, data: bytes, *, mode: int = 0o600) -> None:
 
 
 def _ensure_regular_dir(path: Path, *, mode: int = 0o700) -> Path:
+    if mode == 0o700:
+        return _stateio.ensure_regular_dir(path, exist_ok=False)
     if path.exists() or path.is_symlink() or path.is_junction():
         records.regular(path, True)
     else:
