@@ -9,7 +9,7 @@ from pathlib import Path
 import secrets
 from tempfile import TemporaryDirectory
 
-from .. import core
+from ..intelligence import designer
 from ..parts.catalog import require
 from ..review import records
 from . import store, video
@@ -28,7 +28,7 @@ def count(low, high):
     return {"type": "integer", "minimum": low, "maximum": high}
 
 
-DOMAINS = ("wood", "part", "custom", "plan", "profile")
+DOMAINS = designer.SUPPORTED_DOMAINS
 SCHEMA = {
     "list": ("List local Designer drafts and current digests.", {}, []),
     "create": (
@@ -319,21 +319,18 @@ def attach(home, d, a):
         key: res[key]
         for key in ("intake_id", "domain", "dimensions", "source_kind", "summary")
     }
+    sha_list = res["reference_sha256s"]
     info["seconds"] = a.get("seconds")
-    info["sha256"] = hashlib.sha256(
-        base64.b64decode(a["data_url"].split(",", 1)[1])
-    ).hexdigest()
+    info["sha256"] = sha_list[0]
     d["references"].append(info)
-    for ident, extra in zip(res["intake_ids"][1:], extras, strict=True):
+    for ident, digest in zip(res["intake_ids"][1:], sha_list[1:], strict=True):
         d["references"].append(
             dict(
                 intake_id=ident,
                 seconds=None,
                 domain=res["domain"],
                 source_kind="supporting_view",
-                sha256=hashlib.sha256(
-                    base64.b64decode(extra["data_url"].split(",", 1)[1])
-                ).hexdigest(),
+                sha256=digest,
                 dimensions=[],
                 summary="Additional reference for " + res["intake_id"],
             )
@@ -423,15 +420,7 @@ def prepare(path, d, h, home, config, guard):
             else:
                 spec = d["spec"]
                 kind = d["kind"]
-                options = {}
-                if kind == "wood":
-                    options["family"] = spec["family"]
-                if kind == "part":
-                    options.update(part=spec["part"], fastener=spec["hardware"])
-                folder = core.new_project(kind, name, base, **options)
-                (folder / "design.toml").write_text(
-                    designer.compile_for_domain(name, spec), encoding="utf8"
-                )
+                folder = designer.scaffold_project(kind, name, base, spec)
                 designer.save_concepts(folder, spec, [])
                 projects.build(folder, config)
                 rec = records.read(folder)

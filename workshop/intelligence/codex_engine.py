@@ -9,19 +9,18 @@ from typing import Any, Callable, Sequence
 
 from ..parts.catalog import require
 from .engines import (
-    MAX_RESPONSE_TEXT_BYTES,
+    CANCEL_GRACE_SECONDS,
+    CLIENT_INFO,
+    TOOL_REFUSAL_ERROR,
     CancelledError,
     JsonRpcError,
-    JsonRpcStdioClient,
     VisionUnavailable,
-    append_bounded_utf8,
+    _BaseStdioEngineClient,
+    _is_unsupported_rpc_error,
+    _TurnStreamState,
     clean_text,
     locate_executable,
-    resolve_command,
 )
-
-CLIENT_INFO = {"name": "cad-workshop", "version": "0.19.0"}
-CANCEL_GRACE_SECONDS = 1.5
 
 
 def _codex_reverse_handler(
@@ -31,26 +30,25 @@ def _codex_reverse_handler(
     low = method.lower()
     if low.endswith("requestapproval") or low.endswith("approval"):
         return {"result": {"decision": "decline"}}
-    return {
-        "error": {
-            "code": -32000,
-            "message": "Tool execution disabled in CAD Workshop.",
-        }
-    }
+    return TOOL_REFUSAL_ERROR
 
 
-def _extract_codex_models(payload: Any) -> tuple[list[str], str]:
+def _parse_codex_models(payload: Any) -> tuple[list[str], str, dict[str, str], set[str]]:
+    """Single-pass extraction of model IDs, default model, display labels, and text-only exclusions."""
     if not isinstance(payload, dict):
-        return [], ""
+        return [], "", {}, set()
     raw_list = payload.get("data")
     if not isinstance(raw_list, list):
         raw_list = payload.get("models")
     if not isinstance(raw_list, list):
-        return [], ""
+        return [], "", {}, set()
 
     models: list[str] = []
     seen: set[str] = set()
+    labels: dict[str, str] = {}
+    excluded: set[str] = set()
     default_model = str(payload.get("defaultModel") or "")
+
     for item in raw_list:
         if isinstance(item, str):
             mid = item.strip()
@@ -60,6 +58,15 @@ def _extract_codex_models(payload: Any) -> tuple[list[str], str]:
                 item.get("id") or item.get("model") or item.get("name") or ""
             ).strip()
             is_default = bool(item.get("isDefault") or item.get("default"))
+            if mid:
+                lbl = str(item.get("displayName") or item.get("name") or mid).strip()
+                if lbl:
+                    labels[mid] = lbl
+            modalities = item.get("inputModalities")
+            if isinstance(modalities, list) and "image" not in modalities:
+                for key in ("id", "model", "name"):
+                    if isinstance(item.get(key), str):
+                        excluded.add(item[key])
         else:
             continue
         if mid and mid not in seen:
@@ -70,48 +77,7 @@ def _extract_codex_models(payload: Any) -> tuple[list[str], str]:
 
     if not default_model and models:
         default_model = models[0]
-    return models, default_model
-
-
-def _text_only_models(payload: Any) -> set[str]:
-    """Only exclude explicit incompatibilities. Older servers omit modalities."""
-    if not isinstance(payload, dict):
-        return set()
-    entries = payload.get("data") or payload.get("models")
-    if not isinstance(entries, list):
-        return set()
-    excluded = set()
-    for item in entries:
-        if not isinstance(item, dict):
-            continue
-        modalities = item.get("inputModalities")
-        if isinstance(modalities, list) and "image" not in modalities:
-            for key in ("id", "model", "name"):
-                if isinstance(item.get(key), str):
-                    excluded.add(item[key])
-    return excluded
-
-
-def _extract_codex_model_labels(payload: Any) -> dict[str, str]:
-    if not isinstance(payload, dict):
-        return {}
-    raw_list = payload.get("data")
-    if not isinstance(raw_list, list):
-        raw_list = payload.get("models")
-    if not isinstance(raw_list, list):
-        return {}
-    labels: dict[str, str] = {}
-    for item in raw_list:
-        if not isinstance(item, dict):
-            continue
-        mid = str(
-            item.get("id") or item.get("model") or item.get("name") or ""
-        ).strip()
-        if mid:
-            lbl = str(item.get("displayName") or item.get("name") or mid).strip()
-            if lbl:
-                labels[mid] = lbl
-    return labels
+    return models, default_model, labels, excluded
 
 
 def _extract_delta_text(params: Any) -> str:
@@ -123,9 +89,8 @@ def _extract_delta_text(params: Any) -> str:
     delta = params.get("delta")
     if isinstance(delta, str):
         return delta
-    if isinstance(delta, dict):
-        if isinstance(delta.get("text"), str):
-            return delta["text"]
+    if isinstance(delta, dict) and isinstance(delta.get("text"), str):
+        return delta["text"]
     if isinstance(params.get("text"), str):
         return params["text"]
     return ""
@@ -153,8 +118,14 @@ def _extract_completed_text(item: Any) -> str:
     return ""
 
 
-class CodexAppServerClient:
+class CodexAppServerClient(_BaseStdioEngineClient):
     """Isolated Codex `app-server --listen stdio://` client."""
+
+    _engine_id = "codex"
+    _display_name = "Codex"
+    _binary_name = "codex"
+    _extra_args = ("app-server", "--listen", "stdio://")
+    _temp_prefix = "cad-codex-"
 
     def __init__(
         self,
@@ -162,51 +133,19 @@ class CodexAppServerClient:
         *,
         extra_env: dict[str, str] | None = None,
     ) -> None:
-        self._binary = binary
-        self._extra_env = dict(extra_env or {})
-        self._rpc: JsonRpcStdioClient | None = None
+        super().__init__(binary, extra_env=extra_env)
         self._initialized = False
 
-    def __enter__(self) -> CodexAppServerClient:
-        self.start()
-        return self
+    def _locate_binary(self) -> str | None:
+        return locate_executable(self._binary_name)
 
-    def __exit__(self, *_exc: object) -> None:
-        self.close()
+    def _reverse_handler(
+        self, req_id: int | str, method: str, params: Any
+    ) -> dict[str, Any]:
+        return _codex_reverse_handler(req_id, method, params)
 
-    def start(self) -> None:
-        if self._rpc is not None:
-            return
-        resolved = (
-            self._binary
-            if self._binary is not None
-            else locate_executable("codex")
-        )
-        require(resolved is not None, "Codex executable unavailable.")
-        cmd = resolve_command(
-            resolved, extra_args=("app-server", "--listen", "stdio://")
-        )
-        self._rpc = JsonRpcStdioClient(
-            cmd,
-            temp_prefix="cad-codex-",
-            reverse_handler=_codex_reverse_handler,
-            extra_env=self._extra_env,
-        )
-        self._rpc.start()
-
-    def close(self) -> None:
-        if self._rpc is not None:
-            self._rpc.close()
-            self._rpc = None
+    def _reset_state(self) -> None:
         self._initialized = False
-
-    @property
-    def malformed_lines(self) -> int:
-        return self._rpc.malformed_lines if self._rpc is not None else 0
-
-    @property
-    def refused_requests(self) -> list[str]:
-        return list(self._rpc.refused_requests) if self._rpc is not None else []
 
     def initialize(
         self,
@@ -247,7 +186,7 @@ class CodexAppServerClient:
         except JsonRpcError as exc:
             if require_subscription:
                 return False, "Unknown", "Could not verify ChatGPT sign-in."
-            if exc.code == -32601 or "not found" in exc.message.lower():
+            if _is_unsupported_rpc_error(exc):
                 return True, "Subscription", ""
             return True, "Unknown", exc.message
         if not isinstance(acct_res, dict):
@@ -275,8 +214,7 @@ class CodexAppServerClient:
         assert self._rpc is not None
         self.initialize(timeout=timeout)
         res = self._rpc.request("model/list", {}, timeout=timeout)
-        models, default_model = _extract_codex_models(res)
-        labels = _extract_codex_model_labels(res)
+        models, default_model, labels, excluded = _parse_codex_models(res)
         auth_ok, auth_route, auth_detail = self._probe_auth_route(timeout=timeout)
         if not auth_ok:
             return {
@@ -287,15 +225,11 @@ class CodexAppServerClient:
                 "auth_route": "Unknown",
                 "detail": auth_detail,
             }
-        detail = (
-            auth_detail
-            or (
-                f"Connected to Codex app-server ({len(models)} model(s) listed)."
-                if models
-                else "Connected to Codex app-server."
-            )
+        detail = auth_detail or (
+            f"Connected to Codex app-server ({len(models)} model(s) listed)."
+            if models
+            else "Connected to Codex app-server."
         )
-        excluded = _text_only_models(res)
         vision_models = None
         if auth_route != "Subscription":
             vision_models = []
@@ -323,20 +257,14 @@ class CodexAppServerClient:
     ) -> dict[str, Any]:
         """Execute one isolated Codex app-server turn with read-only sandbox and decline boundary."""
         if cancel_event is not None and cancel_event.is_set():
-            return {
-                "text": "",
-                "model": model,
-                "engine": "codex",
-                "cancelled": True,
-                "usage": None,
-            }
+            return self._cancelled_result(model)
         if self._rpc is None:
             self.start()
         assert self._rpc is not None
 
         deadline = time.monotonic() + max(1.0, float(timeout))
         default_model = ""
-        model_res = None
+        excluded_vision: set[str] = set()
         try:
             self.initialize(
                 timeout=min(15.0, max(1.0, deadline - time.monotonic())),
@@ -349,7 +277,7 @@ class CodexAppServerClient:
                     timeout=min(15.0, max(1.0, deadline - time.monotonic())),
                     cancel_event=cancel_event,
                 )
-                _, default_model = _extract_codex_models(model_res)
+                _, default_model, _, excluded_vision = _parse_codex_models(model_res)
             except JsonRpcError as exc:
                 if exc.code != -32601:
                     raise
@@ -364,7 +292,7 @@ class CodexAppServerClient:
                     raise VisionUnavailable(
                         "Sign in to Codex with ChatGPT to read images."
                     )
-                if (model or default_model) in _text_only_models(model_res):
+                if (model or default_model) in excluded_vision:
                     raise VisionUnavailable("Choose a Codex model with image input.")
 
             thread_params: dict[str, Any] = {
@@ -420,56 +348,37 @@ class CodexAppServerClient:
             )
         except CancelledError:
             self._rpc.terminate()
-            return {
-                "text": "",
-                "model": model or default_model or None,
-                "engine": "codex",
-                "cancelled": True,
-                "usage": None,
-            }
+            return self._cancelled_result(model or default_model or None)
 
         effective_model = model or default_model or None
-        chunks: list[str] = []
-        total_bytes = 0
+        state = _TurnStreamState(on_delta)
         streamed_item_ids: set[str] = set()
         has_any_delta = False
-        usage: dict[str, Any] | None = None
-        cancelled = False
-        cancel_sent_at: float | None = None
+
+        def send_interrupt() -> None:
+            if self._rpc is None:
+                return
+            interrupt_params: dict[str, Any] = {"threadId": thread_id}
+            if isinstance(turn_id, str) and turn_id:
+                interrupt_params["turnId"] = turn_id
+            self._rpc.send_request("turn/interrupt", interrupt_params)
 
         while True:
-            now = time.monotonic()
-            if cancel_event is not None and cancel_event.is_set() and cancel_sent_at is None:
-                cancelled = True
-                cancel_sent_at = now
-                interrupt_params: dict[str, Any] = {"threadId": thread_id}
-                if isinstance(turn_id, str) and turn_id:
-                    interrupt_params["turnId"] = turn_id
-                self._rpc.send_request("turn/interrupt", interrupt_params)
-
-            if cancel_sent_at is not None and (now - cancel_sent_at) >= CANCEL_GRACE_SECONDS:
-                self._rpc.terminate()
+            if state.check_control(
+                self._rpc,
+                cancel_event,
+                deadline,
+                send_interrupt,
+                "Codex app-server turn timed out.",
+            ):
                 break
 
-            if cancel_sent_at is None and now >= deadline:
-                interrupt_params = {"threadId": thread_id}
-                if isinstance(turn_id, str) and turn_id:
-                    interrupt_params["turnId"] = turn_id
-                self._rpc.send_request("turn/interrupt", interrupt_params)
-                self._rpc.terminate()
-                raise TimeoutError("Codex app-server turn timed out.")
-
-            wait_slice = 0.05
-            if cancel_sent_at is not None:
-                wait_slice = min(
-                    wait_slice, max(0.01, CANCEL_GRACE_SECONDS - (now - cancel_sent_at))
-                )
-            item = self._rpc.poll_notification(timeout=wait_slice)
+            item = self._rpc.poll_notification(timeout=state.wait_slice())
             if item is None:
                 continue
             kind, method, params = item
             if kind == "eof":
-                if cancelled:
+                if state.cancelled:
                     break
                 detail = self._rpc.stderr_summary()
                 raise ValueError(
@@ -490,11 +399,7 @@ class CodexAppServerClient:
                     if isinstance(item_id, str) and item_id:
                         streamed_item_ids.add(item_id)
                     has_any_delta = True
-                    kept, total_bytes = append_bounded_utf8(
-                        chunks, total_bytes, delta, MAX_RESPONSE_TEXT_BYTES
-                    )
-                    if kept and on_delta is not None:
-                        on_delta(kept)
+                    state.add_text(delta)
             elif method == "item/completed":
                 completed_item = (
                     params.get("item")
@@ -514,13 +419,7 @@ class CodexAppServerClient:
                     isinstance(item_id, str) and item_id in streamed_item_ids
                 ) or (not item_id and has_any_delta)
                 if not already_streamed:
-                    text = _extract_completed_text(completed_item)
-                    if text:
-                        kept, total_bytes = append_bounded_utf8(
-                            chunks, total_bytes, text, MAX_RESPONSE_TEXT_BYTES
-                        )
-                        if kept and on_delta is not None:
-                            on_delta(kept)
+                    state.add_text(_extract_completed_text(completed_item))
             elif method == "turn/completed":
                 if isinstance(params, dict):
                     turn_info = (
@@ -530,18 +429,18 @@ class CodexAppServerClient:
                     )
                     status = str(turn_info.get("status") or "").lower()
                     if isinstance(turn_info.get("usage"), dict):
-                        usage = turn_info["usage"]
+                        state.usage = turn_info["usage"]
                     elif isinstance(params.get("usage"), dict):
-                        usage = params["usage"]
+                        state.usage = params["usage"]
                     if status in ("interrupted", "cancelled"):
-                        cancelled = True
-                    elif status == "failed" and not cancelled:
+                        state.cancelled = True
+                    elif status == "failed" and not state.cancelled:
                         err = turn_info.get("error") or params.get("error") or "Codex turn failed."
                         msg = err.get("message") if isinstance(err, dict) else str(err)
                         raise ValueError(clean_text(msg, limit=400))
                 break
             elif method == "turn/failed":
-                if cancelled:
+                if state.cancelled:
                     break
                 err = params.get("error") if isinstance(params, dict) else None
                 msg = (
@@ -555,13 +454,4 @@ class CodexAppServerClient:
                 )
                 raise ValueError(clean_text(msg or "Codex turn failed.", limit=400))
 
-        if cancelled:
-            self._rpc.terminate()
-
-        return {
-            "text": "".join(chunks),
-            "model": effective_model,
-            "engine": "codex",
-            "cancelled": cancelled,
-            "usage": usage,
-        }
+        return state.finish(self._rpc, "codex", effective_model)

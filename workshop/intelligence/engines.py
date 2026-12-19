@@ -18,8 +18,17 @@ from tempfile import TemporaryDirectory
 from typing import Any, Callable, Sequence
 
 from ..parts.catalog import require
+from ._sanitize import clean_text
 
 SUBSCRIPTION_ENGINES = ("opencode", "codex")
+CLIENT_INFO = {"name": "cad-workshop", "version": "0.19.0"}
+CANCEL_GRACE_SECONDS = 1.5
+TOOL_REFUSAL_ERROR: dict[str, Any] = {
+    "error": {
+        "code": -32000,
+        "message": "Tool execution disabled in CAD Workshop.",
+    }
+}
 ENGINE_ORDER = (
     "offline",
     "opencode",
@@ -38,23 +47,6 @@ MAX_RESPONSE_TEXT_BYTES = 64 * 1024
 MAX_LINE_BYTES = 1024 * 1024
 VERSION_TIMEOUT_SECONDS = 5.0
 
-_HOME_PATH_RE = re.compile(
-    r"(?:[A-Za-z]:[\\/]+Users[\\/]+|/(?:Users|home|workspace)/)[^\s\"',;)}\]]+",
-    re.IGNORECASE,
-)
-_TEMP_PATH_RE = re.compile(
-    r"(?:/tmp/|/var/folders/|/private/var/)[^\s\"',;)}\]]+",
-)
-_EMAIL_RE = re.compile(
-    r"(?<![A-Za-z0-9.+_%-])[a-z0-9.+_%-]+@[a-z0-9.-]+\.[a-z]{2,}",
-    re.IGNORECASE,
-)
-_STRIP_CTRL_RE = re.compile(r"[\x00-\x08\x0b-\x1f\ud800-\udfff]")
-_SECRET_RE = re.compile(
-    r"-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----"
-    r"|\b(?:gh[pousr]_|github_pat_|sk-proj-|sk-ant-|sk-or-|AIza)[\w-]{10,}"
-    r"|\bAKIA[A-Z0-9]{16}\b"
-)
 _VERSION_RE = re.compile(r"(?<![0-9.])(\d+\.\d+(?:\.\d+)*(?:[-+][A-Za-z0-9.-]+)?)\b")
 
 _SAFE_ENV_KEYS = (
@@ -104,29 +96,6 @@ _CACHE_LOCK = threading.Lock()
 _VERSION_CACHE: dict[tuple[str, str, int | None, int | None], str | None] = {}
 _MODEL_CACHE: dict[str, dict[str, Any]] = {}
 _SCRIPTED_ADAPTERS: dict[str, Any] = {}
-
-
-def _scrub_email(match: re.Match[str]) -> str:
-    addr = match[0]
-    if addr == "git@github.com" or addr.lower().endswith("@users.noreply.github.com"):
-        return addr
-    return "[email]"
-
-
-def clean_text(value: Any, limit: int = 4000) -> str:
-    """Sanitize diagnostics and engine messages so private paths/secrets never leak."""
-    if not isinstance(value, str):
-        value = str(value)
-    text = _STRIP_CTRL_RE.sub("", value)
-    if "/" in text or "\\" in text:
-        text = _HOME_PATH_RE.sub("[path]", text)
-    if "/" in text:
-        text = _TEMP_PATH_RE.sub("[temp-path]", text)
-    if "-" in text or "_" in text or "AIza" in text or "AKIA" in text:
-        text = _SECRET_RE.sub("[redacted]", text)
-    if "@" in text:
-        text = _EMAIL_RE.sub(_scrub_email, text)
-    return text[:limit]
 
 
 def _clear_caches() -> None:
@@ -275,6 +244,175 @@ class CancelledError(RuntimeError):
     """Raised when an operation is cancelled via cancel_event."""
 
 
+def _is_unsupported_rpc_error(exc: JsonRpcError) -> bool:
+    msg_low = exc.message.lower()
+    return exc.code == -32601 or any(
+        tok in msg_low
+        for tok in ("not supported", "unsupported", "unknown method", "method not found")
+    )
+
+
+class _TurnStreamState:
+    """Shared bounded-chunk streaming, cancellation grace, and deadline tracking."""
+
+    def __init__(self, on_delta: Callable[[str], None] | None = None) -> None:
+        self.on_delta = on_delta
+        self.chunks: list[str] = []
+        self.total_bytes = 0
+        self.usage: dict[str, Any] | None = None
+        self.cancelled = False
+        self.cancel_sent_at: float | None = None
+        self.eof_seen = False
+
+    def add_text(self, text: str) -> None:
+        if not text:
+            return
+        kept, self.total_bytes = append_bounded_utf8(
+            self.chunks, self.total_bytes, text, MAX_RESPONSE_TEXT_BYTES
+        )
+        if kept and self.on_delta is not None:
+            self.on_delta(kept)
+
+    def check_control(
+        self,
+        rpc: JsonRpcStdioClient,
+        cancel_event: threading.Event | None,
+        deadline: float,
+        send_cancel: Callable[[], None],
+        timeout_msg: str,
+        *,
+        on_grace_expire: Callable[[], None] | None = None,
+    ) -> bool:
+        """Return True when the loop should terminate after cancel grace expiry."""
+        now = time.monotonic()
+        if cancel_event is not None and cancel_event.is_set() and self.cancel_sent_at is None:
+            self.cancelled = True
+            self.cancel_sent_at = now
+            send_cancel()
+
+        if (
+            self.cancel_sent_at is not None
+            and (now - self.cancel_sent_at) >= CANCEL_GRACE_SECONDS
+        ):
+            rpc.terminate()
+            if on_grace_expire is not None:
+                on_grace_expire()
+            return True
+
+        if self.cancel_sent_at is None and now >= deadline:
+            send_cancel()
+            rpc.terminate()
+            raise TimeoutError(timeout_msg)
+        return False
+
+    def wait_slice(self) -> float:
+        wait = 0.05
+        if self.cancel_sent_at is not None:
+            elapsed = time.monotonic() - self.cancel_sent_at
+            wait = min(wait, max(0.01, CANCEL_GRACE_SECONDS - elapsed))
+        return wait
+
+    def finish(
+        self, rpc: JsonRpcStdioClient, engine_id: str, model: str | None
+    ) -> dict[str, Any]:
+        if self.cancelled:
+            rpc.terminate()
+        return {
+            "text": "".join(self.chunks),
+            "model": model,
+            "engine": engine_id,
+            "cancelled": self.cancelled,
+            "usage": self.usage,
+        }
+
+
+class _BaseStdioEngineClient:
+    """Shared lifecycle base for isolated stdio JSON-RPC subscription engines."""
+
+    _engine_id: str = ""
+    _display_name: str = ""
+    _binary_name: str = ""
+    _extra_args: tuple[str, ...] = ()
+    _temp_prefix: str = "cad-engine-"
+
+    def __init__(
+        self,
+        binary: str | Sequence[str] | None = None,
+        *,
+        extra_env: dict[str, str] | None = None,
+    ) -> None:
+        self._binary = binary
+        self._extra_env = dict(extra_env or {})
+        self._rpc: JsonRpcStdioClient | None = None
+
+    def _locate_binary(self) -> str | Sequence[str] | None:
+        return locate_executable(self._binary_name)
+
+    def _reverse_handler(
+        self, _req_id: int | str, _method: str, _params: Any
+    ) -> dict[str, Any]:
+        return TOOL_REFUSAL_ERROR
+
+    def _reset_state(self) -> None:
+        pass
+
+    def _cancelled_result(self, model: str | None) -> dict[str, Any]:
+        return {
+            "text": "",
+            "model": model,
+            "engine": self._engine_id,
+            "cancelled": True,
+            "usage": None,
+        }
+
+    def __enter__(self) -> _BaseStdioEngineClient:
+        self.start()
+        return self
+
+    def __exit__(self, *_exc: object) -> None:
+        self.close()
+
+    def start(self) -> None:
+        if self._rpc is not None:
+            return
+        resolved = self._binary if self._binary is not None else self._locate_binary()
+        require(resolved is not None, f"{self._display_name} executable unavailable.")
+        cmd = resolve_command(resolved, extra_args=self._extra_args)
+        self._rpc = JsonRpcStdioClient(
+            cmd,
+            temp_prefix=self._temp_prefix,
+            reverse_handler=self._reverse_handler,
+            extra_env=self._extra_env,
+        )
+        self._rpc.start()
+
+    def close(self) -> None:
+        if self._rpc is not None:
+            self._rpc.close()
+            self._rpc = None
+        self._reset_state()
+
+    @property
+    def malformed_lines(self) -> int:
+        return self._rpc.malformed_lines if self._rpc is not None else 0
+
+    @property
+    def refused_requests(self) -> list[str]:
+        return list(self._rpc.refused_requests) if self._rpc is not None else []
+
+
+def _make_client(engine_id: str) -> _BaseStdioEngineClient:
+    if engine_id == "opencode":
+        from .acp import AcpClient
+
+        return AcpClient()
+    if engine_id == "codex":
+        from .codex_engine import CodexAppServerClient
+
+        return CodexAppServerClient()
+    raise ValueError(f"Unsupported subscription engine: {engine_id}")
+
+
 class JsonRpcStdioClient:
     """Thread-safe newline-delimited JSON-RPC 2.0 stdio subprocess client."""
 
@@ -409,12 +547,7 @@ class JsonRpcStdioClient:
         if self._reverse_handler is not None:
             body = self._reverse_handler(req_id, method, params)
         else:
-            body = {
-                "error": {
-                    "code": -32000,
-                    "message": "Tool execution disabled in CAD Workshop.",
-                }
-            }
+            body = TOOL_REFUSAL_ERROR
         reply: dict[str, Any] = {"jsonrpc": "2.0", "id": req_id}
         if "error" in body:
             reply["error"] = body["error"]
@@ -753,16 +886,8 @@ def probe_engine_models(engine_id: str, *, demo: bool = False) -> dict[str, Any]
         f"Unsupported subscription engine: {engine_id}",
     )
     try:
-        if engine_id == "opencode":
-            from .acp import AcpClient
-
-            with AcpClient() as client:
-                info = client.list_models()
-        else:
-            from .codex_engine import CodexAppServerClient
-
-            with CodexAppServerClient() as client:
-                info = client.list_models()
+        with _make_client(engine_id) as client:
+            info = client.list_models()
         models = [str(m) for m in info.get("models", []) if isinstance(m, str) and m]
         compatible = info.get("vision_models")
         vision_models = (
@@ -881,18 +1006,9 @@ def run_engine_turn(
 
     if adapter is not None:
         raw = getattr(adapter, "run_turn", adapter)(prompt, **options)
-    elif engine_id == "opencode":
-        from .acp import AcpClient
-
-        with AcpClient() as client:
-            raw = client.run_turn(prompt, **options)
-    elif engine_id == "codex":
-        from .codex_engine import CodexAppServerClient
-
-        with CodexAppServerClient() as client:
-            raw = client.run_turn(prompt, **options)
     else:
-        raise ValueError(f"Unsupported subscription engine: {engine_id}")
+        with _make_client(engine_id) as client:
+            raw = client.run_turn(prompt, **options)
     return _normalize_turn_result(engine_id, raw, model=model)
 
 
@@ -945,15 +1061,12 @@ class TurnManager:
         if "text" in ev and ev["text"] is not None:
             text_val = str(ev["text"])
             if ev_type == "delta":
-                remaining = MAX_TURN_TEXT_BYTES - rec.text_bytes
-                if remaining <= 0:
+                kept_chunks: list[str] = []
+                text_val, rec.text_bytes = append_bounded_utf8(
+                    kept_chunks, rec.text_bytes, text_val, MAX_TURN_TEXT_BYTES
+                )
+                if not text_val:
                     return
-                encoded = text_val.encode("utf-8", errors="replace")
-                if len(encoded) > remaining:
-                    text_val = encoded[:remaining].decode("utf-8", errors="ignore")
-                    if not text_val:
-                        return
-                rec.text_bytes += len(text_val.encode("utf-8"))
             normalized["text"] = text_val
         for key in ("detail", "message", "phase", "engine", "model", "error"):
             if key in ev and ev[key] is not None:

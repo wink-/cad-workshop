@@ -294,6 +294,20 @@ class VisualIntakeUnitTests(TestCase):
             self.assertNotIn("private", str(error.exception))
             get_key.assert_not_called()
 
+    def test_sanitize_wood_appearance_normalizes_finish_and_sheen_aliases(self):
+        cases = [
+            ({"finish": "paint", "sheen": "semi-gloss"}, "painted-satin", "satin"),
+            ({"finish": "stain", "sheen": "matte"}, "stained", "matte"),
+            ({"finish": "unknown-finish", "sheen": "unknown-sheen"}, "clear-coat", "satin"),
+        ]
+        for raw_app, expected_finish, expected_sheen in cases:
+            with self.subTest(raw_app=raw_app):
+                cand = designer.default_spec("wood")
+                intake._sanitize_wood_appearance(raw_app, cand)
+                normalized = designer.normalize_spec(cand)
+                self.assertEqual(normalized["appearance"]["finish"], expected_finish)
+                self.assertEqual(normalized["appearance"]["sheen"], expected_sheen)
+
     def test_mocked_vision_providers_gemini_openai_anthropic_ollama(self):
         img_url = "data:image/png;base64," + base64.b64encode(_make_png_bytes(200, 140)).decode("ascii")
 

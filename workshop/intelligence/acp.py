@@ -10,20 +10,20 @@ from typing import Any, Callable, Sequence
 
 from ..parts.catalog import require
 from .engines import (
-    MAX_RESPONSE_TEXT_BYTES,
+    CANCEL_GRACE_SECONDS,
+    CLIENT_INFO,
+    TOOL_REFUSAL_ERROR,
     CancelledError,
     JsonRpcError,
-    JsonRpcStdioClient,
     VisionUnavailable,
-    append_bounded_utf8,
+    _BaseStdioEngineClient,
+    _is_unsupported_rpc_error,
+    _TurnStreamState,
     clean_text,
     locate_executable,
-    resolve_command,
 )
 
-CLIENT_INFO = {"name": "cad-workshop", "version": "0.19.0"}
 PROTOCOL_VERSION = 1
-CANCEL_GRACE_SECONDS = 1.5
 
 
 def _acp_reverse_handler(
@@ -32,23 +32,43 @@ def _acp_reverse_handler(
     """Hard security boundary: refuse every reverse permission, filesystem, or terminal request."""
     if method == "session/request_permission":
         return {"result": {"outcome": {"outcome": "cancelled"}}}
-    return {
-        "error": {
-            "code": -32000,
-            "message": "Tool execution disabled in CAD Workshop.",
-        }
-    }
+    return TOOL_REFUSAL_ERROR
+
+
+def _collect_model_items(
+    raw_list: list[Any], *, allow_value: bool = False
+) -> tuple[list[str], dict[str, str]]:
+    models: list[str] = []
+    seen: set[str] = set()
+    labels: dict[str, str] = {}
+    id_keys = ("value", "modelId", "id", "name") if allow_value else ("modelId", "id", "name")
+    for item in raw_list:
+        if isinstance(item, str):
+            mid = item.strip()
+            lbl = mid
+        elif isinstance(item, dict):
+            mid = ""
+            for key in id_keys:
+                val = item.get(key)
+                if val:
+                    mid = str(val).strip()
+                    break
+            lbl = str(item.get("name") or item.get("label") or mid).strip()
+        else:
+            continue
+        if mid and mid not in seen:
+            seen.add(mid)
+            models.append(mid)
+            if lbl:
+                labels[mid] = lbl
+    return models, labels
 
 
 def _extract_models_and_labels(payload: Any) -> tuple[list[str], str, dict[str, str]]:
     if not isinstance(payload, dict):
         return [], "", {}
 
-    models: list[str] = []
-    seen: set[str] = set()
-    labels: dict[str, str] = {}
     default_model = ""
-
     # OpenCode ACP v2+ reports selectable models under configOptions (category/id == "model")
     cfg_options = payload.get("configOptions")
     if isinstance(cfg_options, list):
@@ -60,31 +80,13 @@ def _extract_models_and_labels(payload: Any) -> tuple[list[str], str, dict[str, 
                 if cur_val:
                     default_model = cur_val
                 raw_opts = opt.get("options") or []
-                if isinstance(raw_opts, list):
-                    for item in raw_opts:
-                        if isinstance(item, str):
-                            mid = item.strip()
-                            lbl = mid
-                        elif isinstance(item, dict):
-                            mid = str(
-                                item.get("value")
-                                or item.get("modelId")
-                                or item.get("id")
-                                or item.get("name")
-                                or ""
-                            ).strip()
-                            lbl = str(item.get("name") or item.get("label") or mid).strip()
-                        else:
-                            continue
-                        if mid and mid not in seen:
-                            seen.add(mid)
-                            models.append(mid)
-                            if lbl:
-                                labels[mid] = lbl
+                models, labels = (
+                    _collect_model_items(raw_opts, allow_value=True)
+                    if isinstance(raw_opts, list)
+                    else ([], {})
+                )
                 if models:
-                    if not default_model:
-                        default_model = models[0]
-                    return models, default_model, labels
+                    return models, default_model or models[0], labels
 
     models_obj = payload.get("models")
     raw_list: list[Any] = []
@@ -103,23 +105,7 @@ def _extract_models_and_labels(payload: Any) -> tuple[list[str], str, dict[str, 
     elif isinstance(payload.get("availableModels"), list):
         raw_list = list(payload["availableModels"])
 
-    for item in raw_list:
-        if isinstance(item, str):
-            mid = item.strip()
-            lbl = mid
-        elif isinstance(item, dict):
-            mid = str(
-                item.get("modelId") or item.get("id") or item.get("name") or ""
-            ).strip()
-            lbl = str(item.get("name") or item.get("label") or mid).strip()
-        else:
-            continue
-        if mid and mid not in seen:
-            seen.add(mid)
-            models.append(mid)
-            if lbl:
-                labels[mid] = lbl
-
+    models, labels = _collect_model_items(raw_list, allow_value=False)
     if not default_model and models:
         default_model = models[0]
     return models, default_model, labels
@@ -174,22 +160,20 @@ def _extract_update_text(params: Any) -> str:
     return ""
 
 
-def _is_unsupported_rpc_error(exc: JsonRpcError) -> bool:
-    msg_low = exc.message.lower()
-    return exc.code == -32601 or any(
-        tok in msg_low
-        for tok in ("not supported", "unsupported", "unknown method", "method not found")
-    )
-
-
 def _accepts_images(init: dict[str, Any]) -> bool:
     caps = init.get("agentCapabilities")
     prompts = caps.get("promptCapabilities") if isinstance(caps, dict) else None
     return isinstance(prompts, dict) and prompts.get("image") is True
 
 
-class AcpClient:
+class AcpClient(_BaseStdioEngineClient):
     """Isolated OpenCode `acp` stdio client."""
+
+    _engine_id = "opencode"
+    _display_name = "OpenCode"
+    _binary_name = "opencode"
+    _extra_args = ("acp",)
+    _temp_prefix = "cad-acp-"
 
     def __init__(
         self,
@@ -197,49 +181,19 @@ class AcpClient:
         *,
         extra_env: dict[str, str] | None = None,
     ) -> None:
-        self._binary = binary
-        self._extra_env = dict(extra_env or {})
-        self._rpc: JsonRpcStdioClient | None = None
+        super().__init__(binary, extra_env=extra_env)
         self._init_result: dict[str, Any] | None = None
 
-    def __enter__(self) -> AcpClient:
-        self.start()
-        return self
+    def _locate_binary(self) -> str | None:
+        return locate_executable(self._binary_name)
 
-    def __exit__(self, *_exc: object) -> None:
-        self.close()
+    def _reverse_handler(
+        self, req_id: int | str, method: str, params: Any
+    ) -> dict[str, Any]:
+        return _acp_reverse_handler(req_id, method, params)
 
-    def start(self) -> None:
-        if self._rpc is not None:
-            return
-        resolved = (
-            self._binary
-            if self._binary is not None
-            else locate_executable("opencode")
-        )
-        require(resolved is not None, "OpenCode executable unavailable.")
-        cmd = resolve_command(resolved, extra_args=("acp",))
-        self._rpc = JsonRpcStdioClient(
-            cmd,
-            temp_prefix="cad-acp-",
-            reverse_handler=_acp_reverse_handler,
-            extra_env=self._extra_env,
-        )
-        self._rpc.start()
-
-    def close(self) -> None:
-        if self._rpc is not None:
-            self._rpc.close()
-            self._rpc = None
+    def _reset_state(self) -> None:
         self._init_result = None
-
-    @property
-    def malformed_lines(self) -> int:
-        return self._rpc.malformed_lines if self._rpc is not None else 0
-
-    @property
-    def refused_requests(self) -> list[str]:
-        return list(self._rpc.refused_requests) if self._rpc is not None else []
 
     def initialize(
         self,
@@ -321,13 +275,7 @@ class AcpClient:
     ) -> dict[str, Any]:
         """Execute one isolated ACP prompt turn with hard tool/permission refusal."""
         if cancel_event is not None and cancel_event.is_set():
-            return {
-                "text": "",
-                "model": model,
-                "engine": "opencode",
-                "cancelled": True,
-                "usage": None,
-            }
+            return self._cancelled_result(model)
         if self._rpc is None:
             self.start()
         assert self._rpc is not None
@@ -348,13 +296,7 @@ class AcpClient:
             )
         except CancelledError:
             self._rpc.terminate()
-            return {
-                "text": "",
-                "model": model,
-                "engine": "opencode",
-                "cancelled": True,
-                "usage": None,
-            }
+            return self._cancelled_result(model)
 
         session_id = str(sess_res.get("sessionId") or sess_res.get("session_id"))
         _, default_model = _extract_models_from_payload(sess_res)
@@ -393,13 +335,7 @@ class AcpClient:
                         )
             except CancelledError:
                 self._rpc.terminate()
-                return {
-                    "text": "",
-                    "model": effective_model,
-                    "engine": "opencode",
-                    "cancelled": True,
-                    "usage": None,
-                }
+                return self._cancelled_result(effective_model)
 
         content = [{"type": "text", "text": prompt}]
         if image_png is not None:
@@ -412,33 +348,18 @@ class AcpClient:
             )
         _req_id, waiter = self._rpc.send_request(
             "session/prompt",
-            {
-                "sessionId": session_id,
-                "prompt": content,
-            },
+            {"sessionId": session_id, "prompt": content},
         )
 
-        chunks: list[str] = []
-        total_bytes = 0
-        usage: dict[str, Any] | None = None
-        cancelled = False
-        cancel_sent_at: float | None = None
-        eof_seen = False
+        state = _TurnStreamState(on_delta)
 
         def handle_notification(item: tuple[str, str | None, Any]) -> None:
-            nonlocal total_bytes, eof_seen
             kind, method, params = item
             if kind == "eof":
-                eof_seen = True
+                state.eof_seen = True
                 return
             if method == "session/update":
-                delta = _extract_update_text(params)
-                if delta:
-                    kept, total_bytes = append_bounded_utf8(
-                        chunks, total_bytes, delta, MAX_RESPONSE_TEXT_BYTES
-                    )
-                    if kept and on_delta is not None:
-                        on_delta(kept)
+                state.add_text(_extract_update_text(params))
 
         def drain_notifications() -> None:
             while True:
@@ -447,22 +368,20 @@ class AcpClient:
                     break
                 handle_notification(item)
 
+        def send_cancel() -> None:
+            if self._rpc is not None:
+                self._rpc.notify("session/cancel", {"sessionId": session_id})
+
         while True:
-            now = time.monotonic()
-            if cancel_event is not None and cancel_event.is_set() and cancel_sent_at is None:
-                cancelled = True
-                cancel_sent_at = now
-                self._rpc.notify("session/cancel", {"sessionId": session_id})
-
-            if cancel_sent_at is not None and (now - cancel_sent_at) >= CANCEL_GRACE_SECONDS:
-                self._rpc.terminate()
-                drain_notifications()
+            if state.check_control(
+                self._rpc,
+                cancel_event,
+                deadline,
+                send_cancel,
+                "OpenCode ACP turn timed out.",
+                on_grace_expire=drain_notifications,
+            ):
                 break
-
-            if cancel_sent_at is None and now >= deadline:
-                self._rpc.notify("session/cancel", {"sessionId": session_id})
-                self._rpc.terminate()
-                raise TimeoutError("OpenCode ACP turn timed out.")
 
             try:
                 reply = waiter.get_nowait()
@@ -472,7 +391,7 @@ class AcpClient:
             if reply is not None:
                 drain_notifications()
                 if reply.get("_eof"):
-                    if cancelled:
+                    if state.cancelled:
                         break
                     detail = self._rpc.stderr_summary()
                     raise ValueError(
@@ -482,7 +401,7 @@ class AcpClient:
                         )
                     )
                 if "error" in reply and reply["error"] is not None:
-                    if cancelled:
+                    if state.cancelled:
                         break
                     err = reply["error"]
                     if isinstance(err, dict):
@@ -495,33 +414,17 @@ class AcpClient:
                 result = reply.get("result")
                 if isinstance(result, dict):
                     if result.get("stopReason") == "cancelled":
-                        cancelled = True
+                        state.cancelled = True
                     if isinstance(result.get("usage"), dict):
-                        usage = result["usage"]
-                    if not chunks and isinstance(result.get("text"), str):
-                        kept, total_bytes = append_bounded_utf8(
-                            chunks, total_bytes, result["text"], MAX_RESPONSE_TEXT_BYTES
-                        )
-                        if kept and on_delta is not None:
-                            on_delta(kept)
+                        state.usage = result["usage"]
+                    if not state.chunks and isinstance(result.get("text"), str):
+                        state.add_text(result["text"])
                 break
 
-            wait_slice = 0.05
-            if cancel_sent_at is not None:
-                wait_slice = min(wait_slice, max(0.01, CANCEL_GRACE_SECONDS - (now - cancel_sent_at)))
-            item = self._rpc.poll_notification(timeout=wait_slice)
+            item = self._rpc.poll_notification(timeout=state.wait_slice())
             if item is not None:
                 handle_notification(item)
-                if eof_seen and cancelled:
+                if state.eof_seen and state.cancelled:
                     break
 
-        if cancelled:
-            self._rpc.terminate()
-
-        return {
-            "text": "".join(chunks),
-            "model": effective_model,
-            "engine": "opencode",
-            "cancelled": cancelled,
-            "usage": usage,
-        }
+        return state.finish(self._rpc, "opencode", effective_model)
