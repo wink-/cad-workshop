@@ -101,11 +101,12 @@ Track installed CAD Workshop components and candidate replacements separately fr
 
 ### Capability slots and inventory
 
-`cad stack inventory --json` maps Workshop's pinned Python dependencies, sandboxed OpenSCAD runtime, optional native apps, optional simulation solvers, and built-in web UI onto eight canonical capability slots:
+`cad stack inventory --json` maps Workshop's pinned Python dependencies, sandboxed OpenSCAD runtime, optional native apps, optional simulation solvers and built-in web UI onto nine capability slots.
 
 | Slot ID | Scope |
 |---|---|
 | `brep_kernel` | Parametric solid modeling and OpenCascade geometry kernels |
+| `assembly` | Native SolidCraft assemblies, joint inspection, interference checks and saved motion studies |
 | `mesh_compiler` | Isolated CSG mesh compilation for prepared parametric edits |
 | `drafting_2d` | DXF drafting, planar geometry, PDF rendering and image checks |
 | `bim_ifc` | IFC exchange, architectural modeling and desktop FreeCAD handoff |
@@ -201,6 +202,6 @@ Set `CAD_WORKSPACE` to a prepared scratch workspace for disposable trials. Each 
 
 For a separate part exchange trial, use `workshop.adapters.sculta.export_layout(nominal, path)` for STEP or `export_layout(printable, path)` for STL and 3MF. This does not change the engine used by `cad build`. The adapter reopens a staged file and checks the supplied layout before replacing the destination. For STEP it checks one valid solid, dimensions, volume and a circular rim on both faces of each bore. If sequential cuts fail a geometry check, one grouped cut can be tried within the same timeout. The result records `construction`, any `retry_reason` and the final `checks`. A failed check leaves the previous file intact. A polygonal `extrude2d` source passed to the generic `export_pipe` can produce faceted STEP surfaces.
 
-The companion skills cover [SolidCraft](../.agents/skills/workshop-stack-solidcraft/SKILL.md) (`brep_kernel`) and [Sculta](../.agents/skills/workshop-stack-sculta/SKILL.md) (`mesh_compiler`).
+The [SolidCraft skill](../.agents/skills/workshop-stack-solidcraft/SKILL.md) covers two independent roles. SolidCraft is the engine for [native assemblies](review.md#native-solidcraft-assemblies) in `assembly`. Use `cad stack rollout status --slot assembly --probe` to check its CLI. The default `brep_kernel` for parts is build123d. An assembly run cannot promote the optional SolidCraft part exporter. The [Sculta skill](../.agents/skills/workshop-stack-sculta/SKILL.md) covers `mesh_compiler`.
 
 Use `.\cad.cmd` in place of `./cad` on Windows. Rollout state persists atomically in `.cad/stack_rollouts.json` (mode `0600`) in the active workspace home (isolated in temporary storage under `--demo`). Throughout all stages, project structure (`design.toml`, `out/build-*/`, `checks.json`, `cad validate`) and incumbent package pins (`pyproject.toml`, `uv.lock`, `setup/apps.toml`) remain untouched until proven out and explicitly updated by a maintainer.

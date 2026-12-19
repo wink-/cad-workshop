@@ -136,13 +136,20 @@ def register_models(sub):
     components.add_argument("id", nargs="?")
     components.add_argument("--json", action="store_true")
     for command, desc in (
-        ("assembly", "check component placement and inspect in 3D"),
+        ("assembly", "inspect native SolidCraft assemblies or TOML component layouts"),
         ("inspect", "write an offline 3D inspection of a solid model"),
         ("live", "refresh the local FreeCAD and Blender handoff"),
     ):
         p = sub.add_parser(command, help=desc)
         p.add_argument("name")
         p.add_argument("--json", action="store_true")
+        if command == "assembly":
+            p.add_argument("--engine", choices=("solidcraft", "build123d"),
+                           help="select src/assembly.sc or src/assembly.toml when both exist")
+            scope = p.add_mutually_exclusive_group()
+            scope.add_argument("--study", help="check one saved SolidCraft motion study")
+            scope.add_argument("--all-studies", action="store_true", help="check every saved motion study")
+            p.add_argument("--samples", type=int, help="2 to 1000 samples per study, including endpoints")
         if command == "inspect":
             p.add_argument(
                 "--glb",
@@ -171,6 +178,13 @@ def models(args):
         )
         return 0
     folder = project(args.name)
+    if args.command == "assembly":
+        from . import native_assembly
+
+        if native_assembly.selected(folder, args):
+            result = native_assembly.inspect(folder, args.study, args.all_studies, args.samples)
+            print(json.dumps(result, indent=2) if args.json else native_assembly.describe(result))
+            return int(not result["ok"])
     if args.command == "live":
         result = model.publish_live(folder, args.assembly, args.framing)
     else:

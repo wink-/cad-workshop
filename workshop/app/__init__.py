@@ -1427,7 +1427,14 @@ class Session:
                 folder, services.inventory(self.home, self.demo), q["currency"]
             )
         if op == "options":
-            return {"keys": services.compatible(folder, q["area"])}
+            options = {"keys": services.compatible(folder, q["area"])}
+            if q["area"] == "simulation":
+                from ..review import native_assembly
+
+                summary = native_assembly.latest(rec)
+                if summary:
+                    options["assembly"] = summary
+            return options
         if op == "process":
             action = q.get("action")
             if action in ("init", "run"):

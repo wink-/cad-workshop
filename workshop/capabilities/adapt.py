@@ -5,6 +5,7 @@ import sqlite3
 
 WORKFLOW_ORDER = (
     "core_cad",
+    "assembly",
     "bim_architecture",
     "simulation",
     "rendering",
@@ -302,6 +303,26 @@ def profile(*, demo=False):
             "mode": "Built-in Python CAD",
             "summary": core_summary,
             "command": "./cad doctor",
+            "optional_install": None,
+        }
+    )
+
+    # Native assemblies have independent discovery and never change the part engine.
+    from ..adapters.solidcraft import find_assembly_cli
+
+    detected = find_assembly_cli() is not None
+    workflows.append(
+        {
+            "id": "assembly",
+            "title": "Assemblies",
+            "status": "check" if detected else "adapted",
+            "mode": "SolidCraft CLI detected" if detected else "Component layouts",
+            "summary": (
+                "Test native joints and motion with the lever and stop example. Part builds use the separate B-Rep engine."
+                if detected else
+                "Use build123d for component layouts. Native motion studies require the optional SolidCraft CLI."
+            ),
+            "command": "./cad example assembly" if detected else "./cad components",
             "optional_install": None,
         }
     )

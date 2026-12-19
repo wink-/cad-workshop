@@ -172,6 +172,7 @@ class CapabilitiesAdaptTests(TestCase):
                 },
             ),
             patch.object(keys, "manage", return_value=key_listing) as manage_mock,
+            patch("workshop.adapters.solidcraft.find_assembly_cli", return_value="detected"),
             patch("subprocess.run") as run_mock,
         ):
             data = adapt.profile(demo=False)
@@ -227,8 +228,9 @@ class CapabilitiesAdaptTests(TestCase):
         }
         for wf in workflows:
             self.assertEqual(set(wf), required_keys)
-            self.assertEqual(wf["status"], "ready", wf["id"])
+            self.assertEqual(wf["status"], "check" if wf["id"] == "assembly" else "ready", wf["id"])
         by_id = {wf["id"]: wf for wf in workflows}
+        self.assertEqual(by_id["assembly"]["command"], "./cad example assembly")
         self.assertEqual(by_id["core_cad"]["mode"], "Built-in Python CAD")
         self.assertEqual(by_id["core_cad"]["command"], "./cad doctor")
         self.assertEqual(

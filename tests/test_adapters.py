@@ -125,8 +125,11 @@ class TestAdapterRegistry(unittest.TestCase):
 
         self.assertEqual(
             adapters.SLOT_INCUMBENTS,
-            {"brep_kernel": "build123d", "mesh_compiler": "openscad"},
+            {"assembly": "solidcraft", "brep_kernel": "build123d", "mesh_compiler": "openscad"},
         )
+        self.assertEqual(adapters.get_adapter("assembly", "solidcraft")["role"], "incumbent")
+        self.assertFalse(adapters.is_candidate("assembly", "solidcraft"))
+        self.assertTrue(adapters.is_candidate("brep_kernel", "solidcraft"))
 
     def test_openscad_under_wsl_is_unverified_until_probed(self):
         with TemporaryDirectory() as tmp:

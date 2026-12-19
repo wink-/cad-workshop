@@ -15,6 +15,7 @@ Read [the start skill](.agents/skills/workshop-start/SKILL.md) first, then inspe
 | User goal | Template (`./cad new ...`) | Skill |
 | --- | --- | --- |
 | Fastener spacers, standoffs, plates, flanges, coupons | `part` (`--type`, `--hardware`) | [workshop-parts](.agents/skills/workshop-parts/SKILL.md) |
+| SolidCraft assemblies, joints and motion studies | `cad example assembly`, `cad assembly NAME` for `src/assembly.sc` | [workshop-stack-solidcraft](.agents/skills/workshop-stack-solidcraft/SKILL.md) |
 | Custom 3D enclosures and declarative solids | `custom` | [workshop-fabrication](.agents/skills/workshop-fabrication/SKILL.md) |
 | KiCad PCB inspection, enclosures, IPC-2221 traces & circuits | `custom` / `cad electronics` | [workshop-electronics](.agents/skills/workshop-electronics/SKILL.md) |
 | Traced 2D outlines extruded to 3D + DXF | `profile` | [workshop-fabrication](.agents/skills/workshop-fabrication/SKILL.md), [workshop-capture](.agents/skills/workshop-capture/SKILL.md) |

@@ -379,6 +379,16 @@ assert.equal(compare().unavailable,'invalid');
                 file.write_text(json.dumps(data))
                 self.assertEqual(projects.mesh(rec)[0]["cartComparison"]["runs"],data["runs"])
                 self.assertNotIn("cartComparison",meshes[0])
+                native = base / "src" / "assembly.sc"
+                native.parent.mkdir()
+                native.write_bytes(b"native")
+                versioned = dict(data, engine_version="0.68.0", assembly_sha256=records.sha(b"native"))
+                file.write_text(json.dumps(versioned))
+                self.assertEqual(projects.mesh(rec)[0]["cartComparison"]["engineVersion"], "0.68.0")
+                native.write_bytes(b"changed")
+                self.assertTrue(projects.mesh(rec)[0]["cartComparison"]["invalid"])
+                file.write_text(json.dumps(dict(versioned, engine_version="bad", assembly_sha256=records.sha(b"changed"))))
+                self.assertTrue(projects.mesh(rec)[0]["cartComparison"]["invalid"])
                 for change in (dict(assembly_sha256="bad"),dict(revision="old"),dict(unchecked=1),
                                dict(record_sha256="bad"),dict(source_sha256="bad"),dict(excluded=1),
                                dict(detector_sha256="bad"),dict(runs=[]),dict(runs=[None]),

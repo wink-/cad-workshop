@@ -1,4 +1,4 @@
-"""Neutral-exchange CAD kernel and mesh compiler adapter registry."""
+"""Part, assembly and mesh compiler adapter registry."""
 
 from __future__ import annotations
 
@@ -14,11 +14,19 @@ from typing import Any
 from . import sculta, solidcraft
 
 SLOT_INCUMBENTS = {
+    "assembly": "solidcraft",
     "brep_kernel": "build123d",
     "mesh_compiler": "openscad",
 }
 
 _ADAPTER_SPECS: tuple[dict[str, Any], ...] = (
+    {
+        "id": "solidcraft",
+        "name": "SolidCraft CLI",
+        "slot": "assembly",
+        "role": "incumbent",
+        "description": "Native assemblies, joints, interference checks and motion studies.",
+    },
     {
         "id": "build123d",
         "name": "build123d",
@@ -71,9 +79,12 @@ def _probe_openscad() -> bool:
     return bool(scad_runtime.status().get("ready"))
 
 
-def _candidate_status(adapter_id: str, probe: bool) -> tuple[bool, str]:
-    is_sculta = adapter_id == "sculta"
-    cli = sculta.find_cli() if is_sculta else solidcraft.find_cli()
+def _cli_status(spec: dict[str, Any], probe: bool) -> tuple[bool, str]:
+    is_sculta = spec["id"] == "sculta"
+    if spec["slot"] == "assembly":
+        cli = solidcraft.find_assembly_cli()
+    else:
+        cli = sculta.find_cli() if is_sculta else solidcraft.find_cli()
     if cli is None:
         return False, "Not found."
     if not probe:
@@ -108,8 +119,8 @@ _DETAIL = {
 
 
 def _descriptor(spec: dict[str, Any], probe: bool) -> dict[str, Any]:
-    if spec["role"] == "candidate":
-        available, detail = _candidate_status(spec["id"], probe)
+    if spec["id"] in {"solidcraft", "sculta"}:
+        available, detail = _cli_status(spec, probe)
     else:
         available = True if spec["id"] == "build123d" else _openscad_available()
         if available is None and probe:

@@ -40,6 +40,7 @@ ADAPTER_SUPERIOR_PARITY = 80.0
 ADAPTER_MEMORY_DELTA_ALLOWANCE_MIB = 128.0
 
 SLOTS = (
+    {"id": "assembly", "label": "Assemblies", "description": "Native mechanical assemblies, joints, motion studies and interference checks."},
     {"id": "brep_kernel", "label": "B-Rep Kernel", "description": "Parametric solid modeling and OpenCascade geometry kernels."},
     {"id": "mesh_compiler", "label": "Mesh Compiler", "description": "Isolated CSG mesh compilation for prepared parametric edits."},
     {"id": "drafting_2d", "label": "2D Drafting & Docs", "description": "DXF drafting, planar geometry, PDF rendering and image checks."},
@@ -60,6 +61,7 @@ _UI = ["workshop-start", "workshop-tool-review"]
 
 # (id, name, slot, category, license, purpose, skills)
 _META_ROWS = (
+    ("solidcraft", "SolidCraft CLI", "assembly", "native_app", "MIT OR Apache-2.0", "Check native assemblies and saved motion studies independently of part exports.", ["workshop-stack-solidcraft"]),
     ("build123d", "build123d", "brep_kernel", "python_dependency", "Apache-2.0", "Parametric B-Rep solid modeling API for parts, cabinetry and enclosures.", _SP),
     ("cadquery-ocp", "CadQuery OCP", "brep_kernel", "python_dependency", "Apache-2.0 / LGPL-2.1", "OpenCascade Python bindings backing B-Rep geometry and STEP export.", _SP),
     ("lib3mf", "lib3mf", "manufacturing", "python_dependency", "BSD-2-Clause", "3MF mesh packaging and validation for print deliverables.", _MF),
@@ -224,6 +226,11 @@ def inventory() -> dict:
                 actual = None
             installed, pinned_version = actual is not None, pinned_py[cid]
             detected_version = station.version(actual) if actual else None
+        elif cid == "solidcraft":
+            from .adapters import solidcraft
+
+            installed = solidcraft.find_assembly_cli() is not None
+            pinned_version, detected_version = "system-optional", None
         elif cid == "openscad":
             installed = _openscad_bundle_exists()
             pinned_version = f"{scad_runtime.VERSION} ({scad_runtime.PIN[:12]})"

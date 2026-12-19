@@ -195,7 +195,8 @@ class StackLedgerTests(unittest.TestCase):
         ):
             inv = stack.inventory()
 
-        self.assertEqual(len(inv["slots"]), 8)
+        self.assertEqual(len(inv["slots"]), 9)
+        self.assertIn(("assembly", "solidcraft"), {(c["slot"], c["id"]) for c in inv["components"]})
         by_id = {c["id"]: c for c in inv["components"]}
         for cid in ("build123d", "openscad", "freecad", "blender", "kicad", "ngspice", "workshop-web-ui"):
             self.assertIn(cid, by_id)

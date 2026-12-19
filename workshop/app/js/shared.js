@@ -29,6 +29,7 @@ export const WORKFLOW_LABELS = {
 
 export const HOME_WORKFLOW_IDS = [
   "core_cad",
+  "assembly",
   "bim_architecture",
   "simulation",
   "rendering",
@@ -59,6 +60,15 @@ export function fallbackStationProfile(db) {
         summary:
           "Built-in Python CAD environment across STEP, STL, 3MF, DXF, IFC, PDF, and SVG.",
         command: "./cad doctor",
+        optional_install: null,
+      },
+      {
+        id: "assembly",
+        title: "Assemblies",
+        status: "check",
+        mode: "Component layouts and native assemblies",
+        summary: "Check the SolidCraft CLI before running native assembly studies.",
+        command: "./cad stack rollout status --slot assembly --probe",
         optional_install: null,
       },
       {

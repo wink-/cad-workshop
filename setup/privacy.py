@@ -54,6 +54,7 @@ FIXED = {
     ".claude-plugin/plugin.json",
     ".claude-plugin/marketplace.json",
     "assets/logo.svg",
+    "examples/assembly/swing.json",
     "integrations/baku_scene.js",
     "hooks/hooks.json",
     "workshop/app/app.js",

@@ -89,6 +89,15 @@ def attach(rec, meshes):
         stations.update(m["id"] for m in meshes if m.get("role") != "hardware" and "id" in m)
         groups = {m["swing"]["group"] for m in meshes if m.get("swing")}
         evidence = {"runs": _runs(data, stations, groups)}
+        if "engine_version" in data:
+            version = data["engine_version"]
+            if not re.fullmatch(r"[0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6}", version):
+                raise ValueError
+            from ..review.native_assembly import source
+
+            if records.sha(source(rec.folder)) != data["assembly_sha256"]:
+                raise ValueError
+            evidence["engineVersion"] = version
     except (ValueError, TypeError, KeyError, IndexError, OSError, RecursionError, OverflowError):
         evidence = {"invalid": True}
     return [dict(meshes[0], cartComparison=evidence), *meshes[1:]]
