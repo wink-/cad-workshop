@@ -1,0 +1,7 @@
+# Historical synthetic credentials used in mock requests and validation tests.
+# Settings rejects a fabricated API key.
+8965fca1c9d86ebc7f78b9847feee416092b09f0:tests/test_settings_mcp.py:generic-api-key:106
+# Cloud sync uses a test publishable key with a fake transport.
+17db3442886dac90f5e94feec35ec2d6fa0e6c0f:tests/test_cloud_sync.py:generic-api-key:26
+# The headless vault test verifies that the default ignores an environment key.
+17db3442886dac90f5e94feec35ec2d6fa0e6c0f:tests/test_self_host_auth.py:generic-api-key:353
