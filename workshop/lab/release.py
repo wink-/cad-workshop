@@ -4,6 +4,7 @@ import hashlib
 import shutil
 import subprocess
 from contextlib import contextmanager
+from dataclasses import dataclass
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from urllib.request import Request, urlopen
@@ -20,21 +21,51 @@ KEY = """-----BEGIN PUBLIC KEY-----
 MCowBQYDK2VwAyEAAt8jJobLcHiZpA1WliDab0u/OZu5Zi4y8ojh+4AwpPs=
 -----END PUBLIC KEY-----
 """
-LENGTHS = {"SHA256SUMS": 440, "SHA256SUMS.sig": 64, PACKAGE: 335177203}
 
 
-def check(kit):
+@dataclass(frozen=True)
+class Pin:
+    version: str
+    digest: str
+    size: int
+
+    @property
+    def package(self):
+        return f"baku-{self.version}-linux-x64.tar.zst"
+
+    @property
+    def lengths(self):
+        return {"SHA256SUMS": 440, "SHA256SUMS.sig": 64, self.package: self.size}
+
+
+BENCH = Pin(VERSION, DIGEST, 335177203)
+LENGTHS = BENCH.lengths
+# Separate from the frozen comparison protocol. Same Ed25519 trust anchor.
+HANDOFF = Pin(
+    "0.7.5",
+    "6fb277ebde27c2454645a63e68ce93a7a7e7de82766e4c98cf35bc5a19a32ac5",
+    342579648,
+)
+
+
+def check(kit, pin=BENCH):
     regular(kit, True)
-    for name, n in LENGTHS.items():
+    for name, n in pin.lengths.items():
         require(
             regular(kit / name).stat().st_size == n, "Wrong release size for " + name
         )
     with TemporaryDirectory() as tmp:
         key = Path(tmp) / "release.pub"
         key.write_text(KEY, encoding="ascii")
+        openssl = shutil.which("openssl")
+        if not openssl and (git := shutil.which("git.exe")):
+            bundled = Path(git).resolve().parents[1] / "usr" / "bin" / "openssl.exe"
+            if bundled.is_file():
+                openssl = str(bundled)
+        require(openssl, "OpenSSL 3 is required for release verification.")
         sig = subprocess.run(
             [
-                "openssl",
+                openssl,
                 "pkeyutl",
                 "-verify",
                 "-pubin",
@@ -54,17 +85,17 @@ def check(kit):
             sig.returncode == 0, "Invalid Baku release signature or missing OpenSSL 3."
         )
     require(
-        f"{DIGEST}  {PACKAGE}" in (kit / "SHA256SUMS").read_text("ascii").splitlines(),
+        f"{pin.digest}  {pin.package}" in (kit / "SHA256SUMS").read_text("ascii").splitlines(),
         "Signed list does not match the pin.",
     )
-    with (kit / PACKAGE).open("rb") as stream:
+    with (kit / pin.package).open("rb") as stream:
         require(
-            hashlib.file_digest(stream, "sha256").hexdigest() == DIGEST,
+            hashlib.file_digest(stream, "sha256").hexdigest() == pin.digest,
             "Baku checksum mismatch.",
         )
 
 
-def fetch(destination):
+def fetch(destination, pin=BENCH):
     destination.parent.mkdir(parents=True, exist_ok=True)
     require(
         not destination.exists() and not destination.is_symlink(),
@@ -73,9 +104,9 @@ def fetch(destination):
     with TemporaryDirectory(dir=destination.parent) as tmp:
         folder = Path(tmp) / "release"
         folder.mkdir()
-        for name, n in LENGTHS.items():
+        for name, n in pin.lengths.items():
             req = Request(
-                f"{URL}/download/v{VERSION}/{name}",
+                f"{URL}/download/v{pin.version}/{name}",
                 headers={"User-Agent": "CAD-Workshop-lab"},
             )
             with (
@@ -89,7 +120,7 @@ def fetch(destination):
                 while chunk := response.read(1024 * 1024):
                     require(out.tell() + len(chunk) <= n, "Oversize release download.")
                     out.write(chunk)
-        check(folder)
+        check(folder, pin)
         folder.rename(destination)
 
 

@@ -193,6 +193,9 @@ def command(msg):
         scene.camera = bpy.data.objects[msg["name"]]
         return scene.camera.name
     if op == "render":
+        if "frame" in msg and LOCAL:
+            scene.frame_set(msg["frame"])
+            scene.render.use_persistent_data = True
         device = CONFIG["device"]
         selected = []
         scene.cycles.device = "CPU"
@@ -210,7 +213,10 @@ def command(msg):
         scene.render.filepath = msg["path"]
         if "FINISHED" not in bpy.ops.render.render(write_still=True, scene=scene.name):
             raise ValueError("Render failed")
-        return {"device": device, "samples": scene.cycles.samples, "selected": selected}
+        result = {"device": device, "samples": scene.cycles.samples, "selected": selected}
+        if "frame" in msg and LOCAL:
+            result["frame"] = scene.frame_current
+        return result
     raise ValueError("Unknown operation")
 
 
