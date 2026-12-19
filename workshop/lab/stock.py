@@ -126,8 +126,10 @@ def memory(pid, done, data):
         pass
 
 
-def trial(exe, folder, dest, device, *, sandbox=False, blender=None):
+def trial(exe, folder, dest, device, *, sandbox=False, blender=None, frames=()):
     require(device in BACKENDS, "Unknown Cycles backend.")
+    require(not frames or (device == "HIP" and not sandbox), "Invalid sequence backend.")
+    views = tuple(f"frame_{n:04d}" for n in frames) if frames else VIEWS
     dest.mkdir()
     receipt = dict(
         engine="blender", status="failed", ms={}, peak_rss_kib=0, system_used_mib=0
@@ -152,6 +154,8 @@ def trial(exe, folder, dest, device, *, sandbox=False, blender=None):
             if sandbox
             else command(exe, "trial")
         )
+        if frames:
+            args[args.index("-t") + 1] = "12"
         start = time.perf_counter_ns()
 
         def measure(name, fn, /, *args, **kwargs):
@@ -184,19 +188,31 @@ def trial(exe, folder, dest, device, *, sandbox=False, blender=None):
                 watch = threading.Thread(
                     target=memory, args=(proc.pid, done, receipt), daemon=True
                 )
-                timeout = threading.Timer(240, proc.kill)
+                timeout = threading.Timer(240 + 30 * len(frames), proc.kill)
                 watch.start()
                 timeout.start()
                 try:
                     app = measure("startup", Bridge, proc, log)
-                    lab_worker.sequence(
-                        app,
-                        receipt,
-                        measure,
-                        "blender",
-                        "/work" if sandbox else str(out),
-                        inject_failure=True,
-                    )
+                    if frames:
+                        receipt["version"] = app.version
+                        measure("open", app.call, "open")
+                        for name, number in zip(views, frames, strict=True):
+                            path = dest.resolve() / (name + ".png")
+                            receipt[name] = measure(name + "_render", app.call, "render",
+                                                    path=str(path), frame=number)
+                            require(receipt[name]["frame"] == number, "Incorrect frame.")
+                            regular(path)
+                            log.flush()
+                        measure("shutdown", app.close)
+                    else:
+                        lab_worker.sequence(
+                            app,
+                            receipt,
+                            measure,
+                            "blender",
+                            "/work" if sandbox else str(out),
+                            inject_failure=True,
+                        )
                 finally:
                     timeout.cancel()
                     if proc.poll() is None:
@@ -204,12 +220,12 @@ def trial(exe, folder, dest, device, *, sandbox=False, blender=None):
                     done.set()
                     watch.join()
             receipt["telemetry"] = {
-                name: monitor.summary(*spans[name])
-                for name in ("first_render", "warm_render")
+                v + "_render": monitor.summary(*spans[v + "_render"]) for v in views
             }
-            for view in VIEWS:
-                file = regular(out / (view + ".png"))
-                shutil.copyfile(file, dest / file.name)
+            if not frames:
+                for view in VIEWS:
+                    file = regular(out / (view + ".png"))
+                    shutil.copyfile(file, dest / file.name)
             receipt["status"] = "complete"
             state["exit"] = 0
         except (OSError, ValueError, subprocess.SubprocessError) as exc:
@@ -224,7 +240,7 @@ def trial(exe, folder, dest, device, *, sandbox=False, blender=None):
     return state
 
 
-def device_proof(receipt, device, log, *, samples=None):
+def device_proof(receipt, device, log, *, samples=None, views=VIEWS):
     """Cycles' per-render path tracing report identifies who traced the samples.
     Merely finding a device, loading kernels or seeing GPU activity is insufficient.
     """
@@ -236,7 +252,7 @@ def device_proof(receipt, device, log, *, samples=None):
         return False
     blocks = re.split(r"(?m)^STEP ", log)
     previous = None
-    for view in VIEWS:
+    for view in views:
         step = view + "_render"
         sections = [s for s in blocks if s.startswith(step + "\n")]
         result = receipt[view]
@@ -278,9 +294,9 @@ def device_proof(receipt, device, log, *, samples=None):
     return True
 
 
-def telemetry_ok(telemetry):
+def telemetry_ok(telemetry, *, views=VIEWS):
     """Require independent process activity for Windows discrete GPU trials."""
-    for view in VIEWS:
+    for view in views:
         row = telemetry.get(view + "_render", {})
         if not (
             row.get("source") == "windows-pdh-pid"

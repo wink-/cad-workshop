@@ -17,6 +17,17 @@ Read the [station guide](../../../docs/hardware.md). Run `cad hardware-info` loc
 
 Use `cad lab devices --device HIP --repeats 3 --output "../device trial"` with the requested accelerator and an unused external folder. Run serially, then replay with `cad lab devices-report "../device trial" --json`. Check all pairs, both views, recovery, peak memory and flags. Name the four-thread CPU control. Report missing counters and failures. Use only trusted stock Blender with these commands.
 
+## Baku reference handoff
+
+For the [public reference pilot](../../../docs/lab.md#author-the-public-references-in-baku-and-finish-on-windows-hip), use the separate Baku 0.7.5 Linux kit. With explicit download intent, `cad lab fetch --handoff --output KIT` checks its signature and digest. On a trusted Windows HIP station with WSL2 run `cad lab handoff --kit KIT --scene all --output TRIAL --json` in a fresh checkout, then `cad lab handoff-report TRIAL --json`. Choose `enclosure`, `workbench` (default), `shed` or `garage` for a single case. Keep both folders outside the checkout. Review each CPU preview against its HIP final, the mesh and scene readback, path tracing and Windows counters. Report any failure. This fixed synthetic workflow cannot accept a project, supplied scene or custom script. Keep the 0.6.0 comparison suite separate.
+
+For the [animation pilot](../../../docs/lab.md#animate-the-workbench-drawers-and-doors)
+use `--scene workbench --animation` and choose another unused external folder.
+Check local FFmpeg with libx264 first. Replay with `lab handoff-report` and
+inspect the open and closed poses and the full loop. Require stock motion
+readback and HIP path tracing and process activity for all 144 frames. Treat
+drawer travel and hinge axes as illustrative.
+
 ## Reproducible timing
 
 Record cold launch, warm repeats and full export plus readback separately. On Windows, WSL startup can dominate the first OpenSCAD call. Check the actual backend on every run and separate analytical checks, fallback runs and geometry retries. A concurrent stress run can reveal lost writes, but use an idle station for timing comparisons.

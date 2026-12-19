@@ -11,22 +11,23 @@ from ..review import model, records
 CASES = ("enclosure", "workbench", "shed", "garage")
 
 
-def generate(name, dest):
+def source(name):
     require(name in CASES, "Unknown lab scene.")
+    if name == "shed":
+        from ..buildings.starter import starter
+
+        return starter(name, "in").encode()
+    family = {"enclosure": "custom", "garage": "architecture", "workbench": "wood"}[name]
+    return records.regular(core.ROOT / "examples" / family / (name + ".toml")).read_bytes()
+
+
+def generate(name, dest, *, source_sha256=None):
+    raw = source(name)
+    if source_sha256 is not None:
+        require(records.sha(raw) == source_sha256, "Public fixture changed.")
     with TemporaryDirectory() as tmp:
         path = Path(tmp) / name
         path.mkdir()
-        if name == "shed":
-            from ..buildings.starter import starter
-
-            raw = starter(name, "in").encode()
-        else:
-            family = {
-                "enclosure": "custom",
-                "garage": "architecture",
-                "workbench": "wood",
-            }[name]
-            raw = (core.ROOT / "examples" / family / (name + ".toml")).read_bytes()
         (path / "design.toml").write_bytes(raw)
         core.workflow(records.kind_of(path)).build(path)
         rec = records.read(path)

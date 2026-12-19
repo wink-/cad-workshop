@@ -21,12 +21,17 @@ def register(sub):
         ("scan", "discover public repositories and watch releases"),
         ("fetch", "download and verify the pinned Baku archive without running it"),
         ("bench", "benchmark stock Blender and Baku on synthetic scenes"),
+        ("handoff", "author public examples in isolated WSL Baku and render in Windows HIP"),
+        ("handoff-report", "replay a reference handoff or the full suite offline"),
         ("devices", "pair stock Blender CPU and GPU on synthetic scenes"),
         ("devices-report", "verify a stock device campaign offline"),
         ("report", "recheck the trial evidence and make a report"),
         ("compare", "compare two campaigns for regressions"),
     ]:
         p = actions.add_parser(name, help=info)
+        if name == "fetch":
+            p.add_argument("--handoff", action="store_true",
+                           help="fetch the separate public scene handoff pin")
         if name == "devices":
             from .stock import BACKENDS
 
@@ -34,6 +39,19 @@ def register(sub):
             p.add_argument("--repeats", type=int, choices=range(2, 9), default=3)
         if name == "devices-report":
             p.add_argument("folder", type=Path)
+        if name == "handoff":
+            from .fixtures import CASES
+
+            p.add_argument("--kit", type=Path, required=True)
+            p.add_argument("--scene", choices=(*CASES, "all"), default="workbench",
+                           help="public fixture, or all four still pairs (default workbench)")
+            p.add_argument("--wsl-distro", help="trusted Linux x64 distribution")
+            p.add_argument("--animation", action="store_true",
+                           help="animate both drawers and doors and verify every HIP frame")
+        if name == "handoff-report":
+            p.add_argument("folder", type=Path)
+            p.add_argument("--json", action="store_true")
+            continue
         if name == "studio":
             from .. import cloud_gpu
 
@@ -74,7 +92,7 @@ def register(sub):
             p.add_argument("before", type=Path)
             p.add_argument("after", type=Path)
         p.add_argument(
-            "--output", type=Path, required=name in ("bench", "fetch", "devices")
+            "--output", type=Path, required=name in ("bench", "fetch", "devices", "handoff")
         )
         p.add_argument("--json", action="store_true")
 
@@ -117,6 +135,15 @@ def dispatch(args):
             data.pop("pairs")
             data.pop("by_case")
         status = int(data["status"] != "passed")
+    elif args.action in ("handoff", "handoff-report"):
+        from . import handoff
+
+        if args.action == "handoff":
+            data = handoff.run(args.kit, args.output, args.wsl_distro,
+                               name=args.scene, animation=args.animation)
+        else:
+            data = handoff.assess(args.folder)
+        status = int(data["status"] != "passed")
     elif args.action == "cloud-status":
         from .. import cloud_gpu
 
@@ -126,8 +153,9 @@ def dispatch(args):
 
         data = render(args)
     elif args.action == "fetch":
-        release.fetch(args.output)
-        data = {"directory": str(args.output), "verified": release.DIGEST}
+        pin = release.HANDOFF if args.handoff else release.BENCH
+        release.fetch(args.output, pin)
+        data = {"directory": str(args.output), "verified": pin.digest}
     elif args.action == "scan":
         current = (
             watch.scan(args.watch, args.topic)

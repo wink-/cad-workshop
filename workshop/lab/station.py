@@ -8,6 +8,8 @@ import time
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from integrations.lab_sandbox import isolated
+
 from .. import core
 from ..parts.catalog import require
 from ..review.records import regular, sha
@@ -44,21 +46,12 @@ def box(input_dir, output, device, engine, dist=None, blender=None):
         or (engine == "studio" and device in (*DEVICES, "HIP", "ONEAPI")),
         "Unknown station configuration.",
     )
-    env = ["bwrap", "--unshare-all", "--new-session", "--die-with-parent", "--clearenv"]
+    env = isolated()
     path = "/usr/bin"
 
     def bind(src, dest=None, flag="--ro-bind"):
         env.extend([flag, str(src), str(dest or src)])
 
-    bind("/usr")
-    for name in ("lib", "lib64", "bin"):
-        env.extend(["--symlink", "usr/" + name, name])
-    for item in ("/etc/ld.so.cache", "/etc/fonts", "/etc/alternatives"):
-        if Path(item).exists():
-            bind(item)
-    env.extend(
-        ["--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp", "--tmpfs", "/dev/shm"]
-    )
     driver = core.ROOT / "integrations"
     for name in (
         ["live.py", "lab_blender.py"]

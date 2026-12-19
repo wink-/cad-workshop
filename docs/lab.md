@@ -1,6 +1,6 @@
 # Engineering lab
 
-Compare the existing Blender handoff with Baku as a separately installed, opt-in renderer. CAD and BIM masters remain authoritative. Stock Blender remains the default. The check uses actual renders and reopened scenes. No model provider is involved.
+Use the lab to [author public scenes in Baku and render in stock Blender](#author-the-public-references-in-baku-and-finish-on-windows-hip) or [compare two renderers on the same input](#run-a-matched-trial). These workflows have separate release pins. CAD and BIM masters remain authoritative. Stock Blender remains the default for project renders. No model provider is involved.
 
 ## Choose a verified device
 
@@ -23,6 +23,137 @@ The lab is offline unless a network action such as scan --online or fetch is req
 Scan returns 0 on success, 1 for incomplete discovery and 2 when a watched version, digest or newly discovered repository warrants review. See changes.json. API errors remain visible. No discovered text or installer is executed. Pin changes require a separate code review.
 
 For a recurring local watch, schedule `bash setup/monitor-tools.sh` from this checkout with an existing scheduler, for example weekly. The script keeps independent reports and the last complete snapshot under out/tool-radar. Use one consistent topic and watch list per checkout. It does not set up a background job or send messages.
+
+## Author the public references in Baku and finish on Windows HIP
+
+This opt-in lab uses [Baku 0.7.5](https://github.com/anomalyco/baku/releases/tag/v0.7.5)
+in an isolated WSL worker. Stock Blender on Windows renders the saved file with
+Cycles HIP. The command accepts only the four built-in public fixtures. It cannot
+load a project, an arbitrary scene or a caller-supplied script. Project rendering and
+the older matched comparison retain their existing defaults.
+
+Use a clean checkout, Windows x64 with trusted stock Blender 5.3 and one HIP
+device, OpenSSL 3 (including Git for Windows), and a trusted WSL2 Linux x64
+distribution. WSL needs merged /usr, working unprivileged bubblewrap namespaces,
+Python 3.10+, tar and either zstd or the system apt-helper with zstd support.
+Use the default distribution or specify `--wsl-distro NAME`. No Linux Blender,
+WSL GPU access, Baku installation or model provider is needed.
+
+Use new folders outside the checkout. Skip the fetch step if you already have
+the verified 0.7.5 kit. Only the fetch command contacts GitHub.
+It verifies the signed checksum list and the separate handoff archive pin.
+The standard `lab fetch` without `--handoff` still selects 0.6.0.
+
+```powershell
+.\cad.cmd machine recommend render --ram-mib 4096 --vram-mib 3072 --disk-mib 4096
+.\cad.cmd hardware-info --json
+.\cad.cmd lab fetch --handoff --output "../workbench-kit"
+.\cad.cmd lab handoff --kit "../workbench-kit" --scene all --output "../reference-trial" --json
+.\cad.cmd lab handoff-report "../reference-trial" --json
+```
+
+Choose `--scene enclosure`, `--scene workbench` (default), `--scene shed`
+or `--scene garage` for a single pair. The shed uses the standard framing
+starter. The garage includes both levels. The complete run uses one fresh
+unsaved CPU/HIP control, then processes the four examples serially in new
+workers. Keep each failed attempt and use a new destination for a retry.
+
+1. Workshop checks the example digest, builds and validates the public design,
+   strips native solids and converts mesh positions from millimetres to metres.
+   The offline worker sees read-only mesh data and fixed drivers, a private
+   writable directory and no GPU. Its runtime and temporary extraction live
+   on the Linux filesystem.
+2. The [planner](../workshop/lab/authoring.py) projects the actual vertices to
+   fit the hero camera, adjusts the ground and three area lights to the geometry,
+   and specifies finishes and optional rigid motion in `plan.json`. This file is
+   generated internally. The [Psychoscript](../integrations/baku_scene.js) builds
+   the meshes and studio from an empty scene and saves an editable file.
+   Baku reopens it and renders two 640 × 360, 24-sample CPU previews.
+   Keep the Hero and Detail views distinct.
+3. Windows Blender opens the same bytes with automatic scripts disabled.
+   It checks every component ID, vertex coordinate (0.01 mm), triangle index,
+   material assignment, camera, lighting setup and wood shader connections
+   before the two 1920 × 1080, 64-sample HIP renders.
+   The trial respects CPU-only station mode and leaves saved preferences alone.
+4. Both views need HIP path-tracing logs, completed samples and positive
+   process GPU activity and memory. Fallback fails the check. Final frames
+   reduced to preview size must each reach SSIM ≥ 0.95 and mean absolute
+   channel error ≤ 8/255. These are visual consistency checks across different
+   quality settings. Do not infer relative speed from them.
+
+For each passing case inspect `final/hero.png`, `final/detail.png`,
+`final/<scene>.blend`, `final/plan.json` and `final/checks.json`.
+With `--scene all` each case sits under its own name in the trial folder.
+The suite report requires all four manifests and the same control, executable
+and driver digests. Individual case folders also replay independently.
+Older workbench trials remain readable. A passing command returns exit code 0
+and reports `status` as `passed`. A nonzero exit requires investigation.
+Keep the partial folder and inspect the relevant worker, readback, control or
+HIP log locally. Replay checks recorded evidence without launching a renderer.
+Keep the entire trial private. Hashes alone cannot authenticate a manifest.
+A pass covers this synthetic handoff only. Arbitrary project scenes and
+renderer adoption require separate review.
+
+### Maintaining the scene builder
+
+The [fixture loader](../workshop/lab/fixtures.py) checks the public input
+against its source digest before building it. The planner generates settings
+from the checked meshes. The sandbox reads only the fixed drivers and the
+staged data. The [stock verifier](../integrations/baku_check.py) reads the saved
+scene independently. Keep new settings in the generated plan and extend the
+verifier and negative tests together. The source policy permits exactly one
+Psychoscript file, `integrations/baku_scene.js`, for this worker.
+
+Run the focused checks from the repository root on Windows with the pinned
+environment. They do not need Blender, a GPU or a downloaded Baku kit.
+
+```powershell
+.\.cad\venv\Scripts\python.exe -Es setup\test.py tests.test_lab_authoring tests.test_lab_handoff tests.test_lab tests.test_render_devices tests.test_public_release.PublicSourceTests.test_path_policy
+```
+
+After changing a driver, rerun the affected native trials. See the
+[recorded reference results](baku-compatibility.md#reference-results) for
+the scope of the checks and the distinction between still and motion coverage.
+
+### Animate the workbench drawers and doors
+
+Use the same signed 0.7.5 kit and a new external trial folder. This option
+also needs local FFmpeg with libx264 and an OpenCV build with video decoding.
+Run one job at a time. The resource figures below are planning estimates.
+
+```powershell
+.\cad.cmd machine recommend render --ram-mib 4096 --vram-mib 2048 --disk-mib 3072
+.\cad.cmd hardware-info --json
+.\cad.cmd lab handoff --animation --kit "../workbench-kit" --output "../workbench-motion" --json
+.\cad.cmd lab handoff-report "../workbench-motion" --json
+```
+
+Baku authors four editable actions on empty objects. The upper drawer opens
+350 mm, then slides back to 180 mm to reveal the lower drawer opening 430 mm.
+Each door turns out 88° around its outside front edge. Both leaves and drawers
+return to their closed positions. This is a motion illustration using generic
+hardware. Physical slide limits, hinge offsets, clearances and loads remain
+unverified. The public design and its 60 meshes stay unchanged.
+
+1. Baku reopens its saved file and renders the Hero camera at frames 1 and 82.
+   Stock Blender checks the same file and evaluates all 144 frames. Each of the
+   14 moving parts must follow the expected rigid motion within 0.01 mm at its
+   eight bounding box corners. The 46 other boards must stay fixed.
+2. After the unsaved CPU and HIP control, Windows Blender renders 1280 × 720
+   PNGs at 24 samples using Cycles HIP, persistent data and 12 CPU threads.
+   CPU denoising is allowed. Every frame needs a matching frame number, HIP
+   path tracing report, sample count and process GPU counters.
+3. FFmpeg encodes a silent six-second H.264 MP4 at 24 fps. Replay decodes it,
+   checks each frame against its PNG (mean absolute channel error ≤ 8/255
+   across the frame and within every 40 × 40 pixel tile),
+   checks for visible changes in both bays, compares the first and last
+   frames, and applies the same preview thresholds to the closed and open poses.
+
+Inspect `final/workbench.mp4`, `final/workbench.blend`, `final/closed.png`,
+`final/open.png` and `final/checks.json`. In Blender, select `Drawer 01`,
+`Drawer 02`, `Door left` or `Door right` to edit the corresponding curve.
+The saved file retains the Baku settings. The Windows worker selects HIP
+for its render process only.
 
 ## Run a matched trial
 

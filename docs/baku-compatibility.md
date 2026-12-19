@@ -2,6 +2,39 @@
 
 **Keep Baku experimental.** For Windows AMD project renders, use stock Blender Cycles with a verified HIP device or CPU. Baku runs only in the [synthetic lab](lab.md). The Windows release was inspected through public metadata and source only. Its binaries, signatures, performance and device use remain untested here.
 
+## 0.7.5 reference handoff
+
+The [reference pilot](lab.md#author-the-public-references-in-baku-and-finish-on-windows-hip) uses the signed Linux 0.7.5 archive in WSL2 for authoring and CPU previews of the enclosure, workbench, shed and garage. Only the workbench defines a motion preset. Windows stock Blender handles HIP rendering. The [Windows 0.7.5 build](https://github.com/anomalyco/baku/blob/v0.7.5/tools/build-blender.ps1#L330-L342) still disables Cycles HIP. The [0.7.5 render API](https://github.com/anomalyco/baku/blob/v0.7.5/crates/ba-spec/src/specs/render.rs#L205-L213) now accepts GPU or AUTO for EEVEE. Neither native Windows Baku nor WSL GPU rendering participates in the handoff.
+
+### Reference results
+
+On 19 December 2026 the signed Linux Baku 0.7.5 kit with Blender 5.3.0
+authored these public examples. Stock Blender 5.3.1 on Windows reopened
+the unchanged scene files. Both 1920 × 1080 views of each scene passed
+the Cycles HIP path-tracing and per-process GPU checks at 64 samples.
+The CPU handled denoising. The complete suite also passed offline replay.
+
+| Public example | CAD components | Triangles | Hero SSIM | Detail SSIM |
+| --- | ---: | ---: | ---: | ---: |
+| Electronics enclosure | 1 | 3,424 | 0.9935 | 0.9915 |
+| Workbench | 60 | 58,016 | 0.9861 | 0.9875 |
+| Shed framing | 160 | 1,920 | 0.9830 | 0.9866 |
+| Two-level garage | 181 | 2,700 | 0.9930 | 0.9927 |
+
+The largest vertex coordinate error was 0.000477 mm rounded up, below
+the 0.01 mm limit. SSIM compares each final view reduced to the 640 × 360
+Baku CPU preview size. These observations cover visual continuity and geometry.
+They do not establish comparative authoring speed or fabrication readiness.
+
+The earlier workbench animation pilot rendered and decoded 144 frames with
+HIP path tracing verified per frame. After generalizing the authoring driver,
+stock Blender evaluated the motion again for all 144 frames. The maximum
+moving corner error was under 0.00037 mm. This regression checked the saved
+animation without rerendering the movie. The four-scene run covered stills.
+Real projects and default selection remain outside this qualification.
+
+## 0.6.0 matched benchmark
+
 On 13 December 2026, the latest [release v0.6.0](https://github.com/anomalyco/baku/releases/tag/v0.6.0) and the default branch `dev` both pointed to [93ff7c7](https://github.com/anomalyco/baku/commit/93ff7c7338a24fa2cdbdff9d1f82cae4c77a0389). The [release workflow](https://github.com/anomalyco/baku/blob/93ff7c7338a24fa2cdbdff9d1f82cae4c77a0389/.github/workflows/release.yml#L188-L227) uses the Windows scripts below.
 
 | Build | What the source enables | Workshop coverage |
