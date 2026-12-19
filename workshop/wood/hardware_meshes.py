@@ -468,8 +468,11 @@ def _handle_mesh(h) -> dict:
 def _slide_mesh(h, by_id: dict) -> dict:
     hx, hy, hz = h.at
     piece = by_id.get(h.piece)
-    piece_d = float(piece.size[1]) if piece is not None else 450.0
-    slide_len = min(380.0, piece_d * 0.8)
+    slide_len = h.length_mm
+    if slide_len is None:
+        # Unspecified extra hardware has only a mounting point.
+        piece_d = float(piece.size[1]) if piece is not None else 450.0
+        slide_len = min(380.0, piece_d * 0.8)
     if piece is not None and abs(hx - (piece.origin[0] + piece.size[0])) < 1e-3:
         x0 = hx
     elif piece is not None and abs(hx - piece.origin[0]) < 1e-3:

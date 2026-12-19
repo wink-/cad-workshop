@@ -162,9 +162,30 @@ class WoodHardware3DTests(TestCase):
         self.assertAlmostEqual(max(sw_xs), 70.45, places=3)
         self.assertEqual(by_mesh_id["switch-01-paddle"]["color"], [0.85, 0.16, 0.14])
 
-        # Slide length clamped to min(380, 500 * 0.8) = 380 mm.
+        # Only an unsized extra slide uses the illustrative 380 mm fallback.
         slide_ys = [p[1] for p in by_mesh_id["slide-01"]["points"]]
         self.assertAlmostEqual(max(slide_ys) - min(slide_ys), 380.0, places=3)
+
+    def test_generated_slides_span_configured_length_from_case_edge(self):
+        data = core.read_toml(core.ROOT / "examples/wood/workshop.toml")
+        data.update(units="in", params={"upper": 18})
+        data["case"].update(drawers=3, drawer_ratios=[2, 2, 1])
+        del data["hardware"]["slide_length_mm"]
+        for value, expected in ((20, [508] * 3), ([20, 20, "=upper"], [508, 508, 457.2])):
+            with self.subTest(slide_length_in=value):
+                data["hardware"]["slide_length_in"] = value
+                job = wood.parse(data)
+                parts = {p.id: p for p in job.pieces}
+                meshes = {m["id"]: m for m in hardware_meshes.build_hardware_meshes(job)}
+                for i, length in enumerate(expected, 1):
+                    for side in ("left", "right"):
+                        origin = parts[f"case-{side}"].origin[1]
+                        mesh = meshes[f"case-{side}-slide-{i:02}"]
+                        _assert_valid_mesh(self, mesh, expected_role="hardware")
+                        ys = [pt[1] for pt in mesh["points"]]
+                        self.assertAlmostEqual(min(ys), origin)
+                        self.assertAlmostEqual(max(ys), origin + length)
+                        self.assertIn(f"× {length:.1f} ×", mesh["detail"])
 
     def test_keepout_saw_silhouette_meshes_and_non_saw_skip(self):
         job = Job(

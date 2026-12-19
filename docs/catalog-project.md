@@ -40,6 +40,8 @@ Use a unique catalog item with the appropriate category and millimeter dimension
 
 For `cabinet` fittings the first tag is the scheduled kind, such as `slide`. The reason lists the interface measurements used to select a candidate. A slide match checks length and side clearance. A hinge match checks cup diameter and depth. Confirm the remaining dimensions on the supplier drawing. Multiple matching references produce an ambiguity warning.
 
+For [mixed drawer slides](furniture.md#mix-slide-lengths-in-one-drawer-stack), each length is matched separately. Two drawers with 500 mm slides and one with 450 mm slides require four 500 mm rails and two 450 mm rails. An unmatched length stays on the woodworking shopping list. The catalog plan warns about that size and excludes it from the estimate while keeping other exact matches.
+
 ## Check a mating fastener suggestion
 
 ```sh

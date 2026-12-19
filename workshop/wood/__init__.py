@@ -70,6 +70,15 @@ def table(header, rows):
     return f.getvalue().encode("utf8")
 
 
+def _hardware_table(hardware, *, lengths):
+    header = "id kind piece x_mm y_mm z_mm unit_cost"
+    rows = []
+    for h in hardware:
+        row = (h.id, h.kind, h.piece, *h.at, h.unit_cost)
+        rows.append((*row, h.length_mm) if lengths else row)
+    return table(header + (" length_mm" if lengths else ""), rows)
+
+
 def tables(job):
     sheets = []
     boards = []
@@ -92,9 +101,8 @@ def tables(job):
             "id material face_mm depth_mm long_mm short_mm start_deg end_deg role x_mm y_mm z_mm span_x_mm span_y_mm span_z_mm",
             boards,
         ),
-        "hardware.csv": table(
-            "id kind piece x_mm y_mm z_mm unit_cost",
-            [(h.id, h.kind, h.piece, *h.at, h.unit_cost) for h in job.hardware],
+        "hardware.csv": _hardware_table(
+            job.hardware, lengths=any(h.length_mm is not None for h in job.hardware)
         ),
         "operations.csv": table(
             "id piece face kind u_mm v_mm diameter_mm span_u_mm span_v_mm depth_mm",
@@ -224,7 +232,15 @@ def report(folder, job, d):
     from .sheet import sheet
 
     for name, blob in tables(job).items():
-        require((folder / name).read_bytes() == blob, f"Incorrect schedule {name}")
+        actual = (folder / name).read_bytes()
+        if (
+            name == "hardware.csv"
+            and actual != blob
+            and not isinstance(d.get("hardware", {}).get("slide_length_mm"), list)
+        ):
+            # Saved single-length revisions predate the optional length column.
+            blob = _hardware_table(job.hardware, lengths=False)
+        require(actual == blob, f"Incorrect schedule {name}")
     require(
         (folder / "review.svg").read_bytes() == sheet(job, d),
         "Incorrect review drawing",

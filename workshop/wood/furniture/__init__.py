@@ -727,12 +727,21 @@ def settings(data):
         for n in values:
             number(n, key)
     fittings = table(data, "hardware", FITTINGS)
+    lengths = fittings["slide_length_mm"]
+    if not isinstance(lengths, list):
+        lengths = [lengths] * case["drawers"]
+    require(
+        len(lengths) == case["drawers"],
+        "Use one slide_length_mm or one length per drawer, bottom to top",
+    )
+    for i, length in enumerate(lengths, 1):
+        number(length, f"slide_length_mm for drawer {i}", 150, 1000)
+    fittings["slide_length_mm"] = lengths
     for key, lo, hi in [
         ("pin_pitch_mm", 14, 64),
         ("pull_centers_mm", 32, 320),
         ("hinge_inset_mm", 60, 160),
         ("reveal_mm", 1, 5),
-        ("slide_length_mm", 150, 1000),
         ("slide_clearance_mm", 5, 30),
     ]:
         number(fittings[key], key, lo, hi)

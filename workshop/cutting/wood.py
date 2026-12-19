@@ -24,7 +24,14 @@ def _hardware(rec, items, lines):
             rate.is_finite() and 0 <= rate <= 1_000_000_000,
             f"Invalid hardware price for {uid}",
         )
-        lines["hardware", kind, "", "", rate].append(uid)
+        length = 0
+        if row.get("length_mm"):
+            try:
+                length = Decimal(row["length_mm"])
+            except (InvalidOperation, TypeError) as exc:
+                raise ValueError(f"Invalid hardware length for {uid}") from exc
+            require(length.is_finite() and length > 0, f"Invalid hardware length for {uid}")
+        lines["hardware", kind, length, "", rate].append(uid)
     return len(seen)
 
 
@@ -96,7 +103,7 @@ def budget(rec, cfg, items, rows, boards, sheets):
             {
                 "category": category,
                 "group": group,
-                "x_mm": w,
+                "x_mm": w or "",
                 "y_mm": h,
                 "quantity": len(ids),
                 "unit_cost": rate,

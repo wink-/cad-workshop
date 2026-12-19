@@ -117,6 +117,15 @@ class WoodCut(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "at least one board or panel"):
             cutting.layouts(rec, self.cfg)
 
+    def test_reject_invalid_scheduled_hardware_length(self):
+        for value in ("unknown", "NaN", "-1", "0"):
+            hardware = (
+                "id,kind,piece,x_mm,y_mm,z_mm,unit_cost,length_mm\n"
+                f"rail,slide,side,18,200,300,9,{value}\n"
+            )
+            with self.subTest(value=value), self.assertRaisesRegex(ValueError, "length"):
+                cutting.layouts(sample(self.folder, hardware=hardware), self.cfg)
+
     def test_reject_conflicting_pieces_and_prices(self):
         for rec, message in (
             (

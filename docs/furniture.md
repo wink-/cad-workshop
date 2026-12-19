@@ -155,6 +155,26 @@ For freestanding cases, set `[case].fronts` to `"doors"`, `"drawers"` or `"shelv
 - **Doors** — Set `doors` to 1 or 2. For a single leaf choose `single_hinge = "left"` or `"right"` as viewed from the front. The starter uses full overlay fronts and 2 mm reveals.
 - **Drawers** — Set `drawers` from 1 to 8. Choose box stock via `drawer_material` and `drawer_mm`. Fronts divide the height remaining after reveals. Leave `drawer_ratios = []` for equal heights. For a deeper lower drawer use `drawers = 2` and `drawer_ratios = [2, 1]`. The example keeps at least 60 mm of box side above its floor.
 
+### Mix slide lengths in one drawer stack
+
+Use a single `[hardware]` value such as `slide_length_mm = 500` for equal depths. For different depths, enter one length per drawer **from bottom to top**, in the same order as `drawer_ratios`. Each drawer bay repeats this sequence. For a project with `units = "in"`, the following settings give the upper drawer a box two inches shorter than the two below it.
+
+```toml
+[case]
+fronts = "drawers"
+drawers = 3
+drawer_ratios = [2, 2, 1]
+
+[hardware]
+slide_length_in = [20, 20, 18]
+```
+
+The metric equivalent is `slide_length_mm = [508, 508, 457.2]`. Use only one unit key. Each length must be 150–1000 mm and leave at least 5 mm behind the slide on the case side. The box floor, sides, rear position, pilot holes, rail centers and closed 3D rails follow each length. The generic pilots are 37 mm from the front and 45 mm from the rear of the slide. The slide starts at the front edge of the case side. The overlay and reveal offset the drawer-side drilling datum.
+
+Match each rail ID and `length_mm` in `hardware.csv` to the [shopping list](wood-cutting.md). The viewer shows the closed length. Width and height are illustrative. Check actual slide travel, manufacturer dimensions and load limits separately.
+
+Older single-length projects still validate. Their saved previews can show rails capped at 380 mm. Run `cad build NAME`, `cad validate NAME`, `cad cut NAME` and `cad cut NAME --check` to generate and check the corrected revision. Recreate any static shop packet with `cad view NAME --write`. The new `hardware.csv` includes a trailing `length_mm` column when the project has generated drawer slides. A blank cell means the fitting has no specified length.
+
 ## Check hardware before drilling
 
 In `[hardware]`, set `reveal_mm`, `pull_centers_mm`, `hinge_inset_mm`, `slide_length_mm`, `slide_clearance_mm` per side and `pin_pitch_mm` to match the selected hardware. The following drill patterns are **generic examples**. Compare every hole, depth and reference face to the manufacturer's template on scrap.

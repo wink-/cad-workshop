@@ -505,6 +505,15 @@ def _locator_svg(job, keys):
     )
 
 
+def _fitting_labels(fittings):
+    counts = Counter((f.kind, f.length_mm or 0) for f in fittings)
+    for (kind, length), qty in sorted(counts.items()):
+        label = f"{qty} × {escape(kind)}"
+        if length:
+            label += f' (<span data-mm-val="{length:g}">{length:g} mm</span>)'
+        yield label
+
+
 def _joinery_callout(job, plate, ops, fittings):
     items = []
     round_counts = Counter(
@@ -605,10 +614,7 @@ def _joinery_callout(job, plate, ops, fittings):
         )
 
     if fittings:
-        f_summary = ", ".join(
-            f"{qty} × {escape(kind)}"
-            for kind, qty in sorted(Counter(f.kind for f in fittings).items())
-        )
+        f_summary = ", ".join(_fitting_labels(fittings))
         items.append(f"<strong>Hardware on plate:</strong> {f_summary}.")
 
     if not items:
@@ -671,8 +677,7 @@ def _render_plate(job, data, plate, labels, page, total):
             extra_sections.append(f'<div><h3>Machining</h3><div class="chips">{chips}</div></div>')
         if fittings:
             f_chips = "".join(
-                f'<span class="chip">{qty} × {escape(kind)}</span>'
-                for kind, qty in sorted(Counter(f.kind for f in fittings).items())
+                f'<span class="chip">{label}</span>' for label in _fitting_labels(fittings)
             )
             extra_sections.append(f'<div><h3>Fittings</h3><div class="chips">{f_chips}</div></div>')
         extra_sections.append(

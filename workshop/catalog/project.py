@@ -128,7 +128,7 @@ def _stock(rec, items, warnings):
         )
 
 
-def _wood_dimensions(rec, kind, fittings):
+def _wood_dimensions(rec, kind, fittings, hw, length):
     """Resolve variable interfaces from the design and the checked machining table."""
     data = rec.data
     if rec.kind == "cabinet":
@@ -147,12 +147,14 @@ def _wood_dimensions(rec, kind, fittings):
             "diameter_mm": data["dowel_diameter_mm"],
             "length_mm": data["dowel_length_mm"],
         }
-    from ..wood.furniture import FITTINGS
-
-    hw = FITTINGS | data.get("hardware", {})
     if kind == "slide":
+        # A legacy schedule has no length column. An empty cell is unsized.
+        if length is None:
+            length = hw["slide_length_mm"]
+        if not length or isinstance(length, list):
+            return None
         return {
-            "length_mm": hw["slide_length_mm"],
+            "length_mm": float(length),
             "slide_clearance_mm": hw["slide_clearance_mm"],
         }
     if kind == "handle":
@@ -188,18 +190,23 @@ def _wood_dimensions(rec, kind, fittings):
 def _fittings(rec, items, warnings):
     fittings = rec.table("hardware.csv")
     if rec.kind == "wood":
-        counts = Counter(row["kind"] for row in fittings)
+        from ..wood import params
+        from ..wood.furniture import FITTINGS
+
+        hw = FITTINGS | params.normalize(rec.data).get("hardware", {})
+        counts = Counter((row["kind"], row.get("length_mm")) for row in fittings)
     else:
+        hw = {}
         counts = Counter()
         for row in fittings:
             if row["unit"] == "each":
-                counts[row["item"]] += int(row["quantity"])
+                counts[row["item"], None] += int(row["quantity"])
             else:
                 warnings.append(
                     f"Specify {row['item']} separately ({row['quantity']} {row['unit']} in hardware.csv)."
                 )
-    for kind, quantity in sorted(counts.items()):
-        dimensions = _wood_dimensions(rec, kind, fittings)
+    for (kind, length), quantity in sorted(counts.items()):
+        dimensions = _wood_dimensions(rec, kind, fittings, hw, length)
         if not dimensions:
             warnings.append(
                 f"Omitted {quantity} {kind} fittings with unverified dimensions."

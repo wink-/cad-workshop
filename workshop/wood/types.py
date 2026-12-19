@@ -35,6 +35,7 @@ class Hardware:
     piece: str
     at: tuple
     unit_cost: float
+    length_mm: float | None = None
 
 
 @dataclass(frozen=True)

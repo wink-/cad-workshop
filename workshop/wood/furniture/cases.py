@@ -139,7 +139,7 @@ def drawers(b, name, sides, front):
     w = right.origin[0] + t - x
     count = b.case["drawers"]
     stock = b.case["drawer_mm"]
-    length = b.fittings["slide_length_mm"]
+    lengths = b.fittings["slide_length_mm"]
     gap = b.fittings["reveal_mm"]
     clearance = b.fittings["slide_clearance_mm"]
     pitch = b.fittings["pull_centers_mm"]
@@ -151,12 +151,13 @@ def drawers(b, name, sides, front):
     box_w = w - 2 * (t + clearance)
     box_x = x + t + clearance
     box_y = front + t
-    require(
-        d >= length + 5, "Slide length leaves too little setback for the drawer back"
-    )
     require(box_w - 2 * stock > pitch + 40, "Drawer box too narrow for pull spacing")
     face_z = z + gap
-    for i, ratio in enumerate(ratios):
+    for i, (ratio, length) in enumerate(zip(ratios, lengths, strict=True)):
+        require(
+            d >= length + 5,
+            f"Slide length leaves too little setback for the drawer back ({name}, drawer {i + 1})",
+        )
         fh = unit_height * ratio
         wall = fh - 2 * margin - stock
         require(
@@ -226,7 +227,7 @@ def drawers(b, name, sides, front):
             )
             at = side_z + 25 - z
             label = f"slide-{i + 1:02}"
-            b.fitting(panel, label, "slide", inside, (length / 2, at))
+            b.fitting(panel, label, "slide", inside, (length / 2, at), length_mm=length)
             for end, pos in (("front", 37), ("rear", length - 45)):
                 b.drill(
                     panel, label + "-" + end, inside, (pos, at), 2.5, 9, "slide-pilot"

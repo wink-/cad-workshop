@@ -1,5 +1,6 @@
 """Read-only project suggestions based on real CAD and cut revisions."""
 
+import csv
 import hashlib
 import json
 import unittest
@@ -10,8 +11,8 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 from tests import fixtures
-from workshop import core, cutting
-from workshop.catalog.project import demand
+from workshop import core, cutting, wood
+from workshop.catalog.project import demand, demand_for
 from workshop.parts.catalog import hardware
 
 
@@ -75,6 +76,39 @@ class CatalogProjectTest(unittest.TestCase):
             (2438.4, 1219.2, True),
         )
         self.assertFalse(lines["hardboard-6-4x8"]["grain"])
+
+    def test_slide_sizes_survive_build_cut_and_catalog_matching(self):
+        with TemporaryDirectory() as tmp:
+            folder = Path(tmp) / "drawers"
+            folder.mkdir()
+            (folder / "src").mkdir()
+            design = wood.starter("drawers", "workshop").replace(
+                "slide_length_mm = 500", "slide_length_mm = [500, 500, 450, 400]"
+            )
+            (folder / "design.toml").write_text(design, encoding="utf8")
+            build, _ = wood.build(folder)
+            cut, report = cutting.build(folder)
+            with (build / "hardware.csv").open(encoding="utf8") as f:
+                lengths = {
+                    row["id"]: float(row["length_mm"])
+                    for row in csv.DictReader(f) if row["kind"] == "slide"
+                }
+            self.assertEqual(len(lengths), 8)
+            self.assertEqual(lengths["case-right-slide-04"], 400)
+            with (cut / "shopping.csv").open(encoding="utf8") as f:
+                rails = [row for row in csv.DictReader(f) if row["group"] == "slide"]
+            self.assertEqual(
+                [(float(r["x_mm"]), int(r["quantity"])) for r in rails],
+                [(400, 2), (450, 2), (500, 4)],
+            )
+            for row in rails:
+                for uid in row["ids"].split():
+                    self.assertEqual(lengths[uid], float(row["x_mm"]))
+            self.assertEqual(report["hardware_count"], 20)
+            result = demand_for(folder, self.catalog)
+            counts = {line["id"]: line["quantity"] for line in result["lines"]}
+            self.assertEqual((counts["slide"], counts["slide-450"]), (4, 2))
+            self.assertIn("2 slide fittings (length_mm=400", " ".join(result["warnings"]))
 
     def test_full_metric_sheets_and_unpriced_scope(self):
         before = {

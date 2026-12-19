@@ -187,6 +187,8 @@ Run `./cad example architecture` or `.\cad.cmd example architecture` to inspect 
 
 Run `./cad example wood` or `.\cad.cmd example wood` to build a local portfolio with all 12 designs. Try `./cad new wood garage-bench --family workbench` for the editable 12 ft garage workbench. Wood projects support safe `[params]` formulas, native `units = "in"` (`25.4 mm/in`), actual sheet `stock_preset` profiles (`us-ply-23-32`, `baltic-birch-18`), optional `[appearance]` paint/finish presets (`frame_color`, `panel_color`, `accent_color`, `finish`, `sheen`), and `[[keepouts]]` tool & storage tote clearance checks (with solid-shaded 3D black-and-yellow tote props for `27-gal`, `17-gal`, and `12-gal` bins). Inspect everything with `./cad view garage-bench`—serving a live-reloading HTML shop packet (`1/16"` Imperial/Metric toggle, inline `review.svg`, 3D hardware + saw silhouettes + gap **Measure** ruler, **Measurements → Save & Rebuild** drawer, `assembly.html` checklists & fastener callouts, native Imperial `cutting.html` / `labels.html`, and unified **Print Shop Packet**), alongside `./cad arsenal measure <id>` to record verified tool dimensions.
 
+For [drawers with different depths](docs/furniture.md#mix-slide-lengths-in-one-drawer-stack), set one slide length per drawer from bottom to top. In an inch project, `slide_length_in = [20, 20, 18]` gives the top drawer a shorter box and rails. A single value still sets the whole stack.
+
 [Start a wood project](docs/wood.md) · [Furniture](docs/furniture.md) · [Joinery](docs/joinery.md) · [Cut planning and costs](docs/wood-cutting.md) · [Templates](docs/templates.md) · [Hardware arsenal](docs/arsenal.md)
 
 ## Phase 8 · Reverse engineering
