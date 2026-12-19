@@ -7,13 +7,15 @@ import re
 import secrets
 import threading
 import webbrowser
+from collections import deque
 from datetime import UTC, datetime
 from html import escape, unescape
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from . import core, packet_params
+from . import core, intent, packet_params
+from . import cutting as cut_engine
 from .parts.catalog import require
 from .review import records
 
@@ -382,7 +384,7 @@ _PACKET_JS = r"""
         updates[inp.dataset.paramKey] = inp.value;
       });
       const presetEl = document.getElementById('stock-preset-select');
-      const body = { updates };
+      const body = { updates, packet: appEl.dataset.packet };
       if (presetEl) body.stock_preset = presetEl.value;
       rebuildBtn.disabled = true;
       if (rebuildStatus) rebuildStatus.textContent = 'Rebuilding project…';
@@ -410,19 +412,6 @@ _PACKET_JS = r"""
     });
   }
 
-  if (location.protocol === 'http:') {
-    let lastRev = null;
-    setInterval(async () => {
-      try {
-        const res = await fetch('/api/revision', { cache: 'no-store' });
-        if (!res.ok) return;
-        const info = await res.json();
-        const key = `${info.revision || ''}|${info.cutting || ''}`;
-        if (lastRev === null) lastRev = key;
-        else if (key !== lastRev) location.reload();
-      } catch (_) {}
-    }, 2000);
-  }
 })();
 """
 
@@ -503,19 +492,51 @@ def _render_brief(md_text):
     return "".join(out)
 
 
+_verified = deque(maxlen=32)
+_verified_lock = threading.Lock()
+
+
+def _fingerprint(value):
+    # Preserve term order for weighted intent rules, including floating-point sums.
+    return records.sha(json.dumps(value, allow_nan=False).encode())
+
+
+def _check_once(key, check, *args):
+    """Remember successful computations only. Never cache file contents or errors."""
+    digest = _fingerprint(key)
+    with _verified_lock:
+        if digest in _verified:
+            return
+    check(*args)
+    with _verified_lock:
+        _verified.append(digest)
+
+
+def _wood_cutting(rec, dest):
+    """Replay on changed inputs. Even on a hit verify every published artifact."""
+    dest = records.regular(dest, True)
+    report, cfg = cut_engine.plan_inputs(rec, dest)
+    _check_once(
+        ("cut", rec.folder.name, rec.identity(), dest.name, report, cfg),
+        cut_engine.verify_plan, rec, dest, report, cfg,
+    )
+    files = {}
+    for name in cut_engine.WOOD_FILES:
+        path = records.regular(dest / name)
+        require(records.sha(path.read_bytes()) == report["sha256"][name],
+                f"Cutting file changed: {name}")
+        files[name] = path
+    return {"directory": dest, "report": report, "files": files}
+
+
 def _latest_cutting(folder, rec):
     out = records.regular(folder / "out", True) if (folder / "out").exists() else None
     if out is None:
         return None
-    dirs = sorted(
-        (
-            p
-            for p in out.iterdir()
-            if p.is_dir() and re.fullmatch(r"cutting-\d{8}-\d{6}-\d{6}Z", p.name)
-        ),
-        key=lambda p: p.name,
-        reverse=True,
-    )
+    dirs = sorted((p for p in out.iterdir() if _CUT_DIR_RE.fullmatch(p.name)), reverse=True)
+    if rec.kind == "wood" and dirs:
+        # A bad or stale newest run must never select a previous cutting job.
+        return _wood_cutting(rec, dirs[0])
     identity = rec.identity()
     for d in dirs:
         try:
@@ -544,6 +565,10 @@ def collect(folder, revision=None):
     """Gather hash-verified exports, optional matching cut plan, and optional brief.md."""
     folder = records.regular(folder, True)
     rec = records.read(folder, revision)
+    spec = intent.current(folder) if rec.kind == "wood" else None
+    intent_digest = _fingerprint(spec)
+    if spec is not None:
+        _check_once(("intent", folder.name, rec.identity(), intent_digest), intent.enforce, rec, spec)
     info = records.describe(rec)
     allowed = {}
     for name in rec.report["sha256"]:
@@ -558,10 +583,14 @@ def collect(folder, revision=None):
     brief_path = folder / "brief.md"
     if brief_path.exists() or brief_path.is_symlink():
         brief_md = records.regular(brief_path).read_text(encoding="utf-8-sig")
+    if rec.kind == "wood":
+        require(_fingerprint(intent.current(folder)) == intent_digest,
+                "Requirements changed during validation. Refresh the packet.")
     return {
         "project": folder.name,
         "rec": rec,
         "info": info,
+        "intent_digest": intent_digest,
         "cutting": cutting,
         "brief_md": brief_md,
         "allowed_files": allowed,
@@ -696,7 +725,7 @@ def _overview_parts(bundle):
 
     svg_box = ""
     if "review.svg" in allowed:
-        inline_svg = _safe_inline_svg(allowed["review.svg"].read_bytes())
+        inline_svg = _safe_inline_svg(_read_verified(bundle, "review.svg"))
         svg_box = (
             '<div class="box"><div class="box-head"><h2>Orthographic Review</h2>'
             '<a class="btn-link no-print" href="review.svg" target="_blank" rel="noopener">Open SVG</a></div>'
@@ -771,6 +800,13 @@ def _render_measurements_drawer(csrf_token, editable_params):
     )
 
 
+def _shop_key(bundle):
+    key = f"{bundle['project']}_{bundle['rec'].directory.name}"
+    if bundle["cutting"]:
+        key += "_" + bundle["cutting"]["directory"].name
+    return key
+
+
 def render_index(bundle, *, csrf_token=None, editable_params=None):
     """Render a self-contained HTML5 build packet page referencing verified local filenames."""
     rec = bundle["rec"]
@@ -811,7 +847,7 @@ def render_index(bundle, *, csrf_token=None, editable_params=None):
     if cutting and "cutting.html" in allowed:
         cr = cutting["report"]
         cut_cards = []
-        if "boards" in cr:
+        if "boards" in cr and cr["boards"]["utilization_percent"] is not None:
             b = cr["boards"]
             cut_cards.append(
                 (
@@ -820,7 +856,7 @@ def render_index(bundle, *, csrf_token=None, editable_params=None):
                     f'<span data-m-val="{b["gross"]:.6f}">{b["gross"]:.3f} {escape(b["unit"])}</span> gross · {b["utilization_percent"]:.1f}% used · {escape(cr["currency"])} {b["estimated_cost"]:.2f}',
                 )
             )
-        if "sheets" in cr:
+        if "sheets" in cr and cr["sheets"]["utilization_percent"] is not None:
             s = cr["sheets"]
             cut_cards.append(
                 (
@@ -835,7 +871,7 @@ def render_index(bundle, *, csrf_token=None, editable_params=None):
         )
         labels_btn = '<a class="btn-link" href="labels.html" target="_blank" rel="noopener">Part Labels</a>' if "labels.html" in allowed else ""
         shop_tbl = (
-            _csv_table("Shopping List", allowed["shopping.csv"].read_bytes(), checklist_key="shopping")
+            _csv_table("Shopping List", _read_verified(bundle, "shopping.csv"), checklist_key="shopping")
             if "shopping.csv" in allowed
             else ""
         )
@@ -858,7 +894,7 @@ def render_index(bundle, *, csrf_token=None, editable_params=None):
         ("shop.csv", "Cut Slots", None),
     ):
         if key in allowed:
-            csv_tables.append(_csv_table(label, allowed[key].read_bytes(), checklist_key=chk_key))
+            csv_tables.append(_csv_table(label, _read_verified(bundle, key), checklist_key=chk_key))
     export_links = "".join(
         f'<a class="btn-link" href="{escape(name)}" target="_blank" rel="noopener">{escape(name)}</a>'
         for name in sorted(allowed)
@@ -886,7 +922,7 @@ def render_index(bundle, *, csrf_token=None, editable_params=None):
         else ""
     )
     print_link = '<a class="unit-btn" href="shop-packet.html" target="_blank" rel="noopener">Print Shop Packet</a>'
-    shop_key = f"{bundle['project']}_{rec.directory.name}"
+    shop_key = _shop_key(bundle)
     return (
         "<!doctype html><html lang='en'><head><meta charset='utf-8'>"
         "<meta name='viewport' content='width=device-width,initial-scale=1'>"
@@ -1121,12 +1157,12 @@ def render_shop_packet(bundle):
     shopping_html = ""
     if "shopping.csv" in allowed:
         shopping_html = _csv_table(
-            "Shopping List", allowed["shopping.csv"].read_bytes(), checklist_key="shopping"
+            "Shopping List", _read_verified(bundle, "shopping.csv"), checklist_key="shopping"
         )
 
     cutting_html = ""
     if cutting and "cutting.html" in allowed:
-        raw_cut = allowed["cutting.html"].read_bytes().decode("utf-8-sig")
+        raw_cut = _read_verified(bundle, "cutting.html").decode("utf-8-sig")
         sections = re.findall(r"<section\b[^>]*>.*?</section>", raw_cut, flags=re.DOTALL)
         if sections:
             cutting_html = (
@@ -1137,7 +1173,7 @@ def render_shop_packet(bundle):
 
     assembly_html = ""
     if "assembly.html" in allowed:
-        raw_asm = allowed["assembly.html"].read_bytes().decode("utf-8-sig")
+        raw_asm = _read_verified(bundle, "assembly.html").decode("utf-8-sig")
         plates = re.findall(r'<section class="plate"[^>]*>.*?</section>', raw_asm, flags=re.DOTALL)
         if plates:
             assembly_html = (
@@ -1146,7 +1182,7 @@ def render_shop_packet(bundle):
                 f'<div class="asm-plates">{"".join(plates)}</div>'
             )
 
-    shop_key = f"{bundle['project']}_{rec.directory.name}"
+    shop_key = _shop_key(bundle)
     return (
         "<!doctype html><html lang='en'><head><meta charset='utf-8'>"
         "<meta name='viewport' content='width=device-width,initial-scale=1'>"
@@ -1200,10 +1236,10 @@ def _safe_inline_svg(raw_bytes):
     return svg
 
 
-def _read_csv_rows(allowed, filename):
-    if filename not in allowed:
+def _read_csv_rows(bundle, filename):
+    if filename not in bundle["allowed_files"]:
         return []
-    text = allowed[filename].read_bytes().decode("utf-8-sig")
+    text = _read_verified(bundle, filename).decode("utf-8-sig")
     return [
         {str(k): ("" if v is None else str(v)) for k, v in row.items() if k is not None}
         for row in csv.DictReader(io.StringIO(text), restval="")
@@ -1255,7 +1291,7 @@ def _extract_checklist(bundle):
     info = bundle["info"]
     items = []
     if "assembly.html" in allowed:
-        raw_asm = allowed["assembly.html"].read_bytes().decode("utf-8-sig")
+        raw_asm = _read_verified(bundle, "assembly.html").decode("utf-8-sig")
         matches = re.findall(
             r'data-chk-id="(step-\d+)"[^>]*>\s*<span class="badge">([^<]*)</span>\s*<span class="step-text">(.*?)</span>',
             raw_asm,
@@ -1287,7 +1323,7 @@ def _extract_checklist(bundle):
         except (ValueError, KeyError, TypeError, OSError):
             pass
     if not items and "print.md" in allowed:
-        raw_print = allowed["print.md"].read_bytes().decode("utf-8-sig")
+        raw_print = _read_verified(bundle, "print.md").decode("utf-8-sig")
         for line in raw_print.splitlines():
             m = re.match(r"^\s*(\d+)\.\s+(.+)$", line)
             if m:
@@ -1328,6 +1364,8 @@ def packet_payload(project, bundle=None):
     """Return a JSON-serializable Shop Packet summary without host filesystem paths."""
     if bundle is None:
         bundle = collect(project)
+    elif bundle["rec"].kind == "wood":
+        _recheck(bundle)
     rec = bundle["rec"]
     allowed = bundle["allowed_files"]
     folder = records.regular(project, True) if project is not None else rec.folder
@@ -1340,7 +1378,7 @@ def packet_payload(project, bundle=None):
     title = title_raw.strip() if isinstance(title_raw, str) and title_raw.strip() else bundle["project"]
 
     review_svg = (
-        _safe_inline_svg(allowed["review.svg"].read_bytes())
+        _safe_inline_svg(_read_verified(bundle, "review.svg"))
         if "review.svg" in allowed
         else ""
     )
@@ -1364,9 +1402,9 @@ def packet_payload(project, bundle=None):
         params["reason"] = str(raw_params["reason"])
 
     tables = {
-        "panels": _read_csv_rows(allowed, "panels.csv"),
-        "cut_list": _read_csv_rows(allowed, "cut-list.csv"),
-        "hardware": _read_csv_rows(allowed, "hardware.csv") + _read_csv_rows(allowed, "bores.csv"),
+        "panels": _read_csv_rows(bundle, "panels.csv"),
+        "cut_list": _read_csv_rows(bundle, "cut-list.csv"),
+        "hardware": _read_csv_rows(bundle, "hardware.csv") + _read_csv_rows(bundle, "bores.csv"),
         "keepouts": _extract_keepouts(rec),
         "checklist": _extract_checklist(bundle),
     }
@@ -1405,12 +1443,44 @@ def packet_html(project, filename, bundle=None):
         raise ValueError(f"Unsupported packet view: {filename!r}")
     if bundle is None:
         bundle = collect(project)
+    elif bundle["rec"].kind == "wood":
+        _recheck(bundle)
     if filename == "shop-packet.html":
         return render_shop_packet(bundle)
     allowed = bundle["allowed_files"]
     if filename not in allowed:
         raise ValueError(f"Packet view {filename!r} is not available for this project.")
-    return allowed[filename].read_bytes().decode("utf-8-sig")
+    return _read_verified(bundle, filename).decode("utf-8-sig")
+
+
+def _packet_id(bundle):
+    cut = bundle["cutting"]
+    return _fingerprint((
+        bundle["rec"].identity(), bundle["intent_digest"], bundle["brief_md"],
+        cut["directory"].name if cut else None, cut["report"] if cut else None,
+    ))
+
+
+def _recheck(bundle, revision=None):
+    current = collect(bundle["rec"].folder, revision)
+    require(_packet_id(bundle) == _packet_id(current),
+            "Packet changed. Check the current revision and retry.")
+
+
+def _read_verified(bundle, name):
+    path = bundle["allowed_files"][name]
+    rec = bundle["rec"]
+    if rec.kind != "wood":
+        return path.read_bytes()
+    data = records.regular(path).read_bytes()
+    if name == "checks.json":
+        expected = rec.digest
+    elif name in rec.report["sha256"]:
+        expected = rec.report["sha256"][name]
+    else:
+        expected = bundle["cutting"]["report"]["sha256"][name]
+    require(records.sha(data) == expected, "Packet file changed. Recheck the project.")
+    return data
 
 
 def write_packet(folder, revision=None):
@@ -1426,8 +1496,11 @@ def write_packet(folder, revision=None):
         (stage / "shop-packet.html").write_text(
             render_shop_packet(bundle), encoding="utf8"
         )
-        for name, src in bundle["allowed_files"].items():
-            (stage / name).write_bytes(src.read_bytes())
+        for name in bundle["allowed_files"]:
+            (stage / name).write_bytes(_read_verified(bundle, name))
+        # No partial publication if the inputs, requirements or selected job moved.
+        if bundle["rec"].kind == "wood":
+            _recheck(bundle, revision)
         stage.rename(dest)
     return dest, {
         "directory": str(dest),
@@ -1436,6 +1509,62 @@ def write_packet(folder, revision=None):
         "revision": bundle["rec"].directory.name,
         "files": sorted(["index.html", "shop-packet.html", *bundle["allowed_files"]]),
     }
+
+
+_BLOCKED = "Packet blocked. Check design intent, validate the build and rerun cad cut."
+_LIVE_CHECK = r"""
+<script>
+(() => {
+  const expected = __EXPECTED__;
+  const app = document.getElementById("app");
+  if (app) app.dataset.packet = expected;
+  let blocked = false;
+  function block() {
+    blocked = true;
+    const msg = document.createElement("p");
+    msg.setAttribute("role", "alert");
+    msg.textContent = "Packet blocked. Check design intent, validate the build and rerun cad cut.";
+    document.body.replaceChildren(msg);
+  }
+  async function check() {
+    try {
+      const response = await fetch("/api/revision", {cache:"no-store", signal:AbortSignal.timeout?.(10000)});
+      if (!response.ok) { block(); return false; }
+      const info = await response.json();
+      if (blocked || info.packet !== expected) {
+        block();
+        location.reload();
+        return false;
+      }
+      return true;
+    } catch (_) { block(); return false; }
+  }
+  // Guard the print buttons even between polls.
+  document.addEventListener("click", async event => {
+    const button = event.target.closest("#print-packet-btn, #print-btn, [data-print-frame]");
+    if (!button) return;
+    event.stopImmediatePropagation();
+    event.preventDefault();
+    if (await check()) {
+      const frame = button.closest(".frame-wrap")?.querySelector("iframe");
+      (frame?.contentWindow || window).print();
+    }
+  }, true);
+  if (window.top === window) {
+    async function poll() { await check(); setTimeout(poll, 2000); }
+    setTimeout(poll, 2000);
+    window.addEventListener("pageshow", e => { if (e.persisted) check(); });
+    document.addEventListener("visibilitychange", () => { if (!document.hidden) check(); });
+  }
+})();
+</script>
+"""
+
+
+def _live_page(bundle, page):
+    watch = _LIVE_CHECK.replace("__EXPECTED__", json.dumps(_packet_id(bundle)))
+    head, tag, tail = page.rpartition("</body>")
+    return head + watch + tag + tail if tag else page + watch
 
 
 class _Handler(BaseHTTPRequestHandler):
@@ -1468,7 +1597,13 @@ class _Handler(BaseHTTPRequestHandler):
         if self.headers.get_all("Host") != [self.server.host]:
             return self._send(404, "Not found")
         path = self.path.split("?", 1)[0].split("#", 1)[0]
-        bundle = self.server.current_bundle()
+        try:
+            bundle = self.server.current_bundle()
+            return self._serve_checked(path, bundle)
+        except (OSError, ValueError, TypeError, KeyError, OverflowError, RecursionError):
+            return self._send(409, _BLOCKED)
+
+    def _serve_checked(self, path, bundle):
         if path == "/api/revision":
             cutting = bundle["cutting"]
             cut_name = (
@@ -1482,10 +1617,11 @@ class _Handler(BaseHTTPRequestHandler):
                 "project": bundle["project"],
                 "revision": bundle["rec"].directory.name,
                 "cutting": cut_name,
+                "packet": _packet_id(bundle),
             }
             return self._send(200, json.dumps(payload), "application/json; charset=utf-8")
         if path == "/api/params":
-            if self.server.folder is None:
+            if self.server.folder is None or self.server.revision is not None:
                 payload = {"editable": False}
             else:
                 try:
@@ -1500,7 +1636,7 @@ class _Handler(BaseHTTPRequestHandler):
         if path in ("/", "/index.html"):
             csrf_token = None
             editable_params = None
-            if self.server.folder is not None:
+            if self.server.folder is not None and self.server.revision is None:
                 csrf_token = self.server.csrf_token
                 try:
                     editable_params = packet_params.read_editable_params(self.server.folder)
@@ -1508,21 +1644,24 @@ class _Handler(BaseHTTPRequestHandler):
                     editable_params = None
             return self._send(
                 200,
-                render_index(
+                _live_page(bundle, render_index(
                     bundle, csrf_token=csrf_token, editable_params=editable_params
-                ),
+                )),
                 "text/html; charset=utf-8",
             )
         if path == "/shop-packet.html":
             return self._send(
-                200, render_shop_packet(bundle), "text/html; charset=utf-8"
+                200, _live_page(bundle, render_shop_packet(bundle)), "text/html; charset=utf-8"
             )
         name = path.lstrip("/")
         if "/" in name or name not in bundle["allowed_files"]:
             return self._send(404, "Not found")
         src = bundle["allowed_files"][name]
         mime = MIME_TYPES.get(src.suffix.lower(), "application/octet-stream")
-        return self._send(200, src.read_bytes(), mime)
+        data = _read_verified(bundle, name)
+        if name in ("cutting.html", "labels.html", "assembly.html"):
+            data = _live_page(bundle, data.decode("utf-8-sig"))
+        return self._send(200, data, mime)
 
     def do_POST(self):
         if self.headers.get_all("Host") != [self.server.host]:
@@ -1531,7 +1670,7 @@ class _Handler(BaseHTTPRequestHandler):
             return self._send(403, "Forbidden")
         if self.headers.get_all("X-CAD-Token") != [self.server.csrf_token]:
             return self._send(403, "Forbidden")
-        if self.server.folder is None:
+        if self.server.folder is None or self.server.revision is not None:
             return self._send(403, "Forbidden")
         raw_len = self.headers.get("Content-Length")
         try:
@@ -1553,15 +1692,14 @@ class _Handler(BaseHTTPRequestHandler):
             updates = payload.get("updates", {})
             stock_preset = payload.get("stock_preset")
             with self.server._build_lock:
-                packet_params.update_design_params(
-                    self.server.folder, updates, stock_preset=stock_preset
+                current = self.server.current_bundle()
+                if "packet" in payload:
+                    require(payload["packet"] == _packet_id(current),
+                            "The displayed packet changed. Refresh before editing.")
+                result = packet_params.stage_edit(
+                    self.server.folder, updates, stock_preset=stock_preset,
+                    before_publish=lambda: _recheck(current),
                 )
-                result = packet_params.rebuild_project(self.server.folder)
-                with self.server._lock:
-                    self.server._bundle = collect(
-                        self.server.folder, self.server.revision
-                    )
-                    self.server._sig = self.server._state_signature()
             return self._send(
                 200,
                 json.dumps({"ok": True, **result}),
@@ -1587,9 +1725,6 @@ class Server(ThreadingHTTPServer):
     daemon_threads = True
 
     def __init__(self, target, port=0, *, revision=None):
-        super().__init__(("127.0.0.1", port), _Handler)
-        self.host = f"127.0.0.1:{self.server_port}"
-        self.csrf_token = secrets.token_urlsafe(24)
         self._build_lock = threading.Lock()
         if isinstance(target, dict):
             self._static_bundle = target
@@ -1605,6 +1740,9 @@ class Server(ThreadingHTTPServer):
             self._lock = threading.Lock()
             self._sig = self._state_signature()
             self._bundle = collect(self.folder, self.revision)
+        super().__init__(("127.0.0.1", port), _Handler)
+        self.host = f"127.0.0.1:{self.server_port}"
+        self.csrf_token = secrets.token_urlsafe(24)
 
     @property
     def bundle(self):
@@ -1654,8 +1792,13 @@ class Server(ThreadingHTTPServer):
 
     def current_bundle(self):
         if self._static_bundle is not None:
+            rec = self._static_bundle["rec"]
+            if rec.kind == "wood":
+                _recheck(self._static_bundle)
             return self._static_bundle
         with self._lock:
+            if self._bundle["rec"].kind == "wood":
+                return collect(self.folder, self.revision)
             sig = self._state_signature()
             if sig != self._sig or self._bundle is None:
                 try:
@@ -1697,8 +1840,8 @@ def run(args):
             print(dest / "index.html")
         return 0
     require(0 <= args.port <= 65535, "Choose a port between 0 and 65535.")
-    initial = collect(folder, args.revision)
     with Server(folder, args.port, revision=args.revision) as server:
+        initial = server.bundle
         url = f"http://{server.host}/"
         if args.json:
             print(

@@ -33,10 +33,16 @@ Run `./cad view NAME` (or `.\cad.cmd view NAME` on Windows) to inspect a checked
 
 - **Five-tab workspace & auto-reload**: serves **Overview**, **3D Model**, **Assembly Guide**, **Cut Plan & Shopping**, and **Schedules & Exports** (`GET /api/revision` automatically refreshes when you rebuild, re-cut, or edit `brief.md`).
 - **Imperial / Metric toggle (default Imperial)**: formats lengths in `1/16"` tape-measure fractions (`in`, `ft`, `ft²`, `lbf`) or millimetres (`mm`, `m`, `m²`, `kgf`) consistently across inline `review.svg`, `model.html`, `assembly.html`, `cutting.html`, `labels.html`, and CSV schedule tables.
-- **Interactive Measurements → Save & Rebuild drawer**: in live loopback sessions (`cad view NAME`, excluded from static `--write` exports), click **Measurements** in the header to edit scalar `[params]` values (accepting mixed fractions like `13-3/16` or `23/32`) or switch `stock_preset`. Submitting `POST /api/rebuild` enforces `Host`, `Origin`, and a per-session CSRF token, validates `wood.parse()` in memory before atomically updating `design.toml`, and rebuilds CAD + cut plans in place.
+- **Measurements → Save & Rebuild** lets you edit scalar `[params]` values (including `13-3/16` or `23/32`) or switch `stock_preset` in the live view of the latest revision. The server checks `Host`, `Origin` and a per-session CSRF token. It stages the build, checks the applicable cut plan and verifies design requirements before replacing `design.toml`. A failed check leaves the saved design and published revisions intact.
 - **Unified Print Shop Packet (`/shop-packet.html`)**: opens a single consolidated print view combining Overview metrics, `brief.md`, inline `review.svg`, Shopping List, Cut Plan maps, and Assembly Plates with `@media print` page breaks (also emitted alongside static files by `cad view NAME --write`).
 - **Shop-floor checklists**: Shopping List, Schedule tables, `assembly.html`, and `cutting.html` include interactive checkboxes persisted in `localStorage` for shop tablet/browser tracking (hidden automatically when printing).
 - **Web Studio Shop Packet tab**: The same `review.svg`, sortable/filterable Cut List, Panels, Hardware & Bores, Keep-outs, Imperial/Metric toggle, checklists, print view, and allowlisted HTML downloads are also integrated directly into Web Studio's **Shop Packet** tab (`./cad start` or `.\cad.cmd start`).
+
+### When a packet is blocked
+
+Wood packets check the selected build against `intent.json` when present. A build can be viewed before its first cut plan. Once a plan exists, the newest job must match the build, current stock settings and saved command-line overrides. A damaged or stale job blocks the packet even if an older job still looks valid.
+
+The live viewer rechecks each request and checks again when you use its print buttons. Open tabs poll every two seconds. A failed check hides the packet and blocks new static exports. Correct the design against the approved requirements, rebuild and validate if needed, then rerun `cad cut NAME` and `cad cut NAME --check`. Reissue any offline copies with `cad view NAME --write`. An earlier offline copy cannot detect later edits.
 
 ## Read the job
 
