@@ -11,7 +11,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from . import sculta, solidcraft
+from . import _common, sculta, solidcraft
 
 SLOT_INCUMBENTS = {
     "assembly": "solidcraft",
@@ -103,7 +103,7 @@ def _cli_status(spec: dict[str, Any], probe: bool) -> tuple[bool, str]:
         return False, "Could not launch the CLI."
     name = "sculta" if is_sculta else "solidcraft-cli"
     match = re.fullmatch(
-        rf"{name}\s+v?(\d+\.\d+\.\d+(?:[-+][A-Za-z0-9.+-]+)?)",
+        rf"{name}\s+v?({_common.SEMVER_RE.pattern})",
         (result.stdout or result.stderr or "").strip(), re.IGNORECASE,
     )
     if result.returncode or not match:
@@ -187,8 +187,8 @@ def export_part_with_adapter(
     raise ValueError(f"Unsupported brep_kernel adapter '{backend_id}'.")
 
 
-def _safe_error(exc: Exception) -> str:
-    return solidcraft.sanitize_error(str(exc))
+def _safe_error(exc: object) -> str:
+    return _common.sanitize_error(exc)
 
 
 def _step_bbox_and_volume(path: Path) -> tuple[tuple[float, ...], float]:
@@ -393,6 +393,75 @@ def _check_proof_plate(raw: bytes) -> None:
     inspection.mesh(inspection.stl_triangles_from_bytes(raw), layout)
 
 
+def prove_brep_kernel(backend_id: str) -> dict[str, Any]:
+    """Run a disposable synthetic parity proof for a brep_kernel adapter."""
+    from tempfile import TemporaryDirectory
+
+    from ..parts import catalog, design
+
+    incumbent_id = SLOT_INCUMBENTS["brep_kernel"]
+    if backend_id == incumbent_id or not is_candidate("brep_kernel", backend_id):
+        raise ValueError(f"Unsupported brep_kernel adapter '{backend_id}'.")
+
+    case_name = sculta.SYNTHETIC_PLATE_NAME
+    printer = catalog.profile(catalog.DEFAULT_PROFILE)
+    hw = catalog.lookup("M4")
+    plate_data = {
+        "name": case_name,
+        "kind": "part",
+        "units": "mm",
+        "part": "plate",
+        "hardware": hw.id,
+        "fit": "normal",
+        "bore_tolerance_mm": 0.1,
+        "dimensions": design.defaults(hw)["plate"],
+    }
+    nominal = design.layout(plate_data, printer)
+    printed = nominal.printable(printer)
+
+    with TemporaryDirectory() as tmp:
+        inc_dir = Path(tmp) / "incumbent"
+        cand_dir = Path(tmp) / "candidate"
+        inc_dir.mkdir()
+        cand_dir.mkdir()
+
+        i0 = time.perf_counter()
+        inc_res = export_part_with_adapter(incumbent_id, inc_dir, nominal, printed)
+        inc_ms = _common.elapsed_ms(i0, inc_res)
+
+        cand_ms: float | None = None
+        try:
+            c0 = time.perf_counter()
+            cand_res = export_part_with_adapter(backend_id, cand_dir, nominal, printed)
+            cand_ms = _common.elapsed_ms(c0, cand_res)
+            cmp_res = compare_part_outputs(inc_dir, cand_dir, nominal, printed)
+            err = _safe_error(cmp_res.get("error", ""))
+            comparison = {**cmp_res, "error": err}
+        except Exception as exc:
+            err = _safe_error(exc) or exc.__class__.__name__
+            comparison = {
+                "passed": False,
+                "max_bbox_delta_mm": None,
+                "volume_delta_pct": None,
+                "error": err,
+            }
+
+    return {
+        "slot": "brep_kernel",
+        "incumbent_id": incumbent_id,
+        "backend_id": backend_id,
+        "case_name": case_name,
+        "incumbent_ms": inc_ms,
+        "candidate_ms": cand_ms,
+        "passed": bool(comparison.get("passed")),
+        "max_bbox_delta_mm": comparison.get("max_bbox_delta_mm"),
+        "volume_delta_pct": comparison.get("volume_delta_pct"),
+        "comparison_basis": "incumbent_vs_candidate",
+        "error": comparison.get("error", ""),
+        "comparison": comparison,
+    }
+
+
 def prove_mesh_compiler(backend_id: str) -> dict[str, Any]:
     """Run a disposable synthetic parity proof for a mesh_compiler adapter."""
     from tempfile import TemporaryDirectory
@@ -413,16 +482,7 @@ def prove_mesh_compiler(backend_id: str) -> dict[str, Any]:
             res = sculta.compile_pipe(
                 sculta.SYNTHETIC_PLATE_PIPE.encode("utf-8"), cand_stl_path
             )
-            elapsed = res.get("elapsed_ms") if isinstance(res, dict) else None
-            if (
-                isinstance(elapsed, (int, float))
-                and not isinstance(elapsed, bool)
-                and math.isfinite(elapsed)
-                and elapsed >= 0
-            ):
-                candidate_ms = round(float(elapsed), 3)
-            else:
-                candidate_ms = round(max(0.0, (time.perf_counter() - c0) * 1000.0), 3)
+            candidate_ms = _common.elapsed_ms(c0, res)
             candidate_stl = cand_stl_path.read_bytes()
         except Exception as exc:
             err = _safe_error(exc) or exc.__class__.__name__
@@ -490,5 +550,6 @@ __all__ = [
     "export_part_with_adapter",
     "get_adapter",
     "list_adapters",
+    "prove_brep_kernel",
     "prove_mesh_compiler",
 ]

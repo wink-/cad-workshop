@@ -212,6 +212,20 @@ def _invoke(payload, timeout):
     return result.stdout
 
 
+def openscad_bundle_exists() -> bool:
+    candidates = (
+        Path.home() / ".cache" / "workshop-start" / "openscad-2021.01-amd64" / "runtime",
+        Path.home() / ".cache" / "cad-workshop" / "openscad-2021.01-amd64" / "runtime",
+    )
+    for bundle in candidates:
+        try:
+            if bundle.is_dir() and not bundle.is_symlink():
+                return True
+        except OSError:
+            continue
+    return False
+
+
 def status():
     try:
         if _invoke(b"\n", 15) == b"ready":

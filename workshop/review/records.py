@@ -61,6 +61,11 @@ def sha(data):
     return hashlib.sha256(data).hexdigest()
 
 
+def file_sha(path):
+    with Path(path).open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
 @dataclass
 class Record:
     folder: Path
@@ -116,8 +121,7 @@ def read(folder, revision=None):
             files[name] = path.read_bytes()
             digest = sha(files[name])
         else:
-            with path.open("rb") as stream:
-                digest = hashlib.file_digest(stream, "sha256").hexdigest()
+            digest = file_sha(path)
         require(digest == report["sha256"][name], f"Modified revision file {name}")
     data = tomllib.loads(files["design.toml"].decode("utf-8-sig"))
     require(

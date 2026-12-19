@@ -79,9 +79,9 @@ def _mesh_parity(incumbent, candidate):
 
 
 def _safe(exc):
-    from ..adapters import solidcraft
+    from ..adapters._common import sanitize_error
 
-    return solidcraft.sanitize_error(str(exc))[:480] or type(exc).__name__
+    return sanitize_error(exc, max_len=480) or type(exc).__name__
 
 
 def inputs(folder):
@@ -136,12 +136,8 @@ def inputs(folder):
 
 def master(profile, values):
     edit_plan.check(profile, values)
-
     # The only substitutions are numeric literals. No prompts or model text.
-    def literal(m):
-        return str(values[m[1]])
-
-    return re.sub("@([a-z_]+)@", literal, profile["template"]).encode()
+    return _fill(profile["template"], values)
 
 
 def affected(before, after):
@@ -377,24 +373,23 @@ def rebuild(current_folder, dest, config, data, old, values, before, *, rollout_
     )
 
     def proof(passed, *, fallback=False, bbox=None, vol=None, inc_ms=None, cand_ms=None, error=""):
-        try:
-            rollout.record_proof(
-                rollout_home,
-                slot="mesh_compiler",
-                incumbent_id="openscad",
-                backend_id=backend,
-                stage=stage,
-                passed=passed,
-                fallback_used=fallback,
-                max_bbox_delta_mm=bbox,
-                volume_delta_pct=vol,
-                incumbent_ms=inc_ms,
-                candidate_ms=cand_ms,
-                case_name=case,
-                error=error,
-            )
-        except (OSError, ValueError) as exc:
-            info["proof_not_recorded"] = _safe(exc)
+        err = rollout.safe_record_proof(
+            rollout_home,
+            slot="mesh_compiler",
+            incumbent_id="openscad",
+            backend_id=backend,
+            stage=stage,
+            passed=passed,
+            fallback_used=fallback,
+            max_bbox_delta_mm=bbox,
+            volume_delta_pct=vol,
+            incumbent_ms=inc_ms,
+            candidate_ms=cand_ms,
+            case_name=case,
+            error=error,
+        )
+        if err is not None:
+            info["proof_not_recorded"] = err
 
     def timed(fn):
         t0 = time.perf_counter()
@@ -421,7 +416,7 @@ def rebuild(current_folder, dest, config, data, old, values, before, *, rollout_
                 parity.update(passed=False, error=_safe(exc))
             proof(parity["passed"], bbox=parity["max_bbox_delta_mm"], vol=parity["volume_delta_pct"], inc_ms=inc_ms, cand_ms=cand_ms, error=parity["error"])
             info["shadow_parity"] = parity
-    elif stage == "canary":
+    else:  # canary or promoted
         cand_ms = None
         try:
             require(not skip, skip)
@@ -429,6 +424,9 @@ def rebuild(current_folder, dest, config, data, old, values, before, *, rollout_
             after, bodies, checks = finish(candidate)
         except Exception as exc:
             reason = _safe(exc)
+            if stage == "promoted":
+                proof(False, error=reason)
+                raise ValueError(f"{reason} {ROLLBACK_HINT}") from None
             inc_ms = None
             try:
                 incumbent, inc_ms = timed(lambda: scad_runtime.compile_parts(source, names))
@@ -439,17 +437,6 @@ def rebuild(current_folder, dest, config, data, old, values, before, *, rollout_
         else:
             proof(True, cand_ms=cand_ms)
             info.update(backend=backend, fallback_used=False)
-    else:  # promoted
-        try:
-            require(not skip, skip)
-            candidate, cand_ms = timed(lambda: _compile_sculta(config, values, names))
-            after, bodies, checks = finish(candidate)
-        except Exception as exc:
-            reason = _safe(exc)
-            proof(False, error=reason)
-            raise ValueError(f"{reason} {ROLLBACK_HINT}") from None
-        proof(True, cand_ms=cand_ms)
-        info.update(backend=backend, fallback_used=False)
     checks["rollout"] = info
     if info.get("proof_not_recorded"):
         checks["warnings"].append("Mesh compiler proof not recorded. " + info["proof_not_recorded"])

@@ -75,97 +75,6 @@ def plot_scale(value):
     return int(value.removeprefix("1:"))
 
 
-def _parse_cli_setting_value(raw: str):
-    def _reject_const(token: str):
-        raise ValueError(f"Invalid JSON number constant: {token}")
-
-    try:
-        return json.loads(raw, parse_constant=_reject_const)
-    except json.JSONDecodeError:
-        return raw
-
-
-def _register_settings(sub) -> None:
-    sp = sub.add_parser(
-        "settings",
-        help="inspect, update, or reset personal workspace settings",
-    )
-    actions = sp.add_subparsers(dest="settings_action", required=True)
-
-    s_list = actions.add_parser("list", help="list workspace settings and schema")
-    s_list.add_argument(
-        "--category", choices=settings.CATEGORIES, help="filter by settings category"
-    )
-    s_list.add_argument("--json", action="store_true")
-
-    s_get = actions.add_parser("get", help="read one workspace setting")
-    s_get.add_argument("key", help="dotted setting key, e.g. units.display_units")
-    s_get.add_argument("--json", action="store_true")
-
-    s_set = actions.add_parser("set", help="update one workspace setting")
-    s_set.add_argument("key", help="dotted setting key, e.g. units.display_units")
-    s_set.add_argument(
-        "value", help="new value (JSON for objects/booleans/numbers, or string)"
-    )
-    s_set.add_argument("--json", action="store_true")
-
-    s_reset = actions.add_parser("reset", help="reset workspace settings to defaults")
-    s_reset.add_argument("keys", nargs="*", help="optional setting keys to reset")
-    s_reset.add_argument(
-        "--category", choices=settings.CATEGORIES, help="reset all keys in a category"
-    )
-    s_reset.add_argument("--json", action="store_true")
-
-
-def _run_settings(args) -> int:
-    action = args.settings_action
-    if action == "list":
-        report = settings.describe(category=args.category)
-        if args.json:
-            print(json.dumps(report, indent=2, allow_nan=False))
-        else:
-            for key, val in report["settings"].items():
-                formatted = (
-                    val if isinstance(val, str) else json.dumps(val, ensure_ascii=False)
-                )
-                print(f"{key} = {formatted}")
-        return 0
-    if action == "get":
-        if args.key not in settings.SETTINGS_SCHEMA:
-            raise ValueError(f"Unknown setting key: {args.key}")
-        val = settings.load()[args.key]
-        if args.json:
-            print(json.dumps({"key": args.key, "value": val}, indent=2, allow_nan=False))
-        else:
-            print(val if isinstance(val, str) else json.dumps(val, ensure_ascii=False))
-        return 0
-    if action == "set":
-        parsed = _parse_cli_setting_value(args.value)
-        result = settings.update({args.key: parsed})
-        if args.json:
-            print(json.dumps(result, indent=2, allow_nan=False))
-        else:
-            val = result["settings"][args.key]
-            formatted = (
-                val if isinstance(val, str) else json.dumps(val, ensure_ascii=False)
-            )
-            print(f"{args.key} = {formatted}")
-        return 0
-    if action == "reset":
-        result = settings.reset(args.keys or None, category=args.category)
-        if args.json:
-            print(json.dumps(result, indent=2, allow_nan=False))
-        else:
-            if result["changed"]:
-                print(
-                    f"Reset {len(result['changed'])} setting(s): {', '.join(result['changed'])}"
-                )
-            else:
-                print("Workspace settings already at defaults.")
-        return 0
-    raise ValueError(f"Unknown settings action: {action}")
-
-
 def main():
     parser = argparse.ArgumentParser(
         prog="cad",
@@ -185,7 +94,7 @@ def main():
     backup.register(sub)
     sync.register(sub)
     fleet.register(sub)
-    _register_settings(sub)
+    settings.register(sub)
     addons = {
         "app": app,
         "auth": auth,
@@ -413,7 +322,7 @@ def main():
     if args.command == "machine":
         return machine.run(args)
     if args.command == "settings":
-        return _run_settings(args)
+        return settings.run(args)
     if args.command == "jobs" and args.action == "cloud":
         return jobs.run(args)
     config = machine.load()
@@ -484,26 +393,21 @@ def main():
     if args.command == "restart":
         return app.restart_command(args)
     if args.command == "example":
-        if args.kind == "manufacturing":
-            if args.study or args.native:
-                parser.error("--study and --native are only for example simulation")
-            return manufacturing.run(args)
-        if args.process:
+        if args.process and args.kind != "manufacturing":
             parser.error("--process is only for example manufacturing")
+        if (args.study or args.native) and args.kind != "simulation":
+            parser.error("--study and --native are only for example simulation")
         if args.kind == "assembly":
-            if args.study or args.native:
-                parser.error("--study and --native are only for example simulation")
             from .review import native_assembly
 
             return native_assembly.example(args.json)
-        if args.kind == "catalog":
-            if args.study or args.native:
-                parser.error("--study and --native are only for example simulation")
-            return catalog.run(args)
-        if args.kind == "electronics":
-            if args.study or args.native:
-                parser.error("--study and --native are only for example simulation")
-            return electronics.run(args)
+        runners = {
+            "manufacturing": manufacturing.run,
+            "catalog": catalog.run,
+            "electronics": electronics.run,
+        }
+        if args.kind in runners:
+            return runners[args.kind](args)
     if args.command == "simulate" or (
         args.command == "example" and args.kind == "simulation"
     ):

@@ -12,7 +12,7 @@ from importlib import metadata
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from . import apps, core, freecad, localdb, vet
+from . import _stateio, apps, core, freecad, localdb, vet
 from .app import scad_runtime
 from .capabilities import station
 from .parts.catalog import require
@@ -117,16 +117,10 @@ def _db_path(home: Path) -> Path:
     return Path(home) / ".cad" / DB_NAME
 
 
-def _no_duplicate(pairs):
-    obj = dict(pairs)
-    require(len(obj) == len(pairs), "Duplicate JSON field.")
-    return obj
-
-
 def _decode(raw: bytes | str):
     try:
-        return json.loads(raw, object_pairs_hook=_no_duplicate)
-    except (UnicodeDecodeError, RecursionError, json.JSONDecodeError) as exc:
+        return _stateio.decode_strict_json(raw)
+    except (UnicodeDecodeError, RecursionError, ValueError) as exc:
         raise ValueError("Invalid JSON payload.") from exc
 
 
@@ -196,18 +190,7 @@ def _suggested_skill(candidate_name: str, slot: str) -> str:
     return f"workshop-stack-{slug[:40]}"
 
 
-def _openscad_bundle_exists() -> bool:
-    candidates = (
-        Path.home() / ".cache" / "workshop-start" / "openscad-2021.01-amd64" / "runtime",
-        Path.home() / ".cache" / "cad-workshop" / "openscad-2021.01-amd64" / "runtime",
-    )
-    for bundle in candidates:
-        try:
-            if bundle.is_dir() and not bundle.is_symlink():
-                return True
-        except OSError:
-            continue
-    return False
+_openscad_bundle_exists = scad_runtime.openscad_bundle_exists
 
 
 def inventory() -> dict:
@@ -886,12 +869,8 @@ def _rollout_rollback(
 
 
 def _rollout_prove(home: Path, slot: str, backend_id: str) -> dict:
-    import time
-    from tempfile import TemporaryDirectory
-
     from . import adapters, rollout
-    from .adapters.solidcraft import sanitize_error
-    from .parts import catalog, design
+    from .adapters._common import sanitize_error
 
     require(
         isinstance(slot, str) and slot in adapters.SLOT_INCUMBENTS,
@@ -900,117 +879,23 @@ def _rollout_prove(home: Path, slot: str, backend_id: str) -> dict:
     require(isinstance(backend_id, str), "backend_id must be a string.")
     candidate = adapters.get_adapter(slot, backend_id)
     require(candidate["role"] == "candidate", "A proof requires a candidate backend.")
-    require(
-        slot in ("brep_kernel", "mesh_compiler"),
-        f"Synthetic parity proofs are not supported for slot '{slot}'.",
-    )
+    provers = {
+        "brep_kernel": adapters.prove_brep_kernel,
+        "mesh_compiler": adapters.prove_mesh_compiler,
+    }
+    require(slot in provers, f"Synthetic parity proofs are not supported for slot '{slot}'.")
     incumbent_id = adapters.SLOT_INCUMBENTS[slot]
     current = rollout.get_slot(home, slot, incumbent_id)
     proof_stage = current["stage"] if current["stage"] != "incumbent" else "shadow"
 
-    def _clean_err(text: str) -> str:
-        cleaned = sanitize_error(text)
-        return "".join(ch for ch in cleaned if ch.isprintable()).strip()[:400]
-
-    if slot == "mesh_compiler":
-        proof = adapters.prove_mesh_compiler(backend_id)
-        err = _clean_err(str(proof.get("error", "")))
-        passed = bool(proof.get("passed"))
-        max_bbox_delta_mm = proof.get("max_bbox_delta_mm")
-        volume_delta_pct = proof.get("volume_delta_pct")
-        inc_ms = proof.get("incumbent_ms")
-        cand_ms = proof.get("candidate_ms")
-        case_name = str(proof.get("case_name") or "synthetic_plate_m4")
-        updated = rollout.record_proof(
-            home,
-            slot=slot,
-            incumbent_id=incumbent_id,
-            backend_id=backend_id,
-            stage=proof_stage,
-            passed=passed,
-            fallback_used=False,
-            max_bbox_delta_mm=max_bbox_delta_mm,
-            volume_delta_pct=volume_delta_pct,
-            incumbent_ms=inc_ms,
-            candidate_ms=cand_ms,
-            case_name=case_name,
-            error=err,
-        )
-        return {
-            "slot": slot,
-            "incumbent_id": incumbent_id,
-            "backend_id": backend_id,
-            "case_name": case_name,
-            "incumbent_ms": inc_ms,
-            "candidate_ms": cand_ms,
-            "passed": passed,
-            "max_bbox_delta_mm": max_bbox_delta_mm,
-            "volume_delta_pct": volume_delta_pct,
-            "comparison_basis": proof.get("comparison_basis"),
-            "error": err,
-            "rollout": updated,
-        }
-
-    case_name = "synthetic_plate_m4"
-
-    printer = catalog.profile(catalog.DEFAULT_PROFILE)
-    hw = catalog.lookup("M4")
-    plate_data = {
-        "name": case_name,
-        "kind": "part",
-        "units": "mm",
-        "part": "plate",
-        "hardware": hw.id,
-        "fit": "normal",
-        "bore_tolerance_mm": 0.1,
-        "dimensions": design.defaults(hw)["plate"],
-    }
-    nominal = design.layout(plate_data, printer)
-    printed = nominal.printable(printer)
-
-    def _ms(start: float, res: object) -> float:
-        if isinstance(res, dict):
-            val = res.get("elapsed_ms")
-            if isinstance(val, (int, float)) and not isinstance(val, bool) and val >= 0:
-                return round(float(val), 3)
-        return round(max(0.0, (time.perf_counter() - start) * 1000.0), 3)
-
-    with TemporaryDirectory() as tmp:
-        inc_dir = Path(tmp) / "incumbent"
-        cand_dir = Path(tmp) / "candidate"
-        inc_dir.mkdir()
-        cand_dir.mkdir()
-
-        i0 = time.perf_counter()
-        inc_res = adapters.export_part_with_adapter(incumbent_id, inc_dir, nominal, printed)
-        inc_ms = _ms(i0, inc_res)
-
-        cand_ms: float | None = None
-        try:
-            c0 = time.perf_counter()
-            cand_res = adapters.export_part_with_adapter(backend_id, cand_dir, nominal, printed)
-            cand_ms = _ms(c0, cand_res)
-            cmp_res = adapters.compare_part_outputs(inc_dir, cand_dir, nominal, printed)
-            passed = bool(cmp_res.get("passed"))
-            max_bbox_delta_mm = cmp_res.get("max_bbox_delta_mm")
-            volume_delta_pct = cmp_res.get("volume_delta_pct")
-            err = _clean_err(str(cmp_res.get("error", "")))
-            comparison = {
-                **cmp_res,
-                "error": err,
-            }
-        except Exception as exc:
-            passed = False
-            max_bbox_delta_mm = None
-            volume_delta_pct = None
-            err = _clean_err(str(exc)) or exc.__class__.__name__
-            comparison = {
-                "passed": False,
-                "max_bbox_delta_mm": None,
-                "volume_delta_pct": None,
-                "error": err,
-            }
-
+    proof = provers[slot](backend_id)
+    err = sanitize_error(proof.get("error", ""))
+    passed = bool(proof.get("passed"))
+    max_bbox_delta_mm = proof.get("max_bbox_delta_mm")
+    volume_delta_pct = proof.get("volume_delta_pct")
+    inc_ms = proof.get("incumbent_ms")
+    cand_ms = proof.get("candidate_ms")
+    case_name = str(proof.get("case_name") or "synthetic_plate_m4")
     updated = rollout.record_proof(
         home,
         slot=slot,
@@ -1026,7 +911,7 @@ def _rollout_prove(home: Path, slot: str, backend_id: str) -> dict:
         case_name=case_name,
         error=err,
     )
-    return {
+    out = {
         "slot": slot,
         "incumbent_id": incumbent_id,
         "backend_id": backend_id,
@@ -1036,11 +921,13 @@ def _rollout_prove(home: Path, slot: str, backend_id: str) -> dict:
         "passed": passed,
         "max_bbox_delta_mm": max_bbox_delta_mm,
         "volume_delta_pct": volume_delta_pct,
-        "comparison_basis": "incumbent_vs_candidate",
+        "comparison_basis": proof.get("comparison_basis"),
         "error": err,
-        "comparison": comparison,
         "rollout": updated,
     }
+    if "comparison" in proof:
+        out["comparison"] = proof["comparison"]
+    return out
 
 
 def dispatch(home: Path, q: dict, *, demo: bool = False) -> dict:

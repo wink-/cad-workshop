@@ -5,12 +5,10 @@ from __future__ import annotations
 import copy
 import json
 import math
-import os
 import re
-import secrets
 from pathlib import Path
 
-from . import core
+from . import _stateio, core
 from .parts import catalog
 from .review import records
 from .wood.appearance import FINISH_PRESETS
@@ -226,41 +224,9 @@ def _settings_path(root: Path) -> Path:
     return root / ".cad" / "settings.json"
 
 
-def _check_existing_regular(path: Path, *, directory: bool = False) -> bool:
-    if path.exists() or path.is_symlink() or path.is_junction():
-        records.regular(path, directory=directory)
-        return True
-    return False
-
-
-def _ensure_regular_dir(path: Path) -> Path:
-    if not _check_existing_regular(path, directory=True):
-        path.mkdir(mode=0o700)
-    records.regular(path, directory=True)
-    return path
-
-
-def _write_atomic_0600(target: Path, payload: bytes) -> None:
-    tmp_path = target.with_name(f".{target.name}.{secrets.token_hex(8)}.tmp")
-    fd = os.open(tmp_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-    try:
-        try:
-            view = memoryview(payload)
-            written = 0
-            while written < len(payload):
-                written += os.write(fd, view[written:])
-        finally:
-            os.close(fd)
-        os.chmod(tmp_path, 0o600)
-        _check_existing_regular(target, directory=False)
-        os.replace(tmp_path, target)
-        os.chmod(target, 0o600)
-    except BaseException:
-        try:
-            tmp_path.unlink(missing_ok=True)
-        except OSError:
-            pass
-        raise
+_check_existing_regular = _stateio.check_existing_regular
+_ensure_regular_dir = _stateio.ensure_regular_dir
+_write_atomic_0600 = _stateio.write_atomic_0600
 
 
 def _is_secret_key(key: str) -> bool:
@@ -531,7 +497,7 @@ def schema_info(
 def settings_mtime_ns(root: Path | None = None) -> int:
     """Return settings.json mtime_ns, or 0 if absent. Rejects linked paths."""
     root_path = _resolve_root(root)
-    if root_path.is_symlink() or root_path.is_junction():
+    if _stateio.is_link(root_path):
         raise ValueError("Linked paths are not supported")
     if root_path.exists():
         records.regular(root_path, directory=True)
@@ -547,7 +513,7 @@ def settings_mtime_ns(root: Path | None = None) -> int:
 def load(root: Path | None = None) -> dict[str, object]:
     """Load workspace settings merged with defaults and legacy migrations."""
     root_path = _resolve_root(root)
-    if root_path.is_symlink() or root_path.is_junction():
+    if _stateio.is_link(root_path):
         raise ValueError("Linked paths are not supported")
     if root_path.exists():
         records.regular(root_path, directory=True)
@@ -705,3 +671,91 @@ def reset(
         "changed": changed,
         "settings": updated,
     }
+
+
+def _parse_cli_value(raw: str):
+    try:
+        return _stateio.decode_strict_json(raw)
+    except json.JSONDecodeError:
+        return raw
+
+
+def register(sub) -> None:
+    sp = sub.add_parser(
+        "settings",
+        help="inspect, update, or reset personal workspace settings",
+    )
+    actions = sp.add_subparsers(dest="settings_action", required=True)
+
+    s_list = actions.add_parser("list", help="list workspace settings and schema")
+    s_list.add_argument(
+        "--category", choices=CATEGORIES, help="filter by settings category"
+    )
+    s_list.add_argument("--json", action="store_true")
+
+    s_get = actions.add_parser("get", help="read one workspace setting")
+    s_get.add_argument("key", help="dotted setting key, e.g. units.display_units")
+    s_get.add_argument("--json", action="store_true")
+
+    s_set = actions.add_parser("set", help="update one workspace setting")
+    s_set.add_argument("key", help="dotted setting key, e.g. units.display_units")
+    s_set.add_argument(
+        "value", help="new value (JSON for objects/booleans/numbers, or string)"
+    )
+    s_set.add_argument("--json", action="store_true")
+
+    s_reset = actions.add_parser("reset", help="reset workspace settings to defaults")
+    s_reset.add_argument("keys", nargs="*", help="optional setting keys to reset")
+    s_reset.add_argument(
+        "--category", choices=CATEGORIES, help="reset all keys in a category"
+    )
+    s_reset.add_argument("--json", action="store_true")
+
+
+def run(args) -> int:
+    action = args.settings_action
+    if action == "list":
+        report = describe(category=args.category)
+        if args.json:
+            print(json.dumps(report, indent=2, allow_nan=False))
+        else:
+            for key, val in report["settings"].items():
+                formatted = (
+                    val if isinstance(val, str) else json.dumps(val, ensure_ascii=False)
+                )
+                print(f"{key} = {formatted}")
+        return 0
+    if action == "get":
+        if args.key not in SETTINGS_SCHEMA:
+            raise ValueError(f"Unknown setting key: {args.key}")
+        val = load()[args.key]
+        if args.json:
+            print(json.dumps({"key": args.key, "value": val}, indent=2, allow_nan=False))
+        else:
+            print(val if isinstance(val, str) else json.dumps(val, ensure_ascii=False))
+        return 0
+    if action == "set":
+        parsed = _parse_cli_value(args.value)
+        result = update({args.key: parsed})
+        if args.json:
+            print(json.dumps(result, indent=2, allow_nan=False))
+        else:
+            val = result["settings"][args.key]
+            formatted = (
+                val if isinstance(val, str) else json.dumps(val, ensure_ascii=False)
+            )
+            print(f"{args.key} = {formatted}")
+        return 0
+    if action == "reset":
+        result = reset(args.keys or None, category=args.category)
+        if args.json:
+            print(json.dumps(result, indent=2, allow_nan=False))
+        else:
+            if result["changed"]:
+                print(
+                    f"Reset {len(result['changed'])} setting(s): {', '.join(result['changed'])}"
+                )
+            else:
+                print("Workspace settings already at defaults.")
+        return 0
+    raise ValueError(f"Unknown settings action: {action}")

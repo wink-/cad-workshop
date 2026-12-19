@@ -116,25 +116,11 @@ def box(input_dir, output, device, engine, dist=None, blender=None):
     bind(input_dir, "/input")
     bind(output, "/work", "--bind")
     env.extend(["--chdir", "/work"])
-    if engine == "studio":
+    if engine in ("studio", "prepare"):
         from . import stock
 
-        return env + stock.command("blender", "trial", sandbox=True)
-    if engine == "prepare":
-        return env + [
-            "blender",
-            "-b",
-            "-t",
-            "4",
-            "--factory-startup",
-            "--disable-autoexec",
-            "--python-exit-code",
-            "1",
-            "--python",
-            "/driver/lab_blender.py",
-            "--",
-            "prepare",
-        ]
+        mode = "trial" if engine == "studio" else "prepare"
+        return env + stock.command("blender", mode, sandbox=True)
     return env + ["/usr/bin/python3", "-I", "/driver/lab_worker.py", engine]
 
 

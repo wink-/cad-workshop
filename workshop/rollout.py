@@ -5,14 +5,13 @@ from __future__ import annotations
 import copy
 import json
 import math
-import os
 import re
-import secrets
 from contextlib import contextmanager
 from contextvars import ContextVar
 from datetime import UTC, datetime
 from pathlib import Path
 
+from . import _stateio
 from ._filelock import state_lock
 from .parts.catalog import require
 from .review import records
@@ -175,57 +174,10 @@ def _validate_timestamp(value: object, label: str, *, allow_none: bool = False) 
     return text
 
 
-def _no_duplicate_pairs(pairs: list[tuple[str, object]]) -> dict[str, object]:
-    obj: dict[str, object] = {}
-    for key, val in pairs:
-        require(key not in obj, "Duplicate JSON key in rollout state")
-        obj[key] = val
-    return obj
-
-
-def _reject_constant(token: str) -> None:
-    raise ValueError(f"Non-finite JSON constant not permitted: {token}")
-
-
-def _exists_or_link(path: Path) -> bool:
-    return path.exists() or path.is_symlink() or path.is_junction()
-
-
-def _check_existing_regular(path: Path, *, directory: bool = False) -> bool:
-    if _exists_or_link(path):
-        records.regular(path, directory=directory)
-        return True
-    return False
-
-
-def _ensure_regular_dir(path: Path) -> Path:
-    if not _check_existing_regular(path, directory=True):
-        path.mkdir(mode=0o700, exist_ok=True)
-    records.regular(path, directory=True)
-    return path
-
-
-def _write_atomic_0600(target: Path, payload: bytes) -> None:
-    tmp_path = target.with_name(f".{target.name}.{secrets.token_hex(8)}.tmp")
-    fd = os.open(tmp_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-    try:
-        try:
-            view = memoryview(payload)
-            written = 0
-            while written < len(payload):
-                written += os.write(fd, view[written:])
-        finally:
-            os.close(fd)
-        os.chmod(tmp_path, 0o600)
-        _check_existing_regular(target, directory=False)
-        os.replace(tmp_path, target)
-        os.chmod(target, 0o600)
-    except BaseException:
-        try:
-            tmp_path.unlink(missing_ok=True)
-        except OSError:
-            pass
-        raise
+_exists_or_link = _stateio.exists_or_link
+_check_existing_regular = _stateio.check_existing_regular
+_ensure_regular_dir = _stateio.ensure_regular_dir
+_write_atomic_0600 = _stateio.write_atomic_0600
 
 
 def _resolve_home(home: Path) -> Path:
@@ -324,7 +276,7 @@ def _validate_slot_state(slot_key: object, raw: object) -> dict:
 def _load_slots(home: Path) -> dict[str, dict]:
     home_path = _resolve_home(home)
     try:
-        if home_path.is_symlink() or home_path.is_junction():
+        if _stateio.is_link(home_path):
             raise ValueError("Linked paths are not supported")
         if not home_path.exists():
             return {}
@@ -344,11 +296,7 @@ def _load_slots(home: Path) -> dict[str, dict]:
         raise ValueError("Invalid rollout state file (.cad/stack_rollouts.json)") from None
 
     try:
-        data = json.loads(
-            raw_bytes.decode("utf-8"),
-            object_pairs_hook=_no_duplicate_pairs,
-            parse_constant=_reject_constant,
-        )
+        data = _stateio.decode_strict_json(raw_bytes)
     except (ValueError, UnicodeDecodeError, RecursionError):
         raise ValueError("Invalid rollout state file (.cad/stack_rollouts.json)") from None
 
@@ -566,35 +514,15 @@ def rollback(
     rationale: str = "Rolled back to incumbent",
 ) -> dict:
     """Immediately roll a slot back to its incumbent while preserving proof history."""
-    clean_slot = _validate_slot(slot)
-    clean_incumbent = _validate_backend_id(incumbent_id, "incumbent_id")
-    clean_rationale = _validate_text(rationale, "rationale", _MAX_RATIONALE_LEN)
-
-    with _edit_slots(home) as slots:
-        state = slots.get(clean_slot)
-        if state is None:
-            state = _blank_slot_state(clean_slot, clean_incumbent)
-
-        from_stage = state["stage"]
-        now = _now_iso()
-        state["incumbent_id"] = clean_incumbent
-        state["backend_id"] = clean_incumbent
-        state["stage"] = "incumbent"
-        state["rationale"] = clean_rationale
-        state["updated_at"] = now
-        state["history"].append({
-            "from_stage": from_stage,
-            "to_stage": "incumbent",
-            "backend_id": clean_incumbent,
-            "rationale": clean_rationale,
-            "forced": False,
-            "at": now,
-        })
-        if len(state["history"]) > _MAX_HISTORY:
-            state["history"] = state["history"][-_MAX_HISTORY:]
-
-        slots[clean_slot] = state
-    return _enrich(state)
+    return set_stage(
+        home,
+        slot=slot,
+        incumbent_id=incumbent_id,
+        backend_id=incumbent_id,
+        stage="incumbent",
+        rationale=rationale,
+        force=False,
+    )
 
 
 def record_proof(
@@ -653,3 +581,14 @@ def record_proof(
 
         slots[clean_slot] = state
     return _enrich(state)
+
+
+def safe_record_proof(home: Path, **fields) -> str | None:
+    """Record a rollout proof and return a sanitized error string on bookkeeping failure."""
+    from .adapters._common import sanitize_error
+
+    try:
+        record_proof(home, **fields)
+        return None
+    except (ValueError, OSError) as exc:
+        return sanitize_error(exc) or exc.__class__.__name__

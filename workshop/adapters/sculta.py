@@ -3,22 +3,27 @@
 from __future__ import annotations
 
 import math
-import os
 import re
 import shutil
 import subprocess
 import time
 import zipfile
 from pathlib import Path
-from struct import unpack_from
 from tempfile import TemporaryDirectory
 from typing import Any
 from xml.etree.ElementTree import ParseError
 
 import numpy as np
 
-from .solidcraft import sanitize_error
+from ..parts.inspection import stl_triangles_from_bytes
 from ..review.records import regular
+from ._common import (
+    find_binary_cli,
+    is_regular_file as _is_regular_file,
+    require_positive_timeout,
+    run_cli,
+    sanitize_error,
+)
 
 ENV_CLI = "CAD_WORKSHOP_SCULTA_CLI"
 MAX_SOURCE_BYTES = 128 * 1024
@@ -50,47 +55,25 @@ plate = box(94, 50, 5, z0=0)
 """
 
 _UNSAFE_DIRECTIVE = re.compile(r"\b(?:import|include|read)\s*\(", re.IGNORECASE)
-_STL_DTYPE = np.dtype([
-    ("normal", "<f4", (3,)),
-    ("verts", "<f4", (3, 3)),
-    ("attr", "<u2"),
-])
 _QUANTIZE_SCALE = 100_000.0  # 1e-5 mm
 
 
-def _is_regular_file(path: Path) -> bool:
-    try:
-        regular(path)
-        return True
-    except (OSError, ValueError):
-        return False
-
-
-def find_cli() -> Path | None:
-    """Passively locate a regular, non-symlink sculta binary or sculta.mjs script."""
-    env_override = os.environ.get(ENV_CLI, "").strip()
-    if env_override:
-        candidate = Path(env_override)
-        return candidate if _is_regular_file(candidate) else None
-
-    found = shutil.which("sculta")
-    if found:
-        candidate = Path(found)
-        if _is_regular_file(candidate):
-            return candidate
-
+def _npx_candidates() -> list[Path]:
+    paths: list[Path] = []
     try:
         npx_root = Path.home() / "AppData" / "Local" / "npm-cache" / "_npx"
         if npx_root.is_dir() and not npx_root.is_symlink():
             for child in sorted(npx_root.iterdir()):
-                if not child.is_dir() or child.is_symlink():
-                    continue
-                script = child / "node_modules" / "sculta-3d" / "bin" / "sculta.mjs"
-                if _is_regular_file(script):
-                    return script
+                if child.is_dir() and not child.is_symlink():
+                    paths.append(child / "node_modules" / "sculta-3d" / "bin" / "sculta.mjs")
     except OSError:
         pass
-    return None
+    return paths
+
+
+def find_cli() -> Path | None:
+    """Passively locate a regular, non-symlink sculta binary or sculta.mjs script."""
+    return find_binary_cli(ENV_CLI, "sculta", _npx_candidates())
 
 
 def cli_command(cli: Path) -> list[str]:
@@ -126,16 +109,21 @@ def validate_source(source: bytes) -> str:
     return text
 
 
+def _decode_stl_triangles(raw: bytes) -> np.ndarray:
+    try:
+        tris = stl_triangles_from_bytes(raw)
+    except ValueError as exc:
+        if len(raw) < 84:
+            raise ValueError("Sculta output STL is truncated (fewer than 84 bytes).") from exc
+        raise ValueError("Sculta output STL has an invalid header or triangle count.") from exc
+    if len(tris) == 0:
+        raise ValueError("Sculta output STL has an invalid header or triangle count.")
+    return tris
+
+
 def validate_binary_stl(path: Path) -> int:
     """Validate a binary STL header and exact byte length; return triangle count."""
-    raw = Path(path).read_bytes()
-    if len(raw) < 84:
-        raise ValueError("Sculta output STL is truncated (fewer than 84 bytes).")
-    tri_count = unpack_from("<I", raw, 80)[0]
-    expected = 84 + 50 * tri_count
-    if tri_count == 0 or len(raw) != expected:
-        raise ValueError("Sculta output STL has an invalid header or triangle count.")
-    return int(tri_count)
+    return int(len(_decode_stl_triangles(Path(path).read_bytes())))
 
 
 def inspect_stl_bytes(raw: bytes) -> dict[str, Any]:
@@ -143,18 +131,7 @@ def inspect_stl_bytes(raw: bytes) -> dict[str, Any]:
     if not isinstance(raw, (bytes, bytearray)):
         raise ValueError("STL payload must be bytes.")
     data = bytes(raw)
-    size = len(data)
-    if size < 84:
-        raise ValueError("Sculta output STL is truncated (fewer than 84 bytes).")
-    tri_count = unpack_from("<I", data, 80)[0]
-    expected = 84 + 50 * tri_count
-    if tri_count == 0 or size != expected:
-        raise ValueError("Sculta output STL has an invalid header or triangle count.")
-
-    tris = np.frombuffer(data, dtype=_STL_DTYPE, offset=84, count=tri_count)["verts"].astype(
-        np.float64
-    )
-    return _inspect_triangles(tris, size)
+    return _inspect_triangles(_decode_stl_triangles(data), len(data))
 
 
 def _inspect_triangles(tris: np.ndarray, size: int) -> dict[str, Any]:
@@ -482,13 +459,7 @@ def export_pipe(
 
 
 def _export(source: bytes, out_path: Path, timeout_s: float, layout: Any) -> dict[str, Any]:
-    if (
-        not isinstance(timeout_s, (int, float))
-        or isinstance(timeout_s, bool)
-        or not math.isfinite(timeout_s)
-        or timeout_s <= 0
-    ):
-        raise ValueError("timeout_s must be a positive finite number.")
+    timeout_s = require_positive_timeout(timeout_s)
 
     validate_source(source)
 
@@ -531,24 +502,13 @@ def _export(source: bytes, out_path: Path, timeout_s: float, layout: Any) -> dic
             str(staged_out),
             str(src_path),
         ]
-        try:
-            proc = subprocess.run(
-                cmd,
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
-                errors="replace",
-                timeout=float(timeout_s),
-                check=False,
-            )
-        except subprocess.TimeoutExpired as exc:
-            raise RuntimeError(
-                f"Sculta compilation timed out after {timeout_s}s."
-            ) from exc
-        except OSError as exc:
-            raise RuntimeError(
-                f"Sculta could not start: {sanitize_error(str(exc))}"
-            ) from exc
+        proc = run_cli(
+            cmd,
+            timeout_s=timeout_s,
+            label="compilation",
+            tool_name="Sculta",
+            run_fn=subprocess.run,
+        )
 
         if proc.returncode != 0:
             detail = sanitize_error(proc.stderr or proc.stdout)

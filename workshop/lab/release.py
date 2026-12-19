@@ -1,6 +1,5 @@
 """Reviewable Linux release pin. Neither discovery nor upstream installers control it."""
 
-import hashlib
 import shutil
 import subprocess
 from contextlib import contextmanager
@@ -9,8 +8,10 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from urllib.request import Request, urlopen
 
+from integrations.lab_sandbox import unpack
+
 from ..parts.catalog import require
-from ..review.records import regular
+from ..review.records import file_sha, regular
 
 REPO = "anomalyco/baku"
 VERSION = "0.6.0"
@@ -88,11 +89,7 @@ def check(kit, pin=BENCH):
         f"{pin.digest}  {pin.package}" in (kit / "SHA256SUMS").read_text("ascii").splitlines(),
         "Signed list does not match the pin.",
     )
-    with (kit / pin.package).open("rb") as stream:
-        require(
-            hashlib.file_digest(stream, "sha256").hexdigest() == pin.digest,
-            "Baku checksum mismatch.",
-        )
+    require(file_sha(kit / pin.package) == pin.digest, "Baku checksum mismatch.")
 
 
 def fetch(destination, pin=BENCH):
@@ -136,27 +133,7 @@ def distribution(kit):
             shutil.copyfile(src, root / name)
         check(root)
         dist = root / "dist"
-        dist.mkdir()
-        subprocess.run(
-            [
-                "tar",
-                "--zstd",
-                "--no-same-owner",
-                "--no-same-permissions",
-                "--strip-components=1",
-                "-xf",
-                str(root / PACKAGE),
-                "-C",
-                str(dist),
-            ],
-            check=True,
-            timeout=150,
-        )
-        for p in dist.rglob("*"):
-            if p.is_symlink():
-                require(
-                    p.resolve().is_relative_to(dist), "External link in distribution."
-                )
+        unpack(root / PACKAGE, DIGEST, dist)
         regular(dist / "bin/ba")
         regular(dist / "bin/ba-daemon")
         yield dist

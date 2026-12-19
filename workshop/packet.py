@@ -183,6 +183,151 @@ _UNIT_HELPERS_JS = r"""
   }
 """
 
+_PACKET_SHARED_JS = _UNIT_HELPERS_JS + r"""
+  let currentUnits = 'in';
+  try { if (localStorage.getItem('cad_workshop_units') === 'mm') currentUnits = 'mm'; } catch (_) {}
+  const unitBtn = document.getElementById('unit-toggle');
+  const appEl = document.getElementById('app');
+
+  function applyUnits(units, afterApply) {
+    currentUnits = units === 'mm' ? 'mm' : 'in';
+    const imp = currentUnits === 'in';
+    if (unitBtn) {
+      unitBtn.setAttribute('aria-pressed', imp ? 'true' : 'false');
+      unitBtn.textContent = imp ? 'Units: Imperial (in)' : 'Units: Metric (mm)';
+    }
+    const getAttr = (el, k) => el.getAttribute(k);
+    const setAttr = (el, k, v) => el.setAttribute(k, v);
+    const withOrig = (el, fn) => {
+      let orig = getAttr(el, 'data-orig-text');
+      if (orig === null) { orig = el.textContent; setAttr(el, 'data-orig-text', orig); }
+      fn(orig);
+    };
+    document.querySelectorAll('[data-unit-label]').forEach(el => {
+      withOrig(el, orig => {
+        if (orig === 'mm' || orig === 'in') el.textContent = imp ? 'in' : 'mm';
+        else el.textContent = imp ? orig.replace(/\bMM\b/, 'IN').replace(/\bmm\b/, 'in') : orig;
+      });
+    });
+    document.querySelectorAll('[data-mm-size]').forEach(el => {
+      withOrig(el, orig => {
+        const nums = getAttr(el, 'data-mm-size').split(',').map(Number);
+        if (imp) {
+          if (el.closest('#shop-cutting') && getAttr(el, 'data-mm-unit') !== 'in') {
+            el.textContent = nums.map(n => fmtIn(n, true)).join(' × ');
+          } else {
+            el.textContent = nums.map(n => fmtIn(n, false)).join(' × ') + ' in';
+          }
+          if ('title' in el) el.title = nums.map(fmtHint).join(' × ');
+        } else { el.textContent = orig; if ('title' in el) el.title = ''; }
+      });
+    });
+    for (const [attr, sep] of [['data-mm-pos', ', '], ['data-mm-vec', ' × ']]) {
+      document.querySelectorAll(`[${attr}]`).forEach(el => {
+        withOrig(el, orig => {
+          const nums = getAttr(el, attr).split(',').map(Number);
+          if (imp) {
+            el.textContent = nums.map(n => fmtIn(n, true)).join(sep);
+            if ('title' in el) el.title = nums.map(fmtHint).join(sep);
+          } else { el.textContent = orig; if ('title' in el) el.title = ''; }
+        });
+      });
+    }
+    document.querySelectorAll('[data-col-mm]').forEach(th => {
+      const orig = getAttr(th, 'data-col-mm');
+      th.textContent = imp ? orig.replace(/_mm$/, ' (in)') : orig;
+    });
+    document.querySelectorAll('[data-mm-val]').forEach(el => {
+      withOrig(el, orig => {
+        const n = Number(getAttr(el, 'data-mm-val'));
+        if (imp) {
+          const suffix = getAttr(el, 'data-mm-unit') === 'in' ? ' in' : '';
+          el.textContent = fmtIn(n, !suffix) + suffix;
+          if ('title' in el) el.title = fmtHint(n);
+        } else { el.textContent = orig; if ('title' in el) el.title = ''; }
+      });
+    });
+    document.querySelectorAll('[data-kgf-val]').forEach(el => {
+      withOrig(el, orig => {
+        el.textContent = imp ? `${(Number(getAttr(el, 'data-kgf-val')) * 2.2046226).toFixed(1)} lbf` : orig;
+      });
+    });
+    document.querySelectorAll('[data-m-val]').forEach(el => {
+      withOrig(el, orig => {
+        el.textContent = imp ? `${(Number(getAttr(el, 'data-m-val')) / 0.3048).toFixed(2)} ft` : orig;
+      });
+    });
+    document.querySelectorAll('[data-m2-val]').forEach(el => {
+      withOrig(el, orig => {
+        el.textContent = imp ? `${(Number(getAttr(el, 'data-m2-val')) / 0.09290304).toFixed(2)} ft²` : orig;
+      });
+    });
+    if (afterApply) afterApply(imp);
+  }
+
+  function initUnits(afterApply) {
+    if (unitBtn) {
+      unitBtn.addEventListener('click', () => {
+        const next = currentUnits === 'in' ? 'mm' : 'in';
+        try { localStorage.setItem('cad_workshop_units', next); } catch (_) {}
+        applyUnits(next, afterApply);
+      });
+    }
+    applyUnits(currentUnits, afterApply);
+  }
+
+  function initShopChecks(syncDuplicates) {
+    const shopKey = appEl && appEl.dataset.shopKey ? 'cad_shop_checks_' + appEl.dataset.shopKey : null;
+    let savedShopChecks = {};
+    if (shopKey) {
+      try {
+        const raw = localStorage.getItem(shopKey);
+        if (raw) savedShopChecks = JSON.parse(raw) || {};
+      } catch (_) {}
+    }
+    function updateShopCounters() {
+      document.querySelectorAll('.chk-counter[data-chk-group]').forEach(badge => {
+        const box = badge.closest('.box');
+        if (!box) return;
+        const chks = [...box.querySelectorAll('.shop-chk')];
+        badge.textContent = `${chks.filter(c => c.checked).length} / ${chks.length} checked`;
+      });
+    }
+    function syncShopRow(chk) {
+      const tr = chk.closest('tr');
+      if (tr) tr.classList.toggle('row-done', chk.checked);
+    }
+    document.querySelectorAll('.shop-chk').forEach(chk => {
+      const id = chk.dataset.chkId;
+      if (id && savedShopChecks[id]) chk.checked = true;
+      syncShopRow(chk);
+      chk.addEventListener('change', () => {
+        if (id) {
+          if (chk.checked) savedShopChecks[id] = true;
+          else delete savedShopChecks[id];
+          if (shopKey) {
+            try { localStorage.setItem(shopKey, JSON.stringify(savedShopChecks)); } catch (_) {}
+          }
+          if (syncDuplicates) {
+            document.querySelectorAll('.shop-chk').forEach(other => {
+              if (other.dataset.chkId === id) {
+                other.checked = chk.checked;
+                syncShopRow(other);
+              }
+            });
+          } else {
+            syncShopRow(chk);
+          }
+        } else {
+          syncShopRow(chk);
+        }
+        updateShopCounters();
+      });
+    });
+    updateShopCounters();
+  }
+"""
+
 _PACKET_JS = r"""
 (() => {
   const tabs = [...document.querySelectorAll('[role="tab"]')];
@@ -211,13 +356,7 @@ _PACKET_JS = r"""
       });
     });
   }
-""" + _UNIT_HELPERS_JS + r"""
-  let currentUnits = 'in';
-  try {
-    if (localStorage.getItem('cad_workshop_units') === 'mm') currentUnits = 'mm';
-  } catch (_) {}
-  const unitBtn = document.getElementById('unit-toggle');
-
+""" + _PACKET_SHARED_JS + r"""
   function syncFrames() {
     for (const sel of ['iframe[src="assembly.html"]', 'iframe[src="model.html"]', 'iframe[src="cutting.html"]']) {
       const fr = document.querySelector(sel);
@@ -231,77 +370,6 @@ _PACKET_JS = r"""
     }
   }
 
-  function applyUnits(units) {
-    currentUnits = units === 'mm' ? 'mm' : 'in';
-    const imp = currentUnits === 'in';
-    if (unitBtn) {
-      unitBtn.setAttribute('aria-pressed', imp ? 'true' : 'false');
-      unitBtn.textContent = imp ? 'Units: Imperial (in)' : 'Units: Metric (mm)';
-    }
-    const getAttr = (el, k) => el.getAttribute(k);
-    const setAttr = (el, k, v) => el.setAttribute(k, v);
-    document.querySelectorAll('[data-unit-label]').forEach(el => {
-      let orig = getAttr(el, 'data-orig-text');
-      if (orig === null) { orig = el.textContent; setAttr(el, 'data-orig-text', orig); }
-      el.textContent = imp ? orig.replace(/\bMM\b/, 'IN').replace(/\bmm\b/, 'in') : orig;
-    });
-    document.querySelectorAll('[data-mm-size]').forEach(el => {
-      let orig = getAttr(el, 'data-orig-text');
-      if (orig === null) { orig = el.textContent; setAttr(el, 'data-orig-text', orig); }
-      const nums = getAttr(el, 'data-mm-size').split(',').map(Number);
-      if (imp) {
-        el.textContent = nums.map(n => fmtIn(n, false)).join(' × ') + ' in';
-        if ('title' in el) el.title = nums.map(fmtHint).join(' × ');
-      } else {
-        el.textContent = orig;
-        if ('title' in el) el.title = '';
-      }
-    });
-    document.querySelectorAll('[data-col-mm]').forEach(th => {
-      const orig = getAttr(th, 'data-col-mm');
-      th.textContent = imp ? orig.replace(/_mm$/, ' (in)') : orig;
-    });
-    document.querySelectorAll('[data-mm-val]').forEach(el => {
-      let orig = getAttr(el, 'data-orig-text');
-      if (orig === null) { orig = el.textContent; setAttr(el, 'data-orig-text', orig); }
-      const n = Number(getAttr(el, 'data-mm-val'));
-      if (imp) {
-        const suffix = getAttr(el, 'data-mm-unit') === 'in' ? ' in' : '';
-        el.textContent = fmtIn(n, !suffix) + suffix;
-        if ('title' in el) el.title = fmtHint(n);
-      } else {
-        el.textContent = orig;
-        if ('title' in el) el.title = '';
-      }
-    });
-    document.querySelectorAll('[data-kgf-val]').forEach(el => {
-      let orig = getAttr(el, 'data-orig-text');
-      if (orig === null) { orig = el.textContent; setAttr(el, 'data-orig-text', orig); }
-      const n = Number(getAttr(el, 'data-kgf-val'));
-      el.textContent = imp ? `${(n * 2.2046226).toFixed(1)} lbf` : orig;
-    });
-    document.querySelectorAll('[data-m-val]').forEach(el => {
-      let orig = getAttr(el, 'data-orig-text');
-      if (orig === null) { orig = el.textContent; setAttr(el, 'data-orig-text', orig); }
-      const n = Number(getAttr(el, 'data-m-val'));
-      el.textContent = imp ? `${(n / 0.3048).toFixed(2)} ft` : orig;
-    });
-    document.querySelectorAll('[data-m2-val]').forEach(el => {
-      let orig = getAttr(el, 'data-orig-text');
-      if (orig === null) { orig = el.textContent; setAttr(el, 'data-orig-text', orig); }
-      const n = Number(getAttr(el, 'data-m2-val'));
-      el.textContent = imp ? `${(n / 0.09290304).toFixed(2)} ft²` : orig;
-    });
-    syncFrames();
-  }
-
-  if (unitBtn) {
-    unitBtn.addEventListener('click', () => {
-      const next = currentUnits === 'in' ? 'mm' : 'in';
-      try { localStorage.setItem('cad_workshop_units', next); } catch (_) {}
-      applyUnits(next);
-    });
-  }
   document.querySelectorAll('iframe.viewer-frame').forEach(f => {
     f.addEventListener('load', syncFrames);
   });
@@ -316,54 +384,8 @@ _PACKET_JS = r"""
       }
     });
   });
-  applyUnits(currentUnits);
-
-  const appEl = document.getElementById('app');
-  const shopKey = appEl && appEl.dataset.shopKey ? 'cad_shop_checks_' + appEl.dataset.shopKey : null;
-  let savedShopChecks = {};
-  if (shopKey) {
-    try {
-      const raw = localStorage.getItem(shopKey);
-      if (raw) savedShopChecks = JSON.parse(raw) || {};
-    } catch (_) {}
-  }
-  function updateShopCounters() {
-    document.querySelectorAll('.chk-counter[data-chk-group]').forEach(badge => {
-      const box = badge.closest('.box');
-      if (!box) return;
-      const chks = [...box.querySelectorAll('.shop-chk')];
-      const done = chks.filter(c => c.checked).length;
-      badge.textContent = `${done} / ${chks.length} checked`;
-    });
-  }
-  function syncShopRow(chk) {
-    const tr = chk.closest('tr');
-    if (tr) tr.classList.toggle('row-done', chk.checked);
-  }
-  document.querySelectorAll('.shop-chk').forEach(chk => {
-    const id = chk.dataset.chkId;
-    if (id && savedShopChecks[id]) chk.checked = true;
-    syncShopRow(chk);
-    chk.addEventListener('change', () => {
-      if (id) {
-        if (chk.checked) savedShopChecks[id] = true;
-        else delete savedShopChecks[id];
-        if (shopKey) {
-          try { localStorage.setItem(shopKey, JSON.stringify(savedShopChecks)); } catch (_) {}
-        }
-        document.querySelectorAll('.shop-chk').forEach(other => {
-          if (other.dataset.chkId === id) {
-            other.checked = chk.checked;
-            syncShopRow(other);
-          }
-        });
-      } else {
-        syncShopRow(chk);
-      }
-      updateShopCounters();
-    });
-  });
-  updateShopCounters();
+  initUnits(() => syncFrames());
+  initShopChecks(true);
 
   const measBtn = document.getElementById('measurements-btn');
   const measDrawer = document.getElementById('measurements-drawer');
@@ -988,127 +1010,14 @@ tr.part-row.done td:not(.chk-cell){opacity:.65}
 
 _SHOP_PACKET_JS = r"""
 (() => {
-""" + _UNIT_HELPERS_JS + r"""
-  let currentUnits = 'in';
-  try { if (localStorage.getItem('cad_workshop_units') === 'mm') currentUnits = 'mm'; } catch (_) {}
-  const unitBtn = document.getElementById('unit-toggle');
+""" + _PACKET_SHARED_JS + r"""
   const printBtn = document.getElementById('print-packet-btn');
   if (printBtn) printBtn.addEventListener('click', () => window.print());
-
-  function applyUnits(units) {
-    currentUnits = units === 'mm' ? 'mm' : 'in';
-    const imp = currentUnits === 'in';
-    if (unitBtn) {
-      unitBtn.setAttribute('aria-pressed', imp ? 'true' : 'false');
-      unitBtn.textContent = imp ? 'Units: Imperial (in)' : 'Units: Metric (mm)';
-    }
-    const getAttr = (el, k) => el.getAttribute(k);
-    const setAttr = (el, k, v) => el.setAttribute(k, v);
-    document.querySelectorAll('[data-unit-label]').forEach(el => {
-      let orig = getAttr(el, 'data-orig-text');
-      if (orig === null) { orig = el.textContent; setAttr(el, 'data-orig-text', orig); }
-      if (orig === 'mm' || orig === 'in') el.textContent = imp ? 'in' : 'mm';
-      else el.textContent = imp ? orig.replace(/\bMM\b/, 'IN').replace(/\bmm\b/, 'in') : orig;
-    });
-    document.querySelectorAll('[data-mm-size]').forEach(el => {
-      let orig = getAttr(el, 'data-orig-text');
-      if (orig === null) { orig = el.textContent; setAttr(el, 'data-orig-text', orig); }
-      const nums = getAttr(el, 'data-mm-size').split(',').map(Number);
-      if (imp) {
-        if (el.closest('#shop-cutting') && getAttr(el, 'data-mm-unit') !== 'in') {
-          el.textContent = nums.map(n => fmtIn(n, true)).join(' × ');
-        } else {
-          el.textContent = nums.map(n => fmtIn(n, false)).join(' × ') + ' in';
-        }
-        if ('title' in el) el.title = nums.map(fmtHint).join(' × ');
-      } else { el.textContent = orig; if ('title' in el) el.title = ''; }
-    });
-    document.querySelectorAll('[data-mm-pos]').forEach(el => {
-      let orig = getAttr(el, 'data-orig-text');
-      if (orig === null) { orig = el.textContent; setAttr(el, 'data-orig-text', orig); }
-      const nums = getAttr(el, 'data-mm-pos').split(',').map(Number);
-      if (imp) {
-        el.textContent = nums.map(n => fmtIn(n, true)).join(', ');
-        if ('title' in el) el.title = nums.map(fmtHint).join(', ');
-      } else { el.textContent = orig; if ('title' in el) el.title = ''; }
-    });
-    document.querySelectorAll('[data-mm-vec]').forEach(el => {
-      let orig = getAttr(el, 'data-orig-text');
-      if (orig === null) { orig = el.textContent; setAttr(el, 'data-orig-text', orig); }
-      const nums = getAttr(el, 'data-mm-vec').split(',').map(Number);
-      if (imp) {
-        el.textContent = nums.map(n => fmtIn(n, true)).join(' × ');
-        if ('title' in el) el.title = nums.map(fmtHint).join(' × ');
-      } else { el.textContent = orig; if ('title' in el) el.title = ''; }
-    });
-    document.querySelectorAll('[data-col-mm]').forEach(th => {
-      const orig = getAttr(th, 'data-col-mm');
-      th.textContent = imp ? orig.replace(/_mm$/, ' (in)') : orig;
-    });
-    document.querySelectorAll('[data-mm-val]').forEach(el => {
-      let orig = getAttr(el, 'data-orig-text');
-      if (orig === null) { orig = el.textContent; setAttr(el, 'data-orig-text', orig); }
-      const n = Number(getAttr(el, 'data-mm-val'));
-      if (imp) {
-        const suffix = getAttr(el, 'data-mm-unit') === 'in' ? ' in' : '';
-        el.textContent = fmtIn(n, !suffix) + suffix;
-        if ('title' in el) el.title = fmtHint(n);
-      } else { el.textContent = orig; if ('title' in el) el.title = ''; }
-    });
-    document.querySelectorAll('[data-kgf-val]').forEach(el => {
-      let orig = getAttr(el, 'data-orig-text');
-      if (orig === null) { orig = el.textContent; setAttr(el, 'data-orig-text', orig); }
-      el.textContent = imp ? `${(Number(getAttr(el, 'data-kgf-val')) * 2.2046226).toFixed(1)} lbf` : orig;
-    });
-    document.querySelectorAll('[data-m-val]').forEach(el => {
-      let orig = getAttr(el, 'data-orig-text');
-      if (orig === null) { orig = el.textContent; setAttr(el, 'data-orig-text', orig); }
-      el.textContent = imp ? `${(Number(getAttr(el, 'data-m-val')) / 0.3048).toFixed(2)} ft` : orig;
-    });
-    document.querySelectorAll('[data-m2-val]').forEach(el => {
-      let orig = getAttr(el, 'data-orig-text');
-      if (orig === null) { orig = el.textContent; setAttr(el, 'data-orig-text', orig); }
-      el.textContent = imp ? `${(Number(getAttr(el, 'data-m2-val')) / 0.09290304).toFixed(2)} ft²` : orig;
-    });
+  initUnits(imp => {
     const cutWrap = document.getElementById('shop-cutting');
     if (cutWrap && !cutWrap.querySelector('[data-mm-val], [data-mm-size]')) syncCuttingDoc(cutWrap, imp);
-  }
-  if (unitBtn) {
-    unitBtn.addEventListener('click', () => {
-      const next = currentUnits === 'in' ? 'mm' : 'in';
-      try { localStorage.setItem('cad_workshop_units', next); } catch (_) {}
-      applyUnits(next);
-    });
-  }
-  applyUnits(currentUnits);
-
-  const appEl = document.getElementById('app');
-  const shopKey = appEl && appEl.dataset.shopKey ? 'cad_shop_checks_' + appEl.dataset.shopKey : null;
-  let savedShop = {};
-  if (shopKey) { try { savedShop = JSON.parse(localStorage.getItem(shopKey) || '{}') || {}; } catch (_) {} }
-  function updateShopCounters() {
-    document.querySelectorAll('.chk-counter[data-chk-group]').forEach(b => {
-      const box = b.closest('.box');
-      if (!box) return;
-      const chks = [...box.querySelectorAll('.shop-chk')];
-      b.textContent = `${chks.filter(c => c.checked).length} / ${chks.length} checked`;
-    });
-  }
-  document.querySelectorAll('.shop-chk').forEach(chk => {
-    const id = chk.dataset.chkId;
-    if (id && savedShop[id]) chk.checked = true;
-    const tr = chk.closest('tr');
-    if (tr) tr.classList.toggle('row-done', chk.checked);
-    chk.addEventListener('change', () => {
-      if (id) {
-        if (chk.checked) savedShop[id] = true; else delete savedShop[id];
-        if (shopKey) { try { localStorage.setItem(shopKey, JSON.stringify(savedShop)); } catch (_) {} }
-      }
-      if (tr) tr.classList.toggle('row-done', chk.checked);
-      updateShopCounters();
-    });
   });
-  updateShopCounters();
+  initShopChecks(false);
 
   const asmKey = appEl && appEl.dataset.asmProject ? 'cad_asm_checks_' + appEl.dataset.asmProject : null;
   let savedAsm = {};
@@ -1606,13 +1515,7 @@ class _Handler(BaseHTTPRequestHandler):
     def _serve_checked(self, path, bundle):
         if path == "/api/revision":
             cutting = bundle["cutting"]
-            cut_name = (
-                cutting["rec"].directory.name
-                if cutting and "rec" in cutting
-                else cutting["directory"].name
-                if cutting
-                else None
-            )
+            cut_name = cutting["directory"].name if cutting else None
             payload = {
                 "project": bundle["project"],
                 "revision": bundle["rec"].directory.name,

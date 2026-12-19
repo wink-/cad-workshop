@@ -188,6 +188,28 @@ def load(folder, filename, digest, max_bytes=2_000_000):
     return raw
 
 
+def load_fixture(folder, name, mesh_digest, source_digest=None, *, expected_count=None):
+    if source_digest is not None:
+        load(folder, "source.blend", source_digest, 80_000_000)
+    mesh = json.loads(load(folder, "live.json", mesh_digest, 16_000_000))
+    require(mesh["revision"] == name and mesh["units"] == "mm", "Wrong scene or units.")
+    expected = fixtures.target(mesh)
+    if expected_count is not None:
+        require(len(expected) == expected_count, "Unexpected component count.")
+    return mesh, expected
+
+
+def check_control_probe(root, digest):
+    from . import hardware
+
+    probe = intent.decode(load(regular(root / "control", True), "probe.json", digest))
+    require(
+        all(hardware.passed(probe["tests"].get(k)) for k in ("CPU", "HIP")),
+        "Missing stock CPU/HIP control.",
+    )
+    return probe
+
+
 def evaluate_trial(root, row, expected, scene, device):
     folder = regular(root / row["key"], True)
     arm = row["key"].split("-")[-1]
@@ -280,13 +302,9 @@ def assess(root, review=None):
     for name in fixtures.CASES:
         folder = regular(root / name, True)
         scene = data["scenes"][name]
-        load(folder, "source.blend", scene["source"], 80_000_000)
-        mesh = json.loads(load(folder, "live.json", scene["mesh"], 16_000_000))
-        require(
-            mesh["revision"] == name and mesh["units"] == "mm", "Wrong scene or units."
+        _, expected[name] = load_fixture(
+            folder, name, scene["mesh"], scene["source"], expected_count=scene["objects"]
         )
-        expected[name] = fixtures.target(mesh)
-        require(len(expected[name]) == scene["objects"], "Scene count changed.")
     default = card(data)
     selected = default if review is None else review
     require(

@@ -1,6 +1,5 @@
 """Run fixed read-only SolidCraft queries against a copy of a native assembly."""
 
-import hashlib
 import json
 import math
 import re
@@ -8,13 +7,13 @@ import subprocess
 from pathlib import Path
 
 from ..parts.catalog import require
-from ..review.records import regular
+from ..review.records import file_sha, regular
+from ._common import SEMVER_RE
 from .solidcraft import find_assembly_cli
 
 
 def fingerprint(cli):
-    with regular(cli).open("rb") as stream:
-        return hashlib.file_digest(stream, "sha256").hexdigest()
+    return file_sha(regular(cli))
 
 
 def _run(cli, args, cwd, timeout):
@@ -38,7 +37,9 @@ def engine(cwd):
     cli = path.absolute()
     digest = fingerprint(cli)
     output = _run(cli, ["--version"], cwd, 10)
-    version = re.fullmatch(rb"solidcraft-cli v?(\d+\.\d+\.\d+(?:[-+][A-Za-z0-9.+-]+)?)", output.strip())
+    version = re.fullmatch(
+        rf"solidcraft-cli v?({SEMVER_RE.pattern})".encode(), output.strip()
+    )
     require(version, "Expected a SolidCraft CLI version.")
     return cli, {"engine": "solidcraft", "engine_version": version[1].decode(), "engine_sha256": digest}
 

@@ -70,10 +70,7 @@ def run(kit, root, device, repeats, blender=None, frozen=None):
         "scenes": {},
         "trials": [],
     }
-    data["drivers"] = {
-        file: sha((core.ROOT / "integrations" / file).read_bytes())
-        for file in ("live.py", "lab_worker.py", "lab_blender.py")
-    }
+    data["drivers"] = stock.driver_digests()
     failed = False
     with release.distribution(kit) as dist:
         root.mkdir(parents=True)
@@ -108,9 +105,7 @@ def run(kit, root, device, repeats, blender=None, frozen=None):
                     result = station.trial(folder, dest, arm, device, dist, blender)
                     row = {
                         "key": key,
-                        "files": {
-                            p.name: sha(p.read_bytes()) for p in sorted(dest.iterdir())
-                        },
+                        "files": stock.digests(dest),
                     }
                     data["trials"].append(row)
                     write(root / "campaign.json", data)

@@ -16,7 +16,7 @@ from integrations import lab_worker
 
 from .. import core, intent
 from ..parts.catalog import require
-from ..review.records import regular, sha
+from ..review.records import file_sha, regular, sha
 from . import campaign, score, station, telemetry
 
 DRIVER = core.ROOT / "integrations" / "lab_blender.py"
@@ -24,13 +24,25 @@ BACKENDS = ("CPU", "HIP", "CUDA", "OPTIX", "METAL", "ONEAPI")
 VIEWS = ("first", "warm")
 
 
-def command(exe, mode, sandbox=False):
+def driver_digests(names=("live.py", "lab_worker.py", "lab_blender.py")):
+    return {
+        name: file_sha(regular(core.ROOT / "integrations" / name))
+        for name in names
+    }
+
+
+def command(exe, mode, sandbox=False, script=None):
     flags = {
         "devices": [],
         "prepare": [],
         "trial": ["--debug-cycles", "--log", "cycles.*", "--log-level", "debug"],
         "vulkan": ["--gpu-backend", "vulkan"],
     }
+    driver = (
+        str(script)
+        if script is not None
+        else ("/driver/lab_blender.py" if sandbox else str(DRIVER))
+    )
     return [
         str(exe),
         "-b",
@@ -42,7 +54,7 @@ def command(exe, mode, sandbox=False):
         "--python-exit-code",
         "1",
         "--python",
-        "/driver/lab_blender.py" if sandbox else str(DRIVER),
+        driver,
         "--",
         mode if sandbox else "stock-" + mode,
     ]
@@ -360,4 +372,4 @@ def evaluate(
 
 
 def digests(folder):
-    return {p.name: sha(regular(p).read_bytes()) for p in sorted(folder.iterdir())}
+    return {p.name: file_sha(regular(p)) for p in sorted(folder.iterdir())}

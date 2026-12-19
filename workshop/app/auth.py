@@ -6,7 +6,6 @@ import getpass
 import hashlib
 import ipaddress
 import json
-import os
 import queue
 import secrets
 import threading
@@ -16,6 +15,7 @@ import warnings
 from contextlib import contextmanager
 from pathlib import Path
 
+from .. import _stateio
 from ..parts.catalog import require
 from ..review import records
 
@@ -34,18 +34,9 @@ def _auth_file(root: Path) -> Path:
     return Path(root) / ".cad" / "auth" / "passphrase.json"
 
 
-def _check_existing_regular(path: Path, *, directory: bool = False) -> bool:
-    if path.exists() or path.is_symlink() or path.is_junction():
-        records.regular(path, directory=directory)
-        return True
-    return False
-
-
-def _ensure_regular_dir(path: Path) -> Path:
-    if not _check_existing_regular(path, directory=True):
-        path.mkdir(mode=0o700)
-    records.regular(path, directory=True)
-    return path
+_check_existing_regular = _stateio.check_existing_regular
+_ensure_regular_dir = _stateio.ensure_regular_dir
+_write_atomic_0600 = _stateio.write_atomic_0600
 
 
 def _load_passphrase_record(root: Path) -> tuple[int, int, int, int, bytes, bytes] | None:
@@ -92,29 +83,6 @@ def _load_passphrase_record(root: Path) -> tuple[int, int, int, int, bytes, byte
     if len(salt) != _SALT_BYTES or len(expected) != dklen:
         return None
     return n, r, p, dklen, salt, expected
-
-
-def _write_atomic_0600(target: Path, payload: bytes) -> None:
-    tmp_path = target.with_name(f".{target.name}.{secrets.token_hex(8)}.tmp")
-    fd = os.open(tmp_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-    try:
-        try:
-            view = memoryview(payload)
-            written = 0
-            while written < len(payload):
-                written += os.write(fd, view[written:])
-        finally:
-            os.close(fd)
-        os.chmod(tmp_path, 0o600)
-        _check_existing_regular(target, directory=False)
-        os.replace(tmp_path, target)
-        os.chmod(target, 0o600)
-    except BaseException:
-        try:
-            tmp_path.unlink(missing_ok=True)
-        except OSError:
-            pass
-        raise
 
 
 def has_passphrase(root: Path) -> bool:

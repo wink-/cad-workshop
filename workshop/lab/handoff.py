@@ -85,8 +85,9 @@ def candidate(receipt, expected, digest):
 
 def readback(exe, folder, *, animation=False):
     with TemporaryDirectory() as tmp:
-        args = stock.command(exe, "prepare")
-        args[args.index("--python") + 1] = str(stock.DRIVER.with_name("baku_check.py"))
+        args = stock.command(
+            exe, "prepare", script=stock.DRIVER.with_name("baku_check.py")
+        )
         if animation:
             args.append("--animation")
         proc = subprocess.run(
@@ -150,10 +151,7 @@ def assess_one(root, info):
             and info["kit"] == release.HANDOFF.digest, "Unexpected handoff pin or fixture.")
     folder = regular(root / name, True)
     arm = regular(root / "baku", True)
-    mesh = score.load(folder, "live.json", info["mesh"], 16000000)
-    scene = json.loads(mesh)
-    require(scene["revision"] == name and scene["units"] == "mm", "Wrong fixture.")
-    expected = fixtures.target(scene)
+    scene, expected = score.load_fixture(folder, name, info["mesh"])
     digest = info["blend"]
     score.load(folder, "source.blend", digest, 80000000)
     score.load(arm, "saved.blend", digest, 80000000)
@@ -171,10 +169,7 @@ def assess_one(root, info):
                 and details["materials"] == len(plan["materials"]),
                 "Scene description changed.")
         if not animation:
-            probe = intent.decode(score.load(regular(root / "control", True), "probe.json",
-                                             info["probe"]))
-            require(all(hardware.passed(probe["tests"].get(k)) for k in ("CPU", "HIP")),
-                    "Missing stock CPU/HIP control.")
+            score.check_control_probe(root, info["probe"])
     if animation:
         checks, frames = motion.evaluate(root, info, details)
     else:
@@ -217,7 +212,7 @@ def assess_one(root, info):
 
 
 def drivers():
-    return {n: sha(regular(core.ROOT / "integrations" / n).read_bytes()) for n in DRIVERS}
+    return stock.driver_digests(DRIVERS)
 
 
 def run(kit, output, distro=None, *, name="workbench", animation=False):

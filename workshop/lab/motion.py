@@ -102,9 +102,7 @@ def check_video(root, hip, hashes, digest):
 def evaluate(root, info, details):
     hip = regular(root / "hip", True)
     hashes = info["stock"]
-    control = regular(root / "control", True)
-    tests = intent.decode(score.load(control, "probe.json", info["probe"]))["tests"]
-    require(all(hardware.passed(tests.get(k)) for k in ("CPU", "HIP")), "Failed control.")
+    score.check_control_probe(root, info["probe"])
     state = intent.decode(score.load(hip, "process.json", hashes["process.json"]))
     require(state["exit"] == 0 and state["source_sha256"] == info["blend"],
             "Wrong sequence input or incomplete process.")

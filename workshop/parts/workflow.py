@@ -69,34 +69,24 @@ def metadata(folder, profile_name, printer, nominal, printed, checks, hashes):
 
 
 def _safe_rollout_error(exc_or_text):
-    from ..adapters.solidcraft import sanitize_error
+    from ..adapters._common import sanitize_error
 
-    raw = str(exc_or_text)
-    cleaned = sanitize_error(raw)
-    cleaned = "".join(ch for ch in cleaned if ch.isprintable()).strip()
-    return cleaned[:400]
+    return sanitize_error(exc_or_text)
 
 
 def _elapsed_ms(start, result=None):
-    if isinstance(result, dict):
-        measured = result.get("elapsed_ms")
-        if (
-            isinstance(measured, (int, float))
-            and not isinstance(measured, bool)
-            and measured >= 0
-        ):
-            return round(float(measured), 3)
-    return round(max(0.0, (time.perf_counter() - start) * 1000.0), 3)
+    from ..adapters._common import elapsed_ms
+
+    return elapsed_ms(start, result)
 
 
 def _record_proof(notes, home, **fields):
     """Record a rollout proof; bookkeeping failures never break a build."""
     from .. import rollout
 
-    try:
-        rollout.record_proof(home, **fields)
-    except (ValueError, OSError) as exc:
-        notes.append(_safe_rollout_error(exc) or exc.__class__.__name__)
+    err = rollout.safe_record_proof(home, **fields)
+    if err is not None:
+        notes.append(err)
 
 
 def _export_with_rollout(data_home, folder, stage, nominal, printed, notes):

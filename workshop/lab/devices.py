@@ -1,7 +1,5 @@
 """Paired CPU vs accelerator trials. No candidate kit or project input."""
 
-import hashlib
-import json
 import platform
 import sys
 from datetime import UTC, datetime
@@ -10,7 +8,7 @@ from statistics import median
 
 from .. import apps, core, intent
 from ..parts.catalog import require
-from ..review.records import regular, sha
+from ..review.records import file_sha, regular, sha
 from . import campaign, fixtures, inventory, score, stock
 
 
@@ -20,16 +18,8 @@ def executable():
     return Path(path).resolve()
 
 
-def binary_digest(path):
-    with path.open("rb") as stream:
-        return hashlib.file_digest(stream, "sha256").hexdigest()
-
-
-def driver_digests():
-    return {
-        name: sha((core.ROOT / "integrations" / name).read_bytes())
-        for name in ("live.py", "lab_worker.py", "lab_blender.py")
-    }
+binary_digest = file_sha
+driver_digests = stock.driver_digests
 
 
 def plan(device, repeats):
@@ -139,13 +129,9 @@ def assess(root):
     for name in fixtures.CASES:
         folder = regular(root / name, True)
         entry = data["scenes"][name]
-        score.load(folder, "source.blend", entry["source"], 80_000_000)
-        mesh = json.loads(score.load(folder, "live.json", entry["mesh"], 16_000_000))
-        require(
-            mesh["revision"] == name and mesh["units"] == "mm", "Wrong scene or units."
+        _, expected[name] = score.load_fixture(
+            folder, name, entry["mesh"], entry["source"], expected_count=entry["objects"]
         )
-        expected[name] = fixtures.target(mesh)
-        require(len(expected[name]) == entry["objects"], "Unexpected component count.")
     pairs = []
     versions = set()
     for i in range(0, len(rows), 2):
