@@ -396,7 +396,12 @@ export async function api(op, params = {}, p = null, opts = {}) {
     } else {
       headers.Authorization = "Bearer " + token;
     }
-    const url = op === "zen-draft" && params.action === "intake" ? "/api/intake" : "/api";
+    const url =
+      (op === "zen-draft" && params.action === "intake") ||
+      (op === "designer" &&
+        ["intake", "build_from_photoreal"].includes(params.action))
+        ? "/api/intake"
+        : "/api";
     const r = await fetch(url, {
       method: "POST",
       headers,

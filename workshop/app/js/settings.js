@@ -2,6 +2,8 @@
 // and live SSE snapshot application.
 
 import { api } from "./api.js";
+import { normalizeImageModelId } from "./engines.js";
+import { cloneJson } from "./ui.js";
 
 const LEGACY_UNITS_KEY = "cad_workshop_units";
 const LEGACY_ROLES_KEY = "cad_workshop_model_roles";
@@ -82,6 +84,13 @@ export const FALLBACK_SCHEMA = [
     type: "object",
     default: { engine: "offline", model: null },
     description: "Engine and model for Advanced Studio CAD edits & Q&A.",
+  },
+  {
+    key: "ai_roles.enclosure_edit",
+    category: "ai_roles",
+    type: "object",
+    default: { engine: "offline", model: null, models: {} },
+    description: "Default engine and model for prepared OpenSCAD enclosure edits.",
   },
   {
     key: "ai_roles.design_image",
@@ -191,13 +200,8 @@ let hydrated = false;
 const listeners = new Set();
 
 function cloneValue(val) {
-  if (val === null || val === undefined) return val;
-  if (typeof val !== "object") return val;
-  try {
-    return JSON.parse(JSON.stringify(val));
-  } catch {
-    return Array.isArray(val) ? [...val] : { ...val };
-  }
+  if (val === null || val === undefined || typeof val !== "object") return val;
+  return cloneJson(val, Array.isArray(val) ? [...val] : { ...val });
 }
 
 function valuesEqual(a, b) {
@@ -248,10 +252,8 @@ function normalizeLegacyRole(role, raw) {
     eng !== "offline" && eng !== "grounded3d" && typeof raw.model === "string" && raw.model.trim()
       ? raw.model.trim()
       : null;
-  if (role === "design_image" && eng === "gemini" && mod === "gemini-nano-banana-2.1") {
-    mod = "gemini-nano-banana-3";
-  } else if (role === "design_image" && eng === "openai" && mod === "gpt-image-1") {
-    mod = "gpt-image-2.6-flare";
+  if (role === "design_image") {
+    mod = normalizeImageModelId(eng, mod);
   }
   return { engine: eng, model: mod };
 }

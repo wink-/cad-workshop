@@ -3,6 +3,15 @@
 
 import { api } from "./api.js";
 import {
+  hydrateEngineModels,
+  isSubscriptionEngine,
+  modelIdOf,
+  modelLabelOf,
+  normalizeImageModelId,
+  probeProviderModels,
+} from "./engines.js";
+import { pollTurn } from "./turns.js";
+import {
   getSetting,
   isSettingsHydrated,
   onSettingsChange,
@@ -103,10 +112,8 @@ function normalizeRoleEntry(role, entry) {
     entry.model.trim()
       ? entry.model.trim()
       : null;
-  if (role === "design_image" && eng === "gemini" && mod === "gemini-nano-banana-2.1") {
-    mod = "gemini-nano-banana-3";
-  } else if (role === "design_image" && eng === "openai" && mod === "gpt-image-1") {
-    mod = "gpt-image-2.6-flare";
+  if (role === "design_image") {
+    mod = normalizeImageModelId(eng, mod);
   }
   if (eng === "gemini" && role !== "design_image" && mod === "gemini-4-helium") {
     mod = "gemini-helium";
@@ -284,47 +291,6 @@ onSettingsChange(({ changedKeys }) => {
   }
 });
 
-export function getDefaultEnginePref() {
-  return getRoleConfig("design_chat");
-}
-
-export function setDefaultEnginePref(engine, model = null) {
-  if (!engine) {
-    try {
-      localStorage.removeItem(ENGINE_PREF_KEY);
-      localStorage.removeItem(MODEL_PREF_KEY);
-      localStorage.removeItem(MODEL_ROLES_KEY);
-    } catch {}
-    agentPrefs.provider = "offline";
-    return { engine: "offline", model: null };
-  }
-  setRoleConfig("studio_cad", engine, model);
-  return setRoleConfig("design_chat", engine, model);
-}
-
-function isSubscriptionEngine(prov) {
-  const id = typeof prov === "string" ? prov : prov?.id;
-  const cat = typeof prov === "object" ? prov?.category : "";
-  const route = typeof prov === "object" ? prov?.auth_route : "";
-  return (
-    id === "opencode" ||
-    id === "codex" ||
-    cat === "subscription" ||
-    route === "subscription"
-  );
-}
-
-function modelIdOf(m) {
-  return typeof m === "string" ? m : String(m?.id || m?.name || "");
-}
-
-function modelLabelOf(m, labelsMap = null) {
-  if (typeof m === "string") {
-    return labelsMap?.[m] || m;
-  }
-  return String(m?.name || m?.id || "");
-}
-
 export function formatShortModelLabel(modelId, labelsMap = null) {
   if (!modelId || typeof modelId !== "string") return "";
   const rawLabel = labelsMap?.[modelId];
@@ -401,25 +367,10 @@ function mergedEngines(state) {
   const engines = Array.isArray(state?.engines) ? state.engines : [];
   for (const eng of engines) {
     if (!eng?.id) continue;
-    const hydrated = { ...eng };
-    if (
-      !state?.demo &&
-      isSubscriptionEngine(hydrated) &&
-      hydrated.installed &&
-      hydrated.ready
-    ) {
-      const cached = getCachedProbedModels(hydrated.id);
-      if ((!Array.isArray(hydrated.models) || !hydrated.models.length) && cached.models.length) {
-        hydrated.models = cached.models;
-        if (!hydrated.default_model) hydrated.default_model = cached.default_model;
-      }
-      if (
-        (!hydrated.model_labels || !Object.keys(hydrated.model_labels).length) &&
-        Object.keys(cached.labels).length
-      ) {
-        hydrated.model_labels = { ...cached.labels };
-      }
-    }
+    const hydrated = hydrateEngineModels(eng, {
+      demo: Boolean(state?.demo),
+      getCached: getCachedProbedModels,
+    });
     const idx = base.findIndex((p) => p.id === hydrated.id);
     if (idx >= 0) {
       base[idx] = {
@@ -748,7 +699,7 @@ export function bindAgentControls(prefix, { onClear, db, go }) {
       loadModelsBtn.disabled = true;
       loadModelsBtn.textContent = "Loading…";
       try {
-        const res = await api("agent", { action: "models", provider: provId });
+        const res = await probeProviderModels(provId);
         if (res?.ok) {
           cacheProbedModels(provId, res);
           if (agentState) {
@@ -1101,9 +1052,6 @@ export async function submitAgent({
 
   const runAsyncTurn = async (turnMeta) => {
     const turnId = turnMeta.turn_id;
-    let cursor = 0;
-    let streamedText = "";
-    let statusText = "";
     const pending = {
       role: "assistant",
       content: `Running ${turnMeta.provider_name || provider}…`,
@@ -1129,28 +1077,7 @@ export async function submitAgent({
       },
     };
     chat.push(pending);
-    const alreadyConsented = provider === "offline" || (!review && hasSessionConsent(provider));
-  const prepPending =
-    provider !== "offline"
-      ? {
-          role: "assistant",
-          content: !alreadyConsented && !review
-            ? "Preparing first-time prompt review…"
-            : review
-              ? "Preparing prompt review…"
-              : `Starting ${providerInfo(provider, db)?.name || provider}…`,
-          local: true,
-          pending: true,
-        }
-      : null;
-  if (prepPending) chat.push(prepPending);
-  renderThread();
-
-  const removePrepPending = () => {
-    if (!prepPending) return;
-    const idx = chat.indexOf(prepPending);
-    if (idx >= 0) chat.splice(idx, 1);
-  };
+    renderThread();
 
     const removePending = () => {
       const idx = chat.indexOf(pending);
@@ -1158,88 +1085,27 @@ export async function submitAgent({
     };
 
     try {
-      while (ticket === getGeneration()) {
-        await new Promise((resolve) => setTimeout(resolve, 250));
-        if (ticket !== getGeneration()) {
-          api("agent", { action: "interrupt", turn_id: turnId }, null, {
-            global: true,
-          }).catch(() => {});
-          removePending();
-          return;
-        }
-        const evRes = await api(
-          "agent",
-          { action: "events", turn_id: turnId, cursor },
-          null,
-          { abortKey: `agent:events:${turnId}` },
-        );
-        if (ticket !== getGeneration()) {
-          api("agent", { action: "interrupt", turn_id: turnId }, null, {
-            global: true,
-          }).catch(() => {});
-          removePending();
-          return;
-        }
-        if (Number.isFinite(evRes?.cursor)) cursor = evRes.cursor;
-        let changed = false;
-        for (const ev of evRes?.events || []) {
-          if (typeof ev === "string") {
-            if (ev) {
-              streamedText += ev;
-              changed = true;
-            }
-            continue;
-          }
-          if (!ev || typeof ev !== "object") continue;
-          const evType = String(ev.type || ev.kind || "").toLowerCase();
-          if (
-            evType === "status" ||
-            evType === "progress" ||
-            evType === "thinking" ||
-            evType === "tool"
-          ) {
-            const nextStatus =
-              ev.text || ev.message || ev.detail || ev.status || "";
-            if (nextStatus && nextStatus !== statusText) {
-              statusText = nextStatus;
-              changed = true;
-            }
-          } else if (
-            evType === "delta" ||
-            evType === "text" ||
-            evType === "chunk" ||
-            evType === "assistant_delta" ||
-            evType === "message_delta" ||
-            typeof ev.delta === "string"
-          ) {
-            const chunk = ev.delta ?? ev.text ?? ev.content ?? "";
-            if (chunk) {
-              streamedText += chunk;
-              changed = true;
-            }
-          } else if (typeof ev.text === "string" && ev.text) {
-            streamedText += ev.text;
-            changed = true;
-          } else if (typeof ev.content === "string" && ev.content) {
-            streamedText += ev.content;
-            changed = true;
-          } else if (typeof ev.message === "string" && ev.message) {
-            if (ev.message !== statusText) {
-              statusText = ev.message;
-              changed = true;
-            }
-          }
-        }
-        if (changed) {
+      const outcome = await pollTurn({
+        op: "agent",
+        turnId,
+        isLive: () => ticket === getGeneration(),
+        onDelta: (streamedText, statusText) => {
           pending.content =
             streamedText ||
             statusText ||
             `Running ${turnMeta.provider_name || provider}…`;
           pending.statusNote = streamedText && statusText ? statusText : "";
           renderThread();
-        }
-        const st = evRes?.status || "running";
-        if (st === "done") {
+        },
+        onStatus: (statusText, streamedText) => {
+          pending.content =
+            streamedText ||
+            statusText ||
+            `Running ${turnMeta.provider_name || provider}…`;
+          pending.statusNote = streamedText && statusText ? statusText : "";
+          renderThread();
+        },
+        onDone: (evRes, streamedText) => {
           removePending();
           const finalRes = evRes.result || {};
           applyResult({
@@ -1254,9 +1120,8 @@ export async function submitAgent({
               finalRes.content ??
               streamedText,
           });
-          return;
-        }
-        if (st === "cancelled") {
+        },
+        onCancelled: (evRes, streamedText) => {
           removePending();
           const partial = evRes.result || {};
           const text =
@@ -1284,9 +1149,8 @@ export async function submitAgent({
               model: turnMeta.model || model,
             });
           }
-          return;
-        }
-        if (st === "error") {
+        },
+        onError: (evRes) => {
           removePending();
           if (
             evRes.result &&
@@ -1307,10 +1171,9 @@ export async function submitAgent({
                 "Assistant request failed.",
             ),
           );
-          return;
-        }
-      }
-      removePending();
+        },
+      });
+      if (outcome === "aborted") removePending();
     } catch (err) {
       removePending();
       if (ticket === getGeneration()) pushError(err);
