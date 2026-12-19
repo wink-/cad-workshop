@@ -224,6 +224,25 @@ class WorkflowRolloutTests(unittest.TestCase):
         val_dest, *_ = workflow.validate(self.folder)
         self.assertEqual(val_dest, dest)
 
+    def test_failed_canary_and_fallback_reset_promotion_without_publishing(self) -> None:
+        _record_passes(self.home, "solidcraft", rollout.REQUIRED_PROOF_PASSES)
+        rollout.set_stage(
+            self.home, slot="brep_kernel", incumbent_id="build123d",
+            backend_id="solidcraft", stage="canary",
+        )
+        with (
+            patch.object(adapters, "export_part_with_adapter", side_effect=_fake_candidate_fail_with_partial),
+            patch.object(workflow.geometry, "export", side_effect=ValueError("invalid geometry")),
+            self.assertRaisesRegex(ValueError, "Fallback failed.*invalid geometry"),
+        ):
+            workflow.build(self.folder, catalog.DEFAULT_PROFILE)
+        self.assertFalse(list((self.folder / "out").glob("build-*")))
+        state = rollout.get_slot(self.home, "brep_kernel", "build123d")
+        self.assertFalse(state["proof_summary"]["ready_to_promote"])
+        self.assertEqual(state["proof_summary"]["consecutive_passes"], 0)
+        self.assertIn("invalid geometry", state["proofs"][-1]["error"])
+        self.assertIn("boom near", state["proofs"][-1]["error"])
+
     def test_promoted_passing_and_failure_hints_rollback(self) -> None:
         _record_passes(self.home, "solidcraft", rollout.REQUIRED_PROOF_PASSES)
         rollout.set_stage(
@@ -279,10 +298,20 @@ class WorkflowRolloutTests(unittest.TestCase):
             dest, _ = workflow.build(self.folder, catalog.DEFAULT_PROFILE)
         checks_path = dest / "checks.json"
         data = json.loads(checks_path.read_text(encoding="utf8"))
-        data["rollout"] = {"slot": "other", "stage": "shadow"}
-        checks_path.write_text(json.dumps(data, indent=2), encoding="utf8")
-        with self.assertRaises(ValueError):
-            workflow.validate(self.folder)
+        original = data["rollout"]
+        for meta in (
+            {"slot": "other", "stage": "shadow"},
+            {"slot": "brep_kernel", "stage": "shadow"},
+            {**original, "shadow_backend": "other"},
+            {**original, "shadow_parity": {**original["shadow_parity"], "volume_delta_pct": 10}},
+            {**original, "proof_not_recorded": {}},
+            dict(slot="brep_kernel", stage="canary", backend="build123d", fallback_used=False),
+            dict(slot="brep_kernel", stage="promoted", backend="solidcraft", fallback_used=True),
+        ):
+            with self.subTest(meta=meta), self.assertRaisesRegex(ValueError, "engine record"):
+                data["rollout"] = meta
+                checks_path.write_text(json.dumps(data, indent=2), encoding="utf8")
+                workflow.validate(self.folder)
 
     def test_out_of_workspace_build_stays_on_incumbent_and_never_records(self) -> None:
         _record_passes(self.home, "solidcraft", 1)
@@ -476,6 +505,25 @@ class StackRolloutApiAndCliTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     stack.dispatch(self.home, payload)
 
+    def test_studio_proof_only_accepts_a_registered_candidate_and_fixed_fixture(self):
+        request = dict(op="stack-benchmarks", action="rollout_prove",
+                       slot="mesh_compiler", backend_id="sculta")
+        with patch.object(adapters, "prove_mesh_compiler", return_value={
+            "passed": True, "max_bbox_delta_mm": 0, "volume_delta_pct": 0,
+            "comparison_basis": "analytical_vs_candidate",
+        }) as test:
+            for extra in ({"executable": "other"}, {"source": "box(1,2,3)"},
+                          {"force": True}, {"stage": "promoted"}, {"slot": "renderer"},
+                          {"backend_id": "openscad"}, {"backend_id": "custom"}):
+                with self.assertRaises(ValueError):
+                    stack.dispatch(self.home, request | extra)
+            test.assert_not_called()
+            result = stack.dispatch(self.home, request, demo=True)
+            test.assert_called_once_with("sculta")
+        self.assertTrue(result["passed"])
+        self.assertEqual(result["rollout"]["stage"], "incumbent")
+        self.assertEqual(result["rollout"]["proof_summary"]["passes"], 1)
+
     def test_demo_isolation_does_not_write_personal_cad_dir(self) -> None:
         with tempfile.TemporaryDirectory() as personal_tmp, tempfile.TemporaryDirectory() as demo_tmp:
             personal_home = Path(personal_tmp).resolve()
@@ -559,6 +607,9 @@ class StackRolloutApiAndCliTests(unittest.TestCase):
             prove_out = json.loads(buf.getvalue())
             self.assertEqual(prove_out["case_name"], "synthetic_plate_m4")
             self.assertTrue(prove_out["comparison"]["passed"])
+            self.assertTrue(prove_out["passed"])
+            self.assertEqual(prove_out["comparison_basis"], "incumbent_vs_candidate")
+            self.assertEqual(prove_out["incumbent_id"], "build123d")
             self.assertEqual(prove_out["rollout"]["proof_summary"]["passes"], 1)
 
             # prove unsupported slot raises ValueError
@@ -599,6 +650,25 @@ class StackRolloutApiAndCliTests(unittest.TestCase):
             self.assertEqual(rb_out["backend_id"], "build123d")
             # Proof history preserved across rollback
             self.assertEqual(len(rb_out["proofs"]), 1)
+
+    def test_failed_proof_has_nonzero_exit_code_and_preserves_evidence(self):
+        with patch.object(core, "data_root", return_value=self.home):
+            with self.assertRaisesRegex(ValueError, "candidate backend"):
+                stack._rollout_prove(self.home, "brep_kernel", "build123d")
+            for slot, backend in (("brep_kernel", "solidcraft"), ("mesh_compiler", "sculta")):
+                output = io.StringIO()
+                with (
+                    patch.object(getattr(adapters, backend), "find_cli", return_value=None),
+                    redirect_stdout(output),
+                ):
+                    code = stack.run(_parse_stack_cli([
+                        "stack", "rollout", "prove", slot, "--backend", backend, "--json",
+                    ]))
+                self.assertNotEqual(code, 0)
+                result = json.loads(output.getvalue())
+                self.assertFalse(result["passed"])
+                self.assertTrue(result["error"])
+                self.assertEqual(result["rollout"]["proof_summary"]["failures"], 1)
 
 
 if __name__ == "__main__":

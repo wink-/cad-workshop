@@ -32,6 +32,7 @@ def version():
             commit = subprocess.check_output(
                 ["git", "rev-parse", "--verify", "HEAD"],
                 cwd=root,
+                env=os.environ.copy(),
                 text=True,
                 # A demo server may be waiting on its own Windows control pipe.
                 stdin=subprocess.DEVNULL,

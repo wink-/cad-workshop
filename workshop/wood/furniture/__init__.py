@@ -7,6 +7,7 @@ from ... import core
 from ...parts.catalog import number, require, schema
 from .. import params, solids
 from ..appearance import normalize_appearance
+from ..hardware_meshes import caster_collar_width
 from ..types import Hardware, Job, Keepout, Op, Piece, Wing
 from .cases import cabinet, feet
 from .frame import caster_blocks, frame
@@ -504,6 +505,106 @@ def _parse_cuts(raw, *, is_groove, label):
     return items
 
 
+def _cart_motion(raw, job):
+    """Bind vertical swing groups to stock and fixed hinge stations in this build."""
+    fields = {"labels", "swings", "mounted_height_mm", "wheel_diameter_mm", "plate_mm"}
+    if isinstance(raw, dict):
+        fields.update({"spacer_mm", "swivel_radius_mm", "swivel_offsets"} & raw.keys())
+    schema(raw, fields, "cart_motion")
+    labels = raw["labels"]
+    require(
+        isinstance(labels, list) and len(labels) == 3
+        and all(isinstance(x, str) and x.strip() and x.isprintable() and len(x) <= 24 for x in labels)
+        and len(set(labels)) == 3,
+        "Give three distinct cart layout labels at 0, 90 and 180 degrees",
+    )
+    lift = number(raw["mounted_height_mm"], "mounted height", 25, 500)
+    wheel = number(raw["wheel_diameter_mm"], "wheel diameter", 10, lift - 5)
+    plate = _vec(raw["plate_mm"], "cart plate", 2, 10, 500)
+    radius = None
+    if "swivel_radius_mm" in raw:
+        radius = number(raw["swivel_radius_mm"], "cart swivel radius", wheel / 2, 1000)
+    groups = raw["swings"]
+    require(isinstance(groups, list) and 1 <= len(groups) <= 16, "Expected 1 to 16 cart swings")
+    stock = {p.id for p in job.pieces}
+    hardware = {h.id: h for h in job.hardware}
+    offsets = {}
+    records = raw.get("swivel_offsets", [])
+    require(isinstance(records, list), "Expected a list of swivel offsets")
+    for entry in records:
+        schema(entry, ("caster", "offset_mm"), "swivel offset")
+        key = entry["caster"]
+        require(
+            isinstance(key, str) and key in hardware and hardware[key].kind == "caster"
+            and key not in offsets,
+            "Give each swivel offset a distinct caster station",
+        )
+        shift = _vec(entry["offset_mm"], "swivel offset", 2)
+        # Keep the full square swivel housing on the plate in both directions.
+        require(
+            all(2 * abs(delta) + caster_collar_width(plate) <= span + 1e-5
+                for delta, span in zip(shift, plate, strict=True)),
+            f"Swivel housing extends beyond the plate for {key}",
+        )
+        offsets[key] = shift
+    spacers = {}
+    if "spacer_mm" in raw:
+        size = _vec(raw["spacer_mm"], "cart spacer", 3, 0.01, 1000)
+        by_id = {p.id: p for p in job.pieces}
+        for h in job.hardware:
+            if h.kind != "field-fit-spacer":
+                continue
+            # The station is the centre of the mounting face on a long rail.
+            rail = by_id[h.piece]
+            x, y, z = h.at
+            front = abs(y - rail.origin[1]) < 1e-5
+            require(
+                (front or abs(y - rail.origin[1] - rail.size[1]) < 1e-5)
+                and all(
+                    rail.origin[i] + size[i] / 2 - 1e-5 <= h.at[i]
+                    <= rail.origin[i] + rail.size[i] - size[i] / 2 + 1e-5
+                    for i in (0, 2)
+                ),
+                f"Seat spacer {h.id} fully on a Y face of its support",
+            )
+            origin = (x - size[0] / 2, y - size[1] if front else y, z - size[2] / 2)
+            spacers[h.id] = (origin, size)
+        require(spacers, "Provide a field-fit-spacer station for spacer_mm")
+    moving = {}
+    pins = set()
+    for group in groups:
+        schema(group, ("hinge", "direction", "pieces", "detached_mm"), "cart swing")
+        pin = group["hinge"]
+        require(
+            isinstance(pin, str) and pin in hardware and pin not in pins
+            and hardware[pin].kind == "lift-off-hinge",
+            "Each cart swing needs a unique lift-off hinge",
+        )
+        pins.add(pin)
+        direction = group["direction"]
+        require(type(direction) is int and direction in (-1, 1), "Cart direction must be -1 or 1")
+        rotation = {
+            "group": pin,
+            "pivot": hardware[pin].at[:2],
+            "direction": direction,
+            "detached": _vec(group["detached_mm"], "detached offset", 2),
+        }
+        members = group["pieces"]
+        require(isinstance(members, list) and members, "List the pieces on each moving cart")
+        for key in members:
+            require(
+                isinstance(key, str) and key in stock and key not in moving,
+                "Unknown or repeated cart piece",
+            )
+            moving[key] = rotation
+    require(all(hardware[h].piece not in moving for h in pins), "Mount hinge pins on fixed stock")
+    return {
+        "labels": labels, "moving": moving, "plate_mm": plate, "spacers": spacers,
+        "mounted_height_mm": lift, "wheel_diameter_mm": wheel, "swivel_radius_mm": radius,
+        "swivel_offsets": offsets,
+    }
+
+
 def settings(data):
     data = params.normalize(data)
     require(
@@ -524,6 +625,7 @@ def settings(data):
         "wings": [],
         "keepouts": [],
         "casters": None,
+        "cart_motion": None,
         "appearance": None,
     }
     data = defaults | clean
@@ -559,7 +661,17 @@ def settings(data):
     for k in ("width_mm", "depth_mm", "height_mm"):
         number(data[k], k, 200)
     number(data["thickness_mm"], "thickness_mm", 15, 30)
-    if framed:
+    if framed and data["frame"] == "explicit":
+        require(
+            data["extra_boards"] or data["extra_panels"],
+            "An explicit frame needs extra_boards or extra_panels",
+        )
+        require(
+            data["casters"] is None,
+            "Use extra_hardware for caster locations on an explicit frame",
+        )
+        case = table(data, "case", CASES)
+    elif framed:
         frame = data["frame"]
         schema(
             frame,
@@ -786,7 +898,12 @@ def parse(data: dict) -> Job:
     b.job.steps.append(
         "Verify actual stock, hardware templates and clearances on scrap. Label each piece from its cut list."
     )
-    if data["family"] in FRAMED:
+    if data.get("frame") == "explicit":
+        styles = []
+        b.job.steps.append(
+            "Dry-fit each frame from the labeled pieces. Check the diagonals, bearing surfaces and joint details before fastening."
+        )
+    elif data["family"] in FRAMED:
         frame(b, data)
         b.job.steps.append(
             "Square the frame. Support front and rear rails on the posts and fit the transverse rails. Specify frame joints and bracing for the intended load."
@@ -826,7 +943,18 @@ def parse(data: dict) -> Job:
         styles = [data["case"]["fronts"]]
         cabinet(b, "case", styles[0], (0, 0, z0 + z), (w, d, h - z0 - z))
     _apply_extras(b, data)
+    if data["cart_motion"] is not None:
+        require(
+            data.get("frame") == "explicit" and not data["wings"],
+            "Use cart_motion with an explicit frame without folding panels",
+        )
+        b.job.cart_motion = _cart_motion(data["cart_motion"], b.job)
     steps = b.job.steps
+    if b.job.cart_motion and b.job.cart_motion["swivel_offsets"]:
+        steps.append(
+            "Caster stations locate plate centers. Check the specified swivel offsets "
+            "and the full brake sweep before drilling."
+        )
     if any(s in STYLES for s in styles):
         steps.append(
             "Fit caps and bases between side panels. Check diagonals before securing the applied backs and fixing the cases to their supports."
@@ -843,7 +971,7 @@ def parse(data: dict) -> Job:
         steps.append(
             "Install four pins per shelf in the middle holes. Keep all four pins at the same level when adjusting."
         )
-    if "frame" in data:
+    if "frame" in data and data["frame"] != "explicit":
         steps.append(
             "Check the rail pilots before fastening the replaceable top from above. Set heads flush to suit the chosen fastener."
         )

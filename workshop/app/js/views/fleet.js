@@ -64,14 +64,13 @@ function rolloutStageClass(stage) {
 }
 function formatLastProof(lp) {
   if (!lp || typeof lp !== "object") return "";
-  const outcome = lp.passed
-    ? lp.fallback_used
-      ? "passed (fallback)"
-      : "passed"
-    : "failed";
+  const outcome = lp.fallback_used ? "Fallback used" : lp.passed ? "Passed" : "Failed";
   const parts = [];
-  if (lp.case_name) parts.push(`case ${esc(lp.case_name)}`);
   parts.push(esc(outcome));
+  if (lp.case_name === "synthetic_plate_m4") {
+    parts.push("M4 test plate");
+    if (lp.passed && lp.incumbent_ms == null) parts.push("Analytical reference only");
+  } else if (lp.case_name) parts.push(esc(lp.case_name));
   if (Number.isFinite(lp.max_bbox_delta_mm))
     parts.push(`bbox Δ ${fmt(lp.max_bbox_delta_mm)} mm`);
   if (Number.isFinite(lp.volume_delta_pct))
@@ -81,11 +80,46 @@ function formatLastProof(lp) {
     Number.isFinite(lp.candidate_ms) &&
     lp.candidate_ms > 0
   ) {
-    parts.push(`${(lp.incumbent_ms / lp.candidate_ms).toFixed(2)}×`);
+    parts.push(`Candidate ${fmt(lp.candidate_ms)} ms · Original ${fmt(lp.incumbent_ms)} ms`);
   }
-  if (lp.error) parts.push(`error: ${esc(lp.error)}`);
+  if (lp.error) parts.push(esc(lp.error));
   if (lp.at) parts.push(esc(lp.at));
   return parts.join(" · ");
+}
+function rolloutCard(r, candidates) {
+  const ps = r.proof_summary;
+  const current = candidates.find((a) => a.id === r.backend_id) || candidates[0];
+  const detected = current.available === true;
+  const active = ["incumbent", "shadow"].includes(r.stage) ? r.incumbent_id : r.backend_id;
+  const scope = r.slot === "brep_kernel" ? "Mechanical parts" : "Enclosure edits";
+  const label = esc(current.name);
+  const options = candidates.map((a) =>
+    `<option value="${esc(a.id)}"${a === current ? " selected" : ""}>${esc(a.name)}</option>`
+  ).join("");
+  const disabled = (stage, blocked = false) => r.stage === stage || blocked ? " disabled" : "";
+  return `<div class="row">
+      <h3>${label}</h3><span class="stackTag ${rolloutStageClass(r.stage)}">${esc(r.stage)}</span>
+    </div>
+    <p class="stackRolloutProof">${scope} · ${esc(active)} active · ${detected ? "CLI detected" : "CLI missing"}</p>
+    <fieldset>
+      <div class="stackRolloutControls">
+        <select data-rollout-backend="${esc(r.slot)}" aria-label="Candidate adapter for ${esc(r.slot)}"${candidates.length === 1 ? " hidden" : ""}>${options}</select>
+        <button type="button" class="primary" data-rollout-act="prove"${detected ? "" : " disabled"}>Test ${label}</button>
+        <span>${fmt(ps.consecutive_passes)} consecutive ${ps.consecutive_passes === 1 ? "pass" : "passes"}</span>
+      </div>
+      <div class="stackRolloutResult" role="status" aria-live="polite">
+        ${!detected ? "Check the local CLI installation and refresh." :
+          formatLastProof(ps.last_proof) || "No results yet. Run a local check to start."}
+      </div>
+      <p class="stackRolloutProof">${fmt(ps.passes)} passed · ${fmt(ps.failures)} failed · ${fmt(ps.fallbacks)} fallbacks</p>
+      <input type="text" data-rollout-rationale="${esc(r.slot)}" placeholder="Reason for changing stage (optional)" aria-label="Rollout rationale for ${esc(r.slot)}">
+      <div class="stackRolloutActions">
+        <button type="button" data-rollout-act="shadow"${disabled("shadow", !detected)}>Start Shadow</button>
+        <button type="button" data-rollout-act="canary"${disabled("canary", !detected || ps.passes < 1)}>Move to Canary</button>
+        <button type="button" data-rollout-act="promoted"${disabled("promoted", !detected || !ps.ready_to_promote)}>Promote</button>
+        <button type="button" data-rollout-act="rollback"${disabled("incumbent")}>Rollback</button>
+      </div>
+    </fieldset>`;
 }
 function stackTrialTemplate(overview, cmpSlot) {
   const allComponents = overview?.components || [];
@@ -230,56 +264,19 @@ function renderStackSubtabs(overview, invSlot, cmpSlot) {
   const rollouts = Object.values(overview.rollouts || {});
   const adapters = Array.isArray(overview.adapters) ? overview.adapters : [];
   const rolloutHtml = `<section class="panel pad">
-    <h2>Staged Slot Rollouts (Strangler Mode)</h2>
-    <p>Adopt candidate engines in four stages (incumbent → shadow → canary → promoted) while preserving design.toml, out/build-*/, checks.json and instant rollback.</p>
-    <div id="stackRolloutStatus" role="status"></div>
-    ${
-      rollouts.length
-        ? `<div class="stackRolloutGrid">${rollouts
-            .map((r) => {
-              const ps = r.proof_summary || {};
-              const candidates = adapters.filter(
-                (a) => a.slot === r.slot && a.role === "candidate",
-              );
-              const candidateOpts = candidates.length
-                ? candidates
-                    .map((a) => {
-                      const state =
-                        a.available === true
-                          ? "installed"
-                          : a.available === false
-                            ? "missing"
-                            : "unverified";
-                      const labelText = `${a.name || a.id} (${state})`;
-                      const selected =
-                        a.id === r.backend_id ? " selected" : "";
-                      return `<option value="${esc(a.id)}"${selected}>${esc(labelText)}</option>`;
-                    })
-                    .join("")
-                : `<option value="">No candidate adapters</option>`;
-              const lastProofText = formatLastProof(ps.last_proof);
-              return `<article class="stackRolloutCard">
-                <div class="row"><h3>${esc(slotMap[r.slot] || r.slot)}</h3><span class="stackTag ${rolloutStageClass(r.stage)}">${esc(r.stage)}</span><span class="grow"></span><small>${esc(r.incumbent_id)} → ${esc(r.backend_id)}</small></div>
-                <p class="stackRolloutProof">Consecutive passes: ${fmt(ps.consecutive_passes ?? 0)} / ${fmt(ps.required_passes ?? 3)} · Passes: ${fmt(ps.passes ?? 0)} · Failures: ${fmt(ps.failures ?? 0)} · Fallbacks: ${fmt(ps.fallbacks ?? 0)}</p>
-                ${lastProofText ? `<p class="stackRolloutProof">Last proof: ${lastProofText}</p>` : ""}
-                <div class="stackRolloutControls">
-                  <select data-rollout-backend="${esc(r.slot)}" aria-label="Candidate adapter for ${esc(r.slot)}">${candidateOpts}</select>
-                  <input type="text" data-rollout-rationale="${esc(r.slot)}" placeholder="Rollout rationale (optional)" aria-label="Rollout rationale for ${esc(r.slot)}">
-                </div>
-                <div class="stackRolloutActions">
-                  <button type="button" data-rollout-act="shadow" data-slot="${esc(r.slot)}">Start Shadow</button>
-                  <button type="button" data-rollout-act="canary" data-slot="${esc(r.slot)}">Move to Canary</button>
-                  <button type="button" class="primary" data-rollout-act="promoted" data-slot="${esc(r.slot)}">Promote</button>
-                  <button type="button" data-rollout-act="rollback" data-slot="${esc(r.slot)}">Rollback to Incumbent</button>
-                </div>
-              </article>`;
-            })
-            .join("")}</div>`
-        : "<p>No rollout slots reported yet.</p>"
-    }
+    <h2>Engine checks</h2>
+    <p>Test a four-hole plate locally. Each test records one result and leaves the active engine unchanged.</p>
+    <div class="stackRolloutGrid">${rollouts.map((r) => {
+      const candidates = adapters.filter((a) => a.slot === r.slot && a.role === "candidate");
+      if (!candidates.length) return "";
+      return `<article class="stackRolloutCard" data-slot="${esc(r.slot)}" aria-label="${esc(slotMap[r.slot] || r.slot)}">
+        ${rolloutCard(r, candidates)}
+      </article>`;
+    }).join("")}</div>
+    <p class="stackRolloutProof">Shadow compares both engines. Canary uses the candidate with automatic fallback after one pass. Promotion requires three consecutive passes and stops on an error. Rollback restores the original engine.</p>
   </section>`;
 
-  const adoptHtml = `<section class="panel pad">
+  const adoptHtml = `${rolloutHtml}<section class="panel pad">
     <h2>Adoption &amp; Skill Readiness</h2>
     <p>Adoption records an explicit human review decision in the local ledger only. Pinned dependencies and app manifests remain untouched.</p>
     <div id="stackAdoptStatus" role="status"></div>
@@ -313,7 +310,7 @@ function renderStackSubtabs(overview, invSlot, cmpSlot) {
             .join("")
         : "<p>No candidates waiting for adoption review.</p>"
     }
-  </section>${rolloutHtml}`;
+  </section>`;
   return { invHtml, cmpHtml, adoptHtml };
 }
 
@@ -1671,48 +1668,40 @@ cad ai qualify run FOLDER --output NEW_DIRECTORY</pre></details>
       }),
     ),
   );
-  all("[data-rollout-act]").forEach((b) =>
-    on(
-      b,
-      "click",
-      task(async () => {
-        const slot = b.dataset.slot;
-        const act = b.dataset.rolloutAct;
-        const rationale = (
-          $(`[data-rollout-rationale="${CSS.escape(slot)}"]`)?.value || ""
-        ).trim();
-        const status = $("#stackRolloutStatus");
-        try {
-          if (act === "rollback") {
-            await stackRequest("rollout_rollback", { slot, rationale });
-          } else {
-            const backend_id = (
-              $(`[data-rollout-backend="${CSS.escape(slot)}"]`)?.value || ""
-            ).trim();
-            if (!backend_id) {
-              if (live() && status)
-                status.innerHTML = note(
-                  "Select a candidate adapter for this slot first.",
-                );
-              return;
-            }
-            await stackRequest("rollout_set", {
-              slot,
-              backend_id,
-              stage: act,
-              rationale,
-            });
-          }
-          if (live()) {
-            activeBenchTab = "adoption";
-            await renderBenchmarks(ticket, ctx);
-          }
-        } catch (err) {
-          if (live() && status) status.innerHTML = note(err.message);
-        }
-      }),
-    ),
-  );
+  all(".stackRolloutCard").forEach((card) => {
+    on(card, "click", async (event) => {
+      const button = event.target.closest("[data-rollout-act]");
+      if (!button || button.disabled || card.getAttribute("aria-busy") === "true") return;
+      const slot = card.dataset.slot;
+      const action = button.dataset.rolloutAct;
+      const backend_id = $("[data-rollout-backend]", card).value;
+      const rationale = $("[data-rollout-rationale]", card).value;
+      const status = $("[role=status]", card);
+      const control = $("fieldset", card);
+      card.setAttribute("aria-busy", "true");
+      control.disabled = true;
+      status.textContent = action === "prove" ? "Checking plate dimensions, volume and bores…" : "Updating stage…";
+      try {
+        const response = action === "prove"
+          ? await stackRequest("rollout_prove", { slot, backend_id })
+          : action === "rollback"
+            ? await stackRequest("rollout_rollback", { slot, rationale: rationale.trim() })
+            : await stackRequest("rollout_set", { slot, backend_id, stage: action, rationale: rationale.trim() });
+        if (!live() || !card.isConnected) return;
+        const candidates = stackData.adapters.filter((a) => a.slot === slot && a.role === "candidate");
+        const result = action === "prove" ? response.rollout : response;
+        card.innerHTML = rolloutCard(result, candidates);
+        if (action === "prove") $("[data-rollout-rationale]", card).value = rationale;
+        const next = $(`[data-rollout-act="${action}"]:enabled`, card) || $("button:enabled", card);
+        next?.focus({ preventScroll: true });
+      } catch (err) {
+        if (live()) status.innerHTML = note(err.message);
+      } finally {
+        control.disabled = false;
+        card.removeAttribute("aria-busy");
+      }
+    });
+  });
   async function perform(operation) {
     const status = $("#benchStatus");
     status.textContent = "Checking entries against the workshop engine…";

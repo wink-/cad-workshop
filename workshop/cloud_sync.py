@@ -285,15 +285,18 @@ def _check_not_git_tracked(root: Path, rel_path: str) -> None:
         return
     try:
         proc = subprocess.run(
-            ["git", "ls-files", "--error-unmatch", rel_path],
+            ["git", "ls-files", "-z", "--", rel_path],
             cwd=root,
+            env=os.environ.copy(),
             capture_output=True,
             timeout=5,
             check=False,
         )
     except (OSError, subprocess.SubprocessError):
-        return
-    if proc.returncode == 0:
+        raise CloudSyncError("Could not verify Git tracking for local sync metadata.") from None
+    if proc.returncode != 0:
+        raise CloudSyncError("Could not verify Git tracking for local sync metadata.")
+    if proc.stdout:
         raise CloudSyncError(
             f"Refusing to store cloud sync metadata in tracked Git file {rel_path}."
         )

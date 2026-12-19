@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import re
 import subprocess
 import sys
 from contextlib import redirect_stderr, redirect_stdout
@@ -220,6 +221,27 @@ class StudioToolsTests(TestCase):
                 self.assertEqual(schema["required"], [])
                 self.assertEqual(schema["properties"], {})
 
+    def test_all_shipped_guides_match_mcp_and_resolve_local_links(self):
+        root = Path(__file__).resolve().parents[1]
+        files = {
+            p.parent.name.removeprefix("workshop-"): p
+            for p in (root / ".agents/skills").glob("workshop-*/SKILL.md")
+        }
+        listed = unpack(self.server.call("list_skills", {}))["skills"]
+        self.assertCountEqual([s["name"] for s in listed], files.keys())
+        for item in listed:
+            name = item["name"]
+            with self.subTest(skill=name):
+                path = files[name]
+                guide = unpack(self.server.call("get_skill", {"name": name}))
+                body = path.read_text(encoding="utf8").split("---", 2)[2].strip()
+                self.assertEqual(guide["guide"], body)
+                self.assertEqual(guide["description"], item["description"])
+                privacy.verify_text(body.encode("utf8"))
+                for target in re.findall(r"\]\((?!https?://|#)([^)#]+)", body):
+                    linked = (path.parent / target).resolve()
+                    self.assertTrue(linked.is_relative_to(root) and linked.is_file(), target)
+
     def test_list_skills_and_get_skill(self):
         listed = unpack(self.server.call("list_skills", {}))
         names = {item["name"]: item["description"] for item in listed["skills"]}
@@ -294,13 +316,10 @@ class StudioToolsTests(TestCase):
         self.assertNotIn(str(core.ROOT), wire)
         privacy.verify_text(wire.encode("utf8"))
 
-    def test_list_projects_rejects_symlink_safely(self):
+    def test_list_projects_rejects_linked_directory(self):
         outside = self.ws / "outside"
         outside.mkdir()
-        try:
-            (self.ws / "projects").symlink_to(outside, target_is_directory=True)
-        except OSError:
-            self.skipTest("Creating directory symlinks is unavailable")
+        fixtures.link_path(self.ws / "projects", outside)
         reply = self.server.call("list_projects", {})
         self.assertTrue(reply["isError"])
         self.assertNotIn(str(self.ws), str(reply))

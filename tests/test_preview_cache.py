@@ -11,6 +11,7 @@ from tempfile import TemporaryDirectory
 from unittest import TestCase
 from unittest.mock import patch
 
+from tests import fixtures
 from workshop.app import cache
 from workshop.cabinet import solids as cabinet_solids
 
@@ -283,7 +284,7 @@ class PreviewCacheTests(TestCase):
                 self.assertTrue(new_p.exists())
                 self.assertFalse(old_p.exists())
 
-    def test_hardlink_and_symlink_rejection(self):
+    def test_linked_files_and_directories_rejected(self):
         with TemporaryDirectory(prefix="cache link ") as tmp:
             root = Path(tmp)
             outside = root / "outside"
@@ -303,12 +304,9 @@ class PreviewCacheTests(TestCase):
                 cache.put_part_mesh("hardlink-key", _sample_local_mesh(), cache_dir=cache_dir)
             linked_file.unlink()
 
-            # Symlink rejection for file, parts dir, and cache_dir.
+            # Also exercise linked directories on Windows without Developer Mode.
             sym_file = parts_dir / "sym-key.json.gz"
-            try:
-                sym_file.symlink_to(secret)
-            except OSError:
-                self.skipTest("Creating symlinks is unavailable in this environment")
+            fixtures.link_path(sym_file, secret)
             with self.assertRaises(ValueError):
                 cache.get_part_mesh("sym-key", cache_dir=cache_dir)
             with self.assertRaises(ValueError):
@@ -316,7 +314,7 @@ class PreviewCacheTests(TestCase):
             sym_file.unlink()
 
             sym_cache = root / "sym-cache"
-            sym_cache.symlink_to(outside, target_is_directory=True)
+            fixtures.link_path(sym_cache, outside)
             with self.assertRaises(ValueError):
                 cache.put_part_mesh("k1", _sample_local_mesh(), cache_dir=sym_cache)
             with self.assertRaises(ValueError):
@@ -324,7 +322,7 @@ class PreviewCacheTests(TestCase):
 
             sym_parts_parent = root / "sym-parts-parent"
             sym_parts_parent.mkdir()
-            (sym_parts_parent / "parts").symlink_to(outside, target_is_directory=True)
+            fixtures.link_path(sym_parts_parent / "parts", outside)
             with self.assertRaises(ValueError):
                 cache.put_part_mesh("k1", _sample_local_mesh(), cache_dir=sym_parts_parent)
             with self.assertRaises(ValueError):

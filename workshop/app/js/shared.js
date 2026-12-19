@@ -1,6 +1,7 @@
 // Shared station capability state, export bindings, validation, and assembly placement.
 
 import { view } from "../viewer.js";
+import { cartScene, mountCartMotion } from "./cart-motion.js";
 import { api } from "./api.js";
 import {
   $,
@@ -10,6 +11,7 @@ import {
   details,
   download,
   esc,
+  fmtLen,
   icon,
   label,
   tag,
@@ -217,7 +219,31 @@ export function renderAdaptBanner(area, db, go) {
 
 export function showMesh(canvas, mesh, kind, interactive, views, opts = {}) {
   if (!canvas || !canvas.isConnected) return null;
-  const viewer = view(canvas, mesh, kind, interactive, opts);
+  const scene = opts.motionHost && cartScene(mesh);
+  const viewer = view(canvas, scene?.bodies || mesh, kind, interactive,
+    scene ? { ...opts, fitMotion: true } : opts);
+  if (scene) {
+    const controls = mountCartMotion(
+      opts.motionHost, scene, () => viewer.updatePose(),
+      (span) => {
+        const units = viewer.getState().units;
+        return span.map((v) => fmtLen(v, units, { bare: true })).join(" × ") + " " + units;
+      },
+      canvas.parentElement,
+    );
+    const { act, dispose } = viewer;
+    viewer.previewFinish = (hex) => {
+      scene.previewFinish(hex);
+      viewer.updatePose();
+    };
+    viewer.act = (key, val) => {
+      const result = act(key, val);
+      if (key === "units") controls.refreshUnits();
+      if (key === "reset") controls.reset();
+      return result;
+    };
+    viewer.dispose = () => { controls.dispose(); dispose(); };
+  }
   if (views) views.push(viewer);
   return viewer;
 }

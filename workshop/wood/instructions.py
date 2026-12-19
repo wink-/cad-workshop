@@ -117,6 +117,8 @@ def _groups(job, data):
     for p in job.pieces:
         if p.id in wing_ids or p.role in ("wing", "wing-cleat"):
             key = (8, "Folding wings")
+        elif data.get("frame") == "explicit":
+            key = (7, p.role)
         elif p.id in extra_ids or p.role in ("custom-board", "custom-panel"):
             key = (7, "Custom fixtures")
         elif p.role == "caster-block":

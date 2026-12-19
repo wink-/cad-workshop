@@ -219,12 +219,18 @@ def _hexahedron_mesh(
     }
 
 
+def caster_collar_width(plate_mm):
+    """Width in mm of the illustrative square swivel housing."""
+    return min(plate_mm) * 0.56
+
+
 def _caster_meshes(h, casters: dict) -> list[dict]:
     cx, cy, cz = h.at
     h_c = float(casters["mounted_height_mm"])
     px, py = (float(v) for v in casters["plate_mm"])
     plate_t = min(5.0, max(2.0, h_c * 0.15))
-    r = min(28.0, h_c * 0.34)
+    rolling = "wheel_diameter_mm" in casters
+    r = casters["wheel_diameter_mm"] / 2 if rolling else min(28.0, h_c * 0.34)
     wheel_w = min(24.0, max(10.0, min(px, py) * 0.36))
     wheel_cz = cz - h_c + r
 
@@ -235,7 +241,10 @@ def _caster_meshes(h, casters: dict) -> list[dict]:
         (cx - px / 2.0, cy - py / 2.0, cz - plate_t),
         (px, py, plate_t),
     )
-    collar_w = min(px, py) * 0.56
+    dx, dy = casters.get("swivel_offsets", {}).get(h.id, (0, 0))
+    cx += dx
+    cy += dy
+    collar_w = caster_collar_width((px, py))
     collar_z0 = max(wheel_cz + r * 0.35, cz - plate_t - max(8.0, (h_c - plate_t - r) * 0.45))
     collar_h = max(4.0, (cz - plate_t) - collar_z0)
     collar = box_mesh(
@@ -267,9 +276,25 @@ def _caster_meshes(h, casters: dict) -> list[dict]:
         r,
         wheel_w,
         axis=0,
-        sides=8,
+        sides=16 if rolling else 8,
     )
     steel_parts = [plate, collar, fork_l, fork_r, wheel]
+    if rolling:
+        mount = combine_meshes(
+            h.id, f"{h.id} / Swivel caster mount (illustrative)", steel_parts[:-1],
+        )
+        wheel.update(
+            id=h.id + "-wheel", color=[0.14, 0.16, 0.18],
+            detail=f"{h.id} / Swivel wheel · {2 * r:g} mm (illustrative)",
+            cartWheel=True,
+        )
+        if casters.get("swivel_radius_mm") is not None:
+            wheel["cartSwivelRadius"] = casters["swivel_radius_mm"]
+        wheel["cartSwivelTop"] = _r(cz - plate_t)
+        if dx or dy:
+            wheel["cartSwivelOffset"] = [dx, dy]
+            mount["detail"] += f" · Axis from plate center X {dx:+g}, Y {dy:+g} mm"
+        return [mount, wheel]
     steel_detail = _fmt_detail(h.id, f"hardware ({h.kind})", px, py, h_c)
     steel_entry = combine_meshes(
         h.id,
@@ -391,6 +416,25 @@ def _bracket_mesh(h, job, by_id: dict) -> dict:
     return combined
 
 
+def _released_latch_mesh(h) -> dict:
+    """Separate +X face stations allow the released latch and keeper to move apart."""
+    x, y, z = h.at
+    if h.kind.lower() == "toggle-latch-keeper":
+        return box_mesh(
+            h.id, _fmt_detail(h.id, "Latch keeper (+X face, illustrative)", 14, 24, 18),
+            (x, y - 12, z - 9), (14, 24, 18), color=_STAINLESS_COLOR,
+        )
+    # Both base and parked bail stay on the operating cart. The station
+    # is the centre of the mounting face, not the centre of a closed latch.
+    plate = box_mesh("plate", "", (x, y - 16, z - 21), (4, 32, 42))
+    lever = box_mesh("lever", "", (x + 4, y - 12, z - 14), (12, 24, 28))
+    bail = box_mesh("bail", "", (x + 16, y - 8, z - 10), (4, 16, 20))
+    return combine_meshes(
+        h.id, _fmt_detail(h.id, "Released latch (+X face, illustrative)", 20, 32, 42),
+        [plate, lever, bail], color=_STAINLESS_COLOR,
+    )
+
+
 def _latch_mesh(h) -> dict:
     cx, cy, cz = h.at
     body = box_mesh("body", "", (cx - 32.0, cy - 16.0, cz - 8.0), (42.0, 32.0, 16.0))
@@ -486,10 +530,25 @@ def build_hardware_meshes(job) -> list[dict]:
     meshes: list[dict] = []
     for h in job.hardware:
         kind = h.kind.lower()
+        start = len(meshes)
         if kind == "caster" and job.casters:
             meshes.extend(_caster_meshes(h, job.casters))
+        elif kind == "caster" and job.cart_motion:
+            meshes.extend(_caster_meshes(h, job.cart_motion))
+        elif kind == "lift-off-hinge" and job.cart_motion:
+            meshes.append(cylinder_mesh(
+                h.id, f"{h.id} / Vertical hinge pin (illustrative)", h.at,
+                5, 80, axis=2, sides=12, color=_STAINLESS_COLOR,
+            ))
+        elif job.cart_motion and h.id in job.cart_motion["spacers"]:
+            meshes.append(box_mesh(
+                h.id, f"{h.id} / Field-fit spacer (illustrative)",
+                *job.cart_motion["spacers"][h.id], color=_PAD_ORANGE,
+            ))
         elif "bracket" in kind:
             meshes.append(_bracket_mesh(h, job, by_id))
+        elif kind in ("released-toggle-latch", "toggle-latch-keeper"):
+            meshes.append(_released_latch_mesh(h))
         elif "latch" in kind:
             meshes.append(_latch_mesh(h))
         elif kind == "handle":
@@ -500,6 +559,11 @@ def build_hardware_meshes(job) -> list[dict]:
             meshes.extend(_switch_meshes(h))
         elif "bolt" in kind:
             meshes.append(_bolt_mesh(h))
+        if job.cart_motion:
+            for entry in meshes[start:]:
+                entry["cartHardware"] = {"id": h.id, "kind": kind}
+                if h.piece in job.cart_motion["moving"]:
+                    entry["swing"] = job.cart_motion["moving"][h.piece]
     return meshes
 
 

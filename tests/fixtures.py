@@ -12,11 +12,35 @@ import shutil
 import tempfile
 import threading
 import time
+from unittest import SkipTest
 
 from workshop import core, cutting
 
 _CACHE_LOCK = threading.Lock()
 _PROCESS_CACHE: tempfile.TemporaryDirectory[str] | None = None
+
+
+def link_path(path: Path, target: Path) -> None:
+    """Use real filesystem links in a disposable fixture, including on Windows."""
+    try:
+        path.symlink_to(target, target_is_directory=target.is_dir())
+    except NotImplementedError:
+        raise SkipTest("Filesystem links unavailable") from None
+    except OSError as exc:
+        if getattr(exc, "winerror", None) != 1314:
+            raise
+        # Standard Windows accounts can create junctions and file hard links
+        # without the separate privilege needed for symbolic links.
+        if target.is_dir():
+            from _winapi import CreateJunction
+
+            CreateJunction(str(target.resolve()), str(path))
+            if not path.is_junction():
+                raise AssertionError("Expected a directory junction")
+        elif target.is_file():
+            path.hardlink_to(target)
+        else:
+            raise SkipTest("A dangling link requires Windows symlink privilege") from None
 
 
 def _cleanup_process_cache() -> None:

@@ -11,6 +11,7 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 from workshop import core, machine
+from workshop.adapters import sculta as sculta_adapter
 from workshop.app import (
     Session,
     assembly_edits,
@@ -383,6 +384,49 @@ class MeshCompilerRollout(AssemblyEdits):
         self.assertEqual(self.compiler.call_count, 1)
         self.assertTrue(self.proofs()[-1]["passed"])
 
+    @unittest.skipUnless(sculta_adapter.find_cli(), "Sculta CLI not installed")
+    def test_mesh_rollout_live_sculta_approval_and_restore(self):
+        self.stage("canary", templates=False)
+        wall = "@height_mm@-@lid_mm@"
+        self.profile[enclosure.PIPE_TEMPLATE] = {
+            f"part{i}": (
+                f"p = extrude2d([(0,0),(60,0),(60,{depth}),(0,{depth})],0,{height},holes=[])\np\n"
+            )
+            for i, depth, height in ((1, 10, wall), (2, 10, wall), (3, wall, 2), (4, wall, 2))
+        }
+        (self.src / "edit-profile.json").write_text(json.dumps(self.profile))
+        original = self.scope["digest"]
+        preview = self.plan("10 mm taller")
+        self.compiler.assert_not_called()
+        self.assertEqual(preview["info"]["size_mm"], [120, 12, 50])
+        self.assertEqual(preview["checks"]["rollout"]["backend"], "sculta")
+        self.assertEqual(preview["checks"]["overlap"], {})
+        self.assertTrue(self.proofs()[-1]["passed"])
+        self.call("approve", token=preview["token"])
+        self.refresh()
+        self.assertEqual(self.scope["digest"], preview["info"]["digest"])
+        prior = self.call("restore", version=0)
+        self.call("approve", token=prior["token"])
+        self.refresh()
+        self.assertEqual(self.scope["digest"], original)
+
+    def test_mesh_rollout_shadow_rejects_shifted_vents_of_equal_volume(self):
+        self.stage("shadow")
+        slots = [4.5 + i * 8 for i in range(6)]
+        shifted = boxes(list(zip([0] + [x + 2 for x in slots], slots + [60])), 10, 4)
+        with patch.object(enclosure, "_compile_sculta", return_value={"part6": shifted}):
+            preview = self.plan()
+        result = preview["checks"]["rollout"]["shadow_parity"]
+        self.assertEqual(result["volume_delta_pct"], 0.0)
+        self.assertEqual(result["max_bbox_delta_mm"], 0.0)
+        self.assertFalse(result["passed"])
+        self.assertIn("vent openings", result["error"])
+        self.assertFalse(self.proofs()[-1]["passed"])
+        self.assertEqual(preview["checks"]["rollout"]["backend"], "openscad")
+        self.call("approve", token=preview["token"])
+        self.refresh()
+        self.assertEqual(self.scope["digest"], preview["info"]["digest"])
+
     def test_mesh_rollout_shadow_candidate_failure_never_breaks_edit(self):
         self.stage("shadow")
         with patch.object(enclosure, "_compile_sculta", side_effect=RuntimeError("boom")):
@@ -418,10 +462,48 @@ class MeshCompilerRollout(AssemblyEdits):
         self.assertTrue(self.proofs()[-1]["fallback_used"])
         self.call("approve", token=fallback["token"])  # fallback output is a valid version
 
+    def test_mesh_rollout_missing_canary_resets_streak_even_if_fallback_fails(self):
+        self.stage("canary", templates=False)
+        preview = self.plan()
+        self.assertTrue(preview["checks"]["rollout"]["fallback_used"])
+        self.assertTrue(self.proofs()[-1]["fallback_used"])
+        self.call("reject", token=preview["token"])
+        self.compiler.side_effect = ValueError("compiler unavailable")
+        with self.assertRaisesRegex(ValueError, "compiler unavailable"):
+            self.plan()
+        self.assertEqual(len(self.proofs()), 2)
+        self.assertFalse(self.proofs()[-1]["passed"])
+
+    def test_mesh_rollout_failed_proof_write_preserves_checked_preview(self):
+        self.stage("shadow")
+        with patch("workshop.rollout.record_proof", side_effect=ValueError("busy")), patch.object(
+            enclosure, "_compile_sculta", side_effect=sculta_fixture
+        ):
+            preview = self.plan()
+        checks = preview["checks"]
+        self.assertEqual(checks["rollout"]["backend"], "openscad")
+        self.assertIn("busy", checks["rollout"]["proof_not_recorded"])
+        self.assertTrue(any("proof not recorded" in w for w in checks["warnings"]))
+
+    def test_mesh_rollout_never_removes_an_existing_destination(self):
+        home = self.stage("canary")
+        config, data, _ = enclosure.inputs(self.root)
+        values = dict(config["defaults"], vent_count=6)
+        existing = self.root / "src" / "assembly.json"
+        original = existing.read_bytes()
+        with self.assertRaisesRegex(ValueError, "unused enclosure"):
+            enclosure.rebuild(
+                self.root, self.root, config, data, config["defaults"], values,
+                mesh_assembly.validate(self.root), rollout_home=home,
+            )
+        self.assertEqual(existing.read_bytes(), original)
+        self.compiler.assert_not_called()
+
     def test_mesh_rollout_promoted_requires_template_and_hints_rollback(self):
         self.stage("promoted", templates=False)
         with self.assertRaisesRegex(ValueError, "rollback mesh_compiler"):
             self.plan()
+        self.assertFalse(self.proofs()[-1]["passed"])
         self.stage("promoted")
         with patch.object(enclosure, "_compile_sculta", side_effect=sculta_fixture):
             preview = self.plan()

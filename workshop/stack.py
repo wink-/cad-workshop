@@ -891,7 +891,8 @@ def _rollout_prove(home: Path, slot: str, backend_id: str) -> dict:
         "Select a valid rollout slot.",
     )
     require(isinstance(backend_id, str), "backend_id must be a string.")
-    adapters.get_adapter(slot, backend_id)
+    candidate = adapters.get_adapter(slot, backend_id)
+    require(candidate["role"] == "candidate", "A proof requires a candidate backend.")
     require(
         slot in ("brep_kernel", "mesh_compiler"),
         f"Synthetic parity proofs are not supported for slot '{slot}'.",
@@ -1020,8 +1021,16 @@ def _rollout_prove(home: Path, slot: str, backend_id: str) -> dict:
     )
     return {
         "slot": slot,
+        "incumbent_id": incumbent_id,
         "backend_id": backend_id,
         "case_name": case_name,
+        "incumbent_ms": inc_ms,
+        "candidate_ms": cand_ms,
+        "passed": passed,
+        "max_bbox_delta_mm": max_bbox_delta_mm,
+        "volume_delta_pct": volume_delta_pct,
+        "comparison_basis": "incumbent_vs_candidate",
+        "error": err,
         "comparison": comparison,
         "rollout": updated,
     }
@@ -1052,6 +1061,14 @@ def dispatch(home: Path, q: dict, *, demo: bool = False) -> dict:
             "Unexpected rollout_status options.",
         )
         return _rollout_status(home, q["slot"] if "slot" in q else _UNSET)
+    if action == "rollout_prove":
+        # The Studio can only request the same fixed local fixture and
+        # registered engines as the CLI. No scripts, paths or stage changes.
+        require(
+            q.keys() == {"op", "action", "slot", "backend_id"},
+            "Select a slot and candidate for the synthetic proof.",
+        )
+        return _rollout_prove(home, q["slot"], q["backend_id"])
     if action == "rollout_set":
         require(
             q.keys() <= {"op", "action", "slot", "backend_id", "stage", "rationale", "force"},
@@ -1114,7 +1131,7 @@ def register(sub) -> None:
     ro_status.add_argument(
         "--probe",
         action="store_true",
-        help="actively verify isolated runtimes (starts the OpenSCAD WSL check)",
+        help="check candidate CLI versions and verify OpenSCAD inside WSL when needed",
     )
     ro_status.add_argument("--json", action="store_true")
     ro_set = ro_actions.add_parser("set", help="set rollout stage for a slot")
@@ -1243,6 +1260,8 @@ def run(args) -> int:
             out = _rollout_rollback(home, slot=args.slot, rationale=args.rationale)
         elif args.rollout_action == "prove":
             out = _rollout_prove(home, args.slot, args.backend)
+            print(json.dumps(out, indent=2, allow_nan=False))
+            return 0 if out["passed"] else 1
         else:
             raise ValueError("Unknown stack rollout action.")
     else:

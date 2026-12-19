@@ -52,8 +52,9 @@ let radius=0;
 for(const s of list)for(const p of s?.points||[])if(p&&p.length>=3){const d=hypot(...sub(p,center));if(isF(d)&&d>radius)radius=d;}
 if(!isF(radius)||radius<1e-6)radius=1;
 const hasKeepouts=list.some(s=>s?.role==="keepout"||s?.role==="prop"),hasHardware=list.some(s=>s?.role==="hardware");
-const eCache=list.map(s=>s?bodyEdges(s):[]),vis=s=>!!s&&!((s.role==="keepout"||s.role==="prop")&&!showKo)&&!(s.role==="hardware"&&!showHw);
+const eCache=list.map(s=>s?bodyEdges(s):[]),vis=s=>!!s&&(s.cartFocus||!s.cartExcluded&&!s.cartHidden&&!((s.role==="keepout"||s.role==="prop")&&!showKo)&&!(s.role==="hardware"&&!showHw));
 const resCol=s=>{
+if(s.cartTint)return s.cartTint;
 if(isA(s?.color)&&s.color.length>=3){const r=[0,1,2].map(i=>N(s.color[i])||0),d=r.some(v=>v>1)?255:1;return r.map(v=>clamp(v/d,0,1));}
 const role=String(s?.role||"model");return(palette[role]||palette[role.split("-")[0]]||palette[kind]||[200,176,144]).map(v=>v/255);
 };
@@ -167,11 +168,11 @@ if(opt.fitMotion){
   // Frame the entire moving envelope about its current centre. Keep manual
   // zoom and pan intact, including a wide side view of the open worktop.
   let rx=1,ry=1;
-  for(const mesh of list)for(const p of mesh.points){
+  for(const mesh of list)if(!mesh.cartExcluded)for(const p of mesh.points){
     const x=p[0]-center[0],y=p[1]-center[1],z=p[2]-center[2];
     rx=max(rx,abs(cy*x+sy*y));ry=max(ry,abs(-sy*st*x+cy*st*y+ct*z));
   }
-  sz=.87*radius*scale*min(w/rx,h/ry);
+  sz=.87*radius*scale*min(w/rx,h/ry)/(1+expPct*.0038);
 }
 const th=cutAx<0?1:(cutPos()-center[cutAx])/radius+1e-5;
 gl.viewport(0,0,w,h);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
@@ -296,13 +297,13 @@ return{
 // Motion studies update vertices in place. Rigid transforms preserve edge indices.
 updatePose(){
   low.fill(I); high.fill(-I);
-  for(const s of list) for(const p of s.points) for(let j=0;j<3;j++){
+  for(const s of list)if(!s.cartExcluded)for(const p of s.points)for(let j=0;j<3;j++){
     low[j]=min(low[j],p[j]);high[j]=max(high[j],p[j]);
   }
   for(let j=0;j<3;j++){boundsMm[j]=[low[j],high[j]];center[j]=(low[j]+high[j])/2;}
   radius=1;
-  for(const s of list) for(const p of s.points)radius=max(radius,hypot(...sub(p,center)));
-  rebuild();caf(frame);draw();
+  for(const s of list)if(!s.cartExcluded)for(const p of s.points)radius=max(radius,hypot(...sub(p,center)));
+  rebuild();if(mPair)emitM();caf(frame);draw();
 },
 dispose(){resize?.disconnect();caf(frame);if(canvas)canvas.oncontextmenu=canvas.onpointerdown=canvas.onpointermove=canvas.onpointerup=canvas.onpointercancel=canvas.onlostpointercapture=canvas.onwheel=canvas.onkeydown=null;if(gl){gl.deleteBuffer?.(buf);gl.deleteProgram?.(prog);}},
 getState(){return{renderer:gl?"webgl":ctx?"2d":"none",camera:camName,edges,keepouts:showKo,hardware:showHw,hasKeepouts,hasHardware,measure:measMode,cut:{axis:cutAx,percent:cutPct,positionMm:cutPos()},explode:expPct,units,selected:sel?sel-1:-1,selectedB:selB?selB-1:-1,measurement:mPay(),bounds:boundsMm};},

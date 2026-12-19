@@ -1,6 +1,6 @@
 """Independent read-back of STEP, geometry-only 3MF and binary STL for our extrusions."""
 
-from math import isclose, pi
+from math import atan2, isclose, tau
 from pathlib import Path
 from struct import unpack_from
 from xml.etree import ElementTree as ET
@@ -9,10 +9,6 @@ from zipfile import ZipFile
 import numpy as np
 from OCP.BRepAdaptor import BRepAdaptor_Curve
 from OCP.GeomAbs import GeomAbs_Circle
-from OCP.TopAbs import TopAbs_EDGE
-from OCP.TopExp import TopExp
-from OCP.TopoDS import TopoDS
-from OCP.TopTools import TopTools_IndexedMapOfShape
 from build123d import import_step
 
 from ..exchange import unique_vertices
@@ -34,6 +30,44 @@ def bounds(low, high, layout, eps):
         )
 
 
+def _circular_rim(wire):
+    """Recognize a complete horizontal circle, including split STEP edges."""
+    if not wire.is_closed:
+        return None
+    rim = None
+    arcs = []
+    for edge in wire.edges():
+        curve = BRepAdaptor_Curve(edge.wrapped)
+        if curve.GetType() != GeomAbs_Circle:
+            return None
+        circle = curve.Circle()
+        direction = circle.Axis().Direction().Z()
+        if abs(direction) < 1 - 1e-12:
+            return None
+        center = circle.Location()
+        ring = (center.X(), center.Y(), center.Z(), 2 * circle.Radius())
+        if rim is None:
+            rim = ring
+        elif not np.allclose(ring, rim, rtol=0, atol=1e-7):
+            return None
+        u0, u1 = curve.FirstParameter(), curve.LastParameter()
+        # Each edge can have its own local origin and normal. Compare
+        # counterclockwise angular intervals in the common XY plane.
+        p = curve.Value(u0 if direction > 0 else u1)
+        start = atan2(p.Y() - center.Y(), p.X() - center.X()) % tau
+        arcs.append((start, u1 - u0))
+    if not arcs:
+        return None
+    arcs.sort()
+    starts = [a for a, _ in arcs] + [arcs[0][0] + tau]
+    if any(
+        abs(a + span - following) > 1e-6
+        for (a, span), following in zip(arcs, starts[1:])
+    ):
+        return None
+    return rim
+
+
 def step(path, layout):
     shape = import_step(path)
     require(
@@ -46,20 +80,7 @@ def step(path, layout):
         isclose(vol, layout.volume, rel_tol=1e-7, abs_tol=0.001),
         "STEP volume mismatch",
     )
-    emap = TopTools_IndexedMapOfShape()
-    TopExp.MapShapes_s(shape.wrapped, TopAbs_EDGE, emap)
-    rings = []
-    for i in range(1, emap.Extent() + 1):
-        curve = BRepAdaptor_Curve(TopoDS.Edge_s(emap.FindKey(i)))
-        if curve.GetType() == GeomAbs_Circle:
-            u0 = curve.FirstParameter()
-            u1 = curve.LastParameter()
-            if abs(abs(u1 - u0) - 2 * pi) < 1e-6 or (
-                abs(u1 - u0) > 1e-6 and curve.Value(u0).Distance(curve.Value(u1)) < 1e-7
-            ):
-                circ = curve.Circle()
-                loc = circ.Location()
-                rings.append((loc.X(), loc.Y(), loc.Z(), 2 * circ.Radius()))
+    rings = [rim for wire in shape.wires() if (rim := _circular_rim(wire)) is not None]
     for hole in layout.holes:
         for z in (0, layout.height):
             target = (hole.x, hole.y, z, hole.diameter)
@@ -85,9 +106,13 @@ def triangles_3mf(path):
         and not any("transform" in n.attrib for n in root.iter()),
         "Expected one untransformed 3MF mesh and build item",
     )
+    object_id = items[0].get("objectid")
+    matching = [
+        obj for obj in root.findall("./{*}resources/{*}object")
+        if obj.get("id") == object_id
+    ]
     require(
-        root.find(".//{*}object[@id='%s']/{*}mesh" % items[0].get("objectid"))
-        is meshes[0],
+        object_id and len(matching) == 1 and matching[0].find("{*}mesh") is meshes[0],
         "3MF build item must reference the mesh",
     )
     ns = root.tag[: root.tag.rfind("}") + 1] if "}" in root.tag else ""
@@ -121,7 +146,10 @@ def triangles_3mf(path):
 
 
 def triangles_stl(path):
-    raw = Path(path).read_bytes()
+    return stl_triangles_from_bytes(Path(path).read_bytes())
+
+
+def stl_triangles_from_bytes(raw):
     require(
         len(raw) >= 84 and len(raw) == 84 + 50 * unpack_from("<I", raw, 80)[0],
         "Truncated or invalid binary STL",

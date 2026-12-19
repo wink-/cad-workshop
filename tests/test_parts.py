@@ -24,6 +24,20 @@ def spec(part="spacer", hw="M4"):
 
 
 class GeometryRules(TestCase):
+    def test_step_rims_accept_only_complete_horizontal_circles(self):
+        from build123d import Edge, Plane, Wire
+
+        half = Edge.make_circle(5, start_angle=0, end_angle=180)
+        other = Edge.make_circle(5, start_angle=180, end_angle=360)
+        expected = (0, 0, 0, 10)
+        self.assertEqual(inspection._circular_rim(Wire([half, other])), expected)
+        self.assertEqual(inspection._circular_rim(Wire([Edge.make_circle(5)])), expected)
+        self.assertIsNone(inspection._circular_rim(Wire([half])))
+        self.assertIsNone(inspection._circular_rim(Wire([Edge.make_circle(5, Plane.XZ)])))
+        # A second circular arc closes the wire but has a different center.
+        shallow = Edge.make_three_point_arc((-5, 0, 0), (0, -2, 0), (5, 0, 0))
+        self.assertIsNone(inspection._circular_rim(Wire([half, shallow])))
+
     def setUp(self):
         self.profile = catalog.profile("generic-pla")
 

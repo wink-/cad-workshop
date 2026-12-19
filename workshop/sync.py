@@ -1,6 +1,7 @@
 """Explicit, per-project Git transfers. Workshop remotes and existing repos stay separate."""
 
 import json
+import os
 import re
 import subprocess
 import tomllib
@@ -8,6 +9,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from . import core
+from .core import is_linked as linked
 
 BASE = {"design.toml", "brief.md"}
 FORMATS = {
@@ -49,6 +51,8 @@ def git(folder, *args, ok=(0,), raw=False):
             *args,
         ],
         cwd=folder,
+        # Include empty GIT_CONFIG_VALUE_n entries after Windows environment edits.
+        env=os.environ.copy(),
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
     )
@@ -105,10 +109,6 @@ def remote_url(spec):
         "GitHub must confirm the exact private project repository before sync.",
     )
     return "https://github.com/" + spec + ".git"
-
-
-def linked(path):
-    return path.is_symlink() or path.is_junction()
 
 
 def portable(path):

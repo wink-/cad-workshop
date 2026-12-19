@@ -1550,6 +1550,7 @@ async function renderDesignStage(p, ticket, ctx) {
             }
           </div>
 
+          <div class="cartHost" id="zenCartMotion"></div>
           ${intakeInsightsHtml}
 
           ${
@@ -1731,6 +1732,7 @@ async function renderDesignStage(p, ticket, ctx) {
       const canvas = $("#zenCanvas", screen);
       if (canvas && state.previewMeshes?.length && !showPhotoreal) {
         viewer = showMesh(canvas, state.previewMeshes, activeDomain || "wood", true, views, {
+          motionHost: $("#zenCartMotion", screen),
           units,
           zen: true,
           preserveDrawingBuffer: true,
@@ -3492,6 +3494,7 @@ async function renderFffStage(p, ticket, ctx) {
   let units = getUnits(p.units || ctx.db?.units);
   let viewer = null;
   let showProps = Boolean(getSetting("designer.show_props", true));
+  let showHardware = Boolean(getSetting("viewer.show_hardware", true));
   let measureActive = false;
   let lastMeasurement = null;
   let cutAxis = -1;
@@ -3507,7 +3510,7 @@ async function renderFffStage(p, ticket, ctx) {
 
   const visibleMeshes = () => {
     const list = Array.isArray(baseMeshes) ? baseMeshes : [];
-    if (showProps) return list;
+    if (showProps || list[0]?.cartLayouts) return list;
     return list.filter((b) => {
       const role = String(b?.role || "").toLowerCase();
       return role !== "keepout" && role !== "prop" && role !== "tote" && role !== "props";
@@ -3559,6 +3562,7 @@ async function renderFffStage(p, ticket, ctx) {
     if (!host) return;
     host.innerHTML = '<canvas id="zenFffCanvas" aria-label="Verified 3D project model"></canvas>';
     viewer = showMesh($("#zenFffCanvas", host), visibleMeshes(), p.kind || "wood", true, views, {
+      motionHost: $("#zenFffMotion", screen),
       units,
       zen: true,
       preserveDrawingBuffer: true,
@@ -3573,7 +3577,7 @@ async function renderFffStage(p, ticket, ctx) {
         "keepouts",
         showProps && Boolean(getSetting("viewer.show_keepouts", true)),
       );
-      viewer.act("hardware", Boolean(getSetting("viewer.show_hardware", true)));
+      viewer.act("hardware", showHardware);
       viewer.act("measure", measureActive);
       if (cutAxis >= 0) viewer.act("cut", { axis: cutAxis, percent: cutPercent });
       if (explodePercent > 0) viewer.act("explode", explodePercent);
@@ -3600,6 +3604,7 @@ async function renderFffStage(p, ticket, ctx) {
   const paintFff = () => {
     const domainKind = p.kind || state.spec?.domain || "wood";
     const isWood = domainKind === "wood";
+    const hasCarts = Boolean(baseMeshes?.[0]?.cartLayouts);
     const hasPropMeshes = (Array.isArray(baseMeshes) ? baseMeshes : []).some((b) => {
       const role = String(b?.role || "").toLowerCase();
       return role === "keepout" || role === "prop" || role === "tote" || role === "props";
@@ -3625,10 +3630,13 @@ async function renderFffStage(p, ticket, ctx) {
               </div>
               <div class="zenToolGroup" role="group" aria-label="Inspection tools">
                 ${
-                  isWood || hasPropMeshes
+                  (isWood && !hasCarts) || hasPropMeshes
                     ? `<button type="button" id="zenFffPropsBtn" aria-pressed="${showProps}">Props</button>`
                     : ""
                 }
+                ${hasCarts && baseMeshes.some((m) => m.role === "hardware")
+                  ? `<button type="button" id="zenFffHardwareBtn" aria-pressed="${showHardware}">Hardware</button>`
+                  : ""}
                 <button type="button" id="zenFffMeasureBtn" aria-pressed="${measureActive}">${icon("ruler")}<span>Measure</span></button>
               </div>
             </div>
@@ -3641,6 +3649,7 @@ async function renderFffStage(p, ticket, ctx) {
               </div>
             </div>
 
+            <div class="cartHost" id="zenFffMotion"></div>
             <div class="zenAdjustStrip">
               <div class="zenAdjustItem">
                 <label for="zenCutAxis">${icon("cut")}<span>Cutaway</span></label>
@@ -3663,12 +3672,13 @@ async function renderFffStage(p, ticket, ctx) {
             ${
               isWood
                 ? `<div class="zenSwatchStrip" aria-label="Finish and paint options">
-                    <span class="zenSwatchHeading">Finish</span>
+                    <span class="zenSwatchHeading">${hasCarts ? "Preview finish" : "Finish"}</span>
                     <div class="zenSwatchList">
+                      ${hasCarts ? '<button type="button" class="zenSwatchBtn" data-finish-id="saved" aria-pressed="true">Saved finish</button>' : ""}
                       ${finishes
                         .map((fin) => {
                           const selected =
-                            curFinish &&
+                            !hasCarts && curFinish &&
                             (curFinish.id === fin.id ||
                               curFinish.label.toLowerCase() === fin.label.toLowerCase());
                           return `<button type="button" class="zenSwatchBtn" data-finish-id="${esc(fin.id)}" data-finish-label="${esc(fin.label)}" aria-pressed="${Boolean(selected)}" ${swatchBusy ? "disabled" : ""}>
@@ -3691,9 +3701,9 @@ async function renderFffStage(p, ticket, ctx) {
                 <h1>${esc(p.title || label(p.name))}</h1>
                 ${!isWood ? `<span class="zenDomainTag">${esc(DOMAIN_LABELS[domainKind] || label(domainKind))}</span>` : ""}
               </div>
-              <p>Rev ${esc((fffData?.revision || p.revision || "").slice(0, 8))} · Grounded CAD check${fffData?.summary ? ` · ${esc(fffData.summary)}` : ""}</p>
+              <p>Rev ${esc((fffData?.revision || p.revision || "").slice(0, hasCarts ? undefined : 8))} · ${hasCarts ? "Checks cover the saved position only. Hardware is illustrative." : "Grounded CAD check"}${fffData?.summary ? ` · ${esc(fffData.summary)}` : ""}</p>
             </div>
-            <span class="zenVerifyBadge ${overallBadge.cls}">${fffData?.overall_ok === false ? "Review notes" : "Verified"}</span>
+            <span class="zenVerifyBadge ${overallBadge.cls}">${fffData?.overall_ok === false ? "Review notes" : hasCarts ? "Saved pose" : "Verified"}</span>
           </header>
 
           <div class="zenVerifyStack" id="zenVerifyStack">
@@ -3722,15 +3732,8 @@ async function renderFffStage(p, ticket, ctx) {
       };
     });
 
-    click(
-      "#zenFffPropsBtn",
-      () => {
-        showProps = !showProps;
-        $("#zenFffPropsBtn", screen)?.setAttribute("aria-pressed", String(showProps));
-        mountViewer();
-      },
-      screen,
-    );
+    click("#zenFffPropsBtn", () => setProps(!showProps), screen);
+    click("#zenFffHardwareBtn", () => setHardware(!showHardware), screen);
 
     click(
       "#zenFffMeasureBtn",
@@ -3789,6 +3792,15 @@ async function renderFffStage(p, ticket, ctx) {
     all("[data-finish-id]", screen).forEach((swBtn) => {
       swBtn.onclick = async () => {
         if (swatchBusy) return;
+        // A stock-by-stock cart design cannot round-trip through the concept compiler.
+        if (baseMeshes?.[0]?.cartLayouts) {
+          const finish = finishes.find((f) => f.id === swBtn.dataset.finishId);
+          viewer?.previewFinish(finish?.hex);
+          all("[data-finish-id]", screen).forEach((b) =>
+            b.setAttribute("aria-pressed", String(b === swBtn)),
+          );
+          return;
+        }
         const finishLabel = swBtn.dataset.finishLabel || swBtn.dataset.finishId;
         swatchBusy = true;
         all("[data-finish-id]", screen).forEach((x) => (x.disabled = true));
@@ -3849,13 +3861,22 @@ async function renderFffStage(p, ticket, ctx) {
     if (stack) stack.innerHTML = renderCardsHtml();
     renderMeasureBanner();
   };
+  function setProps(visible) {
+    showProps = visible;
+    $("#zenFffPropsBtn", screen)?.setAttribute("aria-pressed", String(showProps));
+    if (baseMeshes?.[0]?.cartLayouts) {
+      viewer?.act("keepouts", showProps && Boolean(getSetting("viewer.show_keepouts", true)));
+    } else mountViewer();
+  }
+  function setHardware(visible) {
+    showHardware = visible;
+    $("#zenFffHardwareBtn", screen)?.setAttribute("aria-pressed", String(showHardware));
+    viewer?.act("hardware", showHardware);
+  }
   const unsubFffSettings = onSettingsChange(({ changedKeys }) => {
     if (ticket !== getGeneration()) return;
     if (changedKeys.includes("designer.show_props")) {
-      showProps = Boolean(getSetting("designer.show_props", true));
-      $("#zenFffPropsBtn", screen)?.setAttribute("aria-pressed", String(showProps));
-      mountViewer();
-      return;
+      setProps(Boolean(getSetting("designer.show_props", true)));
     }
     if (viewer && changedKeys.some((k) => k.startsWith("viewer."))) {
       if (changedKeys.includes("viewer.show_edges")) {
@@ -3868,7 +3889,7 @@ async function renderFffStage(p, ticket, ctx) {
         );
       }
       if (changedKeys.includes("viewer.show_hardware")) {
-        viewer.act("hardware", Boolean(getSetting("viewer.show_hardware", true)));
+        setHardware(Boolean(getSetting("viewer.show_hardware", true)));
       }
       if (changedKeys.includes("viewer.default_camera")) {
         activeCam = getSetting("viewer.default_camera", "iso");

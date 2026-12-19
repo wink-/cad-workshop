@@ -11,7 +11,6 @@ import string
 import subprocess
 import time
 from pathlib import Path
-from struct import pack
 from tempfile import TemporaryDirectory
 from typing import Any
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
@@ -37,8 +36,10 @@ _NATIVE_MESH_FLAGS = (
     "chord",
 )
 _MAX_ERROR_LEN = 400
+# CLI diagnostics may quote a whole path or leave even spaces unquoted.
+# Keep only the diagnostic prefix on such lines, including for UNC and WSL.
 _PATH_PATTERN = re.compile(
-    r"(?:[A-Za-z]:[\\/][^\s'\";,)]+|/(?:Users|home|workspace|tmp|var|usr|opt)/[^\s'\";,)]+)"
+    r"(?P<home><home>)|[A-Za-z]:[\\/]|\\\\|(?<![\w/])/(?=[^/\s])"
 )
 
 
@@ -53,7 +54,13 @@ def sanitize_error(text: str) -> str:
             cleaned = cleaned.replace(home_str, "<home>")
     except (OSError, RuntimeError):
         pass
-    cleaned = _PATH_PATTERN.sub("<path>", cleaned)
+    lines = []
+    for line in cleaned.splitlines():
+        match = _PATH_PATTERN.search(line)
+        if match:
+            line = line[:match.start()] + (match["home"] or "<path>")
+        lines.append(line)
+    cleaned = " ".join(lines)
     cleaned = re.sub(r"\s+", " ", cleaned).strip()
     if len(cleaned) > _MAX_ERROR_LEN:
         return cleaned[: _MAX_ERROR_LEN - 3] + "..."
@@ -263,12 +270,14 @@ def write_3mf_from_stl(stl_path: Path, path_3mf: Path) -> None:
         )
 
 
-def _run_cli(cmd: list[str], timeout_s: int, label: str) -> None:
+def _run_cli(cmd: list[str], timeout_s: float, label: str) -> None:
     try:
         proc = subprocess.run(
-            cmd,
+            [*cmd, "--param-check", "strict"],
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=timeout_s,
             check=False,
         )
@@ -305,7 +314,7 @@ def export_part(
     nominal,
     printable,
     *,
-    timeout_s: int = DEFAULT_TIMEOUT_S,
+    timeout_s: float = DEFAULT_TIMEOUT_S,
     mesh: str = DEFAULT_MESH_MODE,
 ) -> dict[str, Any]:
     """Export model.step, print.stl, and print.3mf via solidcraft-cli.
@@ -318,11 +327,7 @@ def export_part(
         raise ValueError("timeout_s must be a positive finite number.")
     if mesh not in MESH_MODES:
         raise ValueError(f"mesh must be one of {', '.join(MESH_MODES)}.")
-    if mesh == "neutral":
-        return _export_part_neutral(folder, nominal, printable, int(timeout_s))
-
-    nominal_spec = layout_to_commands(nominal)
-    printable_spec = layout_to_commands(printable)
+    from ..parts.inspection import inspect
 
     cli = find_cli()
     if cli is None:
@@ -330,139 +335,79 @@ def export_part(
 
     target = Path(folder)
     target.mkdir(parents=True, exist_ok=True)
-
+    regular(target, directory=True)
+    files = ["model.step", "print.3mf", "print.stl"]
     start = time.perf_counter()
-    with TemporaryDirectory() as tmp:
-        tmp_dir = Path(tmp)
-        nom_json = tmp_dir / "nominal.json"
-        prt_json = tmp_dir / "printable.json"
-        staged_step = tmp_dir / "model.step"
-        staged_stl = tmp_dir / "print.stl"
-        staged_3mf = tmp_dir / "print.3mf"
+    with TemporaryDirectory(dir=target) as tmp:
+        stage = Path(tmp)
+        step, tmf, stl = (stage / name for name in files)
 
-        nom_json.write_text(json.dumps(nominal_spec), encoding="utf-8")
-        if nominal == printable:
-            _run_cli(
-                [
-                    str(cli),
-                    "run",
-                    str(nom_json),
-                    "--out",
-                    str(staged_step),
-                    "--out",
-                    str(staged_stl),
-                    *_NATIVE_MESH_FLAGS,
-                    "--quiet",
-                ],
-                int(timeout_s),
-                "STEP/STL export",
-            )
-            if not staged_step.is_file() or staged_step.stat().st_size == 0:
-                raise RuntimeError("SolidCraft STEP export produced no output file.")
-            if not staged_stl.is_file() or staged_stl.stat().st_size == 0:
-                raise RuntimeError("SolidCraft STL export produced no output file.")
+        def run(stem, layout, *outputs):
+            program = stage / f"{stem}.json"
+            program.write_text(json.dumps(layout_to_commands(layout), allow_nan=False), encoding="utf-8")
+            command = [str(cli), "run", str(program)]
+            for path in outputs:
+                command.extend(["--out", str(path)])
+            if stl in outputs:
+                command.extend(_NATIVE_MESH_FLAGS)
+            label = "/".join(p.suffix[1:].upper() for p in outputs)
+            _run_cli([*command, "--quiet"], timeout_s, f"{label} export")
+            for path in outputs:
+                if not _is_regular_file(path) or not path.stat().st_size:
+                    raise RuntimeError(f"SolidCraft {label} export produced no output file.")
+
+        # The exact master is always nominal. Only print meshes take the
+        # profile correction, including when native tessellation is selected.
+        if mesh == "native" and nominal == printable:
+            run("nominal", nominal, step, stl)
         else:
-            prt_json.write_text(json.dumps(printable_spec), encoding="utf-8")
+            run("nominal", nominal, step)
+        if mesh == "native":
+            if nominal != printable:
+                run("printable", printable, stl)
+            write_3mf_from_stl(stl, tmf)
+        else:
+            mesh_step = step
+            if nominal != printable:
+                mesh_step = stage / "printable.step"
+                run("printable", printable, mesh_step)
+            _tessellate_step(mesh_step, tmf, stl)
 
-            _run_cli(
-                [str(cli), "run", str(nom_json), "--out", str(staged_step), "--quiet"],
-                int(timeout_s),
-                "STEP export",
-            )
-            if not staged_step.is_file() or staged_step.stat().st_size == 0:
-                raise RuntimeError("SolidCraft STEP export produced no output file.")
+        # Direct adapter callers also get the same dimensional, bore and
+        # topology checks as a Workshop build, before any old file is replaced.
+        inspect(stage, nominal, printable)
+        _publish_outputs(stage, target, files)
 
-            _run_cli(
-                [
-                    str(cli),
-                    "run",
-                    str(prt_json),
-                    "--out",
-                    str(staged_stl),
-                    *_NATIVE_MESH_FLAGS,
-                    "--quiet",
-                ],
-                int(timeout_s),
-                "STL export",
-            )
-            if not staged_stl.is_file() or staged_stl.stat().st_size == 0:
-                raise RuntimeError("SolidCraft STL export produced no output file.")
-
-        write_3mf_from_stl(staged_stl, staged_3mf)
-
-        for name, src in (
-            ("model.step", staged_step),
-            ("print.stl", staged_stl),
-            ("print.3mf", staged_3mf),
-        ):
-            shutil.copyfile(src, target / name)
-
-    elapsed_ms = round((time.perf_counter() - start) * 1000.0, 3)
     return {
         "backend": "solidcraft",
-        "elapsed_ms": elapsed_ms,
-        "mesh": "native",
-        "files": ["model.step", "print.3mf", "print.stl"],
+        "elapsed_ms": round((time.perf_counter() - start) * 1000.0, 3),
+        "mesh": mesh,
+        "files": files,
     }
 
 
-def _export_part_neutral(folder: Path, nominal, printable, timeout_s: int) -> dict[str, Any]:
-    nominal_spec = layout_to_commands(nominal)
-    printable_spec = layout_to_commands(printable)
+def _publish_outputs(stage: Path, target: Path, files: list[str]) -> None:
+    """Replace verified siblings and restore the earlier set on a sharing violation."""
+    backup = stage / "previous"
+    backup.mkdir()
+    for name in files:
+        old = target / name
+        if old.exists() or old.is_symlink() or old.is_junction():
+            regular(old)
+            shutil.copy2(old, backup / name)
 
-    cli = find_cli()
-    if cli is None:
-        raise RuntimeError("SolidCraft CLI is not available.")
-
-    target = Path(folder)
-    target.mkdir(parents=True, exist_ok=True)
-
-    start = time.perf_counter()
-    with TemporaryDirectory() as tmp:
-        tmp_dir = Path(tmp)
-        nom_json = tmp_dir / "nominal.json"
-        staged_step = tmp_dir / "model.step"
-        mesh_step = staged_step
-        staged_stl = tmp_dir / "print.stl"
-        staged_3mf = tmp_dir / "print.3mf"
-
-        nom_json.write_text(json.dumps(nominal_spec), encoding="utf-8")
-        _run_cli(
-            [str(cli), "run", str(nom_json), "--out", str(staged_step), "--quiet"],
-            timeout_s,
-            "STEP export",
-        )
-        if not staged_step.is_file() or staged_step.stat().st_size == 0:
-            raise RuntimeError("SolidCraft STEP export produced no output file.")
-
-        if nominal != printable:
-            prt_json = tmp_dir / "printable.json"
-            mesh_step = tmp_dir / "printable.step"
-            prt_json.write_text(json.dumps(printable_spec), encoding="utf-8")
-            _run_cli(
-                [str(cli), "run", str(prt_json), "--out", str(mesh_step), "--quiet"],
-                timeout_s,
-                "printable STEP export",
-            )
-            if not mesh_step.is_file() or mesh_step.stat().st_size == 0:
-                raise RuntimeError("SolidCraft printable STEP export produced no output file.")
-
-        _tessellate_step(mesh_step, staged_3mf, staged_stl)
-
-        for name, src in (
-            ("model.step", staged_step),
-            ("print.stl", staged_stl),
-            ("print.3mf", staged_3mf),
-        ):
-            shutil.copyfile(src, target / name)
-
-    elapsed_ms = round((time.perf_counter() - start) * 1000.0, 3)
-    return {
-        "backend": "solidcraft",
-        "elapsed_ms": elapsed_ms,
-        "mesh": "neutral",
-        "files": ["model.step", "print.3mf", "print.stl"],
-    }
+    published = []
+    try:
+        for name in files:
+            (stage / name).replace(target / name)
+            published.append(name)
+    except OSError:
+        for name in reversed(published):
+            if (backup / name).exists():
+                (backup / name).replace(target / name)
+            else:
+                (target / name).unlink(missing_ok=True)
+        raise
 
 
 __all__ = [

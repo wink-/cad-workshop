@@ -2,7 +2,6 @@
 
 import json
 import re
-import shutil
 import time
 from copy import deepcopy
 from pathlib import Path
@@ -341,8 +340,20 @@ def rebuild(current_folder, dest, config, data, old, values, before, *, rollout_
     selectors = config["selectors"]
     names = [selectors[i] for i in changed]
 
-    def finish(compiled):
-        return _assemble(current_folder, dest, config, data, old, values, before, source, changed, compiled)
+    require(not dest.exists() and not dest.is_symlink(), "Use an unused enclosure destination.")
+
+    def finish(compiled, *, publish=True):
+        # Each compiler gets a fresh staging area. Only publish a checked
+        # assembly and never remove a caller's folder to make room for a retry.
+        with TemporaryDirectory(dir=dest.parent) as staging:
+            candidate = Path(staging) / dest.name
+            result = _assemble(
+                current_folder, candidate, config, data, old, values, before,
+                source, changed, compiled,
+            )
+            if publish:
+                candidate.rename(dest)
+            return result
 
     state = None
     if rollout_home is not None:
@@ -366,21 +377,24 @@ def rebuild(current_folder, dest, config, data, old, values, before, *, rollout_
     )
 
     def proof(passed, *, fallback=False, bbox=None, vol=None, inc_ms=None, cand_ms=None, error=""):
-        rollout.record_proof(
-            rollout_home,
-            slot="mesh_compiler",
-            incumbent_id="openscad",
-            backend_id=backend,
-            stage=stage,
-            passed=passed,
-            fallback_used=fallback,
-            max_bbox_delta_mm=bbox,
-            volume_delta_pct=vol,
-            incumbent_ms=inc_ms,
-            candidate_ms=cand_ms,
-            case_name=case,
-            error=error,
-        )
+        try:
+            rollout.record_proof(
+                rollout_home,
+                slot="mesh_compiler",
+                incumbent_id="openscad",
+                backend_id=backend,
+                stage=stage,
+                passed=passed,
+                fallback_used=fallback,
+                max_bbox_delta_mm=bbox,
+                volume_delta_pct=vol,
+                incumbent_ms=inc_ms,
+                candidate_ms=cand_ms,
+                case_name=case,
+                error=error,
+            )
+        except (OSError, ValueError) as exc:
+            info["proof_not_recorded"] = _safe(exc)
 
     def timed(fn):
         t0 = time.perf_counter()
@@ -389,39 +403,45 @@ def rebuild(current_folder, dest, config, data, old, values, before, *, rollout_
 
     if stage == "shadow":
         incumbent, inc_ms = timed(lambda: scad_runtime.compile_parts(source, names))
+        after, bodies, checks = finish(incumbent)
         info["backend"] = "openscad"
         if skip:
             info["shadow_skipped"] = skip
         else:
+            cand_ms = None
+            parity = {"max_bbox_delta_mm": None, "volume_delta_pct": None}
             try:
                 candidate, cand_ms = timed(lambda: _compile_sculta(config, values, names))
                 parity = _mesh_parity(incumbent, candidate)
+                if parity["passed"]:
+                    # Moving the vents can leave both extents and volume unchanged.
+                    # Exercise the same assembly checks as canary without publishing.
+                    finish(candidate, publish=False)
             except Exception as exc:  # candidate failures never break the incumbent edit
-                cand_ms, parity = None, {"passed": False, "max_bbox_delta_mm": None, "volume_delta_pct": None, "error": _safe(exc)}
+                parity.update(passed=False, error=_safe(exc))
             proof(parity["passed"], bbox=parity["max_bbox_delta_mm"], vol=parity["volume_delta_pct"], inc_ms=inc_ms, cand_ms=cand_ms, error=parity["error"])
             info["shadow_parity"] = parity
-        after, bodies, checks = finish(incumbent)
     elif stage == "canary":
-        if skip:
-            info.update(backend="openscad", fallback_used=True, fallback_reason=skip)
-            after, bodies, checks = finish(scad_runtime.compile_parts(source, names))
-        else:
+        cand_ms = None
+        try:
+            require(not skip, skip)
+            candidate, cand_ms = timed(lambda: _compile_sculta(config, values, names))
+            after, bodies, checks = finish(candidate)
+        except Exception as exc:
+            reason = _safe(exc)
+            inc_ms = None
             try:
-                candidate, cand_ms = timed(lambda: _compile_sculta(config, values, names))
-                after, bodies, checks = finish(candidate)
-            except Exception as exc:
-                reason = _safe(exc)
-                shutil.rmtree(dest, ignore_errors=True)
                 incumbent, inc_ms = timed(lambda: scad_runtime.compile_parts(source, names))
                 after, bodies, checks = finish(incumbent)
-                proof(False, fallback=True, inc_ms=inc_ms, error=reason)
-                info.update(backend="openscad", fallback_used=True, fallback_reason=reason)
-            else:
-                proof(True, cand_ms=cand_ms)
-                info.update(backend=backend, fallback_used=False)
+            finally:
+                proof(False, fallback=True, inc_ms=inc_ms, cand_ms=cand_ms, error=reason)
+            info.update(backend="openscad", fallback_used=True, fallback_reason=reason)
+        else:
+            proof(True, cand_ms=cand_ms)
+            info.update(backend=backend, fallback_used=False)
     else:  # promoted
-        require(not skip, f"{skip} {ROLLBACK_HINT}")
         try:
+            require(not skip, skip)
             candidate, cand_ms = timed(lambda: _compile_sculta(config, values, names))
             after, bodies, checks = finish(candidate)
         except Exception as exc:
@@ -431,6 +451,10 @@ def rebuild(current_folder, dest, config, data, old, values, before, *, rollout_
         proof(True, cand_ms=cand_ms)
         info.update(backend=backend, fallback_used=False)
     checks["rollout"] = info
+    if info.get("proof_not_recorded"):
+        checks["warnings"].append("Mesh compiler proof not recorded. " + info["proof_not_recorded"])
+    if "shadow_parity" in info and not info["shadow_parity"]["passed"]:
+        checks["warnings"].append("Sculta comparison failed. " + info["shadow_parity"]["error"])
     if info.get("shadow_skipped") or info.get("fallback_used"):
         checks["warnings"].append(
             "Mesh compiler rollout: " + (info.get("shadow_skipped") or info.get("fallback_reason"))

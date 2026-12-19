@@ -422,6 +422,7 @@ def _preview_wood(data, cache_dir):
             )
         )
 
+    wood_solids.attach_cart_motion(job, meshes)
     for k in job.keepouts:
         if is_tote_keepout(k):
             continue

@@ -13,6 +13,7 @@ from pathlib import Path
 from struct import unpack_from
 from tempfile import TemporaryDirectory
 from typing import Any
+from xml.etree.ElementTree import ParseError
 
 import numpy as np
 
@@ -92,6 +93,16 @@ def find_cli() -> Path | None:
     return None
 
 
+def cli_command(cli: Path) -> list[str]:
+    """Resolve the same local runtime for a version probe and an actual export."""
+    if cli.suffix.lower() != ".mjs":
+        return [str(cli)]
+    node = shutil.which("node")
+    if not node or not _is_regular_file(Path(node)):
+        raise RuntimeError("Node.js runtime is required to execute Sculta.")
+    return [node, str(cli)]
+
+
 def validate_source(source: bytes) -> str:
     """Validate bounded UTF-8 Sculta pipe source without unsafe file directives."""
     if not isinstance(source, (bytes, bytearray)):
@@ -143,16 +154,25 @@ def inspect_stl_bytes(raw: bytes) -> dict[str, Any]:
     tris = np.frombuffer(data, dtype=_STL_DTYPE, offset=84, count=tri_count)["verts"].astype(
         np.float64
     )
-    if not np.isfinite(tris).all():
-        raise ValueError("Sculta output STL contains non-finite vertex coordinates.")
+    return _inspect_triangles(tris, size)
+
+
+def _inspect_triangles(tris: np.ndarray, size: int) -> dict[str, Any]:
+    tri_count = len(tris)
+    if not tri_count or not np.isfinite(tris).all():
+        raise ValueError("Sculta mesh is empty or contains non-finite vertex coordinates.")
 
     pts = tris.reshape(-1, 3)
+    if np.max(np.abs(pts)) >= np.iinfo(np.int64).max / _QUANTIZE_SCALE:
+        raise ValueError("Sculta vertex coordinate exceeds the inspection range.")
     bmin = pts.min(axis=0)
     bmax = pts.max(axis=0)
     bbox_mm = [round(float(bmax[i] - bmin[i]), 6) for i in range(3)]
 
     v0, v1, v2 = tris[:, 0, :], tris[:, 1, :], tris[:, 2, :]
-    signed_vol = float(np.sum(np.einsum("ij,ij->i", v0, np.cross(v1, v2))) / 6.0)
+    normals = np.cross(v1 - v0, v2 - v0)
+    degenerate = int(np.count_nonzero(np.linalg.norm(normals, axis=1) <= 1e-10))
+    signed_vol = float(np.sum(np.einsum("ij,ij->i", v0, normals)) / 6.0)
     volume_mm3 = round(abs(signed_vol), 6)
 
     q = np.rint(tris * _QUANTIZE_SCALE).astype(np.int64)
@@ -176,6 +196,7 @@ def inspect_stl_bytes(raw: bytes) -> dict[str, Any]:
     watertight = (
         open_edges == 0
         and non_manifold_edges == 0
+        and degenerate == 0
         and tri_count >= 4
         and volume_mm3 > 0.0
     )
@@ -184,6 +205,10 @@ def inspect_stl_bytes(raw: bytes) -> dict[str, Any]:
         "triangles": int(tri_count),
         "bytes": size,
         "bbox_mm": bbox_mm,
+        "min_mm": bmin.tolist(),
+        "max_mm": bmax.tolist(),
+        "outward": signed_vol > 0.0,
+        "degenerate_faces": degenerate,
         "volume_mm3": volume_mm3,
         "open_edges": open_edges,
         "non_manifold_edges": non_manifold_edges,
@@ -199,7 +224,8 @@ def _fmt_num(value: float) -> str:
 
 
 DEFAULT_CHORD_MM = 0.004
-_MAX_ARC_SEGMENTS = 720
+_MAX_EXTRUSION_HOLES = 32
+_MAX_PIPE_ITERATIONS = 8192
 
 
 def _arc_segments(radius: float, sweep: float, chord_mm: float) -> int:
@@ -207,7 +233,7 @@ def _arc_segments(radius: float, sweep: float, chord_mm: float) -> int:
     if radius <= chord_mm:
         return max(4, int(math.ceil(sweep / (math.pi / 2))))
     step = 2.0 * math.acos(1.0 - chord_mm / radius)
-    return max(4, min(_MAX_ARC_SEGMENTS, int(math.ceil(sweep / step))))
+    return max(4, int(math.ceil(sweep / step)))
 
 
 def _circle_loop(cx: float, cy: float, radius: float, chord_mm: float) -> list[tuple[float, float]]:
@@ -240,14 +266,53 @@ def _loop_text(loop: list[tuple[float, float]]) -> str:
     return "[" + ", ".join(f"({_fmt_num(x)}, {_fmt_num(y)})" for x, y in loop) + "]"
 
 
-def layout_to_pipe(layout: Any, *, chord_mm: float = DEFAULT_CHORD_MM) -> str:
-    """Translate any CAD Workshop part Layout into one exact Sculta-Pipe extrude2d.
+def _flange_sectors(layout: Any, chord_mm: float) -> str:
+    """Split a radial pattern between bolts, leaving each rim on one extrusion."""
+    center, *bolts = layout.holes
+    if center.x or center.y or not all(h.diameter == bolts[0].diameter for h in bolts):
+        raise ValueError("Expected a centered flange with equal bolt bores.")
+    # Reuse one clockwise rim. Repeating all coordinates can exceed the
+    # bounded source size on fine tessellations.
+    rim = _circle_loop(0, 0, bolts[0].diameter / 2, chord_mm)
+    pitch = math.tau / len(bolts)
+    shared = _MAX_PIPE_ITERATIONS // len(rim)
 
-    All five families (spacer, standoff, plate, flange, coupon) are a planar
-    outline with vertical through-holes on Z=0..height, so a single watertight
-    ``extrude2d(outer, 0, h, holes=[...])`` reproduces them with no booleans.
-    Arc segment counts follow ``chord_mm`` (sagitta), matching the incumbent's
-    0.004 mm tessellation so bores pass the same mesh inspection.
+    def bore(i: int) -> str:
+        h = bolts[i]
+        if i < shared:
+            return f"[(x+({_fmt_num(h.x)}),y+({_fmt_num(h.y)})) for (x,y) in _rim]"
+        # Sculta counts list iterations across the entire program. Spell
+        # out only the excess rims to keep the requested chord unchanged.
+        return _loop_text([(x + h.x, y + h.y) for x, y in reversed(rim)])
+
+    def sector(first: int, stop: int) -> str:
+        start = (first - 0.5) * pitch
+        sweep = (stop - first) * pitch
+
+        def arc(radius: float) -> list[tuple[float, float]]:
+            n = max(8, _arc_segments(radius, sweep, chord_mm))
+            angles = (start + sweep * i / n for i in range(n + 1))
+            return [(radius * math.cos(a), radius * math.sin(a)) for a in angles]
+
+        outer = arc(layout.width / 2) + arc(center.diameter / 2)[::-1]
+        loops = ", ".join(bore(i) for i in range(first, stop))
+        return f"extrude2d({_loop_text(outer)}, 0, {_fmt_num(layout.height)}, holes=[{loops}])"
+
+    # A radial seam in a gap also works with an odd number of bolts. Cutting
+    # each bore separately can trigger approximate booleans under --strict.
+    mid = len(bolts) // 2
+    return (
+        f"_rim = {_loop_text(rim[::-1])}\n"
+        f"flange = {sector(0, mid)}\n"
+        f"  | add({sector(mid, len(bolts))})\nflange\n"
+    )
+
+
+def layout_to_pipe(layout: Any, *, chord_mm: float = DEFAULT_CHORD_MM) -> str:
+    """Extrude a planar layout from Z=0 with chord-controlled through-bores.
+
+    Sculta limits one extrude2d to 32 holes. Larger flanges use two
+    adjoining sectors, with the seams halfway between adjacent bolts.
     """
     if (
         not isinstance(chord_mm, (int, float))
@@ -258,6 +323,8 @@ def layout_to_pipe(layout: Any, *, chord_mm: float = DEFAULT_CHORD_MM) -> str:
         raise ValueError("chord_mm must be a finite number between 0.0005 and 1.0.")
 
     height = float(layout.height)
+    if layout.part == "flange" and len(layout.holes) > _MAX_EXTRUSION_HOLES:
+        return validate_source(_flange_sectors(layout, chord_mm).encode("utf-8"))
     if layout.polygon:
         outer = [(float(x), float(y)) for x, y in layout.polygon]
     elif layout.part == "plate":
@@ -270,20 +337,93 @@ def layout_to_pipe(layout: Any, *, chord_mm: float = DEFAULT_CHORD_MM) -> str:
     if _signed_area(outer) < 0.0:
         outer.reverse()
 
-    holes = []
+    name = re.sub(r"[^a-z0-9_]", "_", str(layout.part).lower()) or "part"
+    outline = f"{name} = extrude2d({_loop_text(outer)}, 0, {_fmt_num(height)}, holes="
+    loops = []
     for hole in layout.holes:
         loop = _circle_loop(float(hole.x), float(hole.y), float(hole.diameter) / 2.0, chord_mm)
-        holes.append(list(reversed(loop)))  # clockwise inner loops
-
-    name = re.sub(r"[^a-z0-9_]", "_", str(layout.part).lower()) or "part"
-    holes_text = "[" + ", ".join(_loop_text(h) for h in holes) + "]"
-    return (
-        f"{name} = extrude2d({_loop_text(outer)}, 0, {_fmt_num(height)}, holes={holes_text})\n"
-        f"{name}\n"
-    )
+        loops.append(_loop_text(list(reversed(loop))))  # clockwise inner loops
+    source = outline + "[" + ", ".join(loops) + f"])\n{name}\n"
+    if layout.part == "flange" and len(source) > MAX_SOURCE_BYTES:
+        source = _flange_sectors(layout, chord_mm)
+    return validate_source(source.encode("utf-8"))
 
 
-def _validate_step_file(path: Path) -> None:
+class _StepGeometryError(ValueError):
+    """Sculta could not preserve the requested layout in a STEP solid."""
+
+
+def _step_source(layout: Any, *, grouped: bool = False) -> str:
+    """Keep Sculta's analytic face tags for STEP, including plate corners.
+
+    An extrude2d circle is a polygon and reopens with no circular edges.
+    Tagged cylinders survive the STEP lift. A different intersection pattern
+    can recover lost rims without changing the analytic radii or tolerances.
+    """
+    w, d, h = map(float, layout.size)
+    segments = 64
+    if grouped:
+        # Dense flanges need well-resolved intersections. On small corner
+        # fillets too many nearly coincident vertices can break the union.
+        segments = 72 if layout.part == "flange" else 48
+
+    def cylinder(x, y, radius, z, height):
+        return (
+            f"cyl({radius}, {height}, segs={segments}, z0={z}, "
+            f"at=({float(x)}, {float(y)}, 0))"
+        )
+
+    if layout.part in ("spacer", "flange"):
+        base = cylinder(0, 0, w / 2, 0, h)
+    elif layout.part == "plate":
+        r = float(layout.dims["corner_mm"])
+        base = f"box({w - 2 * r}, {d}, {h}, z0=0)"
+        if r:
+            base += f"\n  | add(box({w}, {d - 2 * r}, {h}, z0=0))"
+            for sx, sy in ((1, 1), (-1, 1), (-1, -1), (1, -1)):
+                corner = cylinder(sx * (w / 2 - r), sy * (d / 2 - r), r, 0, h)
+                base += f"\n  | add({corner})"
+    elif layout.polygon:
+        base = f"extrude2d({layout.polygon}, 0, {h})"
+    else:
+        raise ValueError(f"Sculta adapter does not support part '{layout.part}'.")
+
+    tools = [cylinder(b.x, b.y, b.diameter / 2, -1, h + 2) for b in layout.holes]
+    if grouped:
+        tools = ["[" + ", ".join(tools) + "]"]
+    cuts = (f"  | cut({tool})" for tool in tools)
+    return "\n".join([f"part = {base}", *cuts, "part", ""])
+
+
+def export_layout(
+    layout: Any, out_path: Path, *, timeout_s: float = DEFAULT_TIMEOUT_S
+) -> dict[str, Any]:
+    """Export one checked part. Pass the nominal layout for an exact STEP
+    master, or the profile-corrected layout for STL and 3MF print meshes.
+    """
+    ext = Path(out_path).suffix.lower()
+    if ext not in (".stp", ".step"):
+        return _export(layout_to_pipe(layout).encode("utf-8"), out_path, timeout_s, layout)
+
+    start = time.perf_counter()
+    try:
+        result = _export(_step_source(layout).encode(), out_path, timeout_s, layout)
+        result["construction"] = "sequential"
+    except _StepGeometryError as exc:
+        remaining = timeout_s - (time.perf_counter() - start)
+        if remaining <= 0:
+            raise
+        source = _step_source(layout, grouped=True)
+        result = _export(source.encode(), out_path, remaining, layout)
+        result["construction"] = "grouped"
+        result["retry_reason"] = sanitize_error(str(exc))
+    result["elapsed_ms"] = round((time.perf_counter() - start) * 1000, 3)
+    return result
+
+
+def _validate_step_file(path: Path, layout: Any) -> dict | None:
+    from build123d import import_step
+
     raw = Path(path).read_bytes()
     if not raw:
         raise ValueError("Sculta output STEP file is empty.")
@@ -291,25 +431,57 @@ def _validate_step_file(path: Path) -> None:
         text = raw.decode("utf-8")
     except UnicodeDecodeError as exc:
         raise ValueError("Sculta output STEP file is not valid UTF-8.") from exc
-    if "ISO-10303-21;" not in text or "END-ISO-10303-21;" not in text:
+    if not text.strip().startswith("ISO-10303-21;") or not text.strip().endswith("END-ISO-10303-21;"):
         raise ValueError("Sculta output STEP file is missing ISO-10303-21 markers.")
+    if not re.search(r"DATA;\s*#\d+\s*=", text):
+        raise ValueError("Sculta output STEP file has no entities.")
+    if layout is not None:
+        from ..parts.inspection import step
+
+        try:
+            return step(path, layout)
+        except ValueError as exc:
+            raise _StepGeometryError(str(exc)) from exc
+    try:
+        shape = import_step(path)
+        solids = shape.solids()
+        valid = shape.is_valid and solids and all(s.volume > 0 for s in solids)
+    except Exception:
+        raise ValueError("Sculta output STEP could not be reopened.") from None
+    if not valid:
+        raise ValueError("Sculta output STEP must contain valid solids with positive volume.")
+    return None
 
 
-def _validate_3mf_file(path: Path) -> None:
+def _require_closed_mesh(info: dict[str, Any], label: str) -> None:
+    if not info["watertight"] or not info["outward"]:
+        raise ValueError(f"Sculta output {label} must be watertight with outward winding.")
+
+
+def _read_3mf_file(path: Path) -> np.ndarray:
+    from ..parts.inspection import triangles_3mf
+
     try:
         with zipfile.ZipFile(path, "r") as zf:
             if "3D/3dmodel.model" not in zf.namelist():
                 raise ValueError("Sculta output 3MF is missing 3D/3dmodel.model.")
             if zf.getinfo("3D/3dmodel.model").file_size <= 0:
                 raise ValueError("Sculta output 3MF has an empty 3D/3dmodel.model.")
+        return triangles_3mf(path)
     except zipfile.BadZipFile as exc:
         raise ValueError("Sculta output 3MF is not a valid ZIP archive.") from exc
+    except (KeyError, OverflowError, ParseError, SyntaxError) as exc:
+        raise ValueError("Sculta output 3MF contains an invalid model.") from exc
 
 
 def export_pipe(
-    source: bytes, out_path: Path, *, timeout_s: int = DEFAULT_TIMEOUT_S
+    source: bytes, out_path: Path, *, timeout_s: float = DEFAULT_TIMEOUT_S
 ) -> dict[str, Any]:
-    """Compile bounded Sculta pipe source into a verified STL, STEP, or 3MF file."""
+    """Compile bounded generic pipe source. Use export_layout to verify part dimensions."""
+    return _export(source, out_path, timeout_s, None)
+
+
+def _export(source: bytes, out_path: Path, timeout_s: float, layout: Any) -> dict[str, Any]:
     if (
         not isinstance(timeout_s, (int, float))
         or isinstance(timeout_s, bool)
@@ -332,19 +504,16 @@ def export_pipe(
     if cli is None:
         raise RuntimeError("Sculta CLI is not available.")
 
-    if cli.suffix.lower() == ".mjs":
-        node = shutil.which("node")
-        if not node or not _is_regular_file(Path(node)):
-            raise RuntimeError("Node.js runtime is required to execute Sculta.")
-        base_cmd = [node, str(cli)]
-    else:
-        base_cmd = [str(cli)]
+    base_cmd = cli_command(cli)
 
     target.parent.mkdir(parents=True, exist_ok=True)
+    regular(target.parent, directory=True)
+    if target.exists() or target.is_symlink() or target.is_junction():
+        regular(target)
 
     start = time.perf_counter()
     triangles: int | None = None
-    with TemporaryDirectory() as tmp:
+    with TemporaryDirectory(dir=target.parent) as tmp:
         tmp_dir = Path(tmp)
         src_path = tmp_dir / "input.sculta"
         staged_out = tmp_dir / f"output{ext}"
@@ -367,12 +536,14 @@ def export_pipe(
                 cmd,
                 capture_output=True,
                 text=True,
+                encoding="utf-8",
+                errors="replace",
                 timeout=float(timeout_s),
                 check=False,
             )
         except subprocess.TimeoutExpired as exc:
             raise RuntimeError(
-                f"Sculta compilation timed out after {int(timeout_s)}s."
+                f"Sculta compilation timed out after {timeout_s}s."
             ) from exc
         except OSError as exc:
             raise RuntimeError(
@@ -381,6 +552,8 @@ def export_pipe(
 
         if proc.returncode != 0:
             detail = sanitize_error(proc.stderr or proc.stdout)
+            if layout is not None and ext in (".step", ".stp") and "invariant violation" in detail:
+                raise _StepGeometryError(detail)
             suffix = f": {detail}" if detail else ""
             raise RuntimeError(
                 f"Sculta compilation failed with exit code {proc.returncode}{suffix}"
@@ -389,15 +562,29 @@ def export_pipe(
         if not _is_regular_file(staged_out):
             raise RuntimeError(f"Sculta did not produce an output {ext} file.")
 
-        if ext == ".stl":
-            triangles = validate_binary_stl(staged_out)
-        elif ext in (".step", ".stp"):
-            _validate_step_file(staged_out)
-        elif ext == ".3mf":
-            _validate_3mf_file(staged_out)
+        checks = None
+        if ext in (".step", ".stp"):
+            checks = _validate_step_file(staged_out, layout)
+        elif ext == ".stl" and layout is None:
+            info = inspect_stl_bytes(staged_out.read_bytes())
+            _require_closed_mesh(info, "STL")
+            triangles = info["triangles"]
+        else:
+            from ..parts import inspection
+
+            tris = (
+                _read_3mf_file(staged_out)
+                if ext == ".3mf"
+                else inspection.triangles_stl(staged_out)
+            )
+            if layout is None:
+                _require_closed_mesh(_inspect_triangles(tris, staged_out.stat().st_size), "3MF")
+            else:
+                checks = inspection.mesh(tris, layout)
+                triangles = checks["triangles"]
 
         size_bytes = staged_out.stat().st_size
-        shutil.copyfile(staged_out, target)
+        staged_out.replace(target)
 
     elapsed_ms = round((time.perf_counter() - start) * 1000.0, 3)
     result: dict[str, Any] = {
@@ -409,11 +596,13 @@ def export_pipe(
     }
     if triangles is not None:
         result["triangles"] = triangles
+    if checks is not None:
+        result["checks"] = checks
     return result
 
 
 def compile_pipe(
-    source: bytes, out_stl: Path, *, timeout_s: int = DEFAULT_TIMEOUT_S
+    source: bytes, out_stl: Path, *, timeout_s: float = DEFAULT_TIMEOUT_S
 ) -> dict[str, Any]:
     """Compile bounded Sculta pipe source into a verified binary STL file."""
     target = Path(out_stl)
@@ -439,6 +628,7 @@ __all__ = [
     "SYNTHETIC_PLATE_SCAD",
     "SYNTHETIC_PLATE_VOLUME_MM3",
     "compile_pipe",
+    "export_layout",
     "export_pipe",
     "find_cli",
     "inspect_stl_bytes",

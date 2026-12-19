@@ -6,6 +6,7 @@ import platform
 import subprocess
 import re
 import shutil
+import stat
 import sys
 import tomllib
 from datetime import datetime, timezone
@@ -27,6 +28,19 @@ TEMPLATES = (
     "wood",
     "architecture",
 )
+
+
+def is_linked(path: Path) -> bool:
+    """Exclude aliases when collecting project or plugin files for exchange."""
+    try:
+        entry = path.lstat()
+    except (FileNotFoundError, NotADirectoryError):
+        return False
+    return (
+        stat.S_ISLNK(entry.st_mode)
+        or path.is_junction()
+        or (stat.S_ISREG(entry.st_mode) and entry.st_nlink != 1)
+    )
 
 
 def read_toml(path):

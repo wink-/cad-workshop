@@ -2,12 +2,14 @@
 
 import argparse
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase
 from unittest.mock import patch
+from contextlib import chdir
 
 from setup import privacy
 from workshop import backup, catalog, core, workspace
@@ -112,6 +114,7 @@ class PublicSourceTests(TestCase):
                         *args,
                     ],
                     cwd=root,
+                    env=os.environ.copy(),
                     check=True,
                     capture_output=True,
                 )
@@ -123,9 +126,19 @@ class PublicSourceTests(TestCase):
             git("commit", "-qm", "Draft")
             p.write_text("Generic example", encoding="utf8")
             git("commit", "-qam", "Replace text")
+            with chdir(root), patch.dict(os.environ, {
+                "GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "test.empty",
+                "GIT_CONFIG_VALUE_0": "",
+            }):
+                # Restoring a Windows environment can drop empty inherited values.
+                with patch.dict(os.environ, {"TEST_CONFIG": "1"}):
+                    pass
+                self.assertEqual(privacy.git("config", "--get", "test.empty").strip(), b"")
+                privacy.verify_objects({privacy.git("rev-parse", "HEAD:README.md").decode().strip(): "README.md"})
             result = subprocess.run(
                 [sys.executable, "-I", privacy.__file__],
                 cwd=root,
+                env=os.environ.copy(),
                 capture_output=True,
                 check=False,
             )

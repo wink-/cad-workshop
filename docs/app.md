@@ -24,6 +24,8 @@ Run one command in the [installed checkout](../README.md#install-manually-on-a-n
 
 `./cad start` prints a concise station capability summary and opens the browser Studio (`--no-open` prints the session URL without launching a browser, `-d` / `--background` detaches it, and `--restart` stops any existing personal server for that workspace first; `./cad app` accepts the same options). `./cad stop [--json]` cleanly shuts down the workspace server recorded in `.cad/server.json` (which stores only non-secret process metadata and never persists session tokens), and `./cad restart [-d] [--no-open]` stops it and launches a fresh session (reusing the prior port when free). `./cad status` reads the local capability profile passively without starting model services or hardware probes.
 
+Each workspace tracks one personal Studio server. A second launch preserves the running session. Return to its tab or use `./cad restart -d` to replace it deliberately. A demo session runs independently.
+
 Use the project folder name for `NAME`. If you land on **Projects**, check the selected workspace and project name. If a model opens with **Parts** but no **Edit enclosure**, check the [profile and compiler requirements](enclosure-editing.md#prepare-and-transport-a-project). The stock Custom template and demo projects use their own design controls.
 
 Leave the terminal running. Omit `--open` (or pass `--no-open` to `start`) to copy the printed private session link into your browser. Use Ctrl+C in that terminal to stop the server. The demo creates six examples, two saved versions of the mounting plate and synthetic inventory. Those designs disappear when the process stops. Files downloaded through the browser remain on disk.
@@ -49,6 +51,43 @@ The side panel edits simple decimal fields and named wall, door, window, level a
 4. **Build**: Opens the shop-floor **Shop Packet** with interactive checkboxes, Imperial `1/16"` / Metric toggling, cut/panel tables, and live stock recalibration.
 
 ### Motion and live drafts
+
+On a [swinging workbench](furniture.md) with `[cart_motion]`, open **Form · Fit · Function**
+and click **Play** below the model. Pause anywhere or drag the angle slider.
+The three layout buttons select 0°, 90° and 180°. **Detached** separates the carts
+for inspection. Select any layout to reconnect them. **Frame only** hides the
+sheet goods. The footprint follows all the wood, excluding fittings and exploded
+spacing. The same controls appear in Advanced Studio's Design viewer and the
+offline packet's 3D model. Playback is local to the view. It leaves the saved
+design, verification results and exports unchanged. For these carts, swatches
+preview a finish without rebuilding the frame. **Saved finish** restores the
+project colors. Use a new project name when promoting a generated concept
+from a design with an explicit frame.
+
+Choose **Together** to swing both carts from 0° to 180°. With two pivots,
+**Swing order** can also move either cart first. The slider then measures total
+travel from 0° to 360°. The second cart starts when the first reaches 180°.
+Changing the order returns to the start. Selecting the 90° layout switches
+back to Together. The slider supports quarter-degree steps with the arrow keys.
+
+Open **Collisions → Inspect swing** to see the current pose and a scan of the
+selected path. The viewer samples at 0.25° and refines near potential contact.
+Select a conflict to isolate the pair at peak overlap. For each clear category
+within 25.4 mm, the list shows the closest sampled pair. **Touch** marks flush
+contact. The magnified plan follows the current angle. Its blue part is the
+second member of the pair. Red indicates overlap and amber indicates a possible
+wheel swivel conflict. **Show all parts** restores the assembly. **Detached**
+checks the separated pose only. The list still describes the connected swing.
+
+Enter the largest distance from a swivel axis to the outside of its wheel or
+brake in mm and press **Test radius**. The trial applies to every wheel and
+stays local to this viewer. **Model** restores the saved assumptions. The
+results identify hardware stations without geometry. The **Saved pose** badge
+refers to the static CAD checks. Test the swing separately.
+
+The screen checks [moving cart envelopes](furniture.md#cart-interference-checks).
+Hidden pieces remain in the analysis. A clear sample does not establish clearance
+between samples or verify the actual hardware.
 
 Open **Design → Motion & live drafts** to work on a separate versioned concept. Choose a draft or use **New draft** to start with the current static concept, a folding planer table or a linked slide and hinge. Standard Studio MCP clients retain read-only project access. See the [Designer MCP setup and joint format](zen-motion.md) to opt into draft editing.
 
@@ -174,6 +213,8 @@ Open **Benchmarks** to switch between four sub-tabs (see [the benchmark guide](b
 - **Stack Inventory** — Browse installed and optional components across the eight capability slots with pinned versions, licenses, purposes and linked skills. Filter by slot without launching any native or candidate apps.
 - **Comparisons** — Compare recorded candidates against the incumbent for a selected slot. Select **Trial template** to download a starter JSON payload (`stack-trial-<slot>.json`) matching the `cad stack record` schema, or choose **Load trial JSON** (up to 64 KiB) to validate and record a candidate trial in the local ledger. Select **Verify ledger** to replay the SHA-256 hash chain and check SQLite integrity.
 - **Adoption & Skills** — Review each candidate's deterministic gate status, checklist, reasons and suggested companion skill. Enter a non-empty rationale and check **Skill reviewed** before selecting **Adopt** on a `comparable` or `superior_candidate` entry, or select **Reject** with a rationale to finalize a rejection.
+
+Under **Adoption & Skills → Engine checks**, **Test SolidCraft CLI** and **Test Sculta 3D** run the registered local engines on a synthetic four-hole plate. The check records a result in the current workspace without changing the active stage. **Analytical reference only** means OpenSCAD did not produce a comparison mesh. Use **Start Shadow** to compare actual builds, **Move to Canary** after a passing result, and **Promote** only after three consecutive passes and review. **Rollback** restores the original engine. See the [rollout guide](benchmarks.md#staged-slot-rollouts-strangler-mode) for the supported part families and enclosure templates.
 
 Adoption and rejection decisions are recorded in the local ledger only (`--demo` uses throwaway temporary storage). They never install candidates, execute candidate binaries or modify `pyproject.toml`, `uv.lock` or `setup/apps.toml`.
 

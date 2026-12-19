@@ -12,6 +12,7 @@ from unittest import TestCase
 from unittest.mock import patch
 
 from setup import privacy
+from tests import fixtures
 from workshop import vet
 
 
@@ -381,7 +382,19 @@ class PluginInspectionTests(TestCase):
         self.assertEqual(report["components"]["hooks"], ["PreToolUse", "SessionStart"])
         self.assertTrue(report["detected_capabilities"]["lifecycle_hooks"])
 
-    def test_symlink_safety_skips_linked_targets_and_rejects_linked_root(self):
+    def test_inspection_skips_hardlinked_rules(self):
+        outside = self.root / "outside.md"
+        self._write_text(outside, "ngspice circuit simulation")
+        plugin = self.root / "plugin"
+        self._write_json(plugin / "plugin.json", {"name": "sample"})
+        (plugin / "rules").mkdir()
+        (plugin / "rules" / "alias.md").hardlink_to(outside)
+        result = vet.inspect_plugin(plugin)
+        self.assertEqual(result["components"]["rules"], [])
+        self.assertFalse(result["detected_capabilities"]["circuit_sim"])
+        self.assertTrue(any("hard link" in note for note in result["security_notes"]))
+
+    def test_inspection_skips_linked_targets_and_rejects_linked_root(self):
         outside = self.root / "outside"
         outside_skill = outside / "secret-skill"
         self._write_text(
@@ -399,14 +412,9 @@ class PluginInspectionTests(TestCase):
         (plugin / "rules").mkdir(parents=True)
 
         linked_root = self.root / "root-symlink"
-        try:
-            linked_root.symlink_to(plugin, target_is_directory=True)
-            (plugin / "skills" / "secret-skill").symlink_to(
-                outside_skill, target_is_directory=True
-            )
-            (plugin / "rules" / "leak.md").symlink_to(outside_rule)
-        except OSError:
-            self.skipTest("Creating symlinks is unavailable")
+        fixtures.link_path(linked_root, plugin)
+        fixtures.link_path(plugin / "skills" / "secret-skill", outside_skill)
+        fixtures.link_path(plugin / "rules" / "leak.md", outside_rule)
 
         with self.assertRaises(ValueError):
             vet.inspect_plugin(linked_root)

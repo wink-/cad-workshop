@@ -42,6 +42,103 @@ Verify sheet stock with calipers before cutting; US `"3/4 in."` retail plywood c
 
 ## Size the frame
 
+For a workbench, table, bench or desk with a nonstandard frame, replace the entire
+`[frame]` table with the top-level setting `frame = "explicit"`. Supply all the
+stock in `[[extra_boards]]` and `[[extra_panels]]`, including the top. Use a common
+`role` per assembly group to group the illustrated plates. Specify the wood envelope
+in the overall dimensions. No standard bays, rails, pilot holes or caster blocks
+are added. Locate individual fittings with `[[extra_hardware]]`. The automatic
+`[casters]` layout and tipping estimate apply only to generated frames and cases.
+
+An explicit frame can include carts that swing about fixed vertical hinge pins.
+Add a `lift-off-hinge` in `[[extra_hardware]]` on a stationary board. Its X and Y
+coordinates give the pivot. Specify the caster dimensions for the display and
+list the moving stock by ID. For example, with `units = "in"` and matching IDs
+already defined in the design, a single cart can use this layout.
+
+```toml
+[cart_motion]
+labels = ["Straight", "Corner", "Side"]
+mounted_height_in = 4
+wheel_diameter_in = 3
+plate_in = [3, 2.5]
+
+[[cart_motion.swings]]
+hinge = "fixed-pin"
+direction = -1
+pieces = ["cart-top", "cart-rail", "cart-post"]
+detached_in = [8, -6]
+```
+
+Each swing uses its own pin and stock. Positive direction is counterclockwise
+seen from above. Use `1` or `-1` to coordinate multiple carts. Fittings follow
+their host pieces. Detached translates the initial positions by the listed X and
+Y offsets. This is an inspection view and does not simulate hinge removal.
+Use separate designs for vertical cart pivots and folding `[[wings]]`.
+The saved pose controls the STEP, checks and cut list. Check hardware clearance,
+caster swivel, stops, stability and loads separately.
+
+### Cart interference checks
+
+For a draw latch on the positive X end face, use separate `[[extra_hardware]]`
+stations with `kind = "released-toggle-latch"` and `kind = "toggle-latch-keeper"`.
+Set each station on its own rail at the centre of the mounting face. In mm the
+illustrative body occupies 20 × 32 × 42 and the keeper 14 × 24 × 18 along
+X, Y and Z respectively. Both project toward positive X. The bail stays folded
+on its own cart throughout the swing. Verify the actual reach, release travel
+and fastener locations with the selected latch set.
+
+The motion viewer compares parts on different rigid carts, including the fixed
+cart. A shared hinge ID identifies the moving stock and its attached fittings.
+The checks ignore joinery within one cart, visual explode offsets, props and
+unmodelled hardware. Flush contact is allowed. The numerical threshold is
+0.00001 mm and provides no physical allowance.
+
+Stock and individual fitting components use oriented rectangular envelopes and
+their vertical spans. The viewer splits the separate solids in a caster mount
+or latch before testing, and treats vertical pins as round cylinders. Wheel
+envelopes use the full tread width and diameter. Dashed circles show the
+possible 360° wheel swing around a centred post. The radius defaults to the
+distance to the furthest tread corner. Set an optional `swivel_radius_mm` in
+`[cart_motion]` to account for caster trail and brakes. Use the maximum reach
+from the swivel axis. The viewer always retains at least the tread envelope.
+The swept cylinder extends to the underside of the fixed plate. Pairs of
+swivels on the same cart are checked as well. Check fasteners and hinge leaves
+separately. Cutouts and curved profiles can leave
+empty space inside the rectangular bounds.
+
+Each caster station locates its fixed mounting plate centre. If the swivel
+axis sits off centre, add an entry like this to the motion table, replacing
+the ID with the actual caster. The X and Y offsets use the saved pose axes.
+
+```toml
+[[cart_motion.swivel_offsets]]
+caster = "rear-wheel"
+offset_mm = [0, -6.35]
+```
+
+The collar must fit on the plate. A fixed offset moves the pivot, forks and
+wheel together. Include the separate axle trail and brake reach in the
+swivel radius. Verify the actual mounting pattern and stock support.
+
+For `field-fit-spacer` hardware, specify `spacer_mm = [width, depth, height]`
+or the corresponding `spacer_in` in `[cart_motion]`. Each station locates the
+centre of its mounting face on the supporting board's front or rear Y face.
+Depth projects outwards. These pads are illustrative fittings in the viewer
+and leave the wood STEP and cut list unchanged. Without dimensions the viewer
+flags the station as unmodelled.
+
+The panel reports the largest sampled overlap for each pair and interval, using
+the largest component result for a compound fitting. A swivel warning is shown
+separately when the posed envelopes clear. For clear categories, the viewer
+shows the smallest sampled plan gap within 25.4 mm among pairs overlapping in
+height. In the two-cart case, run both sequential orders as well as the
+synchronised motion. A travel bound triggers finer steps near contact, down
+to 0.25° / 32. Intermediate interference and other independent timing remain
+possible. Check actual hardware and travel before making parts.
+
+### Standard frame and case settings
+
 The starter uses 18 mm birch plywood over measured 38.1 × 88.9 mm framing. Two 1828.8 × 762 mm panels meet on a support at the center. Each top section fastens independently to both longitudinal rails. The 3606.8 mm rails allow end trimming on 12 ft stock. Every sample panel fits individually on a 2438.4 × 1219.2 mm sheet with 5 mm trim per edge.
 
 Set the top-level `material` and `thickness_mm` for the tops, cases, doors and drawer faces. Under `[frame]`, set the lumber material, narrow `thickness_mm`, wide `width_mm`, perimeter `inset_mm` and elevation of the bottom of each storage support in `lower_rail_z_mm`.

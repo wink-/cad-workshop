@@ -1,6 +1,7 @@
 """Pre-publication checks on Git objects, not just the current working tree."""
 
 import argparse
+import os
 import re
 import subprocess
 import sys
@@ -57,6 +58,9 @@ FIXED = {
     "workshop/app/viewer.js",
     "workshop/app/js/agent.js",
     "workshop/app/js/api.js",
+    "workshop/app/js/cart-motion.js",
+    "workshop/app/js/cart-collisions.js",
+    "workshop/app/cart-motion.css",
     "workshop/app/js/settings.js",
     "workshop/app/js/shared.js",
     "workshop/app/js/table.js",
@@ -100,7 +104,7 @@ LIMIT = 3_000_000
 
 
 def git(*args):
-    return subprocess.check_output(["git", *args])
+    return subprocess.check_output(["git", *args], env=os.environ.copy())
 
 
 def path_ok(path):
@@ -157,7 +161,8 @@ def entries(raw, staged):
 def verify_objects(blobs):
     # Stream the exact staged or committed blobs, including files deleted in later commits.
     with subprocess.Popen(
-        ["git", "cat-file", "--batch"], stdin=subprocess.PIPE, stdout=subprocess.PIPE
+        ["git", "cat-file", "--batch"], env=os.environ.copy(),
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE,
     ) as proc:
         try:
             for oid, path in blobs.items():

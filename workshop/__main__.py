@@ -711,6 +711,12 @@ def main():
 
 
 if __name__ == "__main__":
+    # Redirected Windows streams inherit a legacy code page. A workspace
+    # path must still print after a successful operation (including setup).
+    if sys.platform == "win32":
+        for stream in (sys.stdout, sys.stderr):
+            if stream is not None:
+                stream.reconfigure(encoding="utf-8", errors="backslashreplace")
     try:
         sys.exit(main())
     except (OSError, ValueError, ImportError, subprocess.CalledProcessError) as exc:

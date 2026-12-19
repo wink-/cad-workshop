@@ -9,7 +9,7 @@ CAD Workshop builds real, hash-checked engineering artifacts (STEP, 3MF, STL, GL
 
 ## 1. Check verified station capabilities first
 
-Before proposing workflows, renders, FEA studies or slicer steps, inspect this computer passively:
+Run `./cad workspace show` first (`.\cad.cmd workspace show` on Windows). Verify the intended workspace and preserve changes in both the checkout and any separate project repository. Inspect capabilities before choosing a workflow.
 
 - **CLI**: run `./cad status --json` (or `.\cad.cmd status --json` on Windows).
 - **MCP**: call `station_profile` (available in `./cad mcp --studio` or `--allow-skills`, and configured automatically by the [cross-agent plugin manifests](../../../docs/plugins.md) for Antigravity, OpenAI Codex, and Claude Code).
@@ -44,7 +44,7 @@ Once a design is built, pair it with the cross-cutting engineering skills as nee
 - **Print, CNC, laser, sheet metal & router handoff**: `workshop-manufacturing` (`./cad manufacture`)
 - **Revision diffs & pre-handoff audit**: `workshop-review` (`./cad review`, `./cad compare --lock ...`)
 - **Third-party plugin & capability inspection**: `workshop-tool-review` (`./cad vet inspect-plugin <dir> [--json]`)
-- **Optional dual-engine companion backends**: check active strangler-mode routing with `./cad stack rollout status --json` before relying on optional engines — [`workshop-stack-solidcraft`](../workshop-stack-solidcraft/SKILL.md) (`brep_kernel` alongside `build123d`) and [`workshop-stack-sculta`](../workshop-stack-sculta/SKILL.md) (`mesh_compiler` alongside isolated `OpenSCAD 2021.01`).
+- For part exports use [SolidCraft](../workshop-stack-solidcraft/SKILL.md). For prepared enclosure edits use [Sculta](../workshop-stack-sculta/SKILL.md). `./cad stack rollout status --json` discovers files, while `./cad stack rollout status --probe --json` runs version checks. In **Advanced Studio → Benchmarks → Adoption & Skills → Engine checks**, each test runs a synthetic comparison and records it in the active workspace. Use a disposable workspace for trials.
 
 ## 3. Iterate safely or launch the interactive Studio
 
@@ -57,13 +57,15 @@ Choose the workflow that fits how the user wants to work:
      - `./cad build <name> --json`
      - `./cad validate <name> --json`
      - `./cad review <name> --json` (and `./cad compare <name>` after revisions)
-   - Present a visual preview immediately after building: call `open_3d_viewer` (or `get_3d_preview`) over MCP when available, or embed an inline `generative_ui` 3D preview artifact from the verified build outputs, and pick the right inspection tool:
+   - Match the viewer revision to `cad review NAME --json` before using a preview. When a visual review is in scope, call `open_3d_viewer` (or `get_3d_preview`) over MCP when available, or embed an inline `generative_ui` 3D preview artifact from the verified build outputs, and pick the right inspection tool:
      - `./cad view <name>` — live-reloading HTML shop packet (best for wood/mixed builds: inline `review.svg`, 3D hardware + saw silhouettes + gap **Measure** ruler, Imperial/Metric sync, live **Measurements** drawer, `assembly.html`, and unified **Print Shop Packet**). Use `./cad view <name> --write` for a static offline shop packet.
      - `./cad start --project <name>` — full Web Studio with interactive parameter forms, revision diffs, OpenSCAD enclosure editing, simulation, and built-in AI assistant.
      - `./cad inspect <name> --glb` — standalone binary `.glb` mesh export.
 2. **Interactive Web Studio & built-in AI agent**:
    - Run `./cad start` for the active workspace, or `./cad start --demo` for disposable sample designs.
-   - The Studio provides the live 3D viewer, scaled PDF/SVG sheet viewer, parameter editor, revision comparison and built-in AI assistant supporting user-supplied API keys (**System → API keys** for OpenAI, Google Gemini, Anthropic, OpenRouter), **Local Ollama**, or **Offline** command mode.
+   - If Studio is already running, use the existing session. Use `./cad restart --background` for an intended restart and `./cad stop` for a managed shutdown. Keep session URLs private. Read redirected Windows CLI output as UTF-8. If a command fails after writing a file, check the workspace and revision before repeating it.
+   - For hinged workbenches, follow the [cart checks](../../../docs/furniture.md#cart-interference-checks) in **Collisions**. Replay all three swing orders and label provisional hardware dimensions. A saved-pose check alone cannot establish full travel.
+   - The Studio provides the live 3D viewer, scaled PDF/SVG sheet viewer, parameter editor, revision comparison and built-in AI assistant supporting user-supplied API keys (**Settings → API keys** for OpenAI, Google Gemini, Anthropic, OpenRouter), **Local Ollama**, or **Offline** command mode.
 3. **Cross-agent plugins & MCP Apps 3D viewport**:
    - Generate client configuration with `./cad mcp --studio --config` (or use the checked-in manifests described in [docs/plugins.md](../../../docs/plugins.md) for Antigravity, OpenAI Codex, and Claude Code) exposing discovery tools plus MCP Apps `open_3d_viewer` / `get_3d_preview` / `view_cad_file` without leaking filesystem paths or API keys. Pass `--allow-actions` explicitly alongside a project name only when authorized to validate or build that single project; use `cad-reviewer` for read-only pre-handoff checks.
 

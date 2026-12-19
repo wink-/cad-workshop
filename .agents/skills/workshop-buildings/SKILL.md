@@ -8,7 +8,7 @@ description: Model or review a shed, architectural design, site, floor levels, I
 Read AGENTS.md, docs/buildings.md, the project brief and local design. Run `./cad` or Windows `.\cad.cmd` from the checkout root. Establish floor datum, plan units, measured framing sizes, openings, pitch, overhangs and section cuts.
 
 1. Start a new project with `cad new building shop` or `cad new building shop --from-plan studio`. An imported plan is a separate copy. Keep projects/shop/design.toml authoritative. Preserve wall and opening IDs.
-2. Run `cad build shop --json`, `cad validate shop --json` and `cad review shop --json`. Inspect model.html in both modes. Use cutaways and framing selection to identify the members above and beside the changed openings. Use the assembled state for dimensions.
+2. Run `cad build shop --json`, `cad validate shop --json` and `cad review shop --json`. Reopen the shell and framing STEP files independently. Match the host wall and jamb offsets to the opening schedule. Equal opening area can hide a shifted window. Inspect model.html in both modes. Use cutaways and framing selection to identify the members above and beside the changed openings. Use the assembled state for dimensions.
 3. Compare revisions with workshop-review. Trace each affected host, rough opening, header, sill, cripples, base plates and stud bays through drawings.pdf and cut-list.csv. Changing D1 from 22.25 to 50.25 in on the starter removes one stud. Check net stock and allowance separately.
 4. Give paths to the source, model, drawing set, quantity schedules and comparison. Flag unresolved spans, site loads, foundation, connections, permits and stock availability. Never authorize construction or purchasing from a concept model.
 

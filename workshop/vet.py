@@ -13,6 +13,7 @@ from urllib.parse import urlsplit
 
 from . import core, intent
 from .benchmark import results, suite, write
+from .core import is_linked as _is_linked
 from .parts.catalog import require
 from .review import records
 
@@ -492,10 +493,6 @@ def _scrub(value, roots=()):
     if isinstance(value, dict):
         return {_scrub(str(k), roots): _scrub(v, roots) for k, v in value.items()}
     return value
-
-
-def _is_linked(path):
-    return path.is_symlink() or path.is_junction()
 
 
 def _safe_child(root, root_resolved, rel):
@@ -1653,7 +1650,7 @@ def inspect_plugin(folder):
         )
     if notes_state["symlink"]:
         security_notes.append(
-            "Skipped symlinked or junction entry during read-only inspection."
+            "Skipped a symlink, hard link or directory junction during read-only inspection."
         )
     if notes_state["oversized"]:
         security_notes.append(

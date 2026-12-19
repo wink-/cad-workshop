@@ -18,8 +18,11 @@ JOURNAL = "pending-release.json"
 
 
 def git(root, *args):
+    # Windows can lose empty inherited values (including GIT_CONFIG_VALUE_n)
+    # after Python restores os.environ. Preserve those settings explicitly.
     p = subprocess.run(
-        ["git", *args], cwd=root, stdout=subprocess.PIPE, stderr=subprocess.PIPE
+        ["git", *args], cwd=root, env=os.environ.copy(),
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE,
     )
     if p.returncode:
         raise ValueError(

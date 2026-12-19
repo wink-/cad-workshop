@@ -9,7 +9,7 @@ from dataclasses import replace
 from pathlib import Path
 from struct import pack
 from tempfile import TemporaryDirectory
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 import numpy as np
 
@@ -33,6 +33,21 @@ def _make_layout(part: str, hardware: str = "M4"):
     }
     nominal = design.layout(data, profile)
     return nominal, nominal.printable(profile)
+
+
+def _fixture_export(nominal, printable):
+    """Have a simulated CLI emit actual geometry with the requested dimensions."""
+    def fake_run(cmd, **kwargs):
+        layout = printable if Path(cmd[2]).stem == "printable" else nominal
+        with TemporaryDirectory() as tmp:
+            geometry.export(Path(tmp), layout, layout)
+            for idx, token in enumerate(cmd):
+                if token == "--out":
+                    dest = Path(cmd[idx + 1])
+                    src = "model.step" if dest.suffix == ".step" else "print.stl"
+                    dest.write_bytes((Path(tmp) / src).read_bytes())
+        return subprocess.CompletedProcess(cmd, 0, "", "")
+    return fake_run
 
 
 def _write_unit_cube_stl(path: Path) -> None:
@@ -141,6 +156,46 @@ class TestAdapterRegistry(unittest.TestCase):
                 patch.object(adapters.sys, "platform", "linux"),
             ):
                 self.assertFalse(adapters.get_adapter("mesh_compiler", "openscad")["available"])
+
+    def test_probe_requires_a_working_matching_cli(self):
+        for slot, module, ident in (
+            ("mesh_compiler", sculta, "sculta"),
+            ("brep_kernel", solidcraft, "solidcraft-cli"),
+        ):
+            with (
+                self.subTest(slot=slot),
+                patch.object(module, "find_cli", return_value=Path("candidate.exe")),
+                patch.object(adapters, "_openscad_available", return_value=False),
+                patch.object(subprocess, "run") as run,
+            ):
+                self.assertTrue(adapters.list_adapters(slot)[1]["available"])
+                run.assert_not_called()
+                for returncode, output, available in (
+                    (0, ident + " 1.2.3\n", True),
+                    (0, "another_tool 1.2.3", False),
+                    (1, ident + " 1.2.3", False),
+                    (0, "/private/project/trial.txt", False),
+                ):
+                    run.return_value = subprocess.CompletedProcess([], returncode, output, "")
+                    status = adapters.list_adapters(slot, probe=True)[1]
+                    self.assertIs(status["available"], available)
+                    self.assertNotIn("private", status["detail"])
+                    self.assertEqual(run.call_args.args[0][-1], "--version")
+                    self.assertGreater(run.call_args.kwargs["timeout"], 0)
+                run.side_effect = subprocess.TimeoutExpired([], 10)
+                self.assertFalse(adapters.list_adapters(slot, probe=True)[1]["available"])
+
+    def test_sculta_script_probe_requires_node(self):
+        with (
+            patch.object(sculta, "find_cli", return_value=Path("sculta.mjs")),
+            patch.object(adapters, "_openscad_available", return_value=False),
+            patch.object(sculta.shutil, "which", return_value=None),
+            patch.object(subprocess, "run") as run,
+        ):
+            status = adapters.list_adapters("mesh_compiler", probe=True)[1]
+            self.assertFalse(status["available"])
+            self.assertIn("Node.js", status["detail"])
+            run.assert_not_called()
 
     def test_get_adapter_unknown_raises(self):
         with self.assertRaises(ValueError):
@@ -259,29 +314,19 @@ class TestSolidCraftSpecsAndExport(unittest.TestCase):
             fake_cli.write_bytes(b"stub")
             out_dir = tmp_path / "out"
 
-            def fake_run(cmd, capture_output, text, timeout, check):
-                for idx, token in enumerate(cmd):
-                    if token == "--out":
-                        dest = Path(cmd[idx + 1])
-                        if dest.suffix == ".step":
-                            dest.write_text("ISO-10303-21;\nEND-ISO-10303-21;\n", encoding="utf-8")
-                        elif dest.suffix == ".stl":
-                            _write_unit_cube_stl(dest)
-                result = MagicMock()
-                result.returncode = 0
-                result.stderr = ""
-                result.stdout = ""
-                return result
+            fake_run = _fixture_export(nominal, printable)
 
             with (
                 patch.object(solidcraft, "find_cli", return_value=fake_cli),
                 patch.object(subprocess, "run", side_effect=fake_run) as run_mock,
             ):
-                info = solidcraft.export_part(out_dir, nominal, printable, mesh="native")
+                info = solidcraft.export_part(out_dir, nominal, printable, mesh="native", timeout_s=0.75)
 
             self.assertEqual(run_mock.call_count, 1)
             cmd = run_mock.call_args.args[0]
             self.assertEqual(cmd.count("--out"), 2)
+            self.assertEqual(cmd[cmd.index("--param-check") + 1], "strict")
+            self.assertEqual(run_mock.call_args.kwargs["timeout"], 0.75)
             self.assertIn("--chord", cmd)
             self.assertIn("compact", cmd)
             self.assertEqual(info["backend"], "solidcraft")
@@ -293,8 +338,8 @@ class TestSolidCraftSpecsAndExport(unittest.TestCase):
 
             tris_3mf = inspection.triangles_3mf(out_dir / "print.3mf")
             tris_stl = inspection.triangles_stl(out_dir / "print.stl")
-            self.assertEqual(tris_3mf.shape, (12, 3, 3))
-            self.assertEqual(tris_stl.shape, (12, 3, 3))
+            self.assertEqual(tris_3mf.shape, tris_stl.shape)
+            self.assertGreater(len(tris_stl), 12)
             np.testing.assert_allclose(tris_3mf, tris_stl, atol=1e-5)
 
     def test_export_part_single_vs_dual_invocation(self):
@@ -309,19 +354,7 @@ class TestSolidCraftSpecsAndExport(unittest.TestCase):
             fake_cli = tmp_path / "solidcraft-cli.exe"
             fake_cli.write_bytes(b"stub")
 
-            def fake_run(cmd, capture_output, text, timeout, check):
-                for idx, token in enumerate(cmd):
-                    if token == "--out":
-                        dest = Path(cmd[idx + 1])
-                        if dest.suffix == ".step":
-                            dest.write_text("ISO-10303-21;\nEND-ISO-10303-21;\n", encoding="utf-8")
-                        elif dest.suffix == ".stl":
-                            _write_unit_cube_stl(dest)
-                result = MagicMock()
-                result.returncode = 0
-                result.stderr = ""
-                result.stdout = ""
-                return result
+            fake_run = _fixture_export(nominal, diff_printable)
 
             with (
                 patch.object(solidcraft, "find_cli", return_value=fake_cli),
@@ -358,20 +391,12 @@ class TestSolidCraftSpecsAndExport(unittest.TestCase):
             fake_cli.write_bytes(b"stub")
             meshed_from = []
 
-            def fake_run(cmd, capture_output, text, timeout, check):
-                for idx, token in enumerate(cmd):
-                    if token == "--out":
-                        Path(cmd[idx + 1]).write_text("ISO-10303-21;\nEND-ISO-10303-21;\n", encoding="utf-8")
-                result = MagicMock()
-                result.returncode = 0
-                result.stderr = ""
-                result.stdout = ""
-                return result
+            fake_run = _fixture_export(nominal, diff_printable)
+            tessellate = solidcraft._tessellate_step
 
             def fake_tessellate(step_path, path_3mf, path_stl):
                 meshed_from.append(Path(step_path).name)
-                _write_unit_cube_stl(path_stl)
-                solidcraft.write_3mf_from_stl(path_stl, path_3mf)
+                tessellate(step_path, path_3mf, path_stl)
 
             for label, printable, calls, mesh_name in (
                 ("same", same_printable, 1, "model.step"),
@@ -397,6 +422,43 @@ class TestSolidCraftSpecsAndExport(unittest.TestCase):
         with self.assertRaises(ValueError):
             solidcraft.export_part(Path("."), nominal, same_printable, mesh="bogus")
 
+    def test_wrong_geometry_keeps_prior_exports(self):
+        nominal, printable = _make_layout("spacer")
+        wrong, _ = _make_layout("plate")
+        with (
+            TemporaryDirectory() as tmp,
+            patch.object(solidcraft, "find_cli", return_value=Path("test.exe")),
+            patch.object(subprocess, "run", side_effect=_fixture_export(wrong, wrong)),
+        ):
+            root = Path(tmp)
+            geometry.export(root, nominal, printable)
+            before = {p.name: p.read_bytes() for p in root.iterdir()}
+            for mode in solidcraft.MESH_MODES:
+                with self.subTest(mode=mode), self.assertRaisesRegex(ValueError, "bounds"):
+                    solidcraft.export_part(root, nominal, printable, mesh=mode)
+                self.assertEqual(before, {p.name: p.read_bytes() for p in root.iterdir()})
+
+    def test_partial_replacement_restores_existing_files(self):
+        replace_file = Path.replace
+        with TemporaryDirectory() as tmp:
+            target = Path(tmp)
+            stage = target / "stage"
+            stage.mkdir()
+            files = ["model.step", "print.3mf", "print.stl"]
+            for name in files:
+                (stage / name).write_bytes(b"new")
+            (target / files[0]).write_bytes(b"previous")
+
+            def fail_last(src, dest):
+                if src == stage / files[-1]:
+                    raise PermissionError("sharing violation")
+                return replace_file(src, dest)
+
+            with patch.object(Path, "replace", fail_last), self.assertRaises(PermissionError):
+                solidcraft._publish_outputs(stage, target, files)
+            self.assertEqual((target / files[0]).read_bytes(), b"previous")
+            self.assertFalse((target / files[1]).exists())
+
     def test_find_cli_env_override_rejects_missing_and_symlink(self):
         with TemporaryDirectory() as tmp:
             missing = Path(tmp) / "does-not-exist.exe"
@@ -408,6 +470,13 @@ class TestSolidCraftSpecsAndExport(unittest.TestCase):
         msg = solidcraft.sanitize_error(f"failed reading {home}\\secret\\file.json")
         self.assertNotIn(home, msg)
         self.assertIn("<home>", msg)
+        self.assertNotIn("secret", msg)
+        for example in (
+            r"C:\CAD Trials\secret folder\item.step", "/mnt/shared CAD/secret file.stl",
+            r"\\share\drawings\secret folder", "/tmp/trial/secret.3mf",
+        ):
+            message = solidcraft.sanitize_error(f"bad file {example}\nInvalid bore")
+            self.assertEqual(message, "bad file <path> Invalid bore")
 
 
 class TestComparePartOutputs(unittest.TestCase):

@@ -790,7 +790,7 @@ export async function renderDesign(p, ticket, ctx) {
     `<div class="workbench"><div class="stage panel">
  <div class="viewport grid">${!plan ? viewToolsHtml(units) : ""}<div id="object">Generating view…</div>
  <div class="caption"><span id="size">${size(p, units)}</span>${p.kind === "building" ? btn("frame", "Show framing") : ""}</div></div>
- ${!plan ? viewerControlsBarHtml() : ""}
+ ${!plan ? '<div id="designMotion" class="cartHost"></div>' + viewerControlsBarHtml() : ""}
  <div class="chat" id="designAgentBar"><div class="row chatHead"><h3>${icon("assistant")} Workshop assistant</h3><span class="grow"></span></div>
  ${agentControlsHtml("design")}
  <div class="chips" id="designChips">${DESIGN_CHIPS.map((c) => `<button type="button" class="chipBtn" data-chip="${esc(c)}">${esc(c)}</button>`).join("")}</div>
@@ -866,7 +866,7 @@ export async function renderDesign(p, ticket, ctx) {
       p.kind,
       true,
       views,
-      controls?.viewerOpts || {},
+      { ...controls?.viewerOpts, motionHost: $("#designMotion") },
     );
     controls?.applyCurrentControlsToViewer();
   }

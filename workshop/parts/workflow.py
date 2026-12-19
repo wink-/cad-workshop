@@ -3,6 +3,7 @@
 import hashlib
 import itertools
 import json
+import math
 import os
 import subprocess
 import time
@@ -180,25 +181,30 @@ def _export_with_rollout(data_home, folder, stage, nominal, printed, notes):
             cand_ms = _elapsed_ms(t0, cand_res)
         except Exception as exc:
             safe_err = _safe_rollout_error(exc) or exc.__class__.__name__
-            for name in ("model.step", "print.3mf", "print.stl"):
-                (stage / name).unlink(missing_ok=True)
             inc_t0 = time.perf_counter()
-            geometry.export(stage, nominal, printed)
-            checks = inspection.inspect(stage, nominal, printed)
-            inc_ms = round(max(0.0, (time.perf_counter() - inc_t0) * 1000.0), 3)
-            _record_proof(
-                notes,
-                data_home,
-                slot="brep_kernel",
-                incumbent_id="build123d",
-                backend_id=backend_id,
-                stage="canary",
-                passed=False,
-                fallback_used=True,
-                incumbent_ms=inc_ms,
-                case_name=folder.name[:128],
-                error=safe_err,
-            )
+            try:
+                for name in ("model.step", "print.3mf", "print.stl"):
+                    (stage / name).unlink(missing_ok=True)
+                geometry.export(stage, nominal, printed)
+                checks = inspection.inspect(stage, nominal, printed)
+            except Exception as fallback:
+                safe_err = f"Fallback failed ({_safe_rollout_error(fallback)}). Candidate: {safe_err}"[:400]
+                raise ValueError(safe_err) from None
+            finally:
+                # Even a failed fallback must reset the sequence of passing proofs.
+                _record_proof(
+                    notes,
+                    data_home,
+                    slot="brep_kernel",
+                    incumbent_id="build123d",
+                    backend_id=backend_id,
+                    stage="canary",
+                    passed=False,
+                    fallback_used=True,
+                    incumbent_ms=_elapsed_ms(inc_t0),
+                    case_name=folder.name[:128],
+                    error=safe_err,
+                )
             return checks, {
                 "slot": "brep_kernel",
                 "stage": "canary",
@@ -307,6 +313,48 @@ def build(folder, profile_name):
     return dest, report
 
 
+def _validate_rollout(meta):
+    """Validate historical build evidence independently of the current stage."""
+    from ..adapters import is_candidate
+
+    error = "Invalid engine record. Rebuild the project."
+    require(isinstance(meta, dict) and meta.get("slot") == "brep_kernel", error)
+    stage = meta.get("stage")
+    backend = meta.get("backend")
+    keys = {"slot", "stage", "backend"}
+    if "proof_not_recorded" in meta:
+        keys.add("proof_not_recorded")
+        require(isinstance(meta["proof_not_recorded"], str) and meta["proof_not_recorded"], error)
+    if stage == "shadow":
+        keys.update(("shadow_backend", "shadow_parity"))
+        require(backend == "build123d" and is_candidate("brep_kernel", meta.get("shadow_backend")), error)
+        result = meta.get("shadow_parity")
+        require(isinstance(result, dict) and set(result) == {
+            "passed", "max_bbox_delta_mm", "volume_delta_pct", "error",
+        }, error)
+        passed = result["passed"]
+        require(type(passed) is bool and isinstance(result["error"], str), error)
+        require(bool(result["error"]) != passed, error)
+        for field, limit in (("max_bbox_delta_mm", inspection.CAD_EPS), ("volume_delta_pct", 0.01)):
+            value = result[field]
+            if value is None and not passed:
+                continue
+            require(type(value) in (int, float) and math.isfinite(value) and value >= 0, error)
+            require(not passed or value <= limit, error)
+    else:
+        keys.add("fallback_used")
+        fallback = meta.get("fallback_used")
+        require(stage in ("canary", "promoted") and type(fallback) is bool, error)
+        if fallback:
+            keys.update(("attempted_backend", "fallback_reason"))
+            require(stage == "canary" and backend == "build123d", error)
+            require(is_candidate("brep_kernel", meta.get("attempted_backend")), error)
+            require(isinstance(meta.get("fallback_reason"), str) and meta["fallback_reason"], error)
+        else:
+            require(is_candidate("brep_kernel", backend), error)
+    require(set(meta) == keys, error)
+
+
 def validate(folder):
     builds = sorted(p for p in (folder / "out").glob("build-*Z") if p.is_dir())
     require(builds, f"Run cad build {folder.name} first.")
@@ -335,13 +383,7 @@ def validate(folder):
         )
     checks = inspection.inspect(dest, nominal, printed)
     if "rollout" in report:
-        rollout_meta = report["rollout"]
-        require(
-            isinstance(rollout_meta, dict)
-            and rollout_meta.get("slot") == "brep_kernel"
-            and rollout_meta.get("stage") in ("shadow", "canary", "promoted"),
-            "Validation report differs. Rebuild the project.",
-        )
+        _validate_rollout(report["rollout"])
         comparable_report = {k: v for k, v in report.items() if k != "rollout"}
     else:
         comparable_report = report

@@ -277,6 +277,9 @@ STATIC = {
     "/viewer.js": ("viewer.js", "text/javascript"),
     "/js/agent.js": ("js/agent.js", "text/javascript"),
     "/js/api.js": ("js/api.js", "text/javascript"),
+    "/js/cart-motion.js": ("js/cart-motion.js", "text/javascript"),
+    "/js/cart-collisions.js": ("js/cart-collisions.js", "text/javascript"),
+    "/cart-motion.css": ("cart-motion.css", "text/css"),
     "/js/settings.js": ("js/settings.js", "application/javascript"),
     "/js/shared.js": ("js/shared.js", "text/javascript"),
     "/js/table.js": ("js/table.js", "text/javascript"),
@@ -2648,6 +2651,14 @@ class Session:
                         records.kind_of(folder) == domain,
                         f"Existing project kind must match {domain}.",
                     )
+                    # Concept compilation only knows generated furniture frames.
+                    # Never replace the stock, hardware and pivots of a custom build.
+                    if domain == "wood":
+                        require(
+                            core.read_toml(folder / "design.toml").get("frame") != "explicit",
+                            "This project has an explicit frame. Save the concept under a "
+                            "new project name to preserve its custom stock and hardware.",
+                        )
                 else:
                     if domain == "wood":
                         folder = core.new_project(

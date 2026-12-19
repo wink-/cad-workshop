@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import json
-import os
 import tempfile
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+from tests import fixtures
 from workshop import rollout
 
 
@@ -47,6 +48,13 @@ class TestRolloutController(unittest.TestCase):
             candidate_ms=40.0,
             case_name=case_name,
         )
+
+    def test_simultaneous_proofs_preserve_each_case(self):
+        cases = [f"trial-{index}" for index in range(24)]
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            list(pool.map(lambda name: self._record_pass(case_name=name), cases))
+        state = rollout.get_slot(self.home, "mesh_compiler", "openscad")
+        self.assertCountEqual([p["case_name"] for p in state["proofs"]], cases)
 
     def test_defaults_do_not_create_files(self) -> None:
         state = rollout.get_slot(self.home, "mesh_compiler", "openscad")
@@ -421,33 +429,23 @@ class TestRolloutController(unittest.TestCase):
             self.assertNotIn(str(self.home), str(ctx.exception))
             self.assertNotIn(self.home.name, str(ctx.exception))
 
-    def test_symlink_rejected_without_path_leak(self) -> None:
+    def test_linked_file_rejected_without_path_leak(self) -> None:
         cad_dir = self.home / ".cad"
         cad_dir.mkdir(mode=0o700)
         decoy = self.home / "decoy.json"
         decoy.write_text('{"version": 1, "slots": {}}', encoding="utf-8")
         target = self._rollout_file()
-        try:
-            os.symlink(decoy, target)
-        except OSError as exc:
-            if getattr(exc, "winerror", None) == 1314 or exc.errno in (1, 13, 22):
-                self.skipTest("OS refused symlink creation without privilege")
-            raise
+        fixtures.link_path(target, decoy)
         with self.assertRaises(ValueError) as ctx:
             rollout.get_slot(self.home, "mesh_compiler", "openscad")
         self.assertNotIn(str(self.home), str(ctx.exception))
         self.assertNotIn(self.home.name, str(ctx.exception))
 
-    def test_symlink_cad_dir_rejected_without_path_leak(self) -> None:
+    def test_linked_cad_dir_rejected_without_path_leak(self) -> None:
         real_dir = self.home / "real_cad"
         real_dir.mkdir(mode=0o700)
         cad_dir = self.home / ".cad"
-        try:
-            os.symlink(real_dir, cad_dir, target_is_directory=True)
-        except OSError as exc:
-            if getattr(exc, "winerror", None) == 1314 or exc.errno in (1, 13, 22):
-                self.skipTest("OS refused directory symlink creation without privilege")
-            raise
+        fixtures.link_path(cad_dir, real_dir)
         with self.assertRaises(ValueError) as ctx:
             rollout.status_all(self.home)
         self.assertNotIn(str(self.home), str(ctx.exception))

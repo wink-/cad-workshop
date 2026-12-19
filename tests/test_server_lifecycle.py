@@ -7,6 +7,8 @@ import os
 import subprocess
 import sys
 import unittest
+from concurrent.futures import ThreadPoolExecutor
+from unittest.mock import patch
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from urllib.parse import urlsplit
@@ -54,6 +56,21 @@ def _auth_status(port: int, fragment_secret: str | None = None) -> tuple[int, di
 
 
 class ServerLifecycleUnitTests(unittest.TestCase):
+    def test_background_local_workspace_does_not_pass_checkout_as_override(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp) / "app"
+            root.mkdir()
+            (root / "projects").mkdir()
+            with patch.object(core, "ROOT", root), patch.object(
+                lifecycle.subprocess, "Popen", side_effect=RuntimeError("capture launch")
+            ) as start:
+                with self.assertRaisesRegex(RuntimeError, "capture launch"):
+                    lifecycle.spawn_background({}, home=root)
+                env = start.call_args.kwargs["env"]
+                self.assertNotIn(workspace.ENV_VAR, env)
+                with patch.dict(os.environ, env, clear=True):
+                    self.assertEqual(workspace.home(root), root)
+
     def test_state_write_rejects_secrets_and_cleans_stale_pid(self):
         with TemporaryDirectory() as tmp:
             ws = _init_temp_workspace(Path(tmp))
@@ -79,6 +96,29 @@ class ServerLifecycleUnitTests(unittest.TestCase):
 
             stopped = lifecycle.stop_server(ws)
             self.assertEqual(stopped, {"stopped": False, "reason": "not_running"})
+
+    def test_simultaneous_startups_cannot_replace_a_live_server_record(self):
+        with TemporaryDirectory() as tmp:
+            ws = _init_temp_workspace(Path(tmp))
+            proc = psutil.Process()
+
+            def claim(port):
+                try:
+                    lifecycle.write_state(ws, dict(pid=proc.pid, birth=proc.create_time(), port=port))
+                    return port
+                except ValueError as exc:
+                    self.assertIn("cad restart", str(exc))
+                    return None
+
+            with ThreadPoolExecutor(max_workers=6) as pool:
+                winners = [p for p in pool.map(claim, range(50000, 50012)) if p]
+            self.assertEqual(len(winners), 1)
+            self.assertEqual(lifecycle.read_state(ws)["port"], winners[0])
+            self.assertFalse(list((ws / ".cad").glob(".server.*.tmp")))
+            with patch.object(lifecycle.subprocess, "Popen") as start:
+                with self.assertRaisesRegex(ValueError, "cad restart"):
+                    lifecycle.spawn_background({}, home=ws)
+                start.assert_not_called()
 
     def test_birth_mismatch_refuses_to_stop_unrelated_process(self):
         with TemporaryDirectory() as tmp:

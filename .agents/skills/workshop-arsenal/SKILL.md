@@ -5,7 +5,7 @@ description: Search the curated personal hardware arsenal and reusable build pat
 
 # Curated Hardware Arsenal
 
-Read [AGENTS.md](../../AGENTS.md) and [docs/arsenal.md](../../docs/arsenal.md). Work from the checkout root using `./cad` or `.\cad.cmd`. Keep personal arsenal files (`arsenal/hardware.toml`, `arsenal/patterns.toml`) and `.cad/arsenal.sqlite3` inside the active personal workspace (`cad workspace show`).
+Read [AGENTS.md](../../../AGENTS.md) and [docs/arsenal.md](../../../docs/arsenal.md). Work from the checkout root using `./cad` or `.\cad.cmd`. Keep personal arsenal files (`arsenal/hardware.toml`, `arsenal/patterns.toml`) and `.cad/arsenal.sqlite3` inside the active personal workspace (`cad workspace show`).
 
 ## 1. Search before designing from scratch
 
@@ -14,6 +14,8 @@ Read [AGENTS.md](../../AGENTS.md) and [docs/arsenal.md](../../docs/arsenal.md). 
   - `bookmark` items are great for ideation and layout concepts, **never** for cutting final CAD mounting holes without confirmation.
   - Even `datasheet` items require checking `missing_for_cad` (e.g., swivel radius, handle clearance, or clone hole spacing) and verifying against the physical part.
 - Call `cad arsenal show <id> --json` (or `get_arsenal_item`) only on shortlisted candidates to inspect the full `mount` datum, `caveats`, `listings`, and `used_in_patterns`.
+
+For rolling hardware, record wheel diameter, installed height, mount pattern, swivel-axis offset and maximum swept reach separately. Include the brake and fork in the reach. A video can establish a wheel size while leaving the other four unknown. Keep provisional values in the project assumptions and leave the catalog fields unverified.
 
 ## 2. Standardized 4-step AI ingestion
 

@@ -4,12 +4,15 @@ import argparse
 import io
 import json
 import os
+import subprocess
+import sys
 from contextlib import redirect_stdout
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase
 from unittest.mock import patch
 
+from tests import fixtures
 from workshop import core, workspace
 
 
@@ -32,12 +35,6 @@ class PersonalWorkspaceTest(TestCase):
             self.assertEqual(workspace.run(args), 0)
         return json.loads(stdout.getvalue())
 
-    def link(self, path, target):
-        try:
-            path.symlink_to(target, target_is_directory=target.is_dir())
-        except (NotImplementedError, OSError):
-            self.skipTest("Creating test links requires an available symlink facility")
-
     def test_show_never_creates_or_guesses_a_workspace(self):
         self.assertEqual(workspace.home(self.root), self.root)
         self.assertEqual(self.cli("show")["mode"], "local")
@@ -50,6 +47,20 @@ class PersonalWorkspaceTest(TestCase):
         with self.assertRaises(ValueError):
             workspace.init(self.root)
         self.assertEqual(list(self.root.iterdir()), [])
+
+    def test_redirected_cli_preserves_unicode_workspace_path(self):
+        target = self.base / "atelier \u00e9tude \u6848\u4f8b"
+        (target / "projects").mkdir(parents=True)
+        result = subprocess.run(
+            [sys.executable, "-Es", "-X", "utf8=0", "-m", "workshop", "workspace", "show"],
+            cwd=core.ROOT,
+            env={**os.environ, "CAD_WORKSPACE": str(target)},
+            capture_output=True,
+            timeout=60,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(target.name, result.stdout.decode("utf-8"))
+        self.assertEqual(list((target / "projects").iterdir()), [])
 
     def test_create_and_select_without_copying_or_git(self):
         (self.root / "projects").mkdir()
@@ -186,17 +197,20 @@ class PersonalWorkspaceTest(TestCase):
     def test_no_linked_paths(self):
         workspace.init(self.root)
         alias = self.base / "alias"
-        self.link(alias, self.personal)
+        fixtures.link_path(alias, self.personal)
         with self.assertRaises(ValueError):
             workspace.use(self.root, alias)
         with self.assertRaises(ValueError):
             workspace.init(self.root, alias / ".." / "other")
         (self.personal / "projects").rmdir()
-        self.link(self.personal / "projects", self.base)
+        fixtures.link_path(self.personal / "projects", self.base)
         with self.assertRaises(ValueError):
             workspace.home(self.root)
+
+    def test_dangling_selector(self):
+        workspace.init(self.root)
         self.selector.unlink()
-        self.link(self.selector, self.base / "missing")
+        fixtures.link_path(self.selector, self.base / "missing")
         with self.assertRaises(ValueError):
             workspace.home(self.root)
 
@@ -277,7 +291,7 @@ class PersonalWorkspaceTest(TestCase):
                     workspace.home(self.root)
 
         linked_ws = self.base / "linked-ws"
-        self.link(linked_ws, env_ws)
+        fixtures.link_path(linked_ws, env_ws)
         with patch.dict(os.environ, {"CAD_WORKSPACE": str(linked_ws)}):
             with self.assertRaises(ValueError):
                 workspace.home(self.root)
@@ -285,7 +299,7 @@ class PersonalWorkspaceTest(TestCase):
         bad_projects = env_ws / "projects"
         other_dir = self.base / "other-dir"
         other_dir.mkdir()
-        self.link(bad_projects, other_dir)
+        fixtures.link_path(bad_projects, other_dir)
         with patch.dict(os.environ, {"CAD_WORKSPACE": str(env_ws)}):
             with self.assertRaises(ValueError):
                 workspace.home(self.root)

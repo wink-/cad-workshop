@@ -15,7 +15,7 @@ Read [the machine guide](../../../docs/capabilities.md) and AGENTS.md. Keep devi
 4. Honor CPU mode. Check `cad machine benchmarks` for the same station and worker. A historical result, detected engine or idle GPU cannot qualify a device. Use the [lab skill](../workshop-lab/SKILL.md) for a new stock check. Keep Baku isolated.
 5. For `wait`, defer and sample again. For `check`, explain the missing evidence and run the relevant approved test. Preserve failures. A CPU retry must be explicit and recorded separately. Never weaken tolerances, simplify the engineering master, bypass validation, change printer settings, install models or send files based on this advice.
 
-Use independent outputs for parallel builds and a single writer per project. State the selected method, current constraints, supporting measurement and remaining uncertainties.
+Use independent outputs for parallel builds and a single writer per project. Rollout settings are shared by a workspace. Give simultaneous trials of different stages separate workspace roots and confirm each with `cad workspace show` before recording proofs. For a long run, recheck free space and the job limit between batches and retain a per-case status so interrupted work can resume. State the selected method, current constraints, supporting measurement and remaining uncertainties.
 
 ## Dispatch and recovery
 

@@ -5198,11 +5198,12 @@ dialog.zenImageReview { width:min(940px,94vw); max-height:94dvh; }
 }
 .stackRolloutGrid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 355px), 1fr));
   gap: 14px;
   margin-top: 12px;
 }
 .stackRolloutCard {
+  min-width: 0;
   border: 1px solid var(--line);
   border-radius: 10px;
   padding: 14px;
@@ -5225,10 +5226,30 @@ dialog.zenImageReview { width:min(940px,94vw); max-height:94dvh; }
   gap: 8px;
   align-items: center;
 }
-.stackRolloutControls select,
-.stackRolloutControls input[type="text"] {
-  flex: 1 1 200px;
+.stackRolloutCard fieldset {
+  border: 0;
   min-width: 0;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+}
+.stackRolloutCard input {
+  min-width: 0;
+  width: 100%;
+}
+.stackRolloutResult {
+  background: var(--paper, #f5f7f8);
+  padding: 10px 12px;
+  border-radius: 6px;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+}
+.stackRolloutControls span {
+  font-size: 13px;
+  color: var(--muted);
 }
 .stackRolloutActions {
   display: flex;
@@ -5236,8 +5257,8 @@ dialog.zenImageReview { width:min(940px,94vw); max-height:94dvh; }
   gap: 8px;
   align-items: center;
 }
-#stackRolloutStatus:not(:empty) {
-  margin-top: 10px;
+.stackRolloutGrid + .stackRolloutProof {
+  margin-top: 14px;
 }
 .stackDecide {
   display: flex;

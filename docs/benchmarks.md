@@ -177,11 +177,11 @@ Once a candidate is ready for controlled evaluation against a capability slot (f
 
 Any failure (`passed: false`) or fallback (`fallback_used: true`) resets `consecutive_passes` to `0`. Rolling back immediately restores `incumbent` as the active backend while preserving proof and transition history.
 
-Manage rollouts from the terminal (`cad stack rollout`) or in **Benchmarks → Adoption & Skills → Staged Slot Rollouts**:
+Manage rollouts from the terminal (`cad stack rollout`) or in **Advanced Studio → Benchmarks → Adoption & Skills → Engine checks**. Each **Test** button runs the matching synthetic proof in the active workspace. Opening this page only checks for installed files.
 
 ```sh
 ./cad stack rollout status
-./cad stack rollout status --probe   # actively verify OpenSCAD inside WSL
+./cad stack rollout status --probe   # check local CLI versions and OpenSCAD in WSL
 ./cad stack rollout set ...
 ./cad stack rollout prove brep_kernel --backend solidcraft --json
 ./cad stack rollout prove mesh_compiler --backend sculta --json
@@ -195,8 +195,12 @@ Where each slot takes effect:
 | `brep_kernel` | `cad build` for parts (spacer, standoff, plate, flange, coupon) | SolidCraft writes exact STEP; print meshes use the shared OCCT tessellator so file sizes match build123d. `canary` falls back to build123d on any failure. |
 | `mesh_compiler` | Enclosure edits (`Design → Edit enclosure`) | Needs a reviewed `pipe_template` per selector in the private edit profile ([enclosure editing](enclosure-editing.md)). Selectors without one are reported as skipped in `shadow` and fall back to OpenSCAD in `canary`. |
 
-The adapter list is passive. On Windows, OpenSCAD runs inside WSL and is reported as `available: null` until `--probe` runs the real check. `prove` records into the active workspace; set `CAD_WORKSPACE` to a prepared scratch workspace for disposable trials.
+The adapter list is passive by default. On Windows an unverified WSL installation of OpenSCAD appears as `available: null`. Use `--probe` to verify the runtime and check the identity and version of each detected candidate CLI. A version check alone cannot verify geometry.
 
-Companion skills for dual-engine neutral-exchange workflows: [workshop-stack-solidcraft](../.agents/skills/workshop-stack-solidcraft/SKILL.md) (`brep_kernel`) and [workshop-stack-sculta](../.agents/skills/workshop-stack-sculta/SKILL.md) (`mesh_compiler`).
+Set `CAD_WORKSPACE` to a prepared scratch workspace for disposable trials. Each `prove` records evidence in the active workspace. Both slots report a top-level `passed`, `comparison_basis` and `error`. A failed comparison still writes JSON and returns a nonzero exit code. For Sculta, `analytical_vs_candidate` means the incumbent mesh was unavailable. Both available meshes are checked against the expected placement, dimensions, volume and four through-bores.
+
+For a separate part exchange trial, use `workshop.adapters.sculta.export_layout(nominal, path)` for STEP or `export_layout(printable, path)` for STL and 3MF. This does not change the engine used by `cad build`. The adapter reopens a staged file and checks the supplied layout before replacing the destination. For STEP it checks one valid solid, dimensions, volume and a circular rim on both faces of each bore. If sequential cuts fail a geometry check, one grouped cut can be tried within the same timeout. The result records `construction`, any `retry_reason` and the final `checks`. A failed check leaves the previous file intact. A polygonal `extrude2d` source passed to the generic `export_pipe` can produce faceted STEP surfaces.
+
+The companion skills cover [SolidCraft](../.agents/skills/workshop-stack-solidcraft/SKILL.md) (`brep_kernel`) and [Sculta](../.agents/skills/workshop-stack-sculta/SKILL.md) (`mesh_compiler`).
 
 Use `.\cad.cmd` in place of `./cad` on Windows. Rollout state persists atomically in `.cad/stack_rollouts.json` (mode `0600`) in the active workspace home (isolated in temporary storage under `--demo`). Throughout all stages, project structure (`design.toml`, `out/build-*/`, `checks.json`, `cad validate`) and incumbent package pins (`pyproject.toml`, `uv.lock`, `setup/apps.toml`) remain untouched until proven out and explicitly updated by a maintainer.

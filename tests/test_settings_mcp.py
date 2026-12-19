@@ -12,6 +12,7 @@ from unittest import TestCase
 from unittest.mock import patch
 
 from setup import privacy
+from tests import fixtures
 from workshop import __main__ as cli_main
 from workshop import core, settings
 from workshop.review import server
@@ -216,15 +217,12 @@ class SettingsCoreTests(TestCase):
         )
         self.assertEqual(all_reset["settings"], settings.defaults())
 
-    def test_rejects_symlink_settings_file_and_dir(self):
+    def test_rejects_linked_settings_file(self):
         outside = self.ws / "outside.json"
         outside.write_text('{"units.display_units": "mm"}', encoding="utf-8")
         cad_dir = self.ws / ".cad"
         cad_dir.mkdir()
-        try:
-            (cad_dir / "settings.json").symlink_to(outside)
-        except OSError:
-            self.skipTest("Creating file symlinks is unavailable")
+        fixtures.link_path(cad_dir / "settings.json", outside)
         with self.assertRaises(ValueError):
             settings.load(self.ws)
         with self.assertRaises(ValueError):

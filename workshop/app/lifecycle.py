@@ -12,10 +12,13 @@ from tempfile import NamedTemporaryFile, TemporaryDirectory
 
 import psutil
 
+from .. import core, workspace
+from .._filelock import state_lock
 from ..parts.catalog import require
 from ..review import records
 
 READY_ENV = "CAD_WORKSHOP_READY_FILE"
+_ALREADY_RUNNING = "Studio is already running for this workspace. Use cad restart to replace it."
 _FORBIDDEN_KEYS = frozenset({"secret", "csrf_token", "url", "token"})
 
 
@@ -71,14 +74,14 @@ def _read_raw_state(path: Path) -> dict | None:
 def read_state(home: Path) -> dict | None:
     """Read `.cad/server.json`; clean up and return None if missing or stale."""
     path = state_path(home)
-    rec = _read_raw_state(path)
-    if rec is None:
-        _unlink_regular(path)
+    if not path.exists() and not path.is_symlink():
         return None
-    if not is_running(rec):
-        _unlink_regular(path)
-        return None
-    return rec
+    with state_lock(path):
+        rec = _read_raw_state(path)
+        if not is_running(rec):
+            _unlink_regular(path)
+            return None
+        return rec
 
 
 def write_state(home: Path, record: dict) -> Path:
@@ -144,7 +147,9 @@ def write_state(home: Path, record: dict) -> Path:
             handle.write("\n")
         if os.name != "nt":
             os.chmod(tmp_path, stat.S_IRUSR | stat.S_IWUSR)
-        os.replace(tmp_path, target)
+        with state_lock(target):
+            require(not is_running(_read_raw_state(target)), _ALREADY_RUNNING)
+            os.replace(tmp_path, target)
     except Exception:
         if tmp_path is not None and tmp_path.exists():
             tmp_path.unlink(missing_ok=True)
@@ -156,14 +161,15 @@ def clear_state(home: Path, pid: int, birth: float) -> None:
     """Remove `.cad/server.json` only if it still belongs to `(pid, birth)`."""
     path = state_path(home)
     try:
-        rec = _read_raw_state(path)
+        if not path.exists():
+            return
+        with state_lock(path):
+            rec = _read_raw_state(path)
+            if rec and rec.get("pid") == pid and isinstance(rec.get("birth"), (int, float)):
+                if abs(float(rec["birth"]) - float(birth)) < 0.05:
+                    _unlink_regular(path)
     except ValueError:
         return
-    if not isinstance(rec, dict):
-        return
-    if rec.get("pid") == pid and isinstance(rec.get("birth"), (int, float)):
-        if abs(float(rec["birth"]) - float(birth)) < 0.05:
-            _unlink_regular(path)
 
 
 def _terminate_children(children: list[psutil.Process], budget_s: float = 1.0) -> None:
@@ -242,6 +248,8 @@ def spawn_background(
     """Start `workshop app` detached in the background and wait for its ready handshake."""
     cmd = [sys.executable, "-Es", "-m", "workshop", "app"]
     demo = bool(options.get("demo", False))
+    if home is not None and not demo:
+        require(read_state(home) is None, _ALREADY_RUNNING)
     serve = bool(options.get("serve", False))
     port = int(options.get("port") or 0)
     prefer_port = bool(options.get("prefer_port", False))
@@ -280,7 +288,12 @@ def spawn_background(
         env = os.environ.copy()
         env[READY_ENV] = str(ready_file)
         if home is not None:
-            env["CAD_WORKSPACE"] = str(Path(home))
+            # A checkout-local workspace is discovered without an override.
+            # CAD_WORKSPACE deliberately rejects the application directory.
+            if Path(home) == core.ROOT:
+                env.pop(workspace.ENV_VAR, None)
+            else:
+                env[workspace.ENV_VAR] = str(Path(home))
 
         popen_kwargs = {
             "stdin": subprocess.DEVNULL,
@@ -318,6 +331,8 @@ def spawn_background(
                     pass
             code = proc.poll()
             if code is not None:
+                if home is not None and not demo:
+                    require(read_state(home) is None, _ALREADY_RUNNING)
                 raise RuntimeError(
                     f"Background CAD Workshop server exited prematurely with code {code}."
                 )

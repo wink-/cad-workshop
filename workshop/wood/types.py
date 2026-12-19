@@ -70,3 +70,4 @@ class Job:
     casters: dict | None = None
     keepouts: list[Keepout] = field(default_factory=list)
     appearance: dict | None = None
+    cart_motion: dict | None = None

@@ -3742,7 +3742,11 @@ def evaluate_fff(folder: Path, rec, data: dict) -> dict:
         },
         "fit": {
             "status": "pass" if fit_ok else "warn",
-            "summary": "Zero solid or prop clashes; positive clearances verified." if fit_ok else "Clearance or clash warning detected.",
+            "summary": (
+                "Clearance or clash warning detected." if not fit_ok else
+                "Saved wood pose clear. Inspect cart motion and fittings under Collisions."
+                if job.cart_motion else "Zero solid or prop clashes; positive clearances verified."
+            ),
             "items": fit_items,
         },
         "function": {

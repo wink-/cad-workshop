@@ -133,12 +133,7 @@ class AppTests(TestCase):
         outside = self.home / "other"
         outside.mkdir()
         new = self.ask("new", name="alias", kind="part")
-        try:
-            (self.s.projects / "alias" / "out").symlink_to(
-                outside, target_is_directory=True
-            )
-        except OSError:
-            self.skipTest("Creating directory symlinks is unavailable")
+        fixtures.link_path(self.s.projects / "alias" / "out", outside)
         with self.assertRaises(ValueError):
             self.ask("build", new)
         self.assertFalse(list(outside.iterdir()))
@@ -271,6 +266,9 @@ class AppTests(TestCase):
                     "/style.css",
                     "/js/agent.js",
                     "/js/api.js",
+                    "/js/cart-motion.js",
+                    "/js/cart-collisions.js",
+                    "/cart-motion.css",
                     "/js/shared.js",
                     "/js/table.js",
                     "/js/ui.js",

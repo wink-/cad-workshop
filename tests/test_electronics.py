@@ -15,6 +15,7 @@ from unittest import TestCase
 from unittest.mock import patch
 
 from setup import privacy
+from tests import fixtures
 from workshop import core, custom, electronics
 from workshop.electronics import enclosure, kicad, tools
 
@@ -124,6 +125,20 @@ class KiCadParserTests(TestCase):
             self.assertAlmostEqual(arc_parsed["board"]["width_mm"], 40.0, places=2)
             self.assertAlmostEqual(arc_parsed["board"]["depth_mm"], 20.0, places=2)
 
+    def test_reject_linked_board(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            link = root / "link.kicad_pcb"
+            target = root / "board.kicad_pcb"
+            shutil.copyfile(SAMPLE_PCB, target)
+            fixtures.link_path(link, target)
+            with self.assertRaisesRegex(ValueError, "Linked|regular file"):
+                kicad.parse_pcb(link)
+            if not link.is_symlink():
+                with patch.object(Path, "is_symlink", return_value=True):
+                    with self.assertRaisesRegex(ValueError, "Linked"):
+                        kicad.parse_pcb(link)
+
     def test_safety_and_malformed_rejections(self):
         with self.assertRaisesRegex(ValueError, "depth"):
             kicad.parse_sexpr("(" * 65 + "x" + ")" * 65)
@@ -133,11 +148,6 @@ class KiCadParserTests(TestCase):
 
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
-            link = root / "link.kicad_pcb"
-            link.symlink_to(SAMPLE_PCB)
-            with self.assertRaisesRegex(ValueError, "Linked"):
-                kicad.parse_pcb(link)
-
             nul_pcb = root / "null.kicad_pcb"
             nul_pcb.write_bytes(b"(kicad_pcb\x00)")
             with self.assertRaisesRegex(ValueError, "Invalid"):

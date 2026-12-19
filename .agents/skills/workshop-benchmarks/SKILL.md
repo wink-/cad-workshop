@@ -11,6 +11,8 @@ For a [drawing trial](../../../docs/drawing-benchmark.md), give only the generat
 
 For software-component benchmark tracking and adoption readiness, use `cad stack` (including `--mode adapter` for neutral-exchange companion engines) and **Benchmarks → Stack Inventory / Comparisons / Adoption & Skills** as described in [the benchmark guide](../../../docs/benchmarks.md#software-stack-and-candidate-registry). Record staged rollout parity proofs for dual-engine slots with `cad stack rollout prove brep_kernel --backend solidcraft --json` and `cad stack rollout prove mesh_compiler --backend sculta --json`.
 
+For an engine trial, confirm `cad workspace show` points to a disposable workspace. The Studio **Engine checks** buttons and CLI `prove` commands save evidence there. Check both the exit code and `passed`. Report `comparison_basis` separately for direct and analytical comparisons. Count distinct family, fastener, fit and stage combinations separately from repeats. Include a known defect such as a shifted hole pattern with unchanged volume and verify the check catches it.
+
 Use [the benchmark guide](../../../docs/benchmarks.md) for independent, reproducible trials. Separate the evaluator from the participant. Keep project data, prompts and pricing local.
 
 1. As evaluator, run `cad benchmark reference` and check all six cases. Give each participant the same synthetic `cad benchmark pack` ZIP, tool access and budget. Keep solutions, prior results and evaluator files out of their context. Never submit work to a provider without permission.

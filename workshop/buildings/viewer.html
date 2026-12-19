@@ -22,6 +22,7 @@ input{accent-color:#11635f;width:clamp(76px,15vw,190px)}
 .tools span{font-variant-numeric:tabular-nums;min-width:62px}
 [hidden]{display:none}
 @media(max-width:600px){.tools{font-size:12px;gap:6px}.tools input{width:85px}}
+/*@CART_STYLE@*/
 </style>
 <main><header><div><small>CAD WORKSHOP &nbsp; / &nbsp; CONCEPT</small><h1>@TITLE@</h1><p>@INFO@</p></div>
 <nav aria-label="Model controls"><div class="tabs"><button id="shell" aria-pressed="true">@TAB0@</button><button id="frame" aria-pressed="false">@TAB1@</button></div>
@@ -35,6 +36,10 @@ input{accent-color:#11635f;width:clamp(76px,15vw,190px)}
 <script>
 "use strict";
 const sets=@MODEL@;
+/*@CART_SCRIPT@*/
+const carts=typeof cartScene==="function" ? cartScene(sets[0]) : null;
+let cartControls=null;
+if(carts)sets[0]=carts.bodies;
 const canvas=document.querySelector("canvas"), info=document.querySelector("output"), gl=canvas.getContext("webgl",{antialias:true,alpha:true});
 if(!gl){
   document.querySelector("nav").hidden=true;
@@ -98,11 +103,12 @@ if(architecture){
     zoom=floor?1.13:1;update()
   };
 }
-const points=sets.flatMap(group=>group.filter(p=>!architecture||p.role!=="terrain").flatMap(p=>p.points));
+let points=sets.flatMap(group=>group.filter(p=>!architecture||p.role!=="terrain").flatMap(p=>p.points));
 const axes=[0,1,2].map(i=>points.map(v=>v[i]));
 const bounds=axes.map(a=>a.reduce(([l,h],x)=>[Math.min(l,x),Math.max(h,x)],[Infinity,-Infinity]));
 const center=bounds.map(([l,h])=>(l+h)/2);
-const modelRadius=points.reduce((r,p)=>Math.max(r,Math.hypot(...p.map((x,i)=>x-center[i]))),0);
+function outerRadius(){return points.reduce((r,p)=>Math.max(r,Math.hypot(...p.map((x,i)=>x-center[i]))),0)}
+let modelRadius=outerRadius();
 const siteRadius=architecture?sets[0].reduce((r,p)=>p.points.reduce((v,a)=>Math.max(v,Math.hypot(...a.map((x,i)=>x-center[i]))),r),modelRadius):modelRadius;
 let radius=modelRadius;
 const colors={model:[.38,.64,.71],screw:[.89,.49,.18],washer:[.47,.52,.58],bearing:[.59,.65,.74],hardware:[.47,.52,.58],clash:[.96,.24,.14],"roof-zone":[.19,.36,.40],"floor-zone":[.37,.48,.51],wall:[.97,.92,.81],gable:[.96,.88,.73],
@@ -173,6 +179,7 @@ function fmtMeasure(val){
   return unitMode==="in"?fmtIn(val,true):val.toFixed(1)+" mm";
 }
 function renderUnitAwareText(){
+  cartControls?.refreshUnits();
   if(headerInfo)headerInfo.textContent=fmtDims(headerInfo.dataset.origInfo||"");
   const axis=Number(byId("axis").value);
   if(axis<0){byId("position").textContent="—"}
@@ -223,9 +230,12 @@ function update(){
   gl.uniform3f(uniform("normal"),+(axis===0),+(axis===1),+(axis===2));
   gl.uniform1f(uniform("limit"),threshold);
   sets[active].forEach(({points,faces:tris,edges,role,offset,color,level},i)=>{
+    const part=sets[active][i];
+    if(part.cartExcluded||part.cartHidden&&!part.cartFocus)return;
+    if(part.cartTint)color=part.cartTint;
     const isKeepout=role==="keepout",isHardware=role==="hardware";
     if(isKeepout&&!showKeepouts)return;
-    if(isHardware&&!showHardware)return;
+    if(isHardware&&!showHardware&&!part.cartFocus)return;
     if(architecture){
       if(role==="terrain"&&view!=="site")return;
       if(view.startsWith("level:")&&(level!==view.slice(6)||["roof","roof-infill","porch-roof"].includes(role)))return;
@@ -279,7 +289,16 @@ function update(){
 }
 function draw(pick=false){
   const w=canvas.width,h=canvas.height, sin=Math.sin(yaw),cos=Math.cos(yaw),s=Math.sin(tilt),c=Math.cos(tilt);
-  const size=Math.min(w*.88,h*1.03)*zoom/(1+Number(byId("explode").value)*.0038);
+  let fit=Math.min(w*.88,h*1.03);
+  if(carts){
+    let rx=1,ry=1;
+    for(const p of points){
+      const x=p[0]-center[0],y=p[1]-center[1],z=p[2]-center[2];
+      rx=Math.max(rx,Math.abs(cos*x+sin*y));ry=Math.max(ry,Math.abs(-sin*s*x+cos*s*y+c*z));
+    }
+    fit=.87*radius*Math.min(w/rx,h/ry);
+  }
+  const size=fit*zoom/(1+Number(byId("explode").value)*.0038);
   gl.viewport(0,0,w,h);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
   gl.uniform3f(uniform("right"),cos,sin,0);gl.uniform3f(uniform("up"),-sin*s,cos*s,c);gl.uniform3f(uniform("eye"),sin*c,-cos*c,s);
   gl.uniform2f(uniform("scale"),size/w,size/h);gl.uniform1f(uniform("selected"),selected);gl.uniform1f(uniform("selectedB"),selectedB);
@@ -333,5 +352,18 @@ canvas.onkeydown=e=>{
   if(Object.hasOwn(keys,e.key)){e.preventDefault();orbit(...keys[e.key])}
 };
 reset();
+if(carts){
+  cartControls=mountCartMotion(document.querySelector(".tools"),carts,()=>{
+    points=carts.bodies.filter(m=>!m.cartExcluded).flatMap(m=>m.points);
+    for(let j=0;j<3;j++){
+      let lo=Infinity,hi=-Infinity;
+      for(const p of points){lo=Math.min(lo,p[j]);hi=Math.max(hi,p[j])}
+      bounds[j]=[lo,hi];center[j]=(lo+hi)/2;
+    }
+    modelRadius=outerRadius();
+    update();
+  },span=>fmtDims(span.map(v=>+v.toFixed(2)).join(" × ")+" mm"),canvas.parentElement);
+  byId("reset").onclick=()=>{cartControls.reset();reset()};
+}
 new ResizeObserver(()=>{const d=Math.min(devicePixelRatio,2);canvas.width=canvas.clientWidth*d;canvas.height=canvas.clientHeight*d;draw()}).observe(canvas);
 </script></html>

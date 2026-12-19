@@ -13,6 +13,7 @@ from contextvars import ContextVar
 from datetime import UTC, datetime
 from pathlib import Path
 
+from ._filelock import state_lock
 from .parts.catalog import require
 from .review import records
 
@@ -199,7 +200,7 @@ def _check_existing_regular(path: Path, *, directory: bool = False) -> bool:
 
 def _ensure_regular_dir(path: Path) -> Path:
     if not _check_existing_regular(path, directory=True):
-        path.mkdir(mode=0o700)
+        path.mkdir(mode=0o700, exist_ok=True)
     records.regular(path, directory=True)
     return path
 
@@ -391,6 +392,17 @@ def _save_slots(home: Path, slots: dict[str, dict]) -> None:
         raise ValueError("Failed to write rollout state file (.cad/stack_rollouts.json)") from None
 
 
+@contextmanager
+def _edit_slots(home: Path):
+    root = _resolve_home(home)
+    records.regular(root, directory=True)
+    target = _ensure_regular_dir(root / ".cad") / ROLLOUT_FILE
+    with state_lock(target):
+        slots = _load_slots(root)
+        yield slots
+        _save_slots(root, slots)
+
+
 def _proof_summary_for(proofs: list[dict], backend_id: str | None) -> dict:
     if not backend_id:
         return {
@@ -502,48 +514,47 @@ def set_stage(
             "Active rollout stage requires a candidate backend different from incumbent_id",
         )
 
-    slots = _load_slots(home)
-    state = slots.get(clean_slot)
-    if state is None:
-        state = _blank_slot_state(clean_slot, clean_incumbent)
+    with _edit_slots(home) as slots:
+        state = slots.get(clean_slot)
+        if state is None:
+            state = _blank_slot_state(clean_slot, clean_incumbent)
 
-    from_stage = state["stage"]
-    target_summary = _proof_summary_for(state["proofs"], clean_backend)
+        from_stage = state["stage"]
+        target_summary = _proof_summary_for(state["proofs"], clean_backend)
 
-    if not clean_force:
-        if clean_stage == "canary":
-            require(
-                target_summary["passes"] >= 1,
-                "Canary requires at least 1 passing non-fallback proof for the target backend",
-            )
-        elif clean_stage == "promoted":
-            require(
-                target_summary["consecutive_passes"] >= REQUIRED_PROOF_PASSES,
-                (
-                    f"Promotion requires {REQUIRED_PROOF_PASSES} consecutive passing "
-                    "non-fallback proofs for the target backend"
-                ),
-            )
+        if not clean_force:
+            if clean_stage == "canary":
+                require(
+                    target_summary["passes"] >= 1,
+                    "Canary requires at least 1 passing non-fallback proof for the target backend",
+                )
+            elif clean_stage == "promoted":
+                require(
+                    target_summary["consecutive_passes"] >= REQUIRED_PROOF_PASSES,
+                    (
+                        f"Promotion requires {REQUIRED_PROOF_PASSES} consecutive passing "
+                        "non-fallback proofs for the target backend"
+                    ),
+                )
 
-    now = _now_iso()
-    state["incumbent_id"] = clean_incumbent
-    state["backend_id"] = clean_backend
-    state["stage"] = clean_stage
-    state["rationale"] = clean_rationale
-    state["updated_at"] = now
-    state["history"].append({
-        "from_stage": from_stage,
-        "to_stage": clean_stage,
-        "backend_id": clean_backend,
-        "rationale": clean_rationale,
-        "forced": clean_force,
-        "at": now,
-    })
-    if len(state["history"]) > _MAX_HISTORY:
-        state["history"] = state["history"][-_MAX_HISTORY:]
+        now = _now_iso()
+        state["incumbent_id"] = clean_incumbent
+        state["backend_id"] = clean_backend
+        state["stage"] = clean_stage
+        state["rationale"] = clean_rationale
+        state["updated_at"] = now
+        state["history"].append({
+            "from_stage": from_stage,
+            "to_stage": clean_stage,
+            "backend_id": clean_backend,
+            "rationale": clean_rationale,
+            "forced": clean_force,
+            "at": now,
+        })
+        if len(state["history"]) > _MAX_HISTORY:
+            state["history"] = state["history"][-_MAX_HISTORY:]
 
-    slots[clean_slot] = state
-    _save_slots(home, slots)
+        slots[clean_slot] = state
     return _enrich(state)
 
 
@@ -559,31 +570,30 @@ def rollback(
     clean_incumbent = _validate_backend_id(incumbent_id, "incumbent_id")
     clean_rationale = _validate_text(rationale, "rationale", _MAX_RATIONALE_LEN)
 
-    slots = _load_slots(home)
-    state = slots.get(clean_slot)
-    if state is None:
-        state = _blank_slot_state(clean_slot, clean_incumbent)
+    with _edit_slots(home) as slots:
+        state = slots.get(clean_slot)
+        if state is None:
+            state = _blank_slot_state(clean_slot, clean_incumbent)
 
-    from_stage = state["stage"]
-    now = _now_iso()
-    state["incumbent_id"] = clean_incumbent
-    state["backend_id"] = clean_incumbent
-    state["stage"] = "incumbent"
-    state["rationale"] = clean_rationale
-    state["updated_at"] = now
-    state["history"].append({
-        "from_stage": from_stage,
-        "to_stage": "incumbent",
-        "backend_id": clean_incumbent,
-        "rationale": clean_rationale,
-        "forced": False,
-        "at": now,
-    })
-    if len(state["history"]) > _MAX_HISTORY:
-        state["history"] = state["history"][-_MAX_HISTORY:]
+        from_stage = state["stage"]
+        now = _now_iso()
+        state["incumbent_id"] = clean_incumbent
+        state["backend_id"] = clean_incumbent
+        state["stage"] = "incumbent"
+        state["rationale"] = clean_rationale
+        state["updated_at"] = now
+        state["history"].append({
+            "from_stage": from_stage,
+            "to_stage": "incumbent",
+            "backend_id": clean_incumbent,
+            "rationale": clean_rationale,
+            "forced": False,
+            "at": now,
+        })
+        if len(state["history"]) > _MAX_HISTORY:
+            state["history"] = state["history"][-_MAX_HISTORY:]
 
-    slots[clean_slot] = state
-    _save_slots(home, slots)
+        slots[clean_slot] = state
     return _enrich(state)
 
 
@@ -617,30 +627,29 @@ def record_proof(
     clean_case = _validate_text(case_name, "case_name", _MAX_CASE_NAME_LEN)
     clean_error = _validate_text(error, "error", _MAX_ERROR_LEN)
 
-    slots = _load_slots(home)
-    state = slots.get(clean_slot)
-    if state is None:
-        state = _blank_slot_state(clean_slot, clean_incumbent)
+    with _edit_slots(home) as slots:
+        state = slots.get(clean_slot)
+        if state is None:
+            state = _blank_slot_state(clean_slot, clean_incumbent)
 
-    now = _now_iso()
-    state["proofs"].append({
-        "at": now,
-        "slot": clean_slot,
-        "backend_id": clean_backend,
-        "stage": clean_stage,
-        "passed": clean_passed,
-        "fallback_used": clean_fallback,
-        "max_bbox_delta_mm": bbox,
-        "volume_delta_pct": vol,
-        "incumbent_ms": inc_ms,
-        "candidate_ms": cand_ms,
-        "case_name": clean_case,
-        "error": clean_error,
-    })
-    if len(state["proofs"]) > MAX_PROOF_HISTORY:
-        state["proofs"] = state["proofs"][-MAX_PROOF_HISTORY:]
-    state["updated_at"] = now
+        now = _now_iso()
+        state["proofs"].append({
+            "at": now,
+            "slot": clean_slot,
+            "backend_id": clean_backend,
+            "stage": clean_stage,
+            "passed": clean_passed,
+            "fallback_used": clean_fallback,
+            "max_bbox_delta_mm": bbox,
+            "volume_delta_pct": vol,
+            "incumbent_ms": inc_ms,
+            "candidate_ms": cand_ms,
+            "case_name": clean_case,
+            "error": clean_error,
+        })
+        if len(state["proofs"]) > MAX_PROOF_HISTORY:
+            state["proofs"] = state["proofs"][-MAX_PROOF_HISTORY:]
+        state["updated_at"] = now
 
-    slots[clean_slot] = state
-    _save_slots(home, slots)
+        slots[clean_slot] = state
     return _enrich(state)

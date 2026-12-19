@@ -27,9 +27,10 @@ def _make_box_stl(
     *,
     drop_last: bool = False,
     flip_first: bool = False,
+    dx: float = 0.0,
 ) -> bytes:
     """Build an exact binary STL for a centered-XY, Z=[0..sz] axis-aligned box."""
-    x0, x1 = -sx / 2.0, sx / 2.0
+    x0, x1 = dx - sx / 2.0, dx + sx / 2.0
     y0, y1 = -sy / 2.0, sy / 2.0
     z0, z1 = 0.0, sz
     v = [
@@ -76,18 +77,18 @@ def _make_box_stl(
     return bytes(buf)
 
 
-def _make_layout(part: str) -> design.Layout:
+def _make_layout(part: str, *, hardware="M4", fit="normal", **dimensions) -> design.Layout:
     printer = catalog.profile(catalog.DEFAULT_PROFILE)
-    hw = catalog.lookup("M4")
+    hw = catalog.lookup(hardware)
     data = {
         "name": f"test_{part}",
         "kind": "part",
         "units": "mm",
         "part": part,
         "hardware": hw.id,
-        "fit": "normal",
+        "fit": fit,
         "bore_tolerance_mm": 0.1,
-        "dimensions": design.defaults(hw)[part],
+        "dimensions": {**design.defaults(hw)[part], **dimensions},
     }
     return design.layout(data, printer)
 
@@ -131,11 +132,32 @@ class ScultaAdapterTests(unittest.TestCase):
             gap = 2 * _m.pi / n
             # inspection.mesh requires diameter * (1 - cos(gap / 2)) <= 0.01 mm
             self.assertLessEqual(2 * radius * (1 - _m.cos(gap / 2)), 0.01)
+        n = sculta._arc_segments(100, _m.tau, 0.0005)
+        self.assertLessEqual(100 * (1 - _m.cos(_m.pi / n)), 0.0005)
+
+    def test_flange_splits_between_bolts_above_32_total_holes(self):
+        for bolts in (31, 32, 47, 48):
+            layout = _make_layout("flange", bolt_count=bolts, bolt_circle_mm=150, outside_mm=170)
+            source = sculta.layout_to_pipe(layout)
+            self.assertEqual(source.count("extrude2d("), 1 if bolts == 31 else 2)
+            self.assertEqual(source.count("in _rim"), 0 if bolts == 31 else bolts)
+            self.assertNotIn("cut(", source)
+            self.assertLessEqual(len(source.encode()), sculta.MAX_SOURCE_BYTES)
+        fine = _make_layout(
+            "flange", hardware="M6", bolt_count=48, bolt_circle_mm=182, outside_mm=203,
+            center_bore_mm=151.463,
+        )
+        source = sculta.layout_to_pipe(fine, chord_mm=0.0005)
+        points = source.splitlines()[0].count("(")
+        self.assertLessEqual(source.count("in _rim") * points, 8192)
+        self.assertLessEqual(len(source.encode()), sculta.MAX_SOURCE_BYTES)
 
     def test_export_pipe_mocked_formats_and_validation(self) -> None:
+        from build123d import Box, export_step
+        from workshop.adapters.solidcraft import write_3mf_from_stl
+
         fake_cli = Path("C:/fake/sculta.exe")
         box_stl = _make_box_stl(10.0, 20.0, 5.0)
-        valid_step = b"ISO-10303-21;\nHEADER;\nENDSEC;\nDATA;\nENDSEC;\nEND-ISO-10303-21;\n"
 
         def _fake_run(cmd, **_kwargs):
             out_path = Path(cmd[cmd.index("--out") + 1])
@@ -143,10 +165,9 @@ class ScultaAdapterTests(unittest.TestCase):
             if ext == ".stl":
                 out_path.write_bytes(box_stl)
             elif ext in (".step", ".stp"):
-                out_path.write_bytes(valid_step)
+                export_step(Box(10, 20, 5), out_path)
             elif ext == ".3mf":
-                with zipfile.ZipFile(out_path, "w") as zf:
-                    zf.writestr("3D/3dmodel.model", "<model/>")
+                write_3mf_from_stl(stl_out, out_path)
             return subprocess.CompletedProcess(cmd, 0, "", "")
 
         with tempfile.TemporaryDirectory() as td:
@@ -213,6 +234,86 @@ class ScultaAdapterTests(unittest.TestCase):
                     sculta.export_pipe(b"box(10, 20, 5, z0=0)", bad_3mf_out)
             self.assertFalse(bad_3mf_out.exists())
 
+    def test_invalid_geometry_does_not_replace_prior_file(self):
+        def fake_run(cmd, **_kwargs):
+            output = Path(cmd[cmd.index("--out") + 1])
+            if output.suffix == ".stl":
+                output.write_bytes(_make_box_stl(drop_last=True))
+            elif output.suffix == ".step":
+                output.write_bytes(b"ISO-10303-21;\nHEADER;\nENDSEC;\nDATA;\nENDSEC;\nEND-ISO-10303-21;")
+            else:
+                with zipfile.ZipFile(output, "w") as archive:
+                    archive.writestr("3D/3dmodel.model", "<model/>")
+            return subprocess.CompletedProcess(cmd, 0, "", "")
+
+        with (
+            tempfile.TemporaryDirectory() as td,
+            patch.object(sculta, "find_cli", return_value=Path("test.exe")),
+            patch.object(subprocess, "run", side_effect=fake_run),
+        ):
+            for ext in ("stl", "step", "3mf"):
+                with self.subTest(ext=ext):
+                    old = Path(td) / f"saved.{ext}"
+                    old.write_bytes(b"last good revision")
+                    with self.assertRaises(ValueError):
+                        sculta.export_pipe(b"box(1,2,3)", old)
+                    self.assertEqual(old.read_bytes(), b"last good revision")
+
+    def test_layout_rejects_valid_solid_without_requested_bores(self):
+        from build123d import Align, Box, export_step
+        from workshop.adapters.solidcraft import write_3mf_from_stl
+
+        plate = _make_layout("plate")
+        w, d, h = plate.size
+
+        def omit_bores(cmd, **_kwargs):
+            out = Path(cmd[cmd.index("--out") + 1])
+            if out.suffix in (".step", ".stp"):
+                box = Box(w, d, h, align=(Align.CENTER, Align.CENTER, Align.MIN))
+                export_step(box, out)
+            else:
+                stl = out.with_suffix(".stl")
+                stl.write_bytes(_make_box_stl(w, d, h))
+                if out.suffix == ".3mf":
+                    write_3mf_from_stl(stl, out)
+            return subprocess.CompletedProcess(cmd, 0, "", "")
+
+        with (
+            tempfile.TemporaryDirectory() as td,
+            patch.object(sculta, "find_cli", return_value=Path("test.exe")),
+            patch.object(subprocess, "run", side_effect=omit_bores),
+        ):
+            for ext in sculta.SUPPORTED_EXTENSIONS:
+                with self.subTest(ext=ext):
+                    target = Path(td) / ("saved" + ext)
+                    target.write_bytes(b"last good revision")
+                    with self.assertRaisesRegex(ValueError, "volume"):
+                        sculta.export_layout(plate, target)
+                    self.assertEqual(target.read_bytes(), b"last good revision")
+
+    def test_step_retry_is_bounded_checked_and_reported(self):
+        plate = _make_layout("plate")
+        success = {"checks": {"solids": 1, "verified_bores": 4}}
+        with patch.object(
+            sculta, "_export",
+            side_effect=[sculta._StepGeometryError("STEP missing circular rim"), success],
+        ) as export:
+            result = sculta.export_layout(plate, Path("plate.stp"), timeout_s=10)
+        first, second = [call.args for call in export.call_args_list]
+        self.assertEqual(first[0].count(b"| cut("), 4)
+        self.assertEqual(second[0].count(b"| cut(["), 1)
+        self.assertIs(first[3], second[3])
+        self.assertGreater(second[2], 0)
+        self.assertLessEqual(second[2], first[2])
+        self.assertEqual(result["construction"], "grouped")
+        self.assertIn("missing circular rim", result["retry_reason"])
+        self.assertEqual(result["checks"]["verified_bores"], 4)
+        for error in (OSError("locked"), RuntimeError("timeout"), ValueError("bad input")):
+            with patch.object(sculta, "_export", side_effect=error) as export:
+                with self.assertRaises(type(error)):
+                    sculta.export_layout(plate, Path("plate.step"))
+                export.assert_called_once()
+
     def test_inspect_stl_bytes_watertight_broken_and_truncated(self) -> None:
         good = sculta.inspect_stl_bytes(_make_box_stl(10.0, 20.0, 5.0))
         self.assertEqual(good["triangles"], 12)
@@ -248,6 +349,10 @@ class ScultaAdapterTests(unittest.TestCase):
         inc_ok = adapters.compare_mesh_outputs(box, box, expected_box, expected_vol)
         self.assertTrue(inc_ok["passed"])
         self.assertEqual(inc_ok["comparison_basis"], "incumbent_vs_candidate")
+        shifted = _make_box_stl(94, 50, 5, dx=1.25)
+        moved = adapters.compare_mesh_outputs(box, shifted, expected_box, expected_vol)
+        self.assertFalse(moved["passed"])
+        self.assertEqual(moved["max_bbox_delta_mm"], 1.25)
         self.assertIsNotNone(inc_ok["incumbent_mesh"])
 
         wrong_bbox = _make_box_stl(94.5, 50.0, 5.0)
@@ -279,8 +384,9 @@ class ScultaAdapterTests(unittest.TestCase):
         self.assertEqual(out["comparison_basis"], "incumbent_vs_candidate")
         self.assertIsNotNone(out["incumbent_ms"])
         self.assertEqual(out["candidate_ms"], 18.2)
-        # Bbox matches 94x50x5; volume of unholed box matches incumbent unholed box
-        self.assertTrue(out["passed"])
+        # Two identical unholed boxes still disagree with the plate specification.
+        self.assertFalse(out["passed"])
+        self.assertIn("Candidate volume delta", out["error"])
 
         with (
             patch.object(sculta, "compile_pipe", side_effect=_fake_compile),
@@ -382,6 +488,41 @@ class ScultaAdapterTests(unittest.TestCase):
             with zipfile.ZipFile(tmf_path, "r") as zf:
                 self.assertIn("3D/3dmodel.model", zf.namelist())
                 self.assertGreater(zf.getinfo("3D/3dmodel.model").file_size, 0)
+
+    @unittest.skipUnless(sculta.find_cli() is not None, "Sculta CLI not installed")
+    def test_live_layout_step_keeps_circular_bores(self):
+        layouts = [_make_layout(k) for k in ("spacer", "plate", "standoff", "flange", "coupon")]
+        layouts.append(_make_layout("plate", hardware="M3", corner_mm=0.05))
+        layouts.append(_make_layout("plate", hardware="M8", fit="loose"))
+        layouts.append(_make_layout(
+            "flange", hardware="M3", bolt_count=48, bolt_circle_mm=182,
+            outside_mm=203, center_bore_mm=151.463,
+        ))
+        with tempfile.TemporaryDirectory() as td:
+            for layout in layouts:
+                with self.subTest(part=layout.part, bores=len(layout.holes)):
+                    out = Path(td) / "checked part.step"
+                    checks = sculta.export_layout(layout, out)["checks"]
+                    self.assertEqual(checks["solids"], 1)
+                    self.assertEqual(checks["verified_bores"], len(layout.holes))
+                    self.assertAlmostEqual(checks["volume_mm3"] / layout.volume, 1, places=6)
+
+    @unittest.skipUnless(sculta.find_cli() is not None, "Sculta CLI not installed")
+    def test_live_maximum_bolt_pattern(self) -> None:
+        from dataclasses import replace
+        from workshop.parts import inspection
+
+        printer = replace(catalog.profile(catalog.DEFAULT_PROFILE), hole_correction_mm=0.15)
+        layout = _make_layout(
+            "flange", hardware="M5", fit="close", bolt_count=48,
+            bolt_circle_mm=182, outside_mm=203, center_bore_mm=151.463,
+        ).printable(printer)
+        with tempfile.TemporaryDirectory() as td:
+            for ext, reader in (("stl", inspection.triangles_stl), ("3mf", inspection.triangles_3mf)):
+                out = Path(td) / f"large flange.{ext}"
+                result = sculta.export_layout(layout, out)
+                self.assertEqual(result["checks"]["verified_bores"], 49)
+                self.assertEqual(inspection.mesh(reader(out), layout)["verified_bores"], 49)
 
     @unittest.skipUnless(sculta.find_cli() is not None, "Sculta CLI not installed")
     def test_live_all_part_families_pass_workshop_mesh_inspection(self) -> None:

@@ -51,13 +51,27 @@ def write(folder, b):
     )
 
 
-def page(data, title, description, *, tabs=("Envelope", "Framing"), hide_roof=False):
+def page(data, title, description, *, tabs=("Envelope", "Framing"), hide_roof=False,
+         cart_motion=False):
     template = Path(__file__).with_name("viewer.html").read_text(encoding="utf8")
+    style = script = ""
+    if cart_motion:
+        app = Path(__file__).parents[1] / "app"
+        style = (app / "cart-motion.css").read_text(encoding="utf8")
+        script = (app / "js/cart-motion.js").read_text(encoding="utf8")
+        # The offline packet runs from file:// without fetching ES modules.
+        script = script.replace(
+            'import { cartCollisions } from "./cart-collisions.js";',
+            (app / "js/cart-collisions.js").read_text(encoding="utf8"),
+        )
+        script = script.replace("export function ", "function ")
     return (
-        template.replace("@MODEL@", data.replace("<", r"\u003c"))
+        template.replace("/*@CART_STYLE@*/", style)
+        .replace("/*@CART_SCRIPT@*/", script)
         .replace("@INFO@", html.escape(description))
         .replace("@TITLE@", html.escape(title))
         .replace("@TAB0@", html.escape(tabs[0]))
         .replace("@TAB1@", html.escape(tabs[1]))
         .replace("@HIDE_ROOF@", "true" if hide_roof else "false")
+        .replace("@MODEL@", data.replace("<", r"\u003c"))
     )

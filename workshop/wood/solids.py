@@ -448,6 +448,18 @@ def _rect_mesh(p, ops):
     return points, faces, edges
 
 
+def attach_cart_motion(job, meshes):
+    """Annotate stock before appending props. Leave ordinary models unchanged."""
+    if job.cart_motion:
+        meshes[0]["cartLayouts"] = job.cart_motion["labels"]
+        meshes[0]["cartStations"] = [h.id for h in job.hardware]
+        for piece, mesh in zip(job.pieces, meshes, strict=True):
+            if piece.stock == "sheet":
+                mesh["cartPanel"] = True
+            if piece.id in job.cart_motion["moving"]:
+                mesh["swing"] = job.cart_motion["moving"][piece.id]
+
+
 def viewer_meshes(job, parts, bounds):
     """Share named pieces, outlines and exploded positions with cad inspect."""
     from OCP.BRepAdaptor import BRepAdaptor_Curve
@@ -546,6 +558,7 @@ def viewer_meshes(job, parts, bounds):
         if piece_color is not None:
             entry["color"] = piece_color
         meshes.append(entry)
+    attach_cart_motion(job, meshes)
     for k in job.keepouts:
         if is_tote_keepout(k):
             continue
@@ -647,7 +660,8 @@ def write(stage, job, data):
         html = page(
             json.dumps([meshes], separators=(",", ":")),
             data["name"],
-            desc,
+            "Rest pose · " + desc if job.cart_motion else desc,
+            cart_motion=bool(job.cart_motion),
         )
     (stage / "model.html").write_text(
         html.replace("Open building.step or framing.step", "Open model.step"),

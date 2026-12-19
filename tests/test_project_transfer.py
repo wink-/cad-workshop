@@ -12,6 +12,7 @@ from unittest import TestCase
 from unittest.mock import patch
 from zipfile import ZipFile
 
+from tests import fixtures
 from workshop import backup, core, sync
 
 
@@ -35,6 +36,14 @@ class Projects(TestCase):
 
 
 class Backups(Projects):
+    def test_hard_link_to_unselected_file_is_never_an_input(self):
+        path = self.folder / "src" / "duplicate.dxf"
+        path.hardlink_to(self.folder / ".env")
+        with self.assertRaisesRegex(ValueError, "Linked"):
+            sync.local_path(self.folder, "src/duplicate.dxf")
+        with self.assertRaisesRegex(ValueError, "Linked"):
+            backup.backup(self.a, "cabin")
+
     def test_private_snapshot_and_restore(self):
         (self.folder / "brief.md").write_text("work in progress")
         path = backup.backup(self.a, "cabin")
@@ -346,10 +355,7 @@ class Sync(Projects):
 
     def test_linked_source_never_added(self):
         self.action("init")
-        try:
-            (self.folder / "src/link.dxf").symlink_to(self.folder / ".env")
-        except OSError:
-            self.skipTest("This system cannot create test links")
+        fixtures.link_path(self.folder / "src/link.dxf", self.folder / ".env")
         with self.assertRaisesRegex(ValueError, "Linked"):
             self.action("push", include=["src/link.dxf"])
         with self.assertRaisesRegex(ValueError, "Linked"):

@@ -13,6 +13,50 @@ from workshop.wood import solids
 
 
 class SawStandAndWoodUpgrades(TestCase):
+    def test_explicit_stock_replaces_frame_and_groups_plates(self):
+        project = self.root / "fixture"
+        project.mkdir()
+        (project / "out").mkdir()
+        (project / "src").mkdir()
+        source = """name = "fixture"
+kind = "wood"
+family = "workbench"
+frame = "explicit"
+units = "in"
+currency = "USD"
+stock_preset = "us-ply-nominal"
+material = "ply"
+width_in = 16
+depth_in = 12
+height_in = 10.75
+[[extra_boards]]
+id = "post"
+material = "spf"
+origin_in = [0,0,0]
+size_in = ["=preset_frame_w","=preset_frame_t",10]
+role = "Uprights"
+[[extra_panels]]
+id = "cap"
+material = "ply"
+origin_in = [0,0,10]
+size_in = [16,12,"=preset_ply_t"]
+role = "Work surface"
+"""
+        (project / "design.toml").write_text(source, encoding="utf8")
+        dest, report = wood.build(project)
+        self.assertEqual(wood.validate(project), (dest, report))
+        self.assertEqual(report["checks"]["step_solids"], 2)
+        self.assertEqual(report["operations"], 0)
+        self.assertEqual(report["hardware_count"], 0)
+        guide = (dest / "assembly.html").read_text(encoding="utf8")
+        for name in ("Uprights", "Work surface"):
+            self.assertIn(f"<h2>{name}</h2>", guide)
+        data = tomllib.loads(source)
+        with self.assertRaisesRegex(ValueError, "extra_hardware"):
+            wood.parse(dict(data, casters={}))
+        with self.assertRaisesRegex(ValueError, "explicit frame needs"):
+            wood.parse(dict(data, extra_boards=[], extra_panels=[]))
+
     def setUp(self):
         tmp = TemporaryDirectory(prefix="saw stand ")
         self.addCleanup(tmp.cleanup)

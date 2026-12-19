@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import math
 import os
+import re
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -69,19 +71,33 @@ def _probe_openscad() -> bool:
     return bool(scad_runtime.status().get("ready"))
 
 
-def _is_available(adapter_id: str, *, probe: bool = False) -> bool | None:
-    if adapter_id == "build123d":
-        return True
-    if adapter_id == "solidcraft":
-        return solidcraft.find_cli() is not None
-    if adapter_id == "openscad":
-        passive = _openscad_available()
-        if passive is None and probe:
-            return _probe_openscad()
-        return passive
-    if adapter_id == "sculta":
-        return sculta.find_cli() is not None
-    return False
+def _candidate_status(adapter_id: str, probe: bool) -> tuple[bool, str]:
+    is_sculta = adapter_id == "sculta"
+    cli = sculta.find_cli() if is_sculta else solidcraft.find_cli()
+    if cli is None:
+        return False, "Not found."
+    if not probe:
+        return True, "Detected. Verify the CLI with --probe."
+    try:
+        command = sculta.cli_command(cli) if is_sculta else [str(cli)]
+        result = subprocess.run(
+            [*command, "--version"], capture_output=True, text=True,
+            encoding="utf-8", errors="replace", timeout=10, check=False,
+        )
+    except subprocess.TimeoutExpired:
+        return False, "CLI version check timed out."
+    except RuntimeError:
+        return False, "Sculta requires a local Node.js runtime."
+    except OSError:
+        return False, "Could not launch the CLI."
+    name = "sculta" if is_sculta else "solidcraft-cli"
+    match = re.fullmatch(
+        rf"{name}\s+v?(\d+\.\d+\.\d+(?:[-+][A-Za-z0-9.+-]+)?)",
+        (result.stdout or result.stderr or "").strip(), re.IGNORECASE,
+    )
+    if result.returncode or not match:
+        return False, f"Expected {name} version check failed."
+    return True, f"Verified {name} {match[1]}."
 
 
 _DETAIL = {
@@ -92,14 +108,20 @@ _DETAIL = {
 
 
 def _descriptor(spec: dict[str, Any], probe: bool) -> dict[str, Any]:
-    available = _is_available(spec["id"], probe=probe)
+    if spec["role"] == "candidate":
+        available, detail = _candidate_status(spec["id"], probe)
+    else:
+        available = True if spec["id"] == "build123d" else _openscad_available()
+        if available is None and probe:
+            available = _probe_openscad()
+        detail = _DETAIL[available]
     return {
         "id": spec["id"],
         "name": spec["name"],
         "slot": spec["slot"],
         "role": spec["role"],
         "available": available,
-        "detail": _DETAIL[available],
+        "detail": detail,
         "description": spec["description"],
     }
 
@@ -115,6 +137,14 @@ def list_adapters(slot: str | None = None, *, probe: bool = False) -> list[dict[
         for spec in _ADAPTER_SPECS
         if slot is None or spec["slot"] == slot
     ]
+
+
+def is_candidate(slot: str, backend_id: str) -> bool:
+    """Check a saved engine identifier without requiring a current installation."""
+    return any(
+        spec["slot"] == slot and spec["id"] == backend_id and spec["role"] == "candidate"
+        for spec in _ADAPTER_SPECS
+    )
 
 
 def get_adapter(slot: str, backend_id: str) -> dict[str, Any]:
@@ -230,6 +260,10 @@ def compare_mesh_outputs(
     expected_volume_mm3: float,
 ) -> dict[str, Any]:
     """Independently inspect candidate (and optional incumbent) STL bytes."""
+    if len(expected_bbox_mm) != 3 or not all(
+        type(x) in (int, float) and math.isfinite(x) and x > 0 for x in expected_bbox_mm
+    ):
+        raise ValueError("Expected three positive finite bounding dimensions.")
     errors: list[str] = []
     candidate_mesh: dict[str, Any] = {}
     incumbent_mesh: dict[str, Any] | None = None
@@ -253,6 +287,8 @@ def compare_mesh_outputs(
                 f"(open_edges={candidate_mesh['open_edges']}, "
                 f"non_manifold_edges={candidate_mesh['non_manifold_edges']})."
             )
+        if not candidate_mesh["outward"]:
+            errors.append("Candidate STL has reversed or zero signed volume.")
         cand_bbox_delta = round(
             max(
                 abs(a - b)
@@ -269,18 +305,18 @@ def compare_mesh_outputs(
             cand_vol_delta_pct = None
             errors.append("Expected analytical volume must be positive and finite.")
 
-        if incumbent_stl is None:
-            max_bbox_delta_mm = cand_bbox_delta
-            volume_delta_pct = cand_vol_delta_pct
-            if cand_bbox_delta > 0.01:
-                errors.append(
-                    f"Candidate bbox delta {cand_bbox_delta:.6f} mm exceeds 0.01 mm."
-                )
-            if cand_vol_delta_pct is not None and cand_vol_delta_pct > 0.25:
-                errors.append(
-                    f"Candidate volume delta {cand_vol_delta_pct:.6f}% exceeds 0.25%."
-                )
-        else:
+        # Agreement between two engines cannot substitute for the design target.
+        max_bbox_delta_mm = cand_bbox_delta
+        volume_delta_pct = cand_vol_delta_pct
+        if cand_bbox_delta > 0.01:
+            errors.append(
+                f"Candidate bbox delta {cand_bbox_delta:.6f} mm exceeds 0.01 mm."
+            )
+        if cand_vol_delta_pct is not None and cand_vol_delta_pct > 0.25:
+            errors.append(
+                f"Candidate volume delta {cand_vol_delta_pct:.6f}% exceeds 0.25%."
+            )
+        if incumbent_stl is not None:
             try:
                 incumbent_mesh = sculta.inspect_stl_bytes(incumbent_stl)
             except Exception as exc:
@@ -292,12 +328,13 @@ def compare_mesh_outputs(
                         f"(open_edges={incumbent_mesh['open_edges']}, "
                         f"non_manifold_edges={incumbent_mesh['non_manifold_edges']})."
                     )
+                if not incumbent_mesh["outward"]:
+                    errors.append("Incumbent STL has reversed or zero signed volume.")
                 direct_bbox_delta = round(
                     max(
                         abs(a - b)
-                        for a, b in zip(
-                            candidate_mesh["bbox_mm"], incumbent_mesh["bbox_mm"]
-                        )
+                        for key in ("bbox_mm", "min_mm", "max_mm")
+                        for a, b in zip(candidate_mesh[key], incumbent_mesh[key], strict=True)
                     ),
                     6,
                 )
@@ -332,9 +369,21 @@ def compare_mesh_outputs(
     }
 
 
+def _check_proof_plate(raw: bytes) -> None:
+    """Verify the synthetic pattern even if both compilers make the same mistake."""
+    from ..parts import catalog, design, inspection
+
+    width, depth, height = sculta.SYNTHETIC_PLATE_BBOX_MM
+    layout = design.Layout(
+        "plate", {"height_mm": height, "corner_mm": 0}, width, depth,
+        tuple(design.Hole(x, y, 4.5) for x in (-39, 39) for y in (-17, 17)),
+        catalog.lookup("M4"), 0.1, "normal",
+    )
+    inspection.mesh(inspection.stl_triangles_from_bytes(raw), layout)
+
+
 def prove_mesh_compiler(backend_id: str) -> dict[str, Any]:
     """Run a disposable synthetic parity proof for a mesh_compiler adapter."""
-    import subprocess
     from tempfile import TemporaryDirectory
 
     from ..app import scad_runtime
@@ -403,6 +452,15 @@ def prove_mesh_compiler(backend_id: str) -> dict[str, Any]:
         sculta.SYNTHETIC_PLATE_BBOX_MM,
         sculta.SYNTHETIC_PLATE_VOLUME_MM3,
     )
+    if comparison["passed"]:
+        for role, raw in (("candidate", candidate_stl), ("incumbent", incumbent_stl)):
+            if raw is None:
+                continue
+            try:
+                _check_proof_plate(raw)
+            except Exception as exc:
+                comparison.update(passed=False, error=f"{role} plate: {_safe_error(exc)}")
+                break
     return {
         "slot": "mesh_compiler",
         "incumbent_id": "openscad",

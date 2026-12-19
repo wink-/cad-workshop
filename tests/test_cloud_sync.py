@@ -8,6 +8,7 @@ import io
 import json
 import os
 import socket
+import subprocess
 import threading
 import unittest
 import urllib.parse
@@ -17,6 +18,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
+from tests import fixtures
 from workshop import cloud_sync, core
 from workshop.arsenal import store as arsenal_store
 from workshop.catalog import ledger as catalog_ledger
@@ -265,6 +267,26 @@ def _add_arsenal_items(root: Path) -> None:
             "uses": ["swivel-caster-50"],
         },
     )
+
+
+class GitMetadataTests(unittest.TestCase):
+    def test_metadata_requires_a_successful_untracked_check_inside_git(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            name = ".cad/state.json"
+            (root / ".git").mkdir()
+            with patch.object(subprocess, "run") as run:
+                run.return_value = subprocess.CompletedProcess([], 0, b"")
+                cloud_sync._check_not_git_tracked(root, name)
+                run.return_value = subprocess.CompletedProcess([], 0, name.encode() + b"\0")
+                with self.assertRaisesRegex(cloud_sync.CloudSyncError, "tracked Git file"):
+                    cloud_sync._check_not_git_tracked(root, name)
+                run.return_value = subprocess.CompletedProcess([], 128, b"")
+                with self.assertRaisesRegex(cloud_sync.CloudSyncError, "verify Git"):
+                    cloud_sync._check_not_git_tracked(root, name)
+                run.side_effect = OSError("test launch failure")
+                with self.assertRaisesRegex(cloud_sync.CloudSyncError, "verify Git"):
+                    cloud_sync._check_not_git_tracked(root, name)
 
 
 class CloudSyncTests(unittest.TestCase):
@@ -734,16 +756,13 @@ class CloudSyncTests(unittest.TestCase):
                 hw_a, _ = arsenal_store.load_workspace(self.ws_a)
                 self.assertEqual(hw_a["swivel-caster-50"]["name"], "50mm Swivel Caster (B)")
 
-    def test_symlink_rejection_on_config_and_token(self):
+    def test_linked_config_rejected(self):
         self._init_ws(self.ws_a)
         target = self.base / "outside.json"
         target.write_text('{"schema":1}', encoding="utf-8")
         cfg = self.ws_a / ".cad" / "cloud_sync.json"
         cfg.unlink()
-        try:
-            cfg.symlink_to(target)
-        except (NotImplementedError, OSError):
-            self.skipTest("Creating symlinks requires elevated privileges or Developer Mode")
+        fixtures.link_path(cfg, target)
         with self.assertRaises(cloud_sync.CloudSyncError):
             cloud_sync.load_config(self.ws_a)
 

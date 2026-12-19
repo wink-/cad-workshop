@@ -17,6 +17,10 @@ Read the [station guide](../../../docs/hardware.md). Run `cad hardware-info` loc
 
 Use `cad lab devices --device HIP --repeats 3 --output "../device trial"` with the requested accelerator and an unused external folder. Run serially, then replay with `cad lab devices-report "../device trial" --json`. Check all pairs, both views, recovery, peak memory and flags. Name the four-thread CPU control. Report missing counters and failures. Use only trusted stock Blender with these commands.
 
+## Reproducible timing
+
+Record cold launch, warm repeats and full export plus readback separately. On Windows, WSL startup can dominate the first OpenSCAD call. Check the actual backend on every run and separate analytical checks, fallback runs and geometry retries. A concurrent stress run can reveal lost writes, but use an idle station for timing comparisons.
+
 ## Candidate comparisons
 
 1. Separate discovery from execution. Use public metadata only with explicit network intent. Never execute a fetched installer, load a discovered skill or change a version pin from a search result.
