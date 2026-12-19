@@ -263,8 +263,16 @@ function renderStackSubtabs(overview, invSlot, cmpSlot) {
 
   const rollouts = Object.values(overview.rollouts || {});
   const adapters = Array.isArray(overview.adapters) ? overview.adapters : [];
+  const assembly = adapters.find((a) => a.slot === "assembly" && a.role === "incumbent");
   const rolloutHtml = `<section class="panel pad">
     <h2>Engine checks</h2>
+    ${assembly ? `<article class="stackRolloutCard" aria-label="Native assemblies">
+      <div class="row"><h3>Native assemblies · ${esc(assembly.name)}</h3>
+        <span class="stackTag">${assembly.available ? "CLI detected" : "CLI missing"}</span></div>
+      <p>Check joints and interference in <code>src/assembly.sc</code> with <code>cad assembly NAME</code>.
+        Add <code>--all-studies</code> to check saved motion. Part builds use the B-Rep setting below.</p>
+    </article>` : ""}
+    <h3>Part and enclosure trials</h3>
     <p>Test a four-hole plate locally. Each test records one result and leaves the active engine unchanged.</p>
     <div class="stackRolloutGrid">${rollouts.map((r) => {
       const candidates = adapters.filter((a) => a.slot === r.slot && a.role === "candidate");

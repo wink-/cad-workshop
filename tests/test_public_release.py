@@ -81,6 +81,21 @@ class PublicSourceTests(TestCase):
         with self.assertRaises(ValueError):
             list(privacy.entries(b"120000 blob bad\tdocs/link.md\0", False))
 
+    def test_only_reviewed_assembly_json_is_publishable(self):
+        script = "examples/assembly/swing.json"
+        for staged, header in ((True, "100644 abc 0"), (False, "100644 blob abc")):
+            with self.subTest(staged=staged):
+                entry = f"{header}\t{script}\0".encode()
+                self.assertEqual(list(privacy.entries(entry, staged)), [("abc", script)])
+                with self.assertRaises(ValueError):
+                    privacy.verify_blob(b"data\0secret", script, "abc", staged=staged)
+        for name in (
+            "examples/assembly/inspection.json",
+            "examples/assembly/out/swing.json",
+            "examples/other/swing.json",
+        ):
+            self.assertFalse(privacy.path_ok(name), name)
+
     def test_identities_and_sensitive_text(self):
         private = b"tester" + b"@" + b"example.org"
         relay = b"123+tester@users.noreply.github.com"

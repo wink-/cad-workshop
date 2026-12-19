@@ -44,7 +44,7 @@ Once a design is built, pair it with the cross-cutting engineering skills as nee
 - **Print, CNC, laser, sheet metal & router handoff**: `workshop-manufacturing` (`./cad manufacture`)
 - **Revision diffs & pre-handoff audit**: `workshop-review` (`./cad review`, `./cad compare --lock ...`)
 - **Third-party plugin & capability inspection**: `workshop-tool-review` (`./cad vet inspect-plugin <dir> [--json]`)
-- For part exports use [SolidCraft](../workshop-stack-solidcraft/SKILL.md). For prepared enclosure edits use [Sculta](../workshop-stack-sculta/SKILL.md). `./cad stack rollout status --json` discovers files, while `./cad stack rollout status --probe --json` runs version checks. In **Advanced Studio → Benchmarks → Adoption & Skills → Engine checks**, each test runs a synthetic comparison and records it in the active workspace. Use a disposable workspace for trials.
+- Use build123d for everyday parts and [SolidCraft](../workshop-stack-solidcraft/SKILL.md) for native assemblies. Run `cad assembly NAME` on a checked project with `src/assembly.sc`. Use [Sculta](../workshop-stack-sculta/SKILL.md) for prepared enclosure trials. `./cad stack rollout status --json` discovers files and `--probe` checks versions. In **Advanced Studio → Benchmarks → Adoption & Skills → Engine checks**, the test buttons record synthetic part and enclosure trials. Use a disposable workspace for trials.
 
 ## 3. Iterate safely or launch the interactive Studio
 

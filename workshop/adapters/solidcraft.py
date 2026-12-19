@@ -22,6 +22,7 @@ from ..parts.inspection import triangles_stl
 from ..review.records import regular
 
 ENV_CLI = "CAD_WORKSHOP_SOLIDCRAFT_CLI"
+ASSEMBLY_ENV_CLI = "CAD_WORKSHOP_SOLIDCRAFT_ASSEMBLY_CLI"
 DEFAULT_TIMEOUT_S = 60
 DEFAULT_CHORD_MM = 0.004
 MESH_MODES = ("neutral", "native")
@@ -113,6 +114,27 @@ def find_cli() -> Path | None:
         if _is_regular_file(candidate):
             return candidate
     return None
+
+
+def find_assembly_cli() -> Path | None:
+    """Use the station's assembly CLI without changing the parts adapter."""
+    from ..apps import ROOT
+
+    override = os.environ.get(ASSEMBLY_ENV_CLI, "").strip()
+    if override:
+        path = Path(override)
+        return path if _is_regular_file(path) else None
+    if os.environ.get(ENV_CLI, "").strip():
+        return find_cli()
+    directory = ROOT / ".cad" / "assembly"
+    path = directory / ("solidcraft-cli.exe" if os.name == "nt" else "solidcraft-cli")
+    if directory.exists() or directory.is_symlink() or directory.is_junction():
+        try:
+            regular(directory, True)
+            return regular(path)
+        except (OSError, ValueError):
+            return None
+    return find_cli()
 
 
 def _hole_cut_command(hole, height: float) -> dict[str, Any]:

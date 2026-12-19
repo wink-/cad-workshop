@@ -114,6 +114,21 @@ def inspection(folder, assembled):
         )
     else:
         meshes = [mesh(i) for i in items]
+    page = inspection_page(rec, items, meshes, report, assembled)
+    out = folder / "out"
+    dest = out / datetime.now(UTC).strftime("inspection-%Y%m%d-%H%M%S-%fZ")
+    with TemporaryDirectory(dir=out) as temp:
+        stage = Path(temp) / "inspection"
+        stage.mkdir()
+        (stage / "model.html").write_text(page, encoding="utf8")
+        (stage / "inspection.json").write_text(
+            json.dumps(report, indent=2), encoding="utf8"
+        )
+        stage.rename(dest)
+    return {**report, "viewer": str(dest / "model.html")}
+
+
+def inspection_page(rec, items, meshes, report, assembled):
     bad = {
         name
         for f in report.get("findings", [])
@@ -134,23 +149,12 @@ def inspection(folder, assembled):
         pitch = max(max(i.body.bounding_box().size) for i in items) * 0.45 / len(items)
         for n, (_, entry) in enumerate(ordered):
             entry["offset"] = [0, 0, (n - (len(items) - 1) / 2) * pitch]
-    page = viewer.page(
+    return viewer.page(
         json.dumps([meshes], separators=(",", ":")),
-        folder.name,
+        rec.folder.name,
         f"{rec.directory.name}   /   {len(items)} solids"
         + ("   /   Clash in red" if bad else ""),
     )
-    out = folder / "out"
-    dest = out / datetime.now(UTC).strftime("inspection-%Y%m%d-%H%M%S-%fZ")
-    with TemporaryDirectory(dir=out) as temp:
-        stage = Path(temp) / "inspection"
-        stage.mkdir()
-        (stage / "model.html").write_text(page, encoding="utf8")
-        (stage / "inspection.json").write_text(
-            json.dumps(report, indent=2), encoding="utf8"
-        )
-        stage.rename(dest)
-    return {**report, "viewer": str(dest / "model.html")}
 
 
 def live_data(rec, assembled, framing, *, brep=True):

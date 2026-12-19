@@ -317,6 +317,26 @@ function independentReview({ providers, review }, project, db) {
  ${details("Offline review commands", steps)}`;
 }
 
+function assemblyInspection(result, project) {
+  const command = `<code>cad assembly ${esc(project)} --all-studies</code>`;
+  if (result.state !== "current") {
+    const message = {
+      stale: "The assembly or checked revision has changed.",
+      invalid: "The saved inspection is incomplete or unavailable.",
+      missing: "This model has no saved native inspection.",
+    };
+    return `<h2>SolidCraft assembly</h2><p>${message[result.state]} Run ${command} locally to inspect it.</p>`;
+  }
+  const clashes = result.static || result.motion.some((r) => r.collisions);
+  return `<div class="row"><h2>SolidCraft ${esc(result.version)} · Assembly inspection</h2></div>
+    <p>${esc(result.solids)} solids · ${esc(result.joints)} joints · ${esc(result.static)} static interferences</p>
+    ${clashes ? note("Review the interfering pairs in inspection.json.") : ""}
+    ${result.motion.length ? table(["Saved study", "Samples", "Colliding pairs"],
+      result.motion.map((r) => [r.study, r.samples, r.collisions])) :
+      "<p>Only the saved pose was checked.</p>"}
+    <p>Run ${command} to refresh all studies. Contact between samples can be missed.</p>`;
+}
+
 export async function renderWork(p, ticket, which, ctx) {
   const { screen, db, go, getGeneration, getCurrent } = ctx;
   const eng = which === "engineering",
@@ -333,6 +353,7 @@ export async function renderWork(p, ticket, which, ctx) {
  ${eng ? `<section class="panel pad"><div class="row"><h2>Independent design review</h2><div class="grow"></div>${btn("inspectReview", "Inspect review", "search")}</div>
  <p>Read saved observations and check provider readiness. Cloud execution is disabled. Verify findings against the CAD measurements before changing the design.</p>
  <div id="independentReview" role="status"></div></section>` : ""}
+ ${eng ? '<section class="panel pad" id="assemblyInspection" hidden></section>' : ""}
  <section class="panel pad" id="jobs">Loading workflows…</section>
  ${!eng ? `<section class="panel pad"><h2>Saved exports</h2>${downloads(p)}</section>` : ""}`;
   renderAdaptBanner(area, db, go);
@@ -349,8 +370,12 @@ export async function renderWork(p, ticket, which, ctx) {
       if (ticket === getGeneration()) panel.innerHTML = note(error.message);
     }
   });
-  const { keys } = await api("options", { area }, p);
+  const { keys, assembly } = await api("options", { area }, p);
   if (ticket !== getGeneration()) return;
+  if (eng && assembly) {
+    $("#assemblyInspection").innerHTML = assemblyInspection(assembly, p.name);
+    $("#assemblyInspection").hidden = false;
+  }
   if (!keys.length) {
     $("#jobs").innerHTML = note(
       "No compatible " + area + " workflows for this template.",

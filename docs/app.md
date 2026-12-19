@@ -85,6 +85,10 @@ stays local to this viewer. **Model** restores the saved assumptions. The
 results identify hardware stations without geometry. The **Saved pose** badge
 refers to the static CAD checks. Test the swing separately.
 
+### Review a native assembly
+
+Run [`cad assembly NAME`](review.md#native-solidcraft-assemblies) locally, optionally with `--all-studies`. The **Engineering** view shows the latest saved SolidCraft inspection for a project with `src/assembly.sc`. Check the version, solid and joint counts, static interferences and results of each sampled study. The panel rechecks the revision, native file and STEP digest before displaying the observations. It never starts a native engine. The separate swing viewer below uses the project's full comparison grid.
+
 ### Compare a recorded SolidCraft swing
 
 When the checked revision has a SolidCraft comparison, **Inspect swing** also
@@ -103,6 +107,12 @@ checked wood mesh. No native process runs in the browser. The file is a record
 of observations supplied by the project's comparison script. A matching digest
 links it to the revision but does not authenticate its author. Review the
 source run before relying on it. Draft geometry has no native comparison.
+
+When a record includes a numeric `engine_version` such as `0.68.0`, Studio
+shows the recorded version and checks `assembly_sha256` against the current
+[`src/assembly.sc`](review.md#native-solidcraft-assemblies) before displaying results.
+Editing that model makes the comparison stale. Regenerate the observations
+from the new model before using the comparison again.
 
 The version 1 document has `schema` set to 1, the checked `revision` name,
 `record_sha256` for its checks.json, `source_sha256` for its design.toml and
@@ -242,7 +252,7 @@ Use `cad ai qualify pack --output NEW_DIRECTORY` to prepare the public drawing c
 Open **Benchmarks** to switch between four sub-tabs (see [the benchmark guide](benchmarks.md#software-stack-and-candidate-registry) for CLI parity, gate rules and privacy guarantees):
 
 - **Agent & Vision** — Run the six-challenge CAD agent benchmark and inspect offline vision qualification reports.
-- **Stack Inventory** — Browse installed and optional components across the eight capability slots with pinned versions, licenses, purposes and linked skills. Filter by slot without launching any native or candidate apps.
+- **Stack Inventory** — Browse installed and optional components across nine capability slots with pinned versions, licenses, purposes and linked skills. The Assemblies slot shows SolidCraft separately from the B-Rep part engine. Filter by slot without launching native or candidate apps.
 - **Comparisons** — Compare recorded candidates against the incumbent for a selected slot. Select **Trial template** to download a starter JSON payload (`stack-trial-<slot>.json`) matching the `cad stack record` schema, or choose **Load trial JSON** (up to 64 KiB) to validate and record a candidate trial in the local ledger. Select **Verify ledger** to replay the SHA-256 hash chain and check SQLite integrity.
 - **Adoption & Skills** — Review each candidate's deterministic gate status, checklist, reasons and suggested companion skill. Enter a non-empty rationale and check **Skill reviewed** before selecting **Adopt** on a `comparable` or `superior_candidate` entry, or select **Reject** with a rationale to finalize a rejection.
 

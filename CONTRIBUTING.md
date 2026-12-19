@@ -28,6 +28,8 @@ The staged check examines files in the Git index and both Git identities. The hi
 
 The application serves reviewed native ES browser modules from fixed paths (`workshop/app/app.js`, `workshop/app/viewer.js`, and `workshop/app/js/**`). Every JavaScript path is explicitly listed in `STATIC` (`workshop/app/__init__.py`) and `FIXED` (`setup/privacy.py`, with `roadmap.md` in `ROOT_FILES`), and tested in `tests/test_public_release.py` and `tests/test_app.py`. Keep JavaScript source in the fleet fingerprint (`workshop/fleet.py` hashes `.js` recursively), keep the runtime zero-Node, avoid third-party bundles, external asset requests and generated files, and exercise UI changes with `cad app --demo` using only the temporary examples.
 
+The [SolidCraft swing example](examples/assembly/swing.json) contains synthetic commands for a lever and stop. The [assembly check](docs/review.md#native-solidcraft-assemblies) uses this input to verify both clear travel and a deliberate collision. The publication policy allows only this exact JSON path under `examples/` and still scans its contents. Keep generated inspection reports and native models out of Git.
+
 Leave generated outputs, scans, archives and personal machine settings off Git. For extensions to the file policy, explain their purpose and add privacy tests. Keep optional desktop apps optional. Report operating system, relevant tests, design assumptions and outstanding physical verification in your pull request.
 
 Contributions to this project are made under the [MIT License](LICENSE). Third-party applications, packages, referenced documentation, product names and trademarks remain subject to their own terms.

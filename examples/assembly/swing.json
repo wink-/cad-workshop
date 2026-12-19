@@ -1,0 +1,17 @@
+{
+  "commands": [
+    {"command": "component.create", "params": {"name": "Base", "parent": "root", "activate": true}},
+    {"command": "solid.box", "params": {"body_name": "Plate", "corner": [-10, -10, 0], "length": 45, "width": 45, "height": 4, "operation": "new"}},
+    {"command": "solid.box", "params": {"body_name": "Stop", "corner": [-2, 18, 4], "length": 4, "width": 4, "height": 8, "operation": "new"}},
+    {"command": "component.create", "params": {"name": "Lever", "parent": "root", "activate": true}},
+    {"command": "solid.box", "params": {"body_name": "Arm", "corner": [-4, -3, 5], "length": 35, "width": 6, "height": 4, "operation": "new"}},
+    {"command": "component.activate", "params": {"component": "root"}},
+    {"command": "occurrence.ground", "params": {"occurrence": "Base:1", "grounded": true}},
+    {"command": "joint.as_built", "params": {
+      "name": "Pivot", "type": "revolute", "a": "Base", "b": "Lever", "limits": [[0, 120]],
+      "at": {"occurrence": "Base", "point": [0, 0, 5], "z": [0, 0, 1]}
+    }},
+    {"command": "motion.study", "params": {"name": "Swing", "steps": 12, "keys": [{"joint": "Pivot", "points": [[0, 0], [12, 60]]}]}},
+    {"command": "motion.study", "params": {"name": "Overtravel", "steps": 24, "keys": [{"joint": "Pivot", "points": [[0, 0], [24, 120]]}]}}
+  ]
+}

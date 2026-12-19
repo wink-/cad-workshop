@@ -58,6 +58,7 @@ CAD Workshop runs Core Python CAD everywhere and adapts cleanly when optional de
 | Domain | Template / Command (`./cad ...`) | Skill & Guide |
 | --- | --- | --- |
 | **Mechanical Hardware Parts** | `new part` (`spacer`, `standoff`, `plate`, `flange`, `coupon`) | [workshop-parts](.agents/skills/workshop-parts/SKILL.md) · [Mechanical guide](docs/mechanical.md) |
+| **Native assemblies and motion** | `example assembly`, `assembly NAME --all-studies` | [SolidCraft](.agents/skills/workshop-stack-solidcraft/SKILL.md) · [Assembly checks](docs/review.md#native-solidcraft-assemblies) |
 | **Custom Solids & Enclosures** | `new custom`, `new profile` | [workshop-fabrication](.agents/skills/workshop-fabrication/SKILL.md) · [Custom solids](docs/custom.md) |
 | **Electronics, PCBs & Circuits** | `electronics inspect\|enclosure\|trace`, `example electronics`, `simulate --study circuit` | [workshop-electronics](.agents/skills/workshop-electronics/SKILL.md) · [Electronics guide](docs/electronics.md) |
 | **Woodworking & Cabinetry** | `new cabinet`, `new wood` (`units = "in\|mm"`, `[params]`, `stock_preset`), `cad view NAME` | [workshop-fabrication](.agents/skills/workshop-fabrication/SKILL.md) · [Woodworking](docs/wood.md) |

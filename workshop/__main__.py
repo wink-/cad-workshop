@@ -64,6 +64,7 @@ ROOT_EPILOG = """Quick start:
 
 Common workflows:
   ./cad build <name> --json        Build exports and checks for a local project
+  ./cad assembly <name>            Inspect a native SolidCraft assembly or component layout
   ./cad validate <name> --json     Validate geometry, drawings, and intent targets
   ./cad view <name>                Serve a unified HTML build packet in the browser
   ./cad doctor                     Verify the runtime and CAD reference round trip
@@ -343,6 +344,7 @@ def main():
         nargs="?",
         default="shed",
         choices=(
+            "assembly",
             "shed",
             "building",
             "plan",
@@ -488,6 +490,12 @@ def main():
             return manufacturing.run(args)
         if args.process:
             parser.error("--process is only for example manufacturing")
+        if args.kind == "assembly":
+            if args.study or args.native:
+                parser.error("--study and --native are only for example simulation")
+            from .review import native_assembly
+
+            return native_assembly.example(args.json)
         if args.kind == "catalog":
             if args.study or args.native:
                 parser.error("--study and --native are only for example simulation")
@@ -502,7 +510,7 @@ def main():
         return simulation.run(args)
     if args.command == "example" and (args.study or args.native or args.json):
         parser.error(
-            "--study and --native require example simulation. --json requires example simulation, manufacturing, catalog or electronics."
+            "--study and --native require example simulation. --json requires example assembly, simulation, manufacturing, catalog or electronics."
         )
     if args.command in ("freecad", "bim-check"):
         return native_bim.run(args)

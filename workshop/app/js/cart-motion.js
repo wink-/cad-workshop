@@ -243,7 +243,8 @@ export function mountCartMotion(host, scene, update, formatSpan, viewport) {
       invalid: "Saved run is stale or incomplete",
       grid: "Sample angles differ",
     };
-    agreement.textContent = "SolidCraft · " + (unavailable[results.unavailable] ||
+    const version = scene.comparison?.engineVersion;
+    agreement.textContent = (version ? "SolidCraft " + version : "SolidCraft") + " · " + (unavailable[results.unavailable] ||
       (results.differences ? results.differences + " differing samples" :
         "All " + results.samples.toLocaleString() + " samples match"));
     readout.textContent = "";

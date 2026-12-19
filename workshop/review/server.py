@@ -968,6 +968,15 @@ def _station_fallback():
                     "optional_install": None,
                 },
                 {
+                    "id": "assembly",
+                    "title": "Assemblies",
+                    "status": "check",
+                    "mode": "Component layouts and native assemblies",
+                    "summary": "Check the SolidCraft CLI before running native assembly studies.",
+                    "command": "./cad stack rollout status --slot assembly --probe",
+                    "optional_install": None,
+                },
+                {
                     "id": "bim_architecture",
                     "title": "BIM & Architecture",
                     "status": "ready" if freecad_ok else "adapted",

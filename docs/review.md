@@ -47,6 +47,28 @@ For a shed, run `./cad new building shop` and `./cad build shop`. Change D1's of
 
 Building models are conceptual. Confirm stock, loads, framing details, foundations, connections and permits independently.
 
+## Native SolidCraft assemblies
+
+Use a checked Workshop project and a trusted, self-contained SolidCraft model in `src/assembly.sc`. The native file defines the assembly and its joints. Workshop continues to build everyday parts with build123d. Check that the native geometry represents the intended design. The revision hashes identify the files used together and cannot establish dimensional agreement between independently authored masters.
+
+```sh
+./cad stack rollout status --slot assembly --probe
+./cad example assembly --json
+./cad assembly NAME
+./cad assembly NAME --study "Open" --samples 181 --json
+./cad assembly NAME --all-studies --json
+```
+
+The [disposable example](../examples/assembly/swing.json) checks a lever and stop without opening a project. Expect 13 clear samples in Swing and an intentional collision at steps 15–21 of Overtravel. It passes only when both results match.
+
+The first project inspection lists saved studies and checks every body at the saved pose. Each run writes a new local inspection with a static 3D viewer, `assembly.step` and `inspection.json`. The report includes the engine version and binary hash, native source hash, checked revision, joints, static interferences and any requested study results. Workshop reopens the STEP with OpenCascade and verifies solid validity, count, bounds and volumes. Static clashes appear in red. Check the motion results for colliding occurrence pairs and their step ranges.
+
+Use a study's exact name. The default is one sample per step including both endpoints. Select 2–1,000 samples explicitly for longer studies. A collision returns a failing exit status and a report. An unchecked, truncated or stopped run cannot pass. A clear sampled study can miss contact between samples. For fine or uneven sampling, compare explicit `motion.play` steps and complete `inspect.interference` queries against the independent detector. See [Studio swing comparisons](app.md#compare-a-recorded-solidcraft-swing).
+
+Discovery checks `CAD_WORKSHOP_SOLIDCRAFT_ASSEMBLY_CLI`, then `CAD_WORKSHOP_SOLIDCRAFT_CLI`, then the local `.cad/assembly/solidcraft-cli` (`.exe` on Windows), then normal CLI discovery. Use an absolute path for an override. A missing explicit selection fails closed. A portable CLI in this checkout is optional. Verify its release digest before use and keep it outside Git. No SolidCraft installation is required for parts.
+
+Use `--engine solidcraft` for `src/assembly.sc` or `--engine build123d` for `src/assembly.toml` when both exist. Requesting motion selects SolidCraft. A project with only the TOML source keeps the component workflow below.
+
 ## Assembly and fastener checks
 
 Use a fresh default plate for this exercise. Create the assembly definition with the following commands.
