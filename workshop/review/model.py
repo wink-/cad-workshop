@@ -71,7 +71,15 @@ def bodies(rec, assembled=False, framing=False):
     ], rec.identity()
 
 
-def mesh(item, brep=False):
+def item_role(source):
+    return (
+        source.split(":")[0].split("-")[0]
+        if source.startswith(("bearing-", "washer-", "screw:"))
+        else source
+    )
+
+
+def mesh(item, brep=False, *, linear=0.04, angular=0.12, relative=True, decimals=6):
     from build123d import export_brep
 
     from ..exchange import tessellate_shape
@@ -82,21 +90,19 @@ def mesh(item, brep=False):
         stream = BytesIO()
         require(export_brep(body, stream), "Could not prepare native shape")
         data["brep"] = stream.getvalue().decode("ascii")
-    pts, faces = tessellate_shape(body, 0.04, 0.12, relative=True)
+    pts, faces = tessellate_shape(body, linear, angular, relative=relative)
     bounds = body.bounding_box()
-    role = (
-        item.source.split(":")[0].split("-")[0]
-        if item.source.startswith(("bearing-", "washer-", "screw:"))
-        else item.source
-    )
     size = " × ".join(f"{s:.2f}" for s in bounds.size)
     return dict(
         id=item.name,
         detail=f"{item.name}  /  {item.source}  ·  {size} mm",
-        points=[[round(x, 6), round(y, 6), round(z, 6)] for x, y, z in pts],
+        points=[
+            [round(x, decimals), round(y, decimals), round(z, decimals)]
+            for x, y, z in pts
+        ],
         faces=[list(f) for f in faces],
         edges=[],
-        role=role,
+        role=item_role(item.source),
         **data,
     )
 
