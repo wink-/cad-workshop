@@ -436,7 +436,7 @@ export function renderHome(ctx) {
               : "",
             `<button type="button" class="cardMenuBtn" data-manage-action="archive" data-manage-name="${esc(p.name)}" title="Archive ${esc(p.name)}" aria-label="Archive ${esc(p.name)}">${icon("archive")}</button>`,
           ].join("");
-          return `<div class="cardWrap"><button type="button" class="card" data-name="${esc(p.name)}"><div class="thumb grid"><div class="image">Loading…</div>${tag(p)}</div>
+          return `<div class="cardWrap"><button type="button" class="card" data-name="${esc(p.name)}"><div class="thumb grid"><div class="image"></div>${tag(p)}</div>
     <div class="cardtext"><small>${label(p.kind)} <span>·</span> ${dateOf(p)}</small><h2>${isAsm ? esc(p.title) : label(p.name)}${icon("arrow")}</h2><p>${size(p, units)}</p></div></button><div class="cardActions" aria-label="Manage ${esc(p.name)}">${manageBtns}</div></div>`;
         })
         .join("") ||
@@ -463,7 +463,12 @@ export function renderHome(ctx) {
           observer.unobserve(x.target);
           const proj = ps.find((p) => p.name === x.target.dataset.name);
           if (proj) {
-            pendingThumbs.push({ el: x.target.querySelector(".image"), proj });
+            const imgEl = x.target.querySelector(".image");
+            if (imgEl && !imgEl.querySelector("img, canvas")) {
+              const cacheKey = `${proj.name}:${proj.digest}:${proj.kind}`;
+              if (!thumbCache.has(cacheKey)) imgEl.textContent = "Loading…";
+            }
+            pendingThumbs.push({ el: imgEl, proj });
           }
         }
         pumpThumbs();

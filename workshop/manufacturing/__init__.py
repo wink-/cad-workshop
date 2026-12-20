@@ -143,6 +143,48 @@ def prepare(folder, key, settings, stage, *, pack=False, sample=False):
     return summary
 
 
+def _autosize_cnc_template(raw: bytes, folder: Path, base: Path) -> bytes:
+    """Raise starter flute_mm / stickout_mm when the project is taller than 12 mm."""
+    import math
+    import re
+
+    height_mm = None
+    try:
+        design = core.read_toml(folder / "design.toml")
+        dims = design.get("dimensions") if isinstance(design.get("dimensions"), dict) else {}
+        cand = dims.get("height_mm")
+        if not isinstance(cand, (int, float)) or isinstance(cand, bool):
+            cand = design.get("thickness_mm")
+        if isinstance(cand, (int, float)) and not isinstance(cand, bool) and cand > 0:
+            height_mm = float(cand)
+    except (OSError, ValueError, tomllib.TOMLDecodeError):
+        pass
+    if height_mm is None and base.is_dir():
+        try:
+            rev = sorted(
+                (p for p in base.iterdir() if p.is_dir() and (p / "checks.json").is_file()),
+                key=lambda p: p.name,
+                reverse=True,
+            )
+            if rev:
+                chk = json.loads((rev[0] / "checks.json").read_bytes())
+                sz = chk.get("size_mm") or chk.get("envelope_mm")
+                if isinstance(sz, list) and len(sz) == 3 and isinstance(sz[2], (int, float)):
+                    height_mm = float(sz[2])
+        except (OSError, ValueError, KeyError, TypeError):
+            pass
+    if height_mm is None or height_mm + 0.25 <= 12.0:
+        return raw
+    flute = int(math.ceil(height_mm + 2.0))
+    stickout = max(18, flute + 6)
+    text = raw.decode("utf-8")
+    text = re.sub(r"(?m)^flute_mm\s*=\s*\d+(?:\.\d+)?", f"flute_mm = {flute}", text, count=1)
+    text = re.sub(
+        r"(?m)^stickout_mm\s*=\s*\d+(?:\.\d+)?", f"stickout_mm = {stickout}", text, count=1
+    )
+    return text.encode("utf-8")
+
+
 def project_run(folder, key, *, init=False, check=False, pack=False):
     settings = folder / "src" / "manufacturing" / (key + ".toml")
     base = folder / "out"
@@ -164,8 +206,11 @@ def project_run(folder, key, *, init=False, check=False, pack=False):
     if init:
         require(not pack and not check, "Initialize settings separately")
         settings.parent.mkdir(parents=True, exist_ok=True)
+        raw = template(key).read_bytes()
+        if key == "cnc":
+            raw = _autosize_cnc_template(raw, folder, base)
         with settings.open("xb") as f:
-            f.write(template(key).read_bytes())
+            f.write(raw)
         return {"ok": True, "file": str(settings)}
     require(
         settings.is_file(),

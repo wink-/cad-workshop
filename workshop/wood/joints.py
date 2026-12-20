@@ -5,6 +5,7 @@ from pathlib import Path
 
 from .. import core
 from ..parts.catalog import number, require, schema
+from .appearance import normalize_appearance
 from .types import Hardware, Job, Op, Piece
 
 _PANEL = ("side_thickness_mm", "mate_thickness_mm", "housing_depth_mm")
@@ -61,7 +62,12 @@ def parse(data: dict) -> Job:
         "height_mm",
         "clearance_mm",
     }
-    schema(data, fields.union(_FIELDS[family]), family)
+    schema(
+        {k: v for k, v in data.items() if k != "appearance"},
+        fields.union(_FIELDS[family]),
+        family,
+    )
+    app = normalize_appearance(data.get("appearance"))
     require(
         data["kind"] == "wood" and data["units"] == "mm",
         "Expected a wood project in mm",
@@ -78,13 +84,13 @@ def parse(data: dict) -> Job:
         if key.endswith("_mm"):
             number(value, key, 0 if key in _ZERO_OK else 1)
     if family in ("dado", "rabbet"):
-        return _housing(data)
+        return _housing(data, app)
     if family == "dowel":
-        return _dowel(data)
-    return _mortise(data)
+        return _dowel(data, app)
+    return _mortise(data, app)
 
 
-def _housing(d):
+def _housing(d, appearance=None):
     """The mate bears on the lower shoulder. At the top a rabbet is open."""
     w, y, h = d["width_mm"], d["depth_mm"], d["height_mm"]
     t, m = d["side_thickness_mm"], d["mate_thickness_mm"]
@@ -122,10 +128,11 @@ def _housing(d):
             f"Check a {cut:g} mm deep {d['family']} from front to back in scrap. Set its lower edge at Z = {bottom:g} mm.",
             f"Seat the {mate} on the lower shoulder. Allow {gap:g} mm behind its end and verify square before bonding.",
         ],
+        appearance=appearance,
     )
 
 
-def _dowel(d):
+def _dowel(d, appearance=None):
     """Edge-join two planks with pairs of coaxial blind seats along Y."""
     w, depth, h = d["width_mm"], d["depth_mm"], d["height_mm"]
     seam, edge = d["seam_y_mm"], d["edge_offset_mm"]
@@ -185,10 +192,11 @@ def _dowel(d):
             f"Verify the {bore:g} mm bores from the common left end and test {dia:g} x {length:g} mm dowels in scrap.",
             f"Center the pins at the seam. Check {d['end_gap_mm']:g} mm beyond each tip and dry-fit the two faces flush.",
         ],
+        appearance=appearance,
     )
 
 
-def _mortise(d):
+def _mortise(d, appearance=None):
     """Four non-overlapping rail cuts leave an integral, centered tenon."""
     width, depth, h = d["width_mm"], d["depth_mm"], d["height_mm"]
     stile_w, rail_h, z = d["stile_width_mm"], d["rail_height_mm"], d["rail_z_mm"]
@@ -258,4 +266,5 @@ def _mortise(d):
             f"Form both cheeks before the shoulders. Keep the {t:g} x {tall:g} mm tenon centered on the rail end.",
             f"Dry-fit the shoulders flush with the stile. Check {d['end_gap_mm']:g} mm beyond the tenon tip.",
         ],
+        appearance=appearance,
     )

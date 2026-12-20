@@ -573,7 +573,11 @@ def _register_command(sub, cmd: str) -> None:
         new = sub.add_parser("new", help=_COMMAND_HELP["new"])
         new.add_argument("kind", choices=(*core.TEMPLATES, "sheetmetal"))
         new.add_argument("name")
-        new.add_argument("--family", choices=FAMILIES, help="woodworking design family")
+        new.add_argument(
+            "--family",
+            choices=FAMILIES,
+            help="woodworking design family (furniture/cabinetry, or joinery specimens: dado, rabbet, dowel, mortise-tenon)",
+        )
         new.add_argument(
             "--units", choices=("in", "mm"), help="plan or building units (default in)"
         )

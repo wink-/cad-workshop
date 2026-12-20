@@ -520,6 +520,10 @@ class StudioBrowserSmokeTests(TestCase):
                             desc=f"{nav_id} view",
                         )
                         if nav_id == "packet":
+                            cdp.wait_for(
+                                "Boolean(document.querySelector('#packetRoot'))",
+                                desc="Shop Packet #packetRoot loaded",
+                            )
                             packet_ux = cdp.evaluate(
                                 "(() => ({"
                                 " hasRecal: Boolean(document.querySelector('#packetRecalDrawer')),"

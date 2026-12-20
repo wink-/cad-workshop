@@ -1,9 +1,11 @@
 """Work with native Workshop projects. Only explicit saves change the master."""
 
+import copy
 import json
 import os
 import re
 import shutil
+import threading
 import tomllib
 from contextlib import contextmanager
 from datetime import datetime, timezone
@@ -82,8 +84,51 @@ def _current_mfg_drawing(folder, rec):
     return None
 
 
+_DESCRIBE_LOCK = threading.Lock()
+_DESCRIBE_CACHE: dict[str, tuple[tuple, dict]] = {}
+_MAX_DESCRIBE_CACHE = 128
+
+
+def _stat_sig(path: Path):
+    try:
+        st = path.stat()
+        return (st.st_mtime_ns, st.st_size)
+    except OSError:
+        return None
+
+
+def _describe_fingerprint(folder: Path, versions: list[str]):
+    design_sig = _stat_sig(folder / "design.toml")
+    intent_sig = _stat_sig(folder / "intent.json")
+    latest = versions[-1] if versions else ""
+    rev_dir = folder / "out" / latest if latest else None
+    rev_sig = _stat_sig(rev_dir) if rev_dir else None
+    checks_sig = _stat_sig(rev_dir / "checks.json") if rev_dir else None
+    out = folder / "out"
+    mfg_sig = None
+    if out.is_dir() and not out.is_symlink():
+        try:
+            cands = sorted(
+                (p for p in out.glob("mfg-drawing-*") if p.is_dir()),
+                key=lambda p: p.name,
+                reverse=True,
+            )
+            if cands:
+                top = cands[0]
+                mfg_sig = (top.name, _stat_sig(top / "drawing.pdf"), _stat_sig(top / "checks.json"))
+        except OSError:
+            mfg_sig = None
+    return (design_sig, intent_sig, latest, rev_sig, checks_sig, mfg_sig)
+
+
 def describe(folder):
     versions = history(folder)
+    key = str(folder.resolve())
+    fp = _describe_fingerprint(folder, versions)
+    with _DESCRIBE_LOCK:
+        cached = _DESCRIBE_CACHE.get(key)
+        if cached is not None and cached[0] == fp:
+            return copy.deepcopy(cached[1])
     raw = (folder / "design.toml").read_bytes()
     data = tomllib.loads(raw.decode("utf-8-sig"))
     values = dimensions.editable(raw, data)
@@ -123,6 +168,13 @@ def describe(folder):
                 info["drawing_files"] = ["mfg-drawing/drawing.pdf"]
         except (ValueError, KeyError, OSError, TypeError) as exc:
             info.update(status="Rebuild", error=str(exc))
+    with _DESCRIBE_LOCK:
+        if key in _DESCRIBE_CACHE:
+            _DESCRIBE_CACHE.pop(key, None)
+        elif len(_DESCRIBE_CACHE) >= _MAX_DESCRIBE_CACHE:
+            oldest = next(iter(_DESCRIBE_CACHE))
+            _DESCRIBE_CACHE.pop(oldest, None)
+        _DESCRIBE_CACHE[key] = (fp, copy.deepcopy(info))
     return info
 
 

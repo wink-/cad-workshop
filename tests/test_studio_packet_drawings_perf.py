@@ -212,3 +212,35 @@ class StudioPacketDrawingsPerfTests(TestCase):
         self.assertIn("mfg-drawing/drawing.pdf", eng_js)
         self.assertIn("Engineering drawing (PDF)", eng_js)
         self.assertIn("Manufacturing → Drawing.", eng_js)
+        self.assertNotIn('<div class="image">Loading…</div>', home_js)
+        self.assertIn('imgEl.textContent = "Loading…"', home_js)
+
+    def test_describe_cache_hits_and_invalidates(self):
+        folder = core.new_project("part", "cache-plate", self.session.projects, part="plate")
+        studio_projects.build(folder, self.config)
+        first = studio_projects.describe(folder)
+        second = studio_projects.describe(folder)
+        self.assertEqual(first, second)
+        self.assertIsNot(first, second)
+
+        # Mutate design.toml -> cache must invalidate immediately
+        toml_path = folder / "design.toml"
+        toml_path.write_text(
+            toml_path.read_text(encoding="utf-8").replace("width_mm = 80", "width_mm = 84"),
+            encoding="utf-8",
+        )
+        third = studio_projects.describe(folder)
+        self.assertNotEqual(third["sha"], first["sha"])
+        self.assertEqual(third["parameters"]["dimensions.width_mm"], 84)
+
+        # Rebuild then add valid intent.json -> cache must invalidate immediately
+        studio_projects.build(folder, self.config)
+        rebuilt = studio_projects.describe(folder)
+        from workshop import intent
+
+        rec = records.read(folder)
+        key = next(iter(intent.measure(rec)))
+        spec = intent.create(rec, {key: intent.measure(rec)[key]}, [])
+        (folder / "intent.json").write_text(json.dumps(spec), encoding="utf-8")
+        fourth = studio_projects.describe(folder)
+        self.assertNotEqual(fourth.get("intent_sha"), rebuilt.get("intent_sha"))

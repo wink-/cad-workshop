@@ -90,7 +90,10 @@ def plan(c, part):
     bore = h + c["breakthrough_mm"]
     deep = bore if holes else outer
     reach = c["flute_mm"] - deep
-    require(reach >= 0, f"Insufficient flute length for {deep:g} mm depth")
+    require(
+        reach >= 0,
+        f"Insufficient flute length for {deep:g} mm depth (raise flute_mm and stickout_mm in src/manufacturing/cnc.toml)",
+    )
     residual = c["backing_mm"] - (c["breakthrough_mm"] if holes else 0.0)
     require(residual >= clear, "Through bores leave too little backing")
     holder_z = c["stickout_mm"] - deep

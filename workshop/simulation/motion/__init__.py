@@ -15,7 +15,7 @@ from scipy.integrate import quad
 from ...architecture.types import fields, ident, number
 from ...parts.catalog import require
 
-KINDS = ("architecture",)
+KINDS = ("architecture", "building")
 ENGINE = "Project Chrono"
 DRIVER = Path(__file__).with_name("chrono_door.py")
 INTERVALS = 200
@@ -34,6 +34,52 @@ def schedule(source, filename, key):
 def door(source, key):
     """Recover the rectangular proxy, hinge axis and swing sign from two schedules."""
     opening = schedule(source, "openings.csv", key)
+    if not (source / "elements.csv").is_file():
+        require(opening["kind"] == "door", "Motion requires a side-hinged door")
+        hinge, swing = opening["hinge"], opening["swing"]
+        require(
+            hinge in ("start", "end") and swing in ("left", "right"),
+            "Missing hinge or swing direction",
+        )
+        wall_id = opening["wall"]
+        with (source / "walls.csv").open(encoding="utf-8-sig", newline="") as stream:
+            wall_hits = [row for row in csv.DictReader(stream) if row.get("wall") == wall_id]
+        require(len(wall_hits) == 1, f"Expected host wall {wall_id} in walls.csv")
+        wall = wall_hits[0]
+        sx, sy = float(wall["start_x_mm"]), float(wall["start_y_mm"])
+        ex, ey = float(wall["end_x_mm"]), float(wall["end_y_mm"])
+        dx, dy = ex - sx, ey - sy
+        length = math.hypot(dx, dy)
+        require(length > 0, f"Host wall {wall_id} has zero length")
+        ux, uy = dx / length, dy / length
+        offset = float(opening["offset_mm"])
+        width = float(opening["width_mm"])
+        height = float(opening["height_mm"])
+        wall_t = float(wall["thickness_mm"])
+        thickness = min(44.0, max(20.0, wall_t * 0.5))
+        require(
+            all(math.isfinite(n) for n in (sx, sy, ex, ey, offset, width, height, thickness))
+            and 0 < thickness < width
+            and height > 0,
+            "Invalid building door dimensions",
+        )
+        start = [sx + ux * offset, sy + uy * offset]
+        end = [sx + ux * (offset + width), sy + uy * (offset + width)]
+        sense = 1 if hinge == "start" else -1
+        arm = [sense * ux, sense * uy]
+        pivot = start if hinge == "start" else end
+        return {
+            "id": key,
+            "level": "ground",
+            "hinge": hinge,
+            "swing": swing,
+            "pivot_xy_mm": pivot,
+            "closed_unit_xy": arm,
+            "opening_sign": sense * (1 if swing == "left" else -1),
+            "width_mm": width,
+            "height_mm": height,
+            "thickness_mm": thickness,
+        }
     body = schedule(source, "elements.csv", key)
     require(
         opening["kind"] == body["role"] == "door" and body["level"] == opening["level"],

@@ -87,6 +87,8 @@ def compatible(folder, study):
     message = f"{study} requires a project of type {', '.join(kinds)}"
     if study == "structural" and kind == "wood":
         message += " (woodworking frame checks run during cad validate)"
+    elif study == "airflow" and kind not in kinds:
+        message += " (bore flow supports catalog parts with circular through-bores such as spacer or flange)"
     require(kind in kinds, message)
     shape = {"optimization": "plate"}.get(study)
     if shape:
@@ -182,6 +184,8 @@ def project_run(folder, study, *, init=False, check=False, native=False):
         require(not native, "Use --native when running or checking a study")
         settings.parent.mkdir(exist_ok=True)
         raw = template(study).read_bytes()
+        if study == "motion" and kind == "building":
+            raw = _autoset_building_door_id(raw, folder)
         with settings.open("xb") as output:
             output.write(raw)
         return {"ok": True, "file": str(settings)}
@@ -205,6 +209,28 @@ def project_run(folder, study, *, init=False, check=False, native=False):
             path = base / (prefix + stamp())
             stage.rename(path)
     return {"ok": True, "file": str(path / "index.html"), **info}
+
+
+def _autoset_building_door_id(raw: bytes, folder: Path) -> bytes:
+    """Point a starter motion.toml at the building's first side-hinged door ID."""
+    import re
+
+    door_id = None
+    try:
+        design = core.read_toml(folder / "design.toml")
+        doors = design.get("doors")
+        if isinstance(doors, list):
+            for entry in doors:
+                if isinstance(entry, dict) and isinstance(entry.get("id"), str) and entry["id"].strip():
+                    door_id = entry["id"].strip()
+                    break
+    except (OSError, ValueError, tomllib.TOMLDecodeError):
+        pass
+    if not door_id:
+        return raw
+    text = raw.decode("utf-8")
+    text = re.sub(r'(?m)^door_id\s*=\s*"[^"]*"', f'door_id = "{door_id}"', text, count=1)
+    return text.encode("utf-8")
 
 
 def example(study="all", *, native=False):

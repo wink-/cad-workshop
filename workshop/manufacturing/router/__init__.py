@@ -80,7 +80,10 @@ def design(c, pattern):
     gap = c["clearance_mm"]
     offset = guide - r
     outline = one(shape(pattern.outside))
-    require(outline.equals(outline.convex_hull), "Choose a convex pocket silhouette")
+    require(
+        outline.equals(outline.convex_hull),
+        "Choose a convex pocket silhouette (for concave/non-convex outer profiles, use --process laser)",
+    )
     # For an inside guide the wall is outside the cutter by the radial difference.
     # Use the erosion first so any uncut internal corners are explicit.
     centers = one(outline.buffer(gap - r, quad_segs=48))

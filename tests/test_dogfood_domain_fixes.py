@@ -156,3 +156,77 @@ class ActionableErrorGuidanceTests(unittest.TestCase):
         message = str(ctx.exception)
         self.assertIn("flat faces", message)
         self.assertIn("plate/coupon for cylindrical flanges/spacers", message)
+
+    def test_mortise_tenon_accepts_appearance_table(self):
+        from workshop import wood
+
+        folder = core.new_project("wood", "mt-walnut", base=self.root, family="mortise-tenon")
+        toml_path = folder / "design.toml"
+        toml_path.write_text(
+            toml_path.read_text(encoding="utf-8") + '\n[appearance]\nfinish = "walnut"\n',
+            encoding="utf-8",
+        )
+        job = wood.parse(core.read_toml(toml_path))
+        self.assertIsNotNone(job.appearance)
+        self.assertEqual(job.appearance["finish"], "natural")
+        self.assertEqual(job.appearance["frame_color"], "walnut")
+
+    def test_cnc_init_autosizes_flute_for_tall_spacer_and_packs(self):
+        import tomllib
+
+        folder = core.new_project("part", "tall-spacer", base=self.root, part="spacer", fastener="M8")
+        toml_path = folder / "design.toml"
+        txt = toml_path.read_text(encoding="utf-8").replace("outside_mm = 17", "outside_mm = 20").replace("height_mm = 10", "height_mm = 22")
+        toml_path.write_text(txt, encoding="utf-8")
+        core.workflow("part").build(folder, "generic-pla")
+        init = mfg.project_run(folder, "cnc", init=True)
+        cfg = tomllib.loads(Path(init["file"]).read_text(encoding="utf-8"))
+        self.assertGreaterEqual(cfg["flute_mm"], 24)
+        self.assertGreaterEqual(cfg["stickout_mm"], cfg["flute_mm"] + 6)
+        packed = mfg.project_run(folder, "cnc", pack=True)
+        self.assertTrue(packed["ok"])
+
+        # Explicit insufficient flute error names the fields to raise
+        Path(init["file"]).write_text(
+            Path(init["file"]).read_text(encoding="utf-8").replace(f"flute_mm = {cfg['flute_mm']}", "flute_mm = 10"),
+            encoding="utf-8",
+        )
+        with self.assertRaisesRegex(ValueError, r"Insufficient flute length.*flute_mm and stickout_mm"):
+            mfg.project_run(folder, "cnc", pack=True)
+
+    def test_router_nonconvex_and_airflow_custom_hints(self):
+        link = core.new_project("profile", "l-link", base=self.root)
+        (link / "design.toml").write_text(
+            """name = "l-link"
+kind = "profile"
+units = "mm"
+profile = "generic-pla"
+scale = 1.0
+thickness_mm = 3.0
+outline_mm = [[0, 0], [100, 0], [100, 28], [36, 28], [36, 80], [0, 80]]
+holes_mm = [[14, 14, 6], [86, 14, 6], [18, 66, 6]]
+""",
+            encoding="utf-8",
+        )
+        core.workflow("profile").build(link)
+        mfg.project_run(link, "router", init=True)
+        with self.assertRaisesRegex(ValueError, r"Choose a convex pocket silhouette.*--process laser"):
+            mfg.project_run(link, "router", pack=True)
+
+        custom = core.new_project("custom", "manifold", base=self.root)
+        with self.assertRaisesRegex(ValueError, r"airflow requires a project of type part.*circular through-bores"):
+            sim.project_run(custom, "airflow", init=True)
+
+    def test_building_motion_study_imperial_and_metric(self):
+        for name, units in (("bldg-motion-in", "in"), ("bldg-motion-mm", "mm")):
+            with self.subTest(units=units):
+                plan = core.new_project("plan", f"{name}-p", base=self.root, units=units)
+                core.workflow("plan").build(plan)
+                folder = core.new_project("building", name, base=self.root, from_plan=f"{name}-p")
+                core.workflow("building").build(folder)
+                sim.project_run(folder, "motion", init=True)
+                res = sim.project_run(folder, "motion")
+                self.assertTrue(res["ok"])
+                self.assertGreater(res["metrics"]["Time to target (s)"], 0)
+                chk = sim.project_run(folder, "motion", check=True)
+                self.assertTrue(chk["ok"])
