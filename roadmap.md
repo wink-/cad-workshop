@@ -86,3 +86,17 @@ See the [Studio agent implementation plan](docs/studio-agent-plan.md) for archit
    - Extracts PDF pages/text (`pypdf` / `pypdfium2`) and `capture.dimensions.labels()` callouts, computes `mm_per_px` from 2-point scale calibration, routes through `design_vision` (`Offline capture`, `Codex`, `OpenCode`, `Google Gemini`, `OpenAI`, `Anthropic`, or local `Ollama` with `--demo` remote blocking), separates `measured` vs. `estimated` provenance, and supports preview/promote/FFF/instructions across `wood`, `part`, `custom`, `profile`, and `plan`.
 2. **Zen Visual Intake UI & Model Role Polish (`workshop/app/js/views/zen.js`, `workshop/app/js/views/engineering.js`, `workshop/app/style.css`, `docs/app.md`, `README.md`)**:
    - Added drag-and-drop, paperclip **Attach**, and `Ctrl+V` clipboard paste staging (`#zenIntakeBar`) with **Standard 3D CAD** vs. **Photoreal First** start modes, **Domain** selector, 2-point `<dialog>` scale calibration, toggleable **Show original reference** card, inline **Confirm dimensions** (`Measured` / `Estimated` provenance + live **Apply dims**), **Build 3D from this** from Photoreal mode, live `designer.default_start_mode` SSE updates, and clean multi-domain Stage 2/3 flows.
+
+---
+
+## Step 8 · Completed: Codebase Streamlining, Module Decomposition & End-to-End Verification
+
+1. **Shared Infrastructure & Fast Startup (`workshop/_stateio.py`, `workshop/__main__.py`, `setup/privacy.py`, `workshop/intelligence/engines.py`)**:
+   - Consolidated atomic state I/O in `workshop/_stateio.py`, switched `workshop/__main__.py` to lazy subcommand dispatch so `cad --help` starts immediately, batched `setup/privacy.py` full-history scans via `git cat-file --batch` and `git log --raw`, and fixed the `TurnManager.close_all()` shutdown race.
+2. **Modular Decomposition Behind Compatibility Facades**:
+   - Split Studio HTTP handlers into `workshop/app/routes/` and decomposed Zen Designer into focused ES modules (`workshop/app/js/views/zen-{state,design,intake,fff,instructions,motion,settings}.js` plus `workshop/app/zen.css`).
+   - Extracted shared provider helpers (`workshop/intelligence/_providers.py`) and split backend monoliths behind compatibility facades: `workshop/vet.py` + `workshop/_vet_plugin.py`, `workshop/cloud_gpu.py` + `workshop/_cloud_gpu_{templates,studio,sim}.py`, and `workshop/cloud_sync.py` + `workshop/_cloud_sync_{keychain,client,local}.py`.
+3. **Automated Verification & Parallelized Test Runner (`tests/test_studio_js_integrity.py`, `tests/test_studio_browser_smoke.py`, `setup/test.py`)**:
+   - Added `tests/test_studio_js_integrity.py` to enforce `STATIC`/`FIXED` allowlist parity, relative ES imports/exports, shared helper references, and `node --check` syntax checks when Node is available.
+   - Added the zero-dependency headless Chrome/Edge CDP smoke test (`tests/test_studio_browser_smoke.py`) covering Home, Design, Zen stages 1–4, Settings, Engineering, Fleet, Benchmarks, and Shop Packet with zero console, HTTP, or toast errors.
+   - Parallelized slow suites in `tests/test_project_transfer.py` and `tests/test_fleet.py` to keep full-suite runs fast.

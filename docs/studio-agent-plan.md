@@ -59,6 +59,6 @@ We use **pure Python over stdio** (`opencode acp` and `codex app-server --listen
 
 ## Verification and rollback
 
-- Covered by [engine unit tests](../tests/test_studio_engines.py), [subscription integration tests](../tests/test_subscription_integration.py), [agent tests](../tests/test_workshop_agent.py), [Studio integration tests](../tests/test_app_agent_integration.py), [Zen Designer tests](../tests/test_zen_designer.py), and [concurrency tests](../tests/test_app_concurrency.py).
+- Covered by [engine unit tests](../tests/test_studio_engines.py), [subscription integration tests](../tests/test_subscription_integration.py), [agent tests](../tests/test_workshop_agent.py), [Studio integration tests](../tests/test_app_agent_integration.py), [Zen Designer tests](../tests/test_zen_designer.py), [concurrency tests](../tests/test_app_concurrency.py), [Studio JS integrity tests](../tests/test_studio_js_integrity.py), and [headless browser smoke tests](../tests/test_studio_browser_smoke.py).
 - Note on model traffic: as observed in the [previous SDK experiment](opencode-planner.md), a local CLI engine still sends prompt text to the user's selected provider. Workshop bounds outbound prompts to compact read-only context and blocks subscription/cloud engines in `--demo` sessions.
 - Use the [tool review process](tool-review.md) before adopting new external CLI versions. To roll back, select `Offline commands` in Studio or disable the subscription adapters while preserving projects, existing API keys, and revision history untouched.
