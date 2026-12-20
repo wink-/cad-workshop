@@ -9,7 +9,7 @@ from ... import architecture
 from ...parts.catalog import number, require, schema
 from . import ep
 
-KINDS = ("architecture",)
+KINDS = ("architecture", "building")
 ENGINE = "EnergyPlus"
 LIMITS = {
     "winter_c": (-45, 15),
@@ -56,9 +56,155 @@ class Zone:
     soil_h: float
 
 
+def _read_csv(source, name, required_cols):
+    path = source / name
+    require(path.is_file() and not path.is_symlink(), f"Missing checked schedule {name}")
+    with path.open(newline="", encoding="utf-8-sig") as stream:
+        reader = csv.DictReader(stream)
+        require(
+            set(required_cols.split()) <= set(reader.fieldnames or []),
+            f"Incomplete {name}",
+        )
+        rows = list(reader)
+        for row in rows:
+            require(
+                None not in row and None not in row.values(), f"Malformed row in {name}"
+            )
+        return rows
+
+
+def _building_envelope(c, source, data):
+    units = data.get("units", "mm")
+    factor = 25.4 if units == "in" else 1.0
+    raw_height = (data.get("building") or {}).get("wall_height")
+    height_mm = float(raw_height) * factor if raw_height is not None else 2438.4
+    require(
+        math.isfinite(height_mm) and height_mm > 0,
+        "Expected positive finite wall_height",
+    )
+    height = height_mm / 1000.0
+
+    wall_rows = _read_csv(
+        source,
+        "walls.csv",
+        "wall start_x_mm start_y_mm end_x_mm end_y_mm thickness_mm axis_length_mm",
+    )
+    require(wall_rows, "Expected exterior walls in walls.csv")
+    parsed_walls = []
+    seen = set()
+    for row in wall_rows:
+        uid = row["wall"]
+        x1, y1 = float(row["start_x_mm"]), float(row["start_y_mm"])
+        x2, y2 = float(row["end_x_mm"]), float(row["end_y_mm"])
+        length_mm = float(row["axis_length_mm"])
+        require(
+            uid not in seen
+            and all(math.isfinite(v) for v in (x1, y1, x2, y2, length_mm))
+            and length_mm > 0,
+            f"Invalid wall row in walls.csv: {uid}",
+        )
+        seen.add(uid)
+        parsed_walls.append((uid, x1, y1, x2, y2, length_mm))
+
+    xs = [v for _, x1, _, x2, _, _ in parsed_walls for v in (x1, x2)]
+    ys = [v for _, _, y1, _, y2, _ in parsed_walls for v in (y1, y2)]
+    min_x, max_x, min_y, max_y = min(xs), max(xs), min(ys), max(ys)
+    width_m = (max_x - min_x) / 1000.0
+    depth_m = (max_y - min_y) / 1000.0
+    require(width_m > 0 and depth_m > 0, "Expected a non-degenerate building footprint")
+    gross = width_m * depth_m
+
+    rooms_path = source / "rooms.csv"
+    net = gross
+    if rooms_path.is_file() and not rooms_path.is_symlink():
+        room_rows = _read_csv(source, "rooms.csv", "room net_m2")
+        room_area = sum(float(row["net_m2"]) for row in room_rows)
+        if math.isfinite(room_area) and room_area > 0:
+            net = room_area
+    volume = net * height
+
+    opening_rows = _read_csv(source, "openings.csv", "id kind wall width_mm height_mm")
+    openings_by_wall = {uid: [] for uid in seen}
+    for row in opening_rows:
+        host = row["wall"]
+        require(host in seen, f"Opening {row['id']} refers to unknown wall {host}")
+        op_w = float(row["width_mm"])
+        op_h = float(row["height_mm"])
+        require(
+            math.isfinite(op_w) and math.isfinite(op_h) and op_w > 0 and op_h > 0,
+            f"Invalid opening dimensions on {row['id']}",
+        )
+        openings_by_wall[host].append((row["kind"], op_w * op_h / 1e6))
+
+    tol = 1e-3
+    by_side = {}
+    for uid, x1, y1, x2, y2, length_mm in parsed_walls:
+        side = None
+        if abs(y1 - y2) <= tol and abs(y1 - min_y) <= tol:
+            side = "south"
+        elif abs(x1 - x2) <= tol and abs(x1 - max_x) <= tol:
+            side = "east"
+        elif abs(y1 - y2) <= tol and abs(y1 - max_y) <= tol:
+            side = "north"
+        elif abs(x1 - x2) <= tol and abs(x1 - min_x) <= tol:
+            side = "west"
+        if side is not None:
+            require(side not in by_side, f"Multiple exterior walls on {side} side")
+            by_side[side] = (uid, length_mm)
+    require(
+        len(by_side) == 4,
+        "Expected four continuous exterior walls on the building perimeter",
+    )
+
+    outline = [(0.0, 0.0), (width_m, 0.0), (width_m, depth_m), (0.0, depth_m)]
+    walls = []
+    details = []
+    facade_h = 0.0
+    for side in ("south", "east", "north", "west"):
+        uid, length_mm = by_side[side]
+        area = length_mm / 1000.0 * height
+        wall_ops = openings_by_wall[uid]
+        opaque = area - sum(a for _, a in wall_ops)
+        require(opaque > 0, f"Opening area exceeds wall area on {uid}")
+        parts = [("wall", opaque), *wall_ops]
+        conductance = 0.0
+        for kind, a in parts:
+            u = c[kind.replace("-", "_") + "_u"]
+            details.append(("ground", uid, kind, a, u, a * u))
+            conductance += a * u
+        facade_h += conductance
+        walls.append(conductance / area)
+
+    details.append(
+        ("ground", "ceiling", "ceiling", gross, c["ceiling_u"], gross * c["ceiling_u"])
+    )
+    details.append(
+        ("ground", "ground", "floor", gross, c["floor_u"], gross * c["floor_u"])
+    )
+    air = volume * c["air_changes_per_hour"] * 1.204 * 1006 / 3600
+    zone = Zone(
+        "Level1",
+        "ground",
+        outline,
+        0.0,
+        height,
+        net,
+        volume,
+        walls,
+        c["floor_u"],
+        c["ceiling_u"],
+        facade_h + gross * c["ceiling_u"] + air,
+        gross * c["floor_u"],
+    )
+    return [zone], details
+
+
 def envelope(c, source):
     raw = (source / "design.toml").read_bytes()
-    model = architecture.parse(tomllib.loads(raw.decode("utf-8-sig")), raw)
+    data = tomllib.loads(raw.decode("utf-8-sig"))
+    if data.get("kind") == "building":
+        return _building_envelope(c, source, data)
+    model = architecture.parse(data, raw)
     levels = list(model.levels.values())
     openings = model.tables["openings.csv"]
     offset_x, offset_y, *_ = levels[0].polygon.bounds

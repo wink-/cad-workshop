@@ -3,6 +3,7 @@
 import csv
 import itertools
 import re
+import tomllib
 from collections import defaultdict
 from dataclasses import dataclass
 from math import isclose, isfinite
@@ -12,7 +13,7 @@ from ...parts.catalog import require
 from . import elmer
 from .plot import draw
 
-KINDS = ("architecture",)
+KINDS = ("architecture", "building")
 ENGINE = "Elmer"
 
 
@@ -121,6 +122,74 @@ def _groups(source):
     return groups
 
 
+def _building_height_mm(design):
+    units = design.get("units", "mm")
+    factor = 25.4 if units == "in" else 1.0
+    raw = (design.get("building") or {}).get("wall_height")
+    height_mm = float(raw) * factor if raw is not None else 2438.4
+    require(isfinite(height_mm) and height_mm > 0, "Expected positive finite wall_height")
+    return height_mm
+
+
+def _building_groups(source, design):
+    """Derive exterior wall assemblies from a single-storey building's checked schedules."""
+    height_mm = _building_height_mm(design)
+    walls = []
+    seen = set()
+    for row in _rows(
+        source,
+        "walls.csv",
+        "wall start_x_mm start_y_mm end_x_mm end_y_mm thickness_mm axis_length_mm",
+    ):
+        uid = row["wall"]
+        require(
+            uid not in seen and re.fullmatch("[A-Za-z0-9][A-Za-z0-9_.-]{0,89}", uid),
+            "Duplicate or invalid wall ID",
+        )
+        seen.add(uid)
+        x1, y1 = float(row["start_x_mm"]), float(row["start_y_mm"])
+        x2, y2 = float(row["end_x_mm"]), float(row["end_y_mm"])
+        require(
+            all(isfinite(v) for v in (x1, y1, x2, y2)),
+            f"Non-finite wall coordinates on {uid}",
+        )
+        thickness = _positive(row, "thickness_mm")
+        length = _positive(row, "axis_length_mm")
+        walls.append((uid, x1, y1, x2, y2, thickness, length))
+    require(walls, "Expected exterior walls in walls.csv")
+    xs = [v for _, x1, _, x2, _, _, _ in walls for v in (x1, x2)]
+    ys = [v for _, _, y1, _, y2, _, _ in walls for v in (y1, y2)]
+    min_x, max_x, min_y, max_y = min(xs), max(xs), min(ys), max(ys)
+    require(max_x > min_x and max_y > min_y, "Expected a non-degenerate wall footprint")
+
+    openings = defaultdict(float)
+    for row in _rows(source, "openings.csv", "wall width_mm height_mm"):
+        openings[row["wall"]] += (
+            _positive(row, "width_mm") * _positive(row, "height_mm") / 1e6
+        )
+    require(openings.keys() <= seen, "Expected valid opening hosts")
+
+    tol = 1e-3
+    groups = defaultdict(list)
+    for uid, x1, y1, x2, y2, thickness, length in walls:
+        on_horiz = abs(y1 - y2) <= tol and (
+            abs(y1 - min_y) <= tol or abs(y1 - max_y) <= tol
+        )
+        on_vert = abs(x1 - x2) <= tol and (
+            abs(x1 - min_x) <= tol or abs(x1 - max_x) <= tol
+        )
+        if not (on_horiz or on_vert):
+            continue
+        gross = length * height_mm / 1e6
+        area = gross - openings.get(uid, 0.0)
+        require(isfinite(area) and area > 0, f"Opening area exceeds wall area on {uid}")
+        substrate = 38.1
+        depth = min(thickness, max(25.0, thickness - substrate))
+        groups[thickness, depth].append((uid, "ground", area))
+    require(groups, "Expected exterior walls on the building perimeter")
+    return groups
+
+
 def _profile(thickness, depth, s):
     layers = []
     if thickness > depth:
@@ -194,7 +263,15 @@ def _save(path, rows):
 
 def run(config, source, output, *, native=False):
     s = Settings.read(config)
-    groups = _groups(source)
+    design_path = source / "design.toml"
+    is_building = False
+    if not (source / "finishes.csv").is_file() and design_path.is_file():
+        design = tomllib.loads(design_path.read_text(encoding="utf-8-sig"))
+        if design.get("kind") == "building":
+            is_building = True
+            groups = _building_groups(source, design)
+    if not is_building:
+        groups = _groups(source)
     walls = [
         [
             "wall",
@@ -330,16 +407,23 @@ def run(config, source, output, *, native=False):
         checks["Every FEM node and each layer and film flux agree with closed form"] = (
             True
         )
+    warnings = []
+    if is_building:
+        warnings.append(
+            "Framed building wall cavity assumptions are conceptual for screening "
+            "(38.1 mm sheathing/framing equivalent plus remaining thickness as insulation). "
+            "Confirm actual stud depth, framing fraction and insulation R-value."
+        )
+    if any(not d for _, d in groups):
+        warnings.append(
+            "No modeled insulation on one or more levels. The whole wall depth there uses the substrate conductivity."
+        )
     return {
         "engine": engine,
         "metrics": metrics,
         "checks": checks,
         "cases": cases,
-        "warnings": [
-            "No modeled insulation on one or more levels. The whole wall depth there uses the substrate conductivity."
-        ]
-        if any(not d for _, d in groups)
-        else [],
+        "warnings": warnings,
         "assumptions": [
             f"Uniform indoor air at {s.inside_air_c:g} °C and outdoor air at {s.outside_air_c:g} °C. Positive heat flow points outdoors.",
             f"Inside and outside film coefficients are {s.inside_film_w_m2k:g} and {s.outside_film_w_m2k:g} W/(m² K).",

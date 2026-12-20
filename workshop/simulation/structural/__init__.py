@@ -74,7 +74,7 @@ def geometry(path):
                 areas[i] += face.area
     require(
         min(areas) > 1e-6,
-        "Provide flat faces at both X extremes. Reorient curved or pointed ends before analysis.",
+        "Provide flat faces at both X extremes. Reorient curved or pointed ends (or use a flat-ended plate/coupon for cylindrical flanges/spacers) before analysis.",
     )
     return {
         "bounds": [lo, hi],
