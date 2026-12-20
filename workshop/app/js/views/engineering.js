@@ -36,13 +36,31 @@ export { renderSettings } from "./settings-view.js";
 
 export async function renderDrawings(p, ticket, ctx) {
   const { screen, getGeneration } = ctx;
-  const files = ["review.svg", ...p.files.filter((n) => n.endsWith(".pdf"))];
+  const files = [
+    ...new Set([
+      "review.svg",
+      ...p.files.filter((n) => n.endsWith(".pdf")),
+      ...(p.drawing_files || []),
+    ]),
+  ];
+  const docLabel = (name) =>
+    name === "mfg-drawing/drawing.pdf"
+      ? "Engineering drawing (PDF)"
+      : label(name);
+  const docSelect = `<select id="document" aria-label="document">${files.map((x) => `<option value="${esc(x)}">${docLabel(x)}</option>`).join("")}</select>`;
+  const hint =
+    files.length === 1 && ["part", "custom", "profile"].includes(p.kind)
+      ? note(
+          "Generate a dimensioned multi-view PDF under Manufacturing → Drawing.",
+        )
+      : "";
   screen.innerHTML =
     title(
       label(p.name),
       "Saved dimensions and drawing sheets",
-      select("document", files) + btn("download", "Download", "download"),
+      docSelect + btn("download", "Download", "download"),
     ) +
+    hint +
     `<section class="panel"><div class="paperbar row">${btn("prev", "Previous")}<span id="page"></span>${btn("next", "Next")}<div class="grow"></div>${tiny("less", "Zoom out", "minus")}${btn("fit", "Fit")}${tiny("more", "Zoom in", "plus")}</div><div class="paper grid"><img id="sheet" alt="Dimensioned drawing"></div></section>`;
   let index = 0,
     n = 0,
@@ -94,7 +112,7 @@ export async function renderDrawings(p, ticket, ctx) {
   click("#fit", () => zoomTo(100));
   click("#download", async () => {
     const file = $("#document").value;
-    download(file, await api("file", { file }, p));
+    download(file.split("/").pop(), await api("file", { file }, p));
   });
   await render();
 }
