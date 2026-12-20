@@ -31,7 +31,7 @@ height = "wall+2"
 
 ## Design rules
 
-Use `kind = "custom"`, `units = "mm"` and a `name` matching the folder. The starter uses positive X to the right, Y toward the rear and Z up. Its origin is the bottom front left corner. The model must sit at minimum Z = 0. Choose the printer by setting `profile` in the design. The supplied `generic-pla` profile and all cost inputs are examples.
+Use `kind = "custom"`, `units = "mm"` (or `units = "in"`, converted at exact `25.4 mm/in` while keeping STEP/STL/3MF exports in mm) and a `name` matching the folder. The starter uses positive X to the right, Y toward the rear and Z up. Its origin is the bottom front left corner. The model must sit at minimum Z = 0. Choose the printer by setting `profile` in the design. The supplied `generic-pla` profile and all cost inputs are examples.
 
 Keep up to 64 numeric values in `[parameters]`. Use simple identifiers such as `post_height`. Each dimension or coordinate can be a number or a quoted expression with numbers, parameter names, parentheses, unary signs and `+ - * /`. Formulas have a 160-character limit. The parser rejects calls, attribute access, imports, indexing, nonfinite numbers and unrecognized fields. No project code runs.
 
@@ -42,9 +42,10 @@ Use one to 96 `[[features]]` entries. Give each a distinct lowercase `id`, an `o
 | `box` | add or cut | `at = [x, y, z]` at minimum corner and `size = [width, depth, height]` |
 | `tray` | add | Same as box, plus uniform side `wall` and bottom `floor`. Open at the top. |
 | `cylinder` | add or cut | `at` at base center, `diameter`, `height` along optional positive `axis` of `"x"`, `"y"` or `"z"` (default) |
+| `prism` | add or cut | `at` origin, `points = [[u, v], ...]` (3–64 simple polygon vertices), `height` along optional `axis` of `"x"`, `"y"` or `"z"` (default) — ideal for `45°` French cleat hooks and gussets |
 | `through` | cut | `xy = [x, y]` and `diameter`. Cuts the current body vertically and requires complete circular rims and an open path after all operations. |
 
-For a mounting post, add a cylinder at the tray floor, then cut a concentric through hole. For a blind recess or an edge notch use a cylinder or box cutter with explicit depth. The starter has 3.4 mm nominal bores. All three CAD exports use the same dimensions. Custom projects apply no automatic bore correction.
+For a mounting post, add a cylinder at the tray floor, then cut a concentric through hole. For a blind recess or an edge notch use a cylinder or box cutter with explicit depth. When the active printer profile has a nonzero `hole_correction_mm`, `print.3mf`/`print.stl` apply that compensation to vertical `through` bores while `model.step` stays nominal (and `mfg-fdm` keeps bores vertical). Custom builds also report a `shell_infill_20_filament_g` shell+infill estimate alongside the bulk `[estimate]` figure.
 
 ## Review and print
 

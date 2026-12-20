@@ -49,6 +49,24 @@ def register(sub):
         action="store_true",
         help="include a portable verified ZIP or require one when checking",
     )
+    parser.add_argument(
+        "--with",
+        dest="extra_projects",
+        nargs="+",
+        metavar="PROJECT",
+        help="additional printable projects to pack onto one FDM platter (requires --process fdm)",
+    )
+    parser.add_argument(
+        "--spacing-mm",
+        type=float,
+        default=6.0,
+        help="minimum XY spacing between parts on an FDM platter (default: 6 mm)",
+    )
+    parser.add_argument(
+        "--output",
+        type=Path,
+        help="output directory for a multi-part FDM platter",
+    )
     parser.add_argument("--json", action="store_true")
     verify = sub.add_parser(
         "verify-manufacturing",
@@ -291,13 +309,33 @@ def run(args):
     elif args.command == "example":
         data = example(args.process or "all")
     else:
-        data = project_run(
-            core.project(args.name),
-            args.process,
-            init=args.init,
-            check=args.check,
-            pack=args.pack,
-        )
+        extras = getattr(args, "extra_projects", None) or []
+        if extras:
+            require(
+                args.process == "fdm" and not args.init and not args.check,
+                "--with is supported with --process fdm (cannot be combined with --init or --check)",
+            )
+            from .fdm import platter
+
+            folders = [core.project(args.name), *(core.project(n) for n in extras)]
+            data = platter.pack(
+                folders,
+                spacing_mm=args.spacing_mm,
+                output=args.output,
+                archive=args.pack,
+            )
+        else:
+            require(
+                args.output is None,
+                "--output requires --with for a multi-part FDM platter",
+            )
+            data = project_run(
+                core.project(args.name),
+                args.process,
+                init=args.init,
+                check=args.check,
+                pack=args.pack,
+            )
     if args.json:
         print(json.dumps(data, indent=2))
     else:

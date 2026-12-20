@@ -60,3 +60,13 @@ Three vertical rays per overhang triangle sample the gap to the nearest upward-f
 The shell estimate sums each facet's lateral projection times perimeter thickness and its horizontal projection times skin thickness. The perimeter uses the profile's wall count and line width. Each skin assumes the profile's minimum layer count at the recorded layer height. The sum is capped at solid volume. Overlapping shells can overstate material on thin features. Infill applies to the remaining core. Support fill applies to support space. Combined deposited volume times density gives filament mass, and volume divided by filament cross-section gives length. The example housing yields about **39.79 g and 13.34 m**. The separate custom design cost estimate uses whole-part and waste allowances. Do not add the two estimates.
 
 Before printing, inspect the first layer, material, nozzle, layer direction, clearance and support access in the slicer at 100% scale. Confirm the slicer preserves orientation and places the object on the actual bed. Review bridge strategy, support interfaces, brim, raft and purge separately. The score cannot establish adhesion, strength, finish, bore accuracy or printability. No printer settings, toolpaths or machine commands are embedded.
+
+## Multi-part bed platter & small horizontal bores
+
+Pack multiple checked printable projects (`part`, `profile`, `custom`) onto one bed-checked multi-object `platter.3mf` using `--with`:
+
+```sh
+./cad manufacture hook-01 --process fdm --with cradle-02 pin-03 --spacing-mm 6 --pack --json
+```
+
+Each part uses its best eligible orientation (preserving vertical bores when `hole_correction_mm` is nonzero), is shelf-packed inside the usable bed with zero XY overlap, and is verified by strict `lib3mf` read-back. When a single part has low estimated support mass (`≤ 1 g`) from horizontal cylindrical holes `≤ 6 mm`, `mfg-fdm` flags them as likely self-bridging so you can review disabling internal hole supports in the slicer.

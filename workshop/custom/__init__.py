@@ -72,9 +72,14 @@ def run(args):
 def summary(info):
     e = info["estimate"]
     size = " × ".join(f"{n:g}" for n in info["envelope_mm"])
+    shell = (
+        f" (FDM 20%-infill shell est.: {e['shell_infill_20_filament_g']:.2f} g, {e['shell_infill_20_filament_m']:.2f} m)"
+        if "shell_infill_20_filament_g" in e
+        else ""
+    )
     return (
-        f"{size} mm. Estimated filament {e['filament_g']:.2f} g, "
-        f"{e['time_min']:.1f} min, {e['currency']} {e['total_cost']:.2f}.\n"
+        f"{size} mm. Bulk-fraction estimate: {e['filament_g']:.2f} g, "
+        f"{e['time_min']:.1f} min, {e['currency']} {e['total_cost']:.2f}{shell}.\n"
         + info["limits"]
     )
 
@@ -98,7 +103,7 @@ def draw(stage, design):
         export_step(body, stage / "model.step", write_pcurves=False),
         "STEP export failed",
     )
-    write_3mf_and_stl(body, stage / "print.3mf", stage / "print.stl")
+    write_3mf_and_stl(design.mesh_body or body, stage / "print.3mf", stage / "print.stl")
     with (stage / "features.csv").open("w", newline="", encoding="utf8") as f:
         keys = [
             "op",
@@ -113,6 +118,8 @@ def draw(stage, design):
             "floor",
             "change_mm3",
         ]
+        if any("points" in v for v in info["features"].values()):
+            keys.insert(keys.index("change_mm3"), "points")
         writer = csv.DictWriter(f, fieldnames=["id", *keys])
         writer.writeheader()
         for key, values in info["features"].items():

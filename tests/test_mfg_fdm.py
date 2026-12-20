@@ -240,3 +240,67 @@ class Orientation(TestCase):
         (self.out / "model.step").write_bytes((self.source / "model.step").read_bytes())
         with self.assertRaisesRegex(ValueError, "No stable flat orientation"):
             fdm.run(self.cfg, self.out, self.out / "unused")
+
+    def test_small_horizontal_bores_and_platter_packing(self):
+        from workshop import custom
+        from workshop.manufacturing.fdm import platter
+
+        p1 = core.new_project("custom", "bore-a", base=self.root)
+        (p1 / "design.toml").write_text(
+            """name = "bore-a"
+kind = "custom"
+units = "mm"
+profile = "generic-pla"
+
+[parameters]
+w = 40
+d = 24
+h = 16
+
+[estimate]
+density_g_cm3 = 1.24
+deposited_fraction = 0.5
+extra_percent = 5
+price_per_kg = 22
+currency = "USD"
+flow_mm3_s = 5
+setup_min = 5
+machine_per_hour = 0.3
+
+[[features]]
+id = "body"
+op = "add"
+shape = "box"
+at = [0, 0, 0]
+size = ["w", "d", "h"]
+
+[[features]]
+id = "cross-hole"
+op = "cut"
+shape = "cylinder"
+axis = "y"
+at = [20, -1, 8]
+diameter = 4.5
+height = 26
+""",
+            encoding="utf8",
+        )
+        p2 = core.new_project("part", "pin-b", base=self.root, part="standoff", fastener="M4")
+        b1, _ = custom.build(p1)
+        core.workflow("part").build(p2, "generic-pla")
+        out_fdm = self.out / "fdm-bore"
+        out_fdm.mkdir()
+        res = fdm.run(self.cfg, b1, out_fdm)
+        self.assertGreaterEqual(res["small_horizontal_bores"], 1)
+        self.assertTrue(any("self-bridge" in w for w in res["warnings"]), res["warnings"])
+
+        platter_out = self.out / "platter"
+        pres = platter.pack([p1, p2], spacing_mm=8.0, output=platter_out, archive=True)
+        self.assertTrue(pres["ok"])
+        self.assertEqual(pres["parts"], 2)
+        svg = (platter_out / "preview.svg").read_text(encoding="utf8")
+        self.assertIn("#2", svg)
+        self.assertIn("pin-b", svg)
+        self.assertTrue((platter_out / "platter.3mf").exists())
+        self.assertTrue((platter_out / "package.zip").exists())
+

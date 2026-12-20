@@ -43,6 +43,38 @@ def flat_bases(path):
     return supported
 
 
+def small_horizontal_bores(path, matrix, max_diameter_mm=6.0):
+    """Count distinct horizontal cylindrical holes <= max_diameter_mm after rotation."""
+    from OCP.BRepAdaptor import BRepAdaptor_Surface
+    from OCP.GeomAbs import GeomAbs_Cylinder
+
+    body = import_step(path)
+    mat = np.asarray(matrix, dtype=float)
+    seen = set()
+    for face in body.faces():
+        if face.geom_type != GeomType.CYLINDER:
+            continue
+        surf = BRepAdaptor_Surface(face.wrapped, True)
+        if surf.GetType() != GeomAbs_Cylinder:
+            continue
+        cyl = surf.Cylinder()
+        diam = 2.0 * float(cyl.Radius())
+        if diam <= 0.01 or diam > max_diameter_mm + 1e-6:
+            continue
+        axis = cyl.Axis().Direction()
+        rot_axis = mat @ np.array([axis.X(), axis.Y(), axis.Z()])
+        if abs(float(rot_axis[2])) > 0.05:
+            continue
+        loc = cyl.Location()
+        c = np.array([loc.X(), loc.Y(), loc.Z()])
+        u = np.array([axis.X(), axis.Y(), axis.Z()])
+        # Project origin onto cylinder axis for deduplicating split faces
+        proj = c - np.dot(c, u) * u
+        key = (round(diam, 2), tuple(round(float(v), 2) for v in proj), tuple(round(abs(float(v)), 2) for v in u))
+        seen.add(key)
+    return len(seen)
+
+
 def moments(triangles):
     """Tetrahedra relative to the box center to limit cancellation far from zero."""
     require(

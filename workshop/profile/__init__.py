@@ -69,29 +69,50 @@ class Plate:
     depth: float
     volume: float
     info: dict
+    mesh_holes: tuple | None = None
+
+    def for_mesh(self):
+        if self.mesh_holes is None or self.mesh_holes == self.holes:
+            return self
+        from dataclasses import replace
+
+        old_holes = sum(math.pi * (h.diameter / 2) ** 2 for h in self.holes)
+        new_holes = sum(math.pi * (h.diameter / 2) ** 2 for h in self.mesh_holes)
+        mesh_vol = self.volume + (old_holes - new_holes) * self.height
+        return replace(self, holes=self.mesh_holes, volume=mesh_vol)
 
 
 def resolve(data):
     from shapely import Point, Polygon
     from shapely.geometry.polygon import orient
 
+    require(
+        isinstance(data, dict)
+        and data.get("kind") == "profile"
+        and data.get("units") in ("mm", "in"),
+        "Use kind=profile and units=mm or units=in",
+    )
+    source_units = data["units"]
+    unit_scale = 25.4 if source_units == "in" else 1.0
+    if source_units == "in":
+        for stem in ("thickness", "outline", "holes"):
+            require(
+                not (f"{stem}_in" in data and f"{stem}_mm" in data),
+                f"Specify either {stem}_in or {stem}_mm, not both",
+            )
+        t_key = "thickness_in" if "thickness_in" in data else "thickness_mm"
+        o_key = "outline_in" if "outline_in" in data else "outline_mm"
+        h_key = "holes_in" if "holes_in" in data else "holes_mm"
+        t_scale = 25.4 if t_key.endswith("_in") else 1.0
+        o_scale = 25.4 if o_key.endswith("_in") else 1.0
+        h_scale = 25.4 if h_key.endswith("_in") else 1.0
+    else:
+        t_key, o_key, h_key = "thickness_mm", "outline_mm", "holes_mm"
+        t_scale = o_scale = h_scale = 1.0
     schema(
         data,
-        [
-            "kind",
-            "name",
-            "units",
-            "profile",
-            "scale",
-            "thickness_mm",
-            "outline_mm",
-            "holes_mm",
-        ],
+        ["kind", "name", "units", "profile", "scale", t_key, o_key, h_key],
         "profile",
-    )
-    require(
-        data["kind"] == "profile" and data["units"] == "mm",
-        "Use kind=profile and units=mm",
     )
     require(
         isinstance(data["name"], str) and isinstance(data["profile"], str),
@@ -100,13 +121,13 @@ def resolve(data):
     core.valid_name(data["name"])
     printer = profile(data["profile"])
     factor = number(data["scale"], "scale", 0.000001, 10000)
-    thickness = number(data["thickness_mm"], "thickness_mm", 0.01)
+    thickness = number(number(data[t_key], t_key, 0.01) * t_scale, "thickness_mm", 0.01)
     require(
         thickness + 1e-8 >= printer.min_layers * printer.layer_mm,
         "Thickness below the minimum layer count",
     )
 
-    def rows(key, cols, limit):
+    def rows(key, cols, limit, mult):
         rows = data[key]
         require(
             isinstance(rows, list) and len(rows) <= limit,
@@ -118,11 +139,11 @@ def resolve(data):
                 f"Expected {cols} numbers per {key} entry",
             )
             yield [
-                number(number(n, key, -10000, 10000) * factor, key, -10000, 10000)
+                number(number(n, key, -10000, 10000) * factor * mult, key, -10000, 10000)
                 for n in row
             ]
 
-    outline = list(rows("outline_mm", 2, 513))
+    outline = list(rows(o_key, 2, 513, o_scale))
     if outline and outline[0] == outline[-1]:
         outline.pop()
     require(3 <= len(outline) <= 512, "Supply 3 to 512 outline vertices")
@@ -156,7 +177,7 @@ def resolve(data):
     )
     holes = []
     gaps = []
-    for i, (x, y, diameter) in enumerate(rows("holes_mm", 3, 96), 1):
+    for i, (x, y, diameter) in enumerate(rows(h_key, 3, 96, h_scale), 1):
         number(diameter, "diameter", 0.01)
         center = Point(x, y)
         require(shape.contains(center), f"Hole {i} lies outside the profile")
@@ -176,6 +197,24 @@ def resolve(data):
         holes.append(Hole(x, y, diameter))
     area = shape.area - sum(math.pi * (h.diameter / 2) ** 2 for h in holes)
     require(area > 0, "No remaining profile material")
+    mesh_holes = None
+    bore_comp = 0.0
+    if holes and printer.hole_correction_mm != 0:
+        bore_comp = printer.hole_correction_mm
+        comp = []
+        for i, h in enumerate(holes, 1):
+            d_mesh = number(h.diameter + bore_comp, "mesh bore diameter", 0.01)
+            require(
+                shape.exterior.distance(Point(h.x, h.y)) - d_mesh / 2 + 1e-7 >= 0.0,
+                f"Compensated hole {i} extends outside the profile",
+            )
+            comp.append(Hole(h.x, h.y, d_mesh))
+        mesh_holes = tuple(comp)
+    limits_msg = (
+        f"Nominal STEP/DXF outline; print.3mf/print.stl include {bore_comp:+g} mm bore diameter compensation. Confirm outline, bore fit, thin tips, thickness, scale and material against the original."
+        if bore_comp != 0
+        else "Nominal flat extrusion. Confirm the outline, bore fit, thin tips, thickness, scale and material against the original."
+    )
     info = {
         "name": data["name"],
         "kind": "profile",
@@ -192,11 +231,16 @@ def resolve(data):
         "min_hole_web_mm": round(min(gaps), 6) if gaps else None,
         "area_mm2": round(area, 6),
         "volume_mm3": round(area * thickness, 6),
-        "limits": "Nominal flat extrusion. Confirm the outline, bore fit, thin tips, thickness, scale and material against the original. No profile bore compensation applied.",
+        "limits": limits_msg,
     }
+    if source_units == "in":
+        info["source_units"] = "in"
+    if bore_comp != 0:
+        info["bore_compensation_mm"] = bore_comp
+        info["mesh_holes_mm"] = [[h.x, h.y, h.diameter] for h in mesh_holes]
     # Ensure the extrusion grows along +Z regardless of input winding.
     vertices = list(orient(shape, sign=1.0).exterior.coords)[:-1]
-    return Plate(vertices, tuple(holes), thickness, w, d, area * thickness, info)
+    return Plate(vertices, tuple(holes), thickness, w, d, area * thickness, info, mesh_holes=mesh_holes)
 
 
 def inputs(folder, paper=None, scale=None):
@@ -208,7 +252,7 @@ def draw(stage, plate):
     from ..parts.geometry import export
     from .exchange import drawing
 
-    export(stage, plate, plate)
+    export(stage, plate, plate.for_mesh())
     drawing(stage, plate)
 
 

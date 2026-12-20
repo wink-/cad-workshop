@@ -54,7 +54,7 @@ class Features(TestCase):
     def test_invalid_schema(self):
         for edit in (
             {"kind": "part"},
-            {"units": "in"},
+            {"units": "cm"},
             {"flags": {}},
             {"parameters": {"x": "hello"}},
             {"parameters": {"height": False}},
@@ -262,3 +262,62 @@ diameter=4
         ):
             custom.build(self.folder)
         self.assertEqual(list((self.folder / "out").iterdir()), [])
+
+    def test_prism_units_in_shell_estimate_and_bore_compensation(self):
+        # One-piece 45-deg prism wedge + vertical through bore in inches + shell estimate
+        data = {
+            "name": "housing",
+            "kind": "custom",
+            "units": "in",
+            "profile": "generic-pla",
+            "parameters": {"w": 2.0, "d": 1.0, "h": 1.0},
+            "estimate": {
+                "density_g_cm3": 1.24,
+                "deposited_fraction": 0.45,
+                "extra_percent": 8,
+                "price_per_kg": 22,
+                "currency": "USD",
+                "flow_mm3_s": 5.0,
+                "setup_min": 5,
+                "machine_per_hour": 0.3,
+            },
+            "features": [
+                {
+                    "id": "cleat-prism",
+                    "shape": "prism",
+                    "op": "add",
+                    "axis": "x",
+                    "at": [0, 0, 0],
+                    "height": "w",
+                    "points": [[0, 0], ["d", 0], ["d", "h"], [0.4, "h"], [0, 0.5]],
+                },
+                {
+                    "id": "lock-hole",
+                    "shape": "through",
+                    "op": "cut",
+                    "xy": [1.0, 0.7],
+                    "diameter": 0.25,
+                },
+            ],
+        }
+        design = resolve(data)
+        self.assertEqual(design.info["source_units"], "in")
+        self.assertAlmostEqual(design.info["envelope_mm"][0], 50.8, places=3)
+        self.assertAlmostEqual(design.info["envelope_mm"][2], 25.4, places=3)
+        self.assertEqual(design.info["estimate"]["method"], "bulk_fraction")
+        self.assertGreater(design.info["estimate"]["shell_infill_20_filament_g"], 0)
+        # Verify mesh-only bore compensation via patched profile with +0.2 mm correction
+        from workshop.parts.catalog import profile as load_profile
+
+        comp_printer = load_profile("generic-pla")
+        from dataclasses import replace
+
+        comp_printer = replace(comp_printer, hole_correction_mm=0.2)
+        with patch("workshop.custom.design.profile", return_value=comp_printer):
+            comp = resolve(data)
+        self.assertIsNotNone(comp.mesh_body)
+        self.assertEqual(comp.info["bore_compensation_mm"], 0.2)
+        self.assertAlmostEqual(comp.info["through_bores"]["lock-hole"]["diameter"], 6.35, places=4)
+        self.assertAlmostEqual(comp.info["mesh_through_bores"]["lock-hole"]["diameter"], 6.55, places=4)
+        self.assertLess(comp.mesh_body.volume, comp.body.volume)
+

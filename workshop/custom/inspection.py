@@ -17,14 +17,16 @@ def bounds(actual, nominal, eps):
     )
 
 
-def mesh(triangles, design):
+def mesh(triangles, design, *, body=None, bore_map=None):
+    target_body = body if body is not None else design.body
+    target_bores = bore_map if bore_map is not None else design.info["through_bores"]
     require(
         len(triangles) and np.isfinite(triangles).all(), "Missing or nonfinite mesh"
     )
     vertices, indices = unique_vertices(triangles.reshape(-1, 3))
     bounds(
         [vertices.min(axis=0), vertices.max(axis=0)],
-        design.body.bounding_box(),
+        target_body.bounding_box(),
         MESH_EPS,
     )
     a, b, c = triangles.transpose(1, 0, 2)
@@ -33,7 +35,7 @@ def mesh(triangles, design):
     signed = float(np.einsum("ij,ij->", a, normal) / 6)
     require(
         signed > 0
-        and math.isclose(signed, design.body.volume, abs_tol=0.001, rel_tol=0.002),
+        and math.isclose(signed, target_body.volume, abs_tol=0.001, rel_tol=0.002),
         "Mesh signed volume mismatch",
     )
     tris = indices.reshape(-1, 3).astype(np.int64)
@@ -48,7 +50,7 @@ def mesh(triangles, design):
         "Open, repeated or misoriented mesh edges",
     )
     euler = len(vertices) - len(edge_keys) // 2 + len(triangles)
-    for name, h in design.info["through_bores"].items():
+    for name, h in target_bores.items():
         delta = vertices[:, :2] - h["xy"]
         r = h["diameter"] / 2
         distance = np.linalg.norm(delta, axis=1)
@@ -71,7 +73,7 @@ def mesh(triangles, design):
         "volume_mm3": round(signed, 6),
         "edge_pairing": "passed",
         "euler_characteristic": euler,
-        "verified_bores": len(design.info["through_bores"]),
+        "verified_bores": len(target_bores),
     }
 
 
@@ -105,8 +107,12 @@ def inspect(stage, design):
             "verified_bores": len(holes),
         }
     }
+    mesh_body = design.mesh_body or body
+    mesh_bores = design.info.get("mesh_through_bores") or design.info["through_bores"]
     for suffix, read in (("3mf", triangles_3mf), ("stl", triangles_stl)):
-        result[suffix] = mesh(read(stage / f"print.{suffix}"), design)
+        result[suffix] = mesh(
+            read(stage / f"print.{suffix}"), design, body=mesh_body, bore_map=mesh_bores
+        )
     require(
         result["3mf"]["euler_characteristic"] == result["stl"]["euler_characteristic"],
         "Mesh topology differs",

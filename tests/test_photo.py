@@ -247,9 +247,33 @@ class ProfileTests(TestCase):
             {"scale": True},
             {"thickness_mm": 0.5},
             {"profile": "../unsafe"},
-            {"units": "in"},
+            {"units": "cm"},
             {"extra": 1},
         ):
             with self.subTest(edit=edit), self.assertRaises(ValueError):
                 profile.resolve(base | edit)
         self.assertFalse((self.folder / "out").exists())
+
+    def test_profile_units_in_and_bore_compensation(self):
+        from dataclasses import replace
+        from workshop.parts.catalog import profile as load_profile
+
+        in_spec = {
+            "kind": "profile",
+            "name": "hook",
+            "units": "in",
+            "profile": "generic-pla",
+            "scale": 1.0,
+            "thickness_in": 1.0,
+            "outline_in": [[0, 0], [2, 0], [2, 2], [0, 2]],
+            "holes_in": [[1.0, 1.0, 0.25]],
+        }
+        comp_printer = replace(load_profile("generic-pla"), hole_correction_mm=0.2)
+        with patch("workshop.profile.profile", return_value=comp_printer):
+            plate = profile.resolve(in_spec)
+        self.assertEqual(plate.info["source_units"], "in")
+        self.assertAlmostEqual(plate.height, 25.4, places=4)
+        self.assertAlmostEqual(plate.holes[0].diameter, 6.35, places=4)
+        self.assertAlmostEqual(plate.for_mesh().holes[0].diameter, 6.55, places=4)
+        self.assertLess(plate.for_mesh().volume, plate.volume)
+

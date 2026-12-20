@@ -181,9 +181,10 @@ def inspect(stage, plate):
         "dxf": dxf_check(stage / "profile.dxf", plate),
         "step": step_check(stage / "model.step", plate),
     }
+    mesh_plate = plate.for_mesh()
     for fmt, read in (
         ("3mf", inspection.triangles_3mf),
         ("stl", inspection.triangles_stl),
     ):
-        checks[fmt] = mesh_check(read(stage / f"print.{fmt}"), plate, ox, oy)
+        checks[fmt] = mesh_check(read(stage / f"print.{fmt}"), mesh_plate, ox, oy)
     return checks

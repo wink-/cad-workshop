@@ -101,14 +101,42 @@ def estimate(volume, settings):
     }
 
 
-def primitive(row, params, body, printer):
-    from build123d import Plane, Pos, Solid
+def _shell_estimate(body, printer, settings):
+    """First-order perimeter/skin/20%-infill estimate matching mfg-fdm math."""
+    lateral = 0.0
+    horizontal = 0.0
+    for face in body.faces():
+        area = float(face.area)
+        try:
+            nz = abs(float(face.normal_at().Z))
+        except Exception:
+            nz = 0.0
+        if nz >= 0.99:
+            horizontal += area
+        elif nz <= 0.05:
+            lateral += area
+        else:
+            lateral += area * math.sqrt(max(0.0, 1.0 - nz * nz))
+            horizontal += area * nz
+    volume = float(body.volume)
+    skin = min(volume, lateral * printer.wall + horizontal * printer.layer_mm * printer.min_layers)
+    part_vol = skin + (volume - skin) * 0.20
+    mass_g = part_vol * settings["density_g_cm3"] / 1000.0
+    filament_area = math.pi * (1.75 / 2.0) ** 2
+    return {
+        "shell_infill_20_filament_g": round(mass_g, 3),
+        "shell_infill_20_filament_m": round(part_vol / filament_area / 1000.0, 3),
+    }
+
+
+def primitive(row, params, body, printer, *, scale=1.0, bore_delta_mm=0.0):
+    from build123d import Face, Plane, Pos, Solid, Wire
 
     def scalar(v):
         return expression(v, params)
 
     def dim(k):
-        return number(scalar(row[k]), k, 0.01)
+        return number(scalar(row[k]) * scale, k, 0.01)
 
     def vector(key, count):
         v = row[key]
@@ -116,7 +144,7 @@ def primitive(row, params, body, printer):
             isinstance(v, list) and len(v) == count,
             f"Expected {count} values for {key}",
         )
-        return [number(scalar(x), key, -10000, 10000) for x in v]
+        return [number(scalar(x) * scale, key, -10000, 10000) for x in v]
 
     kind, op = row["shape"], row["op"]
     keys = ["id", "shape", "op"]
@@ -128,7 +156,7 @@ def primitive(row, params, body, printer):
         )
         x, y = vector("xy", 2)
         bb = body.bounding_box()
-        diameter = dim("diameter")
+        diameter = number(dim("diameter") + bore_delta_mm, "diameter", 0.01)
         tool = Pos(x, y, bb.min.Z - 1) * Solid.make_cylinder(
             diameter / 2, bb.size.Z + 2
         )
@@ -177,6 +205,65 @@ def primitive(row, params, body, printer):
             diameter / 2, height, plane=Plane(origin=tuple(at), z_dir=AXES[axis])
         )
         return tool, {"at": at, "diameter": diameter, "height": height, "axis": axis}
+    if kind == "prism":
+        from shapely import Polygon
+        from shapely.geometry.polygon import orient
+
+        schema(
+            row,
+            keys + ["at", "points", "height"] + (["axis"] if "axis" in row else []),
+            kind,
+        )
+        at = vector("at", 3)
+        height = dim("height")
+        axis = row.get("axis", "z")
+        require(isinstance(axis, str) and axis in AXES, "Expected axis x, y or z")
+        raw_pts = row["points"]
+        require(
+            isinstance(raw_pts, list) and 3 <= len(raw_pts) <= 64,
+            "Supply 3 to 64 [u, v] vertices for prism points",
+        )
+        pts = []
+        for entry in raw_pts:
+            require(
+                isinstance(entry, list) and len(entry) == 2,
+                "Each prism point must be [u, v]",
+            )
+            pts.append(
+                [
+                    number(scalar(entry[0]) * scale, "points", -10000, 10000),
+                    number(scalar(entry[1]) * scale, "points", -10000, 10000),
+                ]
+            )
+        if pts[0] == pts[-1]:
+            pts.pop()
+        require(len(pts) >= 3, "Supply at least 3 distinct prism vertices")
+        poly = Polygon(pts)
+        require(
+            poly.is_valid and poly.is_simple and poly.area > 1e-4,
+            "Prism points must form a simple, non-self-intersecting polygon",
+        )
+        ccw = list(orient(poly, sign=1.0).exterior.coords)[:-1]
+        ccw = [[round(u, 6), round(v, 6)] for u, v in ccw]
+
+        def _make_prism(verts):
+            if axis == "z":
+                world = [(at[0] + u, at[1] + v, at[2]) for u, v in verts]
+                vec = (0.0, 0.0, height)
+            elif axis == "x":
+                world = [(at[0], at[1] + u, at[2] + v) for u, v in verts]
+                vec = (height, 0.0, 0.0)
+            else:
+                world = [(at[0] + u, at[1], at[2] + v) for u, v in verts]
+                vec = (0.0, height, 0.0)
+            wire = Wire.make_polygon(world, close=True)
+            return Solid.extrude(Face(wire), vec)
+
+        tool = _make_prism(ccw)
+        if tool.volume < 0:
+            tool = _make_prism(list(reversed(ccw)))
+        require(tool.volume > 1e-4, "Prism extrusion produced invalid volume")
+        return tool, {"at": at, "points": ccw, "height": height, "axis": axis}
     raise ValueError(f"Unknown shape {kind!r}")
 
 
@@ -185,45 +272,10 @@ class Design:
     body: object
     printer: Profile
     info: dict
+    mesh_body: object | None = None
 
 
-def resolve(data, overrides=None):
-    schema(
-        data,
-        ["name", "kind", "units", "profile", "parameters", "features", "estimate"],
-        "custom project",
-    )
-    require(
-        data["kind"] == "custom" and data["units"] == "mm",
-        "A custom project uses kind=custom and units=mm",
-    )
-    require(
-        isinstance(data["name"], str) and isinstance(data["profile"], str),
-        "Expected project and profile names",
-    )
-    core.valid_name(data["name"])
-    printer = profile(data["profile"])
-    params = data["parameters"]
-    require(
-        isinstance(params, dict) and len(params) <= 64, "Supply up to 64 parameters"
-    )
-    overrides = overrides or {}
-    require(
-        overrides.keys() <= params.keys(), "Use existing parameter names for overrides"
-    )
-    params = params | overrides
-    for key, v in params.items():
-        require(
-            re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{0,39}", key)
-            and not keyword.iskeyword(key),
-            "Use simple names for parameters",
-        )
-        number(v, key, -1e6, 1e6)
-    features = data["features"]
-    require(
-        isinstance(features, list) and 1 <= len(features) <= 96,
-        "Supply 1 to 96 features in order",
-    )
+def _build_features(features, params, printer, *, scale=1.0, bore_delta_mm=0.0):
     from OCP.BRepCheck import BRepCheck_Analyzer
 
     body = None
@@ -245,7 +297,9 @@ def resolve(data, overrides=None):
             "Start with add, then use add or cut",
         )
         try:
-            tool, values = primitive(row, params, body, printer)
+            tool, values = primitive(
+                row, params, body, printer, scale=scale, bore_delta_mm=bore_delta_mm
+            )
             if body is None:
                 updated = tool
             elif op == "add":
@@ -274,6 +328,49 @@ def resolve(data, overrides=None):
             **values,
             "change_mm3": round(diff, 6),
         }
+    return body, before, ledger
+
+
+def resolve(data, overrides=None):
+    schema(
+        data,
+        ["name", "kind", "units", "profile", "parameters", "features", "estimate"],
+        "custom project",
+    )
+    require(
+        data["kind"] == "custom" and data["units"] in ("mm", "in"),
+        "A custom project uses kind=custom and units=mm or units=in",
+    )
+    source_units = data["units"]
+    scale = 25.4 if source_units == "in" else 1.0
+    require(
+        isinstance(data["name"], str) and isinstance(data["profile"], str),
+        "Expected project and profile names",
+    )
+    core.valid_name(data["name"])
+    printer = profile(data["profile"])
+    params = data["parameters"]
+    require(
+        isinstance(params, dict) and len(params) <= 64, "Supply up to 64 parameters"
+    )
+    overrides = overrides or {}
+    require(
+        overrides.keys() <= params.keys(), "Use existing parameter names for overrides"
+    )
+    params = params | overrides
+    for key, v in params.items():
+        require(
+            re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{0,39}", key)
+            and not keyword.iskeyword(key),
+            "Use simple names for parameters",
+        )
+        number(v, key, -1e6, 1e6)
+    features = data["features"]
+    require(
+        isinstance(features, list) and 1 <= len(features) <= 96,
+        "Supply 1 to 96 features in order",
+    )
+    body, before, ledger = _build_features(features, params, printer, scale=scale)
     box = body.bounding_box()
     require(abs(box.min.Z) <= 1e-5, "Place the bottom of the model on Z = 0")
     require(
@@ -289,26 +386,46 @@ def resolve(data, overrides=None):
             actual <= limit + 1e-5,
             f"Part exceeds usable printer {axis} dimension of {limit:g} mm",
         )
-    return Design(
-        body,
-        printer,
-        {
-            "kind": "custom",
-            "name": data["name"],
-            "units": "mm",
-            "profile": data["profile"],
-            "printer": asdict(printer),
-            "required_wall_mm": printer.wall,
-            "parameters": params,
-            "features": ledger,
-            "through_bores": bores(body, ledger, printer.wall),
-            "envelope_mm": [round(n, 6) for n in box.size],
-            "usable_bed_mm": usable,
-            "volume_mm3": round(before, 6),
-            "estimate": estimate(before, data["estimate"]),
-            "limits": "Nominal geometry. Verify fit, thin regions, supports, placement, slicer time and actual cost. No profile bore correction applied.",
-        },
+    through_info = bores(body, ledger, printer.wall)
+    mesh_body = None
+    mesh_bores = None
+    bore_comp = 0.0
+    if through_info and printer.hole_correction_mm != 0:
+        bore_comp = printer.hole_correction_mm
+        mesh_body, _, mesh_ledger = _build_features(
+            features, params, printer, scale=scale, bore_delta_mm=bore_comp
+        )
+        mesh_bores = bores(mesh_body, mesh_ledger, printer.wall)
+    est = estimate(before, data["estimate"])
+    est["method"] = "bulk_fraction"
+    est.update(_shell_estimate(body, printer, data["estimate"]))
+    limits_msg = (
+        f"Nominal STEP geometry; print.3mf/print.stl include {bore_comp:+g} mm vertical through-bore compensation. Verify fit, thin regions, supports, placement, slicer time and actual cost."
+        if bore_comp != 0
+        else "Nominal geometry. Verify fit, thin regions, supports, placement, slicer time and actual cost."
     )
+    info = {
+        "kind": "custom",
+        "name": data["name"],
+        "units": "mm",
+        "profile": data["profile"],
+        "printer": asdict(printer),
+        "required_wall_mm": printer.wall,
+        "parameters": params,
+        "features": ledger,
+        "through_bores": through_info,
+        "envelope_mm": [round(n, 6) for n in box.size],
+        "usable_bed_mm": usable,
+        "volume_mm3": round(before, 6),
+        "estimate": est,
+        "limits": limits_msg,
+    }
+    if source_units == "in":
+        info["source_units"] = "in"
+    if bore_comp != 0:
+        info["bore_compensation_mm"] = bore_comp
+        info["mesh_through_bores"] = mesh_bores
+    return Design(body, printer, info, mesh_body=mesh_body)
 
 
 def bores(body, ledger, wall):

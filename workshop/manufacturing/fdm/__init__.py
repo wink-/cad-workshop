@@ -120,7 +120,12 @@ def run(config, source, output):
     )
     schema(record.get("printer"), [f.name for f in fields(Profile)], "build printer")
     printer = Profile(**record["printer"])
-    compensated = record.get("part") is not None and printer.hole_correction_mm != 0
+    has_comp_bores = (
+        record.get("part") is not None
+        or bool(record.get("holes_mm"))
+        or bool(record.get("through_bores"))
+    )
+    compensated = has_comp_bores and printer.hole_correction_mm != 0
     try:
         original = triangles_3mf(source / "print.3mf")
         volume = mesh.moments(original)[0]
@@ -187,10 +192,17 @@ def run(config, source, output):
         warnings.append(
             f"Manual orientation {direction} overrides the lowest score at {best['orientation']}."
         )
+    small_bores = 0
     if selected["support_space_mm3"] > 0:
-        warnings.append(
-            "Check bridges, support access, removal and enclosed gaps in the slicer."
-        )
+        small_bores = mesh.small_horizontal_bores(source / "model.step", matrix)
+        if small_bores > 0 and selected["support_g"] <= 1.0:
+            warnings.append(
+                f"Detected {small_bores} small horizontal bore(s) (<= 6 mm) that typically self-bridge cleanly in FDM without internal supports; review disabling internal hole supports in your slicer."
+            )
+        else:
+            warnings.append(
+                "Check bridges, support access, removal and enclosed gaps in the slicer."
+            )
     if not direction.startswith("z"):
         warnings.append(
             "Horizontal bores may sag. Verify hole fit and strength for the new layer direction."
@@ -243,5 +255,6 @@ def run(config, source, output):
         "recommended": best["orientation"],
         "rotation": matrix.tolist(),
         "translation_mm": shift.tolist(),
+        "small_horizontal_bores": small_bores,
         "orientations": rows,
     }
