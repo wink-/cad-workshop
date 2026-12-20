@@ -52,7 +52,8 @@ PROP_PRESETS: dict[str, dict] = {
     },
 }
 
-_APPEARANCE_KEYS = {"frame_color", "panel_color", "accent_color", "finish", "sheen"}
+_APPEARANCE_KEYS = {"frame_color", "panel_color", "accent_color", "finish", "sheen", "preset"}
+_WOOD_TONE_PRESETS = {"natural-birch", "warm-oak", "walnut", "pine"}
 _COLOR_KEYS = ("frame_color", "panel_color", "accent_color")
 _VALID_FINISHES = ("natural", "painted-matte", "painted-satin", "stained", "clear-coat")
 _VALID_SHEENS = ("matte", "satin", "gloss")
@@ -108,7 +109,11 @@ def normalize_appearance(raw) -> dict | None:
         return None
     require(isinstance(raw, dict), "Expected an appearance table")
     unknown = set(raw) - _APPEARANCE_KEYS
-    require(not unknown, f"Unknown appearance fields: {', '.join(sorted(unknown))}")
+    require(
+        not unknown,
+        f"Unknown appearance fields: {', '.join(sorted(unknown))}. "
+        f"Valid fields: {', '.join(sorted(_APPEARANCE_KEYS))}",
+    )
 
     out: dict[str, str] = {}
     for key in _COLOR_KEYS:
@@ -116,13 +121,35 @@ def normalize_appearance(raw) -> dict | None:
         if val is not None:
             out[key] = _normalize_color_spec(val, key)
 
+    preset = raw.get("preset")
+    preset_key: str | None = None
+    if preset is not None:
+        cleaned_preset = preset.strip().lower() if isinstance(preset, str) else ""
+        require(
+            cleaned_preset in FINISH_PRESETS,
+            f"appearance.preset must be one of {', '.join(sorted(FINISH_PRESETS))}",
+        )
+        preset_key = cleaned_preset
+        out.setdefault("frame_color", preset_key)
+        out.setdefault("panel_color", preset_key)
+
     finish = raw.get("finish")
     if finish is not None:
-        require(
-            isinstance(finish, str) and finish.strip().lower() in _VALID_FINISHES,
-            f"appearance.finish must be one of {', '.join(_VALID_FINISHES)}",
-        )
-        out["finish"] = finish.strip().lower()
+        cleaned_finish = finish.strip().lower() if isinstance(finish, str) else ""
+        if cleaned_finish in _VALID_FINISHES:
+            out["finish"] = cleaned_finish
+        elif cleaned_finish in FINISH_PRESETS:
+            out.setdefault("frame_color", cleaned_finish)
+            out.setdefault("panel_color", cleaned_finish)
+            out["finish"] = (
+                "natural" if cleaned_finish in _WOOD_TONE_PRESETS else "painted-satin"
+            )
+        else:
+            raise ValueError(
+                f"appearance.finish must be one of {', '.join(_VALID_FINISHES)}"
+            )
+    elif preset_key is not None:
+        out["finish"] = "natural" if preset_key in _WOOD_TONE_PRESETS else "painted-satin"
 
     sheen = raw.get("sheen")
     if sheen is not None:

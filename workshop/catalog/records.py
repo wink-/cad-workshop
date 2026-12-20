@@ -277,11 +277,19 @@ def digest(data):
 
 
 def get(items, key):
-    require(
-        isinstance(key, str) and key in items,
-        f"Unknown item {key!r}. Run cad catalog search.",
-    )
-    return items[key]
+    if isinstance(key, str) and key in items:
+        return items[key]
+    message = f"Unknown item {key!r}. Run cad catalog search."
+    if isinstance(key, str) and re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,62}", key):
+        try:
+            is_project = (core.data_root() / "projects" / key).is_dir() or (
+                core.ROOT / "projects" / key
+            ).is_dir()
+        except (OSError, ValueError):
+            is_project = False
+        if is_project:
+            message += f" For a project demand plan, run: cad catalog plan {key}"
+    raise ValueError(message)
 
 
 def search(items, query="", category=None, limits=()):

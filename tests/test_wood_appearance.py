@@ -61,9 +61,62 @@ class AppearanceUnitTests(TestCase):
             {"panel_color": "#12345"},
             {"finish": "lacquer"},
             {"sheen": "ultra-gloss"},
+            {"preset": "not-a-preset"},
         ):
             with self.assertRaises(ValueError):
                 appearance.normalize_appearance(bad)
+
+        # preset and finish preset shorthand normalize to frame/panel colors + finish
+        self.assertEqual(
+            appearance.normalize_appearance({"preset": "cobalt-blue"}),
+            {
+                "frame_color": "cobalt-blue",
+                "panel_color": "cobalt-blue",
+                "finish": "painted-satin",
+            },
+        )
+        self.assertEqual(
+            appearance.normalize_appearance({"finish": "cobalt-blue"}),
+            {
+                "frame_color": "cobalt-blue",
+                "panel_color": "cobalt-blue",
+                "finish": "painted-satin",
+            },
+        )
+        self.assertEqual(
+            appearance.normalize_appearance({"finish": "natural-birch"}),
+            {
+                "frame_color": "natural-birch",
+                "panel_color": "natural-birch",
+                "finish": "natural",
+            },
+        )
+        # Explicit frame_color overrides preset while preserving panel_color from preset
+        self.assertEqual(
+            appearance.normalize_appearance(
+                {"preset": "cobalt-blue", "frame_color": "walnut"}
+            ),
+            {
+                "frame_color": "walnut",
+                "panel_color": "cobalt-blue",
+                "finish": "painted-satin",
+            },
+        )
+        # Unknown field error lists valid fields
+        with self.assertRaises(ValueError) as ctx:
+            appearance.normalize_appearance({"color": "blue"})
+        msg = str(ctx.exception)
+        self.assertIn("Unknown appearance fields: color", msg)
+        self.assertIn("Valid fields:", msg)
+        for field in (
+            "accent_color",
+            "finish",
+            "frame_color",
+            "panel_color",
+            "preset",
+            "sheen",
+        ):
+            self.assertIn(field, msg)
 
     def test_color_to_rgb01_and_parse_color_phrase(self):
         self.assertEqual(appearance.color_to_rgb01("#ff8000"), [1.0, 0.502, 0.0])

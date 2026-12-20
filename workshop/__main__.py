@@ -152,7 +152,7 @@ _COMMAND_HELP = {
     "verify-manufacturing": "verify a manufacturing archive digest",
     "print-profiles": "list available 3D print profiles",
     "import-ifc": "import an IFC building model into a project",
-    "templates": "list woodworking templates and families",
+    "templates": "generate full-size 1:1 woodworking templates for a project",
     "capture": "reconstruct geometry from photos, scans, or drawings",
     "dimensions": "extract calibrated dimensions from references",
     "capture-check": "check capture evidence against target geometry",
@@ -571,7 +571,7 @@ def _register_command(sub, cmd: str) -> None:
         from .wood import FAMILIES
 
         new = sub.add_parser("new", help=_COMMAND_HELP["new"])
-        new.add_argument("kind", choices=core.TEMPLATES)
+        new.add_argument("kind", choices=(*core.TEMPLATES, "sheetmetal"))
         new.add_argument("name")
         new.add_argument("--family", choices=FAMILIES, help="woodworking design family")
         new.add_argument(
@@ -806,18 +806,54 @@ def main():
             and args.units is None
         ):
             args.units = config["units"]
-        print(
-            core.new_project(
-                args.kind,
+        if args.kind == "sheetmetal":
+            if args.part not in (None, "plate"):
+                raise ValueError("--type applies to part projects; sheetmetal uses plate")
+            project_dir = core.new_project(
+                "part",
                 args.name,
-                part=args.part,
-                fastener=args.hardware,
+                part="plate",
+                fastener=args.hardware or "M5",
                 units=args.units,
                 from_plan=args.from_plan,
                 family=args.family,
             )
-        )
-        _print_next_hint("new", args.name)
+            design_path = project_dir / "design.toml"
+            header = design_path.read_text(encoding="utf8").split("[dimensions]", 1)[0]
+            design_path.write_text(
+                header
+                + "[dimensions]\n"
+                + "width_mm = 110\n"
+                + "depth_mm = 65\n"
+                + "height_mm = 2.0\n"
+                + "pitch_x_mm = 90\n"
+                + "pitch_y_mm = 45\n"
+                + "corner_mm = 3\n",
+                encoding="utf8",
+            )
+            sm_path = project_dir / "src" / "manufacturing" / "sheetmetal.toml"
+            if not sm_path.exists():
+                template = core.ROOT / "examples" / "manufacturing" / "sheetmetal.toml"
+                if template.is_file():
+                    sm_path.parent.mkdir(parents=True, exist_ok=True)
+                    sm_path.write_text(template.read_text(encoding="utf8"), encoding="utf8")
+            print(project_dir)
+            print(
+                f"Next: cad build {args.name}  |  cad manufacture {args.name} --process sheetmetal --pack"
+            )
+        else:
+            print(
+                core.new_project(
+                    args.kind,
+                    args.name,
+                    part=args.part,
+                    fastener=args.hardware,
+                    units=args.units,
+                    from_plan=args.from_plan,
+                    family=args.family,
+                )
+            )
+            _print_next_hint("new", args.name)
     elif args.command in ("build", "validate", "print", "measure", "calibrate"):
         core = _load("core")
         intent = _load("intent")
