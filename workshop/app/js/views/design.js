@@ -55,6 +55,111 @@ const DESIGN_CHIPS = [
   "What can this computer do?",
 ];
 
+const VIEWER_HINT_KEY = "cad_viewer_hint_seen";
+const VIEWER_HINT_TEXT =
+  "Drag orbit · Shift-drag pan · Scroll/pinch zoom · Double-click reset · Click part to inspect";
+
+const _MIXED_RE = /^([+-]?)(\d+)(?:\s+|-)\s*(\d+)\s*\/\s*(\d+)(?:\s*("|in|mm))?$/i;
+const _FRAC_RE = /^([+-]?)\s*(\d+)\s*\/\s*(\d+)(?:\s*("|in|mm))?$/i;
+const _DEC_RE = /^([+-]?(?:\d+(?:\.\d*)?|\.\d+))(?:\s*("|in|mm))?$/i;
+
+export function parseDimensionInput(raw, defaultUnits = "mm") {
+  if (raw === null || raw === undefined) return null;
+  const s = typeof raw === "number" ? (Number.isFinite(raw) ? String(raw) : "") : String(raw).trim();
+  if (!s) return null;
+
+  let value = NaN;
+  let unitToken = null;
+  let m = _MIXED_RE.exec(s);
+  if (m) {
+    const sign = m[1] === "-" ? -1 : 1;
+    const whole = Number(m[2]);
+    const num = Number(m[3]);
+    const den = Number(m[4]);
+    if (!Number.isFinite(whole) || !Number.isFinite(num) || !Number.isFinite(den) || den <= 0) {
+      return null;
+    }
+    value = sign * (whole + num / den);
+    unitToken = m[5] || null;
+  } else if ((m = _FRAC_RE.exec(s))) {
+    const sign = m[1] === "-" ? -1 : 1;
+    const num = Number(m[2]);
+    const den = Number(m[3]);
+    if (!Number.isFinite(num) || !Number.isFinite(den) || den <= 0) {
+      return null;
+    }
+    value = sign * (num / den);
+    unitToken = m[4] || null;
+  } else if ((m = _DEC_RE.exec(s))) {
+    value = Number(m[1]);
+    unitToken = m[2] || null;
+  } else {
+    return null;
+  }
+
+  if (!Number.isFinite(value)) return null;
+
+  const targetUnits = defaultUnits === "in" ? "in" : "mm";
+  if (unitToken) {
+    const explicit = unitToken === '"' || unitToken.toLowerCase() === "in" ? "in" : "mm";
+    if (explicit === "in" && targetUnits === "mm") value *= 25.4;
+    else if (explicit === "mm" && targetUnits === "in") value /= 25.4;
+  }
+
+  if (!Number.isFinite(value)) return null;
+  const rounded = +value.toFixed(6);
+  const clean = Object.is(rounded, -0) ? 0 : rounded;
+  return String(clean);
+}
+
+async function copyToClipboard(text) {
+  if (!text) return false;
+  try {
+    if (globalThis.navigator?.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch {}
+  try {
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    ta.setAttribute("readonly", "");
+    ta.style.position = "fixed";
+    ta.style.opacity = "0";
+    document.body.appendChild(ta);
+    ta.select();
+    const ok = document.execCommand("copy");
+    ta.remove();
+    return Boolean(ok);
+  } catch {
+    return false;
+  }
+}
+
+function viewerHintSeen() {
+  try {
+    return localStorage.getItem(VIEWER_HINT_KEY) === "1";
+  } catch {
+    return true;
+  }
+}
+
+function viewerHintHtml() {
+  return `<div class="viewerHint" id="viewerHint"${viewerHintSeen() ? " hidden" : ""}>${VIEWER_HINT_TEXT}</div>`;
+}
+
+function bindViewerHint(host) {
+  const hint = $("#viewerHint");
+  if (!hint || hint.hidden || !host) return;
+  const dismiss = () => {
+    hint.hidden = true;
+    try {
+      localStorage.setItem(VIEWER_HINT_KEY, "1");
+    } catch {}
+  };
+  host.addEventListener("pointerdown", dismiss, { once: true });
+}
+
 function viewToolsHtml(units) {
   return `<div class="tools" role="toolbar" focusgroup="toolbar wrap" aria-label="3D viewport controls" aria-controls="object">
     <div class="toolGroup" role="group" aria-label="Camera views">
@@ -83,6 +188,7 @@ function viewerControlsBarHtml() {
     </div>
     <div class="viewerBanner measureBanner" id="measureBar" hidden>
       <span id="measureText"></span>
+      <button type="button" id="copyMeasure" class="copyBtn" title="Copy measurement" hidden>Copy</button>
       <button type="button" id="clearMeasure" class="tinyLink">Clear</button>
     </div>
   </div>
@@ -199,17 +305,21 @@ function bindViewerControls({ getViewer, onUnitsChange }) {
   const renderMeasureBanner = () => {
     const bar = $("#measureBar");
     const text = $("#measureText");
+    const copyBtn = $("#copyMeasure");
     if (!bar || !text) return;
     const units = getUnits();
     if (lastMeasurement) {
       text.textContent = formatMeasurement(lastMeasurement, units);
+      if (copyBtn) copyBtn.hidden = false;
       bar.hidden = false;
     } else if (measureActive) {
       text.textContent =
         "Measure mode: click two parts in the 3D view to measure gap and center-to-center distance.";
+      if (copyBtn) copyBtn.hidden = true;
       bar.hidden = false;
     } else {
       bar.hidden = true;
+      if (copyBtn) copyBtn.hidden = true;
       text.textContent = "";
     }
   };
@@ -253,6 +363,24 @@ function bindViewerControls({ getViewer, onUnitsChange }) {
     selectedPart = null;
     actSafe("reset");
     renderSelectBanner();
+  });
+
+  const clearMeasureAndSelection = () => {
+    selectedPart = null;
+    lastMeasurement = null;
+    measureActive = false;
+    actSafe("measure-clear");
+    actSafe("measure", false);
+    $("#measure")?.setAttribute("aria-pressed", "false");
+    renderSelectBanner();
+    renderMeasureBanner();
+  };
+
+  click("#copyMeasure", async () => {
+    const txt = $("#measureText")?.textContent || lastMeasurement?.text || "";
+    if (!txt) return;
+    const ok = await copyToClipboard(txt);
+    toast(ok ? "Measurement copied." : "Could not copy measurement.");
   });
 
   click("#clearMeasure", () => {
@@ -315,6 +443,7 @@ function bindViewerControls({ getViewer, onUnitsChange }) {
       },
     },
     applyCurrentControlsToViewer,
+    clearMeasureAndSelection,
   };
 }
 
@@ -637,6 +766,7 @@ export async function renderAssemblyDesign(p, ticket, ctx) {
       ready
         ? `<div class="row assemblyViews">${modes.map((mode, i) => btn("mode" + i, mode)).join("")}</div>
       <div class="viewport grid">${viewToolsHtml(units)}<div id="object">Loading parts…</div>
+      ${viewerHintHtml()}
       <div class="caption"><span id="size">${size(p, units)}</span></div></div>
       ${viewerControlsBarHtml()}`
         : `<div class="empty grid">${icon("design")}<h2>${size(p, units)}</h2>
@@ -705,6 +835,18 @@ export async function renderAssemblyDesign(p, ticket, ctx) {
   const controls = bindViewerControls({
     getViewer: () => viewer,
     onUnitsChange: (u) => updateSizeCaption(u),
+  });
+  bindViewerHint($("#object"));
+
+  const onAssemblyClear = () => {
+    if (ticket !== getGeneration()) return;
+    controls.clearMeasureAndSelection();
+  };
+  window.addEventListener("cad-viewer-clear", onAssemblyClear);
+  views.push({
+    dispose() {
+      window.removeEventListener("cad-viewer-clear", onAssemblyClear);
+    },
   });
 
   function display(mode) {
@@ -791,6 +933,7 @@ export async function renderDesign(p, ticket, ctx) {
     ) +
     `<div class="workbench"><div class="stage panel">
  <div class="viewport grid">${!plan ? viewToolsHtml(units) : ""}<div id="object">Generating view…</div>
+ ${!plan ? viewerHintHtml() : ""}
  <div class="caption"><span id="size">${size(p, units)}</span>${p.kind === "building" ? btn("frame", "Show framing") : ""}</div></div>
  ${!plan ? '<div id="designMotion" class="cartHost"></div>' + viewerControlsBarHtml() : ""}
  <div class="chat" id="designAgentBar"><div class="row chatHead"><h3>${icon("assistant")} Workshop assistant</h3><span class="grow"></span></div>
@@ -800,24 +943,26 @@ export async function renderDesign(p, ticket, ctx) {
  <form id="ask"><input id="question" aria-label="Ask the assistant" autocomplete="off" required maxlength="2000" placeholder="Ask about dimensions or preview a change…"><button class="primary" aria-label="Send">${icon("send")}</button></form>
  </div></div>
  <section class="panel inspector"><h2>Parameters</h2><p>Source values · ${esc(p.units)}</p>
+ ${fields.length > 6 ? '<input id="paramFilter" class="paramFilter" type="search" placeholder="Filter parameters…" aria-label="Filter parameters">' : ""}
+ ${fields.length ? '<div class="paramUndoBar"><button type="button" id="paramUndo" class="tinyLink" disabled title="Undo parameter edit (Ctrl+Z)">Undo</button><button type="button" id="paramRedo" class="tinyLink" disabled title="Redo parameter edit (Ctrl+Y)">Redo</button></div>' : ""}
  <div class="fields">${
    fields
-     .map(
-       ([k, v], i) => `<label title="${esc(k)}" for="dim${i}">${label(
-         k
-           .split(".")
-           .slice(-2)
-           .filter((x) => x !== "dimensions" && x !== "parameters")
-           .join(" · "),
-       )}
- <input id="dim${i}" type="number" step="any" value="${v}" data-key="${esc(k)}"></label>`,
-     )
+     .map(([k, v], i) => {
+       const shortName = k
+         .split(".")
+         .slice(-2)
+         .filter((x) => x !== "dimensions" && x !== "parameters")
+         .join(" · ");
+       const dispName = label(shortName);
+       return `<div class="paramRow" data-param-search="${esc((shortName + " " + k).toLowerCase())}"><label title="${esc(k)}" for="dim${i}">${dispName}</label><div class="paramInputWrap"><input id="dim${i}" type="text" inputmode="decimal" value="${esc(v)}" data-key="${esc(k)}" autocomplete="off" spellcheck="false"><span class="paramUnit">${esc(p.units)}</span><button type="button" class="paramReset" data-reset-key="${esc(k)}" title="Reset to saved value" aria-label="Reset ${esc(dispName)} to saved value" hidden>↺</button></div></div>`;
+     })
      .join("") || "<p>No simple numeric fields in this design.</p>"
  }</div>
  <div id="intent">${requirementPanel(p.intent)}</div>
  ${p.intent && !p.intent.ok && fields.length ? btn("suggest", "Find correction", "search") : ""}
  <div id="preview" role="status">Edit a dimension to preview it.</div><div id="findings">${warnings(p.findings)}</div>
  <div class="actions">${btn("revert", "Reset")}${btn("save", "Save revision", null, "primary")}</div>
+ <details id="sourceDrawer" class="sourceDrawer"><summary>Source (design.toml)</summary><div class="sourceBody"><div class="row sourceToolbar"><button type="button" id="sourcePreviewBtn">Preview source</button><button type="button" id="sourceSaveBtn" class="primary" disabled>Save source</button><button type="button" id="sourceRevertBtn" disabled>Revert</button></div><p id="sourceStatus" class="sourceStatus minor" role="status">Open to load design.toml.</p><textarea id="sourceEditor" class="sourceEditor" rows="16" spellcheck="false" aria-label="design.toml source editor"></textarea></div></details>
  <details><summary>Measurements</summary><div id="facts">${facts(p.metrics)}</div></details>
  ${details("Design assumptions", p.assumptions)}</section></div>`;
 
@@ -850,6 +995,7 @@ export async function renderDesign(p, ticket, ctx) {
         },
       })
     : null;
+  if (!plan) bindViewerHint($("#object"));
 
   function display(models, drawing) {
     if (ticket !== getGeneration()) return;
@@ -894,21 +1040,304 @@ export async function renderDesign(p, ticket, ctx) {
   });
 
   const inputs = all(".fields input");
-  const changes = () =>
-    Object.fromEntries(
-      inputs
-        .filter(
-          (i) => i.value === "" || +i.value !== p.parameters[i.dataset.key],
-        )
-        .map((i) => [i.dataset.key, i.value]),
+  const resetBtns = new Map(
+    all(".paramReset").map((b) => [b.dataset.resetKey, b]),
+  );
+
+  const paramFilterEl = $("#paramFilter");
+  if (paramFilterEl) {
+    paramFilterEl.oninput = () => {
+      const q = paramFilterEl.value.trim().toLowerCase();
+      all(".paramRow").forEach((row) => {
+        const hay = row.dataset.paramSearch || "";
+        row.hidden = Boolean(q && !hay.includes(q));
+      });
+    };
+  }
+
+  let sourceLoaded = false;
+  let sourceLoading = false;
+  let loadedSource = "";
+  let sourcePreview = null;
+  let sourcePreviewText = "";
+  const sourceDrawer = $("#sourceDrawer");
+  const sourceEditor = $("#sourceEditor");
+  const sourceStatus = $("#sourceStatus");
+  const sourcePreviewBtn = $("#sourcePreviewBtn");
+  const sourceSaveBtn = $("#sourceSaveBtn");
+  const sourceRevertBtn = $("#sourceRevertBtn");
+
+  const isSourceDirty = () =>
+    Boolean(sourceLoaded && sourceEditor && sourceEditor.value !== loadedSource);
+
+  const setSourceStatus = (msg, cls = "minor") => {
+    if (!sourceStatus) return;
+    sourceStatus.textContent = msg;
+    sourceStatus.className = `sourceStatus ${cls}`.trim();
+  };
+
+  if (sourceDrawer && sourceEditor) {
+    sourceDrawer.addEventListener("toggle", async () => {
+      if (!sourceDrawer.open || sourceLoaded || sourceLoading) return;
+      sourceLoading = true;
+      setSourceStatus("Loading design.toml…");
+      try {
+        const res = await api("project-source", { action: "read" }, p);
+        if (ticket !== getGeneration()) return;
+        loadedSource = String(res?.text ?? "");
+        sourceEditor.value = loadedSource;
+        const editable = res?.editable !== false;
+        sourceEditor.readOnly = !editable;
+        if (sourcePreviewBtn) sourcePreviewBtn.disabled = !editable;
+        sourceLoaded = true;
+        sourcePreview = null;
+        sourcePreviewText = "";
+        if (sourceSaveBtn) sourceSaveBtn.disabled = true;
+        if (sourceRevertBtn) sourceRevertBtn.disabled = true;
+        setSourceStatus(
+          editable
+            ? "Loaded. Edit and click Preview source."
+            : "Source is read-only.",
+        );
+      } catch (e) {
+        if (!isAbortError(e) && ticket === getGeneration()) {
+          setSourceStatus(e.message || "Could not load design.toml.", "problem");
+        }
+      } finally {
+        sourceLoading = false;
+      }
+    });
+
+    sourceEditor.oninput = () => {
+      const dirty = isSourceDirty();
+      sourcePreview = null;
+      sourcePreviewText = "";
+      if (sourceSaveBtn) sourceSaveBtn.disabled = true;
+      if (sourceRevertBtn) sourceRevertBtn.disabled = !dirty;
+      setDirty(dirty || Object.keys(readInputs().vals).length > 0);
+      setSourceStatus(
+        dirty
+          ? "Unsaved edits. Click Preview source to validate."
+          : "Matches saved design.toml.",
+      );
+    };
+
+    if (sourceRevertBtn) {
+      sourceRevertBtn.onclick = () => {
+        sourceEditor.value = loadedSource;
+        sourcePreview = null;
+        sourcePreviewText = "";
+        if (sourceSaveBtn) sourceSaveBtn.disabled = true;
+        sourceRevertBtn.disabled = true;
+        setDirty(Object.keys(readInputs().vals).length > 0);
+        setSourceStatus("Reverted to saved design.toml.");
+      };
+    }
+
+    if (sourcePreviewBtn) {
+      sourcePreviewBtn.onclick = async () => {
+        const text = sourceEditor.value;
+        sourcePreviewBtn.disabled = true;
+        if (sourceSaveBtn) sourceSaveBtn.disabled = true;
+        setSourceStatus("Validating and previewing source…");
+        try {
+          const r = await api("project-source", { action: "preview", text }, p);
+          if (ticket !== getGeneration()) return;
+          display(r.mesh, r.drawing);
+          if ($("#facts")) $("#facts").innerHTML = facts(r.metrics);
+          if ($("#size")) $("#size").innerHTML = "Preview · " + size(r, getUnits());
+          if ($("#findings")) $("#findings").innerHTML = warnings(r.findings);
+          if (r.intent && $("#intent")) $("#intent").innerHTML = requirementPanel(r.intent);
+          const blocked = Boolean(r.intent && !r.intent.ok);
+          sourcePreview = r.preview;
+          sourcePreviewText = text;
+          if (sourceSaveBtn) sourceSaveBtn.disabled = blocked;
+          setSourceStatus(
+            blocked
+              ? "Correction required · Unsaved"
+              : "Preview ready · Unsaved",
+            blocked ? "problem" : "good",
+          );
+        } catch (e) {
+          sourcePreview = null;
+          sourcePreviewText = "";
+          if (!isAbortError(e) && ticket === getGeneration()) {
+            setSourceStatus(e.message || "Preview failed.", "problem");
+          }
+        } finally {
+          if (ticket === getGeneration() && sourcePreviewBtn) {
+            sourcePreviewBtn.disabled = sourceEditor.readOnly;
+          }
+        }
+      };
+    }
+
+    if (sourceSaveBtn) {
+      sourceSaveBtn.onclick = async () => {
+        if (!sourcePreview || sourceEditor.value !== sourcePreviewText) return;
+        sourceSaveBtn.disabled = true;
+        if (sourcePreviewBtn) sourcePreviewBtn.disabled = true;
+        if (sourceRevertBtn) sourceRevertBtn.disabled = true;
+        sourceEditor.readOnly = true;
+        setSourceStatus("Saving and validating revision…");
+        try {
+          await api(
+            "project-source",
+            { action: "save", text: sourceEditor.value, preview: sourcePreview },
+            p,
+          );
+          await refresh(p.name, "design", true);
+          toast("Source saved and validated.");
+        } catch (e) {
+          if (ticket === getGeneration()) {
+            setSourceStatus(e.message || "Save failed.", "problem");
+            sourceEditor.readOnly = false;
+            if (sourcePreviewBtn) sourcePreviewBtn.disabled = false;
+            if (sourceRevertBtn) sourceRevertBtn.disabled = !isSourceDirty();
+            sourceSaveBtn.disabled =
+              !sourcePreview || sourceEditor.value !== sourcePreviewText;
+          }
+        }
+      };
+    }
+  }
+
+  const readInputs = () => {
+    const vals = {};
+    const invalid = [];
+    for (const i of inputs) {
+      const k = i.dataset.key;
+      const raw = i.value.trim();
+      const savedNum = Number(p.parameters[k]);
+      const rBtn = resetBtns.get(k);
+      if (raw === "") {
+        i.setAttribute("aria-invalid", "true");
+        invalid.push(k);
+        if (rBtn) rBtn.hidden = false;
+        continue;
+      }
+      const parsed = parseDimensionInput(raw, p.units);
+      if (parsed === null) {
+        i.setAttribute("aria-invalid", "true");
+        invalid.push(k);
+        if (rBtn) rBtn.hidden = false;
+        continue;
+      }
+      i.removeAttribute("aria-invalid");
+      const changed = Math.abs(Number(parsed) - savedNum) > 1e-9;
+      if (changed) vals[k] = parsed;
+      if (rBtn) rBtn.hidden = !changed;
+    }
+    return { vals, invalid };
+  };
+
+  const changes = () => readInputs().vals;
+
+  const undoStack = [];
+  const redoStack = [];
+  const MAX_UNDO = 50;
+  let undoTimer = null;
+  let undoPendingBase = null;
+  const snapshotInputs = () =>
+    Object.fromEntries(inputs.map((i) => [i.dataset.key, i.value]));
+  const snapshotsEqual = (a, b) =>
+    Boolean(
+      a &&
+        b &&
+        inputs.every((i) => a[i.dataset.key] === b[i.dataset.key]),
     );
+  let lastCommitted = snapshotInputs();
+
+  const syncUndoButtons = () => {
+    if ($("#paramUndo")) {
+      $("#paramUndo").disabled = undoStack.length === 0 && !undoPendingBase;
+    }
+    if ($("#paramRedo")) {
+      $("#paramRedo").disabled = redoStack.length === 0;
+    }
+  };
+
+  const flushUndoTimer = () => {
+    if (undoTimer) {
+      clearTimeout(undoTimer);
+      undoTimer = null;
+    }
+    if (undoPendingBase) {
+      const curr = snapshotInputs();
+      if (!snapshotsEqual(undoPendingBase, curr)) {
+        if (
+          !undoStack.length ||
+          !snapshotsEqual(undoStack[undoStack.length - 1], undoPendingBase)
+        ) {
+          undoStack.push(undoPendingBase);
+          if (undoStack.length > MAX_UNDO) undoStack.shift();
+        }
+        redoStack.length = 0;
+      }
+      undoPendingBase = null;
+      lastCommitted = curr;
+      syncUndoButtons();
+    }
+  };
+
+  const recordDiscreteEdit = (mutator) => {
+    flushUndoTimer();
+    const before = snapshotInputs();
+    mutator();
+    const after = snapshotInputs();
+    if (!snapshotsEqual(before, after)) {
+      if (
+        !undoStack.length ||
+        !snapshotsEqual(undoStack[undoStack.length - 1], before)
+      ) {
+        undoStack.push(before);
+        if (undoStack.length > MAX_UNDO) undoStack.shift();
+      }
+      redoStack.length = 0;
+      lastCommitted = after;
+      syncUndoButtons();
+    }
+    change();
+  };
+
+  const applySnapshot = (snap) => {
+    for (const i of inputs) {
+      if (Object.hasOwn(snap, i.dataset.key)) i.value = snap[i.dataset.key];
+    }
+    lastCommitted = snapshotInputs();
+    syncUndoButtons();
+    change();
+  };
+
+  const doUndo = () => {
+    flushUndoTimer();
+    if (!undoStack.length) return;
+    redoStack.push(snapshotInputs());
+    applySnapshot(undoStack.pop());
+  };
+
+  const doRedo = () => {
+    if (undoTimer) {
+      clearTimeout(undoTimer);
+      undoTimer = null;
+    }
+    undoPendingBase = null;
+    if (!redoStack.length) return;
+    undoStack.push(snapshotInputs());
+    if (undoStack.length > MAX_UNDO) undoStack.shift();
+    applySnapshot(redoStack.pop());
+  };
+
+  if ($("#paramUndo")) $("#paramUndo").onclick = doUndo;
+  if ($("#paramRedo")) $("#paramRedo").onclick = doRedo;
+  syncUndoButtons();
 
   function change() {
     schedule(null);
-    const vals = changes(),
+    const { vals, invalid } = readInputs(),
       n = ++seq;
-    const isDirty = !!Object.keys(vals).length;
-    setDirty(isDirty);
+    const isDirty = !!Object.keys(vals).length || invalid.length > 0;
+    setDirty(isDirty || isSourceDirty());
     previewResp = null;
     $("#save").disabled = true;
     $("#revert").disabled = !isDirty;
@@ -923,6 +1352,14 @@ export async function renderDesign(p, ticket, ctx) {
       $("#frame").textContent = "Show framing";
     }
     const previewEl = $("#preview");
+    if (invalid.length) {
+      previewEl.textContent =
+        "Enter a valid number, fraction, or mixed value (e.g. 36 1/2, 23/32, 18.5).";
+      previewEl.className = "problem";
+      previewEl.title = "";
+      $("#object").classList.remove("pending");
+      return;
+    }
     previewEl.textContent = isDirty ? "Regenerating…" : "Saved dimensions";
     previewEl.className = "";
     previewEl.title = "";
@@ -1001,21 +1438,100 @@ export async function renderDesign(p, ticket, ctx) {
           "No verified correction with these inputs. " +
             r.review.corrections[0],
         );
-      for (const input of inputs)
-        if (Object.hasOwn(r.changes, input.dataset.key))
-          input.value = r.changes[input.dataset.key];
       closeDialog("solved");
-      change();
+      recordDiscreteEdit(() => {
+        for (const input of inputs)
+          if (Object.hasOwn(r.changes, input.dataset.key))
+            input.value = r.changes[input.dataset.key];
+      });
     });
   });
 
-  inputs.forEach((i) => (i.oninput = change));
-  if ($("#revert")) {
-    $("#revert").onclick = () => {
-      for (const el of inputs) el.value = p.parameters[el.dataset.key];
+  inputs.forEach((i) => {
+    i.oninput = () => {
+      if (!undoPendingBase) undoPendingBase = lastCommitted;
+      redoStack.length = 0;
+      if (undoTimer) clearTimeout(undoTimer);
+      undoTimer = setTimeout(() => {
+        undoTimer = null;
+        flushUndoTimer();
+      }, 600);
+      syncUndoButtons();
       change();
     };
+  });
+
+  resetBtns.forEach((b, k) => {
+    b.onclick = () => {
+      const target = inputs.find((i) => i.dataset.key === k);
+      if (!target) return;
+      recordDiscreteEdit(() => {
+        target.value = String(p.parameters[k]);
+      });
+    };
+  });
+
+  if ($("#revert")) {
+    $("#revert").onclick = () => {
+      recordDiscreteEdit(() => {
+        for (const el of inputs) el.value = String(p.parameters[el.dataset.key]);
+      });
+    };
   }
+
+  const onUndoKeydown = (e) => {
+    if (ticket !== getGeneration()) return;
+    if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+    const active = document.activeElement;
+    if (
+      active &&
+      (active.id === "question" ||
+        active.id === "instruction" ||
+        active.id === "sourceEditor" ||
+        active.tagName === "TEXTAREA" ||
+        active.isContentEditable)
+    ) {
+      return;
+    }
+    const key = e.key?.toLowerCase?.() || "";
+    if (key === "z" && !e.shiftKey) {
+      if (undoStack.length || undoPendingBase) {
+        e.preventDefault();
+        doUndo();
+      }
+    } else if ((key === "z" && e.shiftKey) || key === "y") {
+      if (redoStack.length) {
+        e.preventDefault();
+        doRedo();
+      }
+    }
+  };
+
+  const onDesignSaveEvent = () => {
+    if (ticket !== getGeneration()) return;
+    const saveBtn = $("#save");
+    if (saveBtn && !saveBtn.disabled) saveBtn.click();
+  };
+
+  const onViewerClearEvent = () => {
+    if (ticket !== getGeneration() || !controls) return;
+    controls.clearMeasureAndSelection();
+  };
+
+  window.addEventListener("keydown", onUndoKeydown);
+  window.addEventListener("cad-design-save", onDesignSaveEvent);
+  window.addEventListener("cad-viewer-clear", onViewerClearEvent);
+  views.push({
+    dispose() {
+      if (undoTimer) {
+        clearTimeout(undoTimer);
+        undoTimer = null;
+      }
+      window.removeEventListener("keydown", onUndoKeydown);
+      window.removeEventListener("cad-design-save", onDesignSaveEvent);
+      window.removeEventListener("cad-viewer-clear", onViewerClearEvent);
+    },
+  });
   click("#save", async () => {
     inputs.forEach((i) => (i.disabled = true));
     $("#revert").disabled = true;
@@ -1069,14 +1585,18 @@ export async function renderDesign(p, ticket, ctx) {
       message,
       renderThread: thread,
       onChanges: (changesMap) => {
-        let matched = false;
-        for (const i of inputs) {
-          if (Object.hasOwn(changesMap, i.dataset.key)) {
-            i.value = changesMap[i.dataset.key];
-            matched = true;
-          }
+        const matched = inputs.some((i) =>
+          Object.hasOwn(changesMap, i.dataset.key),
+        );
+        if (matched) {
+          recordDiscreteEdit(() => {
+            for (const i of inputs) {
+              if (Object.hasOwn(changesMap, i.dataset.key)) {
+                i.value = String(changesMap[i.dataset.key]);
+              }
+            }
+          });
         }
-        if (matched) change();
       },
       ticket,
       getGeneration,
