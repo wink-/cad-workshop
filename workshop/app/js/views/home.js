@@ -42,9 +42,27 @@ const HOME_CHIPS = [
   "What can this computer do?",
 ];
 
+const MAX_THUMB_CACHE = 64;
+const thumbCache = new Map();
+
+function cacheThumb(key, url) {
+  if (thumbCache.has(key)) thumbCache.delete(key);
+  while (thumbCache.size >= MAX_THUMB_CACHE) {
+    thumbCache.delete(thumbCache.keys().next().value);
+  }
+  thumbCache.set(key, url);
+}
+
 async function picture(el, p, views, signal) {
   if (!p.digest) {
     el.innerHTML = icon("folder");
+    return;
+  }
+  const cacheKey = `${p.name}:${p.digest}:${p.kind}`;
+  const cached = thumbCache.get(cacheKey);
+  if (cached) {
+    if (!el.isConnected) return;
+    el.innerHTML = `<img alt="${p.kind === "plan" ? "Plan preview" : "Isometric preview"}" src="${esc(cached)}">`;
     return;
   }
   try {
@@ -54,7 +72,9 @@ async function picture(el, p, views, signal) {
         signal,
       });
       if (!el.isConnected) return;
-      el.innerHTML = `<img alt="Plan preview" src="${esc(svgURL(await x.text()))}">`;
+      const url = svgURL(await x.text());
+      cacheThumb(cacheKey, url);
+      el.innerHTML = `<img alt="Plan preview" src="${esc(url)}">`;
     } else {
       const models = await geo(p, false, {
         abortKey: "thumb:" + p.name,
@@ -62,13 +82,27 @@ async function picture(el, p, views, signal) {
       });
       if (!el.isConnected) return;
       el.innerHTML = '<canvas aria-label="Isometric preview"></canvas>';
-      showMesh(
-        el.firstChild,
+      const canvas = el.firstChild;
+      const viewer = showMesh(
+        canvas,
         p.kind === "assembly" ? placeParts(p, models, "Assembled") : models,
         p.kind,
         false,
         views,
       );
+      try {
+        const url =
+          viewer && typeof viewer.snapshot === "function"
+            ? viewer.snapshot("image/png")
+            : canvas.toDataURL("image/png");
+        if (
+          typeof url === "string" &&
+          url.startsWith("data:image/png") &&
+          url.length > 200
+        ) {
+          cacheThumb(cacheKey, url);
+        }
+      } catch {}
     }
   } catch (e) {
     if (!isAbortError(e) && el.isConnected) el.textContent = e.message;
@@ -413,7 +447,7 @@ export function renderHome(ctx) {
     const pendingThumbs = [];
     let running = 0;
     const pumpThumbs = () => {
-      while (running < 2 && pendingThumbs.length && !thumbAbort.signal.aborted) {
+      while (running < 4 && pendingThumbs.length && !thumbAbort.signal.aborted) {
         const job = pendingThumbs.shift();
         running++;
         picture(job.el, job.proj, views, thumbAbort.signal).finally(() => {

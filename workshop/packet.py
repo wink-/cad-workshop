@@ -1231,6 +1231,74 @@ def _extract_checklist(bundle):
                 )
         except (ValueError, KeyError, TypeError, OSError):
             pass
+    if not items and rec.kind == "cabinet":
+        data = rec.data if isinstance(rec.data, dict) else {}
+        material = str(data.get("material") or "sheet stock")
+        thickness = data.get("thickness_mm")
+        stock_desc = (
+            f"{material} ({thickness:g} mm)"
+            if isinstance(thickness, (int, float)) and not isinstance(thickness, bool)
+            else material
+        )
+        back_mm_raw = data.get("back_mm", 0)
+        back_mm = (
+            float(back_mm_raw)
+            if isinstance(back_mm_raw, (int, float)) and not isinstance(back_mm_raw, bool)
+            else 0.0
+        )
+        back_material = str(data.get("back_material") or "back panel")
+        shelves_raw = data.get("shelves", 0)
+        shelves = (
+            shelves_raw
+            if isinstance(shelves_raw, int)
+            and not isinstance(shelves_raw, bool)
+            and shelves_raw >= 0
+            else 0
+        )
+        drilling = data.get("drilling") if isinstance(data.get("drilling"), dict) else {}
+        pin_dia = drilling.get("pin_diameter_mm")
+        pin_depth = drilling.get("pin_depth_mm")
+        edge_off = drilling.get("edge_offset_mm")
+        drill_parts = []
+        if isinstance(pin_dia, (int, float)) and not isinstance(pin_dia, bool):
+            pin_txt = f"{pin_dia:g} mm"
+            if isinstance(pin_depth, (int, float)) and not isinstance(pin_depth, bool):
+                pin_txt += f" × {pin_depth:g} mm deep"
+            drill_parts.append(pin_txt)
+        if isinstance(edge_off, (int, float)) and not isinstance(edge_off, bool):
+            drill_parts.append(f"{edge_off:g} mm setback")
+        drill_detail = (
+            f"Drill shelf-pin ({', '.join(drill_parts)}) and assembly holes per drilling.csv."
+            if drill_parts
+            else "Drill shelf-pin and assembly holes per drilling.csv."
+        )
+        steps = [
+            f"Confirm sheet stock ({stock_desc}) and grain direction.",
+            "Cut carcass side, top, bottom, and shelf panels per panels.csv.",
+        ]
+        if back_mm > 0:
+            steps.append(f"Cut rear back panel ({back_material}, {back_mm:g} mm).")
+        steps.extend(
+            [
+                "Edge-band exposed front panel edges.",
+                drill_detail,
+                "Dry-fit carcass and verify diagonals are square.",
+                "Fasten/glue carcass and square with rear back panel."
+                if back_mm > 0
+                else "Fasten/glue carcass and verify corners are square.",
+                f"Install shelf pins and seat all {shelves} adjustable shelves."
+                if shelves != 1
+                else "Install shelf pins and seat the adjustable shelf.",
+            ]
+        )
+        for idx, detail in enumerate(steps, 1):
+            items.append(
+                {
+                    "id": f"step-{idx}",
+                    "label": f"Step {idx:02d}",
+                    "detail": detail,
+                }
+            )
     if not items and "print.md" in allowed:
         raw_print = _read_verified(bundle, "print.md").decode("utf-8-sig")
         for line in raw_print.splitlines():

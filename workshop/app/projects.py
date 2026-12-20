@@ -1,5 +1,6 @@
 """Work with native Workshop projects. Only explicit saves change the master."""
 
+import json
 import os
 import re
 import shutil
@@ -42,6 +43,45 @@ def folder_at(root, name):
     return folder
 
 
+def _current_mfg_drawing(folder, rec):
+    out = folder / "out"
+    if not (out.exists() or out.is_symlink() or out.is_junction()):
+        return None
+    try:
+        out = records.regular(out, True)
+        candidates = sorted(
+            (p for p in out.glob("mfg-drawing-*") if p.is_dir()),
+            key=lambda p: p.name,
+            reverse=True,
+        )
+    except (OSError, ValueError):
+        return None
+    expected_rev = rec.directory.name
+    for d in candidates:
+        try:
+            d = records.regular(d, True)
+            source = json.loads(records.regular(d / "source.json").read_bytes())
+            if (
+                not isinstance(source, dict)
+                or not isinstance(source.get("source"), dict)
+                or source["source"].get("revision") != expected_rev
+            ):
+                continue
+            checks = json.loads(records.regular(d / "checks.json").read_bytes())
+            hashes = checks.get("sha256") if isinstance(checks, dict) else None
+            expected_sha = hashes.get("drawing.pdf") if isinstance(hashes, dict) else None
+            if not isinstance(expected_sha, str) or not expected_sha:
+                return None
+            pdf_path = records.regular(d / "drawing.pdf")
+            blob = pdf_path.read_bytes()
+            if records.sha(blob) != expected_sha:
+                return None
+            return pdf_path
+        except (OSError, ValueError, KeyError, TypeError):
+            return None
+    return None
+
+
 def describe(folder):
     versions = history(folder)
     raw = (folder / "design.toml").read_bytes()
@@ -79,6 +119,8 @@ def describe(folder):
                 assumptions=review["assumptions"],
                 digest=rec.digest,
             )
+            if _current_mfg_drawing(folder, rec) is not None:
+                info["drawing_files"] = ["mfg-drawing/drawing.pdf"]
         except (ValueError, KeyError, OSError, TypeError) as exc:
             info.update(status="Rebuild", error=str(exc))
     return info
@@ -379,6 +421,21 @@ def export(folder, request):
     guard(folder, request)
     rec = records.read(folder)
     name = request["file"]
+    if name == "mfg-drawing/drawing.pdf":
+        pdf_path = _current_mfg_drawing(folder, rec)
+        require(pdf_path is not None, "Engineering drawing PDF is missing or outdated.")
+        checks = json.loads(records.regular(pdf_path.parent / "checks.json").read_bytes())
+        blob = records.regular(pdf_path).read_bytes()
+        expected_sha = (
+            checks.get("sha256", {}).get("drawing.pdf")
+            if isinstance(checks, dict) and isinstance(checks.get("sha256"), dict)
+            else None
+        )
+        require(
+            isinstance(expected_sha, str) and records.sha(blob) == expected_sha,
+            "Export changed.",
+        )
+        return blob
     require(name in rec.report["sha256"], "Choose a checked export.")
     blob = records.regular(rec.directory / name).read_bytes()
     require(records.sha(blob) == rec.report["sha256"][name], "Export changed.")
