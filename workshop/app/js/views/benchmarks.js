@@ -6,6 +6,7 @@ import {
   all,
   btn,
   click,
+  confirmAction,
   details,
   download,
   entries,
@@ -734,9 +735,15 @@ cad ai qualify run FOLDER --output NEW_DIRECTORY</pre></details>
   });
   click("#clearBench", async () => {
     if (
-      !confirm(
+      !(await confirmAction(
         "Clear all benchmark reports in this session? Save a copy of each report you need first.",
-      )
+        {
+          title: "Clear benchmark session?",
+          confirmLabel: "Clear session",
+          cancelLabel: "Cancel",
+          tone: "danger",
+        },
+      ))
     )
       return;
     await request("clear");

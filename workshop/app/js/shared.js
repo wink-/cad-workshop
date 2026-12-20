@@ -8,6 +8,7 @@ import {
   all,
   btn,
   click,
+  copyBtn,
   details,
   download,
   esc,
@@ -219,8 +220,8 @@ export function renderAdaptBanner(area, db, go) {
     </div>
     <p>${esc(wf.summary)}</p>
     <div class="adaptHints">
-      ${wf.command ? `<span>Command: <code>${esc(wf.command)}</code></span>` : ""}
-      ${wf.optional_install ? `<span>Optional upgrade: <code>${esc(wf.optional_install)}</code></span>` : ""}
+      ${wf.command ? `<span class="codeCopyRow">Command: <code>${esc(wf.command)}</code>${copyBtn(wf.command, "Copy", "Copy command")}</span>` : ""}
+      ${wf.optional_install ? `<span class="codeCopyRow">Optional upgrade: <code>${esc(wf.optional_install)}</code>${copyBtn(wf.optional_install, "Copy", "Copy install command")}</span>` : ""}
     </div>
   </section>`;
   const btnEl = $("#adaptFleetBtn");

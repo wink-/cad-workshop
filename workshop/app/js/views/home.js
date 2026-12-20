@@ -17,6 +17,8 @@ import {
   btn,
   click,
   closeDialog,
+  confirmAction,
+  confirmDialog,
   dateOf,
   esc,
   getUnits,
@@ -30,6 +32,7 @@ import {
   task,
   tiny,
   title,
+  toast,
 } from "../ui.js";
 
 const HOME_CHIPS = [
@@ -72,11 +75,165 @@ async function picture(el, p, views, signal) {
   }
 }
 
-export function newProject(ctx) {
+const NAME_PATTERN = /^[a-z0-9][a-z0-9_-]{0,62}$/;
+
+function suggestedCopyName(name) {
+  const base = String(name || "project").slice(0, 58).replace(/[-_]+$/, "") || "project";
+  return `${base}-copy`.slice(0, 63);
+}
+
+export function openDuplicateDialog(project, ctx) {
+  if (!project?.name) return;
+  if (project.kind === "assembly") {
+    toast("Mesh assemblies cannot be duplicated.");
+    return;
+  }
+  const { refresh } = ctx;
+  const html = `<form id="duplicateForm"><div class="row"><h1 class="dialogTitle" id="dupProjectTitle">Duplicate project</h1><div class="grow"></div>${tiny("cancelDup", "Close", "close")}</div>
+ <p>Create an editable copy of <strong>${esc(project.name)}</strong> with its inputs and settings.</p>
+ <label>New project name<input id="dupProjectName" required pattern="[a-z0-9][a-z0-9_\\-]{0,62}" value="${esc(suggestedCopyName(project.name))}" autocomplete="off" autofocus></label>
+ <p>Lowercase letters, numbers, hyphens and underscores.</p>
+ <p id="dialogError" role="alert"></p>
+ <div class="confirmActions">${btn("cancelDupBtn", "Cancel")}<button type="submit" class="primary">${icon("duplicate")}Duplicate</button></div></form>`;
+
+  openDialog(html, {
+    closedBy: "any",
+    labelledBy: "dupProjectTitle",
+    focusSelector: "#dupProjectName",
+  });
+  $("#dupProjectName")?.select?.();
+  click("#cancelDup", () => closeDialog());
+  click("#cancelDupBtn", () => closeDialog());
+
+  $("#duplicateForm").onsubmit = task(async (e) => {
+    e.preventDefault();
+    const newName = ($("#dupProjectName").value || "").trim();
+    if (!NAME_PATTERN.test(newName)) {
+      $("#dialogError").textContent = "Use lowercase letters, numbers, hyphens and underscores.";
+      return;
+    }
+    if (newName === project.name) {
+      $("#dialogError").textContent = "Choose a different name for the copy.";
+      return;
+    }
+    const submitBtn = $("#duplicateForm button[type='submit']");
+    if (submitBtn) {
+      submitBtn.disabled = true;
+      submitBtn.textContent = "Duplicating…";
+    }
+    try {
+      const res = await api("project-manage", {
+        action: "duplicate",
+        name: project.name,
+        new_name: newName,
+      });
+      closeDialog("duplicated");
+      toast(`Duplicated ${project.name} as ${newName}.`);
+      await refresh(res?.project?.name || newName, undefined, true);
+    } finally {
+      if (submitBtn?.isConnected) {
+        submitBtn.disabled = false;
+        submitBtn.innerHTML = `${icon("duplicate")}Duplicate`;
+      }
+    }
+  });
+}
+
+export function openRenameDialog(project, ctx) {
+  if (!project?.name) return;
+  if (project.kind === "assembly") {
+    toast("Mesh assemblies cannot be renamed.");
+    return;
+  }
+  const { refresh } = ctx;
+  const html = `<form id="renameForm"><div class="row"><h1 class="dialogTitle" id="renProjectTitle">Rename project</h1><div class="grow"></div>${tiny("cancelRen", "Close", "close")}</div>
+ <p>Rename <strong>${esc(project.name)}</strong>. Any prior build outputs are preserved in <code>.cad/archive/</code>.</p>
+ <label>New project name<input id="renProjectName" required pattern="[a-z0-9][a-z0-9_\\-]{0,62}" value="${esc(project.name)}" autocomplete="off" autofocus></label>
+ <p>Lowercase letters, numbers, hyphens and underscores.</p>
+ <p id="dialogError" role="alert"></p>
+ <div class="confirmActions">${btn("cancelRenBtn", "Cancel")}<button type="submit" class="primary">${icon("rename")}Rename</button></div></form>`;
+
+  openDialog(html, {
+    closedBy: "any",
+    labelledBy: "renProjectTitle",
+    focusSelector: "#renProjectName",
+  });
+  $("#renProjectName")?.select?.();
+  click("#cancelRen", () => closeDialog());
+  click("#cancelRenBtn", () => closeDialog());
+
+  $("#renameForm").onsubmit = task(async (e) => {
+    e.preventDefault();
+    const newName = ($("#renProjectName").value || "").trim();
+    if (!NAME_PATTERN.test(newName)) {
+      $("#dialogError").textContent = "Use lowercase letters, numbers, hyphens and underscores.";
+      return;
+    }
+    if (newName === project.name) {
+      $("#dialogError").textContent = "Enter a new project name.";
+      return;
+    }
+    const submitBtn = $("#renameForm button[type='submit']");
+    if (submitBtn) {
+      submitBtn.disabled = true;
+      submitBtn.textContent = "Renaming…";
+    }
+    try {
+      const res = await api("project-manage", {
+        action: "rename",
+        name: project.name,
+        new_name: newName,
+      });
+      closeDialog("renamed");
+      toast(`Renamed ${project.name} to ${newName}.`);
+      await refresh(res?.project?.name || newName, undefined, true);
+    } finally {
+      if (submitBtn?.isConnected) {
+        submitBtn.disabled = false;
+        submitBtn.innerHTML = `${icon("rename")}Rename`;
+      }
+    }
+  });
+}
+
+export async function openArchiveDialog(project, ctx) {
+  if (!project?.name) return;
+  const { refresh, getCurrent } = ctx;
+  const choice = await confirmDialog({
+    title: "Archive project?",
+    message: `Move "${project.name}" into .cad/archive/? The folder is never deleted and can be restored manually later.`,
+    confirmLabel: "Archive project",
+    cancelLabel: "Cancel",
+    tone: "danger",
+  });
+  if (choice !== "confirm") return;
+  const res = await api("project-manage", {
+    action: "archive",
+    name: project.name,
+  });
+  const wasActive = getCurrent()?.name === project.name;
+  if (wasActive) {
+    try {
+      sessionStorage.removeItem("activeProject");
+    } catch {}
+  }
+  toast(`Archived ${project.name} to .cad/archive/${res?.archive_name || project.name}.`);
+  await refresh(undefined, wasActive ? "home" : undefined, true);
+}
+
+export async function newProject(ctx) {
   const { db, isDirty, refresh } = ctx;
   if (
     isDirty() &&
-    !confirm("Discard the current preview when opening a new project?")
+    !(await confirmAction(
+      "Discard the current preview when opening a new project?",
+      {
+        title: "Discard preview?",
+        confirmLabel: "Discard & continue",
+        cancelLabel: "Stay",
+        tone: "danger",
+      },
+    ))
   ) {
     return;
   }
@@ -234,12 +391,20 @@ export function renderHome(ctx) {
       ps.length + " project" + (ps.length === 1 ? "" : "s");
     $("#cards").innerHTML =
       ps
-        .map(
-          (
-            p,
-          ) => `<button type="button" class="card" data-name="${esc(p.name)}"><div class="thumb grid"><div class="image">Loading…</div>${tag(p)}</div>
-    <div class="cardtext"><small>${label(p.kind)} <span>·</span> ${dateOf(p)}</small><h2>${p.kind === "assembly" ? esc(p.title) : label(p.name)}${icon("arrow")}</h2><p>${size(p, units)}</p></div></button>`,
-        )
+        .map((p) => {
+          const isAsm = p.kind === "assembly";
+          const manageBtns = [
+            !isAsm
+              ? `<button type="button" class="cardMenuBtn" data-manage-action="duplicate" data-manage-name="${esc(p.name)}" title="Duplicate ${esc(p.name)}" aria-label="Duplicate ${esc(p.name)}">${icon("duplicate")}</button>`
+              : "",
+            !isAsm
+              ? `<button type="button" class="cardMenuBtn" data-manage-action="rename" data-manage-name="${esc(p.name)}" title="Rename ${esc(p.name)}" aria-label="Rename ${esc(p.name)}">${icon("rename")}</button>`
+              : "",
+            `<button type="button" class="cardMenuBtn" data-manage-action="archive" data-manage-name="${esc(p.name)}" title="Archive ${esc(p.name)}" aria-label="Archive ${esc(p.name)}">${icon("archive")}</button>`,
+          ].join("");
+          return `<div class="cardWrap"><button type="button" class="card" data-name="${esc(p.name)}"><div class="thumb grid"><div class="image">Loading…</div>${tag(p)}</div>
+    <div class="cardtext"><small>${label(p.kind)} <span>·</span> ${dateOf(p)}</small><h2>${isAsm ? esc(p.title) : label(p.name)}${icon("arrow")}</h2><p>${size(p, units)}</p></div></button><div class="cardActions" aria-label="Manage ${esc(p.name)}">${manageBtns}</div></div>`;
+        })
         .join("") ||
       `<div class="empty">${icon("folder")}<h2>${db.projects.length ? "No matching projects" : "Start your first project"}</h2><p>${db.projects.length ? "Try another name or type." : "Choose a template to generate a working CAD model."}</p>${btn("first", "New project", "plus", "primary")}</div>`;
     click("#first", () => newProject(ctx));
@@ -283,6 +448,17 @@ export function renderHome(ctx) {
     all(".card").forEach((el) => {
       el.onclick = () => go("design", el.dataset.name);
       observer.observe(el);
+    });
+    all("[data-manage-action]", $("#cards")).forEach((el) => {
+      el.onclick = task(async (e) => {
+        e.stopPropagation();
+        const proj = db.projects.find((p) => p.name === el.dataset.manageName);
+        if (!proj) return;
+        const act = el.dataset.manageAction;
+        if (act === "duplicate") openDuplicateDialog(proj, ctx);
+        else if (act === "rename") openRenameDialog(proj, ctx);
+        else if (act === "archive") await openArchiveDialog(proj, ctx);
+      });
     });
   };
 

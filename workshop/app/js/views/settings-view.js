@@ -32,6 +32,7 @@ import {
   btn,
   click,
   closeDialog,
+  confirmAction,
   esc,
   icon,
   label,
@@ -1064,8 +1065,14 @@ export async function renderSettings(ticket, ctx, initialSection = "workspacePre
       });
       click("#remove-" + provider, async () => {
         if (
-          confirm(
+          await confirmAction(
             `Remove the saved ${name} key from this computer? This leaves it active at the provider.`,
+            {
+              title: "Remove API key?",
+              confirmLabel: "Remove key",
+              cancelLabel: "Cancel",
+              tone: "danger",
+            },
           )
         ) {
           await change("remove");
