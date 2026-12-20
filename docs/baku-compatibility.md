@@ -1,6 +1,60 @@
 # Baku compatibility review
 
-**Keep Baku experimental.** For Windows AMD project renders, use stock Blender Cycles with a verified HIP device or CPU. Baku runs only in the [synthetic lab](lab.md). The Windows release was inspected through public metadata and source only. Its binaries, signatures, performance and device use remain untested here.
+**Stock Blender remains the project renderer.** The [synthetic lab](lab.md) supports three separately pinned Baku workflows. Only the community Windows fork below was exercised on native Windows HIP. The upstream Windows builds were reviewed from source and release metadata.
+
+## Native Windows 0.7.5-hiprt.1
+
+The [community release](https://github.com/wink-/baku/releases/tag/v0.7.5-hiprt.1)
+includes a modified Blender 5.3.0 library, Radeon kernels and a trace of the first
+successful HIP RT dispatch on a queue. See its [sources and notices](https://github.com/wink-/baku/blob/v0.7.5-hiprt.1/WINDOWS-SOURCES.md).
+The GPL-3.0-or-later package is distributed separately. The unchanged CLI version
+alone cannot distinguish this build from upstream. The [native runner](lab.md#render-with-native-windows-baku)
+checks the local portable ZIP against an independent pin. The fork is unsigned.
+
+In the original single-pass Windows comparison, the same five Baku-authored files
+opened in the fork and stock Blender 5.3.1. All 304 native-to-stock image comparisons
+passed before encoding. The minimum luminance SSIM was 0.999970. Both native runs
+showed HIP activity, and only HIP RT logged hardware dispatch. Stock Blender logged
+a HIP RT layout and CPU denoising. These timings include PNG writes.
+
+| Workload | Stock HIP | Native HIP | Native HIP RT |
+| --- | ---: | ---: | ---: |
+| Eight 1080p stills, 64 samples | 145.08 s | 109.74 s | 109.42 s |
+| 144 workbench frames at 720p, 24 samples | 499.43 s | 475.10 s | 475.32 s |
+
+The two native totals differed by less than 0.3% on each workload. The comparison
+used different engine patch versions. It cannot isolate traversal speed or predict
+the result for a different scene or device.
+
+### Workbench repeatability and denoising
+
+The [three-round trial](lab.md#repeatability-and-denoising) used one newly authored
+workbench and 18 fresh sessions. Each session rendered Hero and Detail, for 36 PNGs.
+Times below are medians for both views together. GPU means reflect the busiest
+queue of the renderer process over the full requests, including CPU waits.
+
+| Renderer | Denoising on | Denoising off | Median paired cost | GPU on / off |
+| --- | ---: | ---: | ---: | ---: |
+| Stock Blender 5.3.1 | 35.68 s | 10.47 s | 25.21 s | 22.9% / 79.0% |
+| Baku HIP | 28.41 s | 10.89 s | 17.54 s | 32.7% / 87.0% |
+| Baku HIP RT | 27.61 s | 9.95 s | 17.66 s | 29.5% / 82.6% |
+
+All 24 comparisons with stock passed at the same settings, with minimum SSIM
+0.999970. The 24 comparisons with round one reached at least 0.999999.
+Disabling denoising changed the image, with minimum SSIM 0.918172 compared
+with the denoised version. Retain denoising for final images. The measured
+time difference includes associated work and does not establish which device
+ran Baku's denoiser. The [CUDA loader](https://github.com/blender/blender/blob/main/intern/cycles/device/cuda/device.cpp#L22-L56)
+reported a CUEW warning on this station. HIP receipts, process counters and
+the mode-specific HIP RT traces passed.
+
+The integrated command also completed separate runs of all eight HIP RT stills
+(108.87 s total) and 144 HIP animation frames (473.09 s total, 963 MiB peak).
+Offline replay passed for both runs. A separate regression check compared
+the new PNGs against the original stock renders after verifying identical
+mesh and plan hashes. These were independently authored scene files.
+All 152 comparisons passed, with minimum SSIM 0.999993 for stills and
+0.999972 for motion. The earlier stock timings are not paired with these runs.
 
 ## 0.7.5 reference handoff
 
@@ -57,4 +111,4 @@ Compare both renderers on Linux HIP once the lab can restrict AMD device access 
 
 ## Isolation and review
 
-Before any new platform trial, require a reviewed artifact pin and signature verification, a disposable offline worker limited to synthetic inputs and private scratch space, and separate sessions. Keep failed attempts and record startup through the first image as well as warm edits. Retain the current isolated [CPU](lab.md) and [NVIDIA](orb.md) comparisons and follow the [independent review process](tool-review.md) before changing defaults.
+Keep the signed Linux verification and isolation requirements for the [CPU](lab.md) and [NVIDIA](orb.md) comparisons. The unsigned Windows fork requires a specifically authorized trial on a trusted, isolated Windows station. It runs with ordinary user permissions. A digest cannot establish publisher identity. Keep failed attempts and record startup, file opening and warm edits separately. Follow the [independent review process](tool-review.md) before changing defaults.

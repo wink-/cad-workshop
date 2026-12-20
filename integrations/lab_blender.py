@@ -193,6 +193,8 @@ def command(msg):
         scene.camera = bpy.data.objects[msg["name"]]
         return scene.camera.name
     if op == "render":
+        if LOCAL and "denoise" in CONFIG:
+            scene.cycles.use_denoising = CONFIG["denoise"]
         if "frame" in msg and LOCAL:
             scene.frame_set(msg["frame"])
             scene.render.use_persistent_data = True
@@ -214,6 +216,8 @@ def command(msg):
         if "FINISHED" not in bpy.ops.render.render(write_still=True, scene=scene.name):
             raise ValueError("Render failed")
         result = {"device": device, "samples": scene.cycles.samples, "selected": selected}
+        if LOCAL and "denoise" in CONFIG:
+            result["denoise"] = scene.cycles.use_denoising
         if "frame" in msg and LOCAL:
             result["frame"] = scene.frame_current
         return result

@@ -23,6 +23,8 @@ def register(sub):
         ("bench", "benchmark stock Blender and Baku on synthetic scenes"),
         ("handoff", "author public examples in isolated WSL Baku and render in Windows HIP"),
         ("handoff-report", "replay a reference handoff or the full suite offline"),
+        ("native", "render public references with the pinned Windows Baku fork"),
+        ("native-report", "verify a native Windows Baku run offline"),
         ("devices", "pair stock Blender CPU and GPU on synthetic scenes"),
         ("devices-report", "verify a stock device campaign offline"),
         ("report", "recheck the trial evidence and make a report"),
@@ -39,16 +41,24 @@ def register(sub):
             p.add_argument("--repeats", type=int, choices=range(2, 9), default=3)
         if name == "devices-report":
             p.add_argument("folder", type=Path)
-        if name == "handoff":
+        if name in ("handoff", "native"):
             from .fixtures import CASES
 
-            p.add_argument("--kit", type=Path, required=True)
+            p.add_argument("--kit", type=Path, required=True,
+                           help="pinned portable Windows ZIP" if name == "native" else "signed Linux kit")
             p.add_argument("--scene", choices=(*CASES, "all"), default="workbench",
                            help="public fixture, or all four still pairs (default workbench)")
-            p.add_argument("--wsl-distro", help="trusted Linux x64 distribution")
+            if name == "native":
+                p.add_argument("--backend", required=True, choices=("hip", "hiprt", "compare"),
+                               help="Baku mode, or both modes plus stock Blender")
+                p.add_argument("--repeats", type=int, choices=range(1, 6), default=1)
+                p.add_argument("--compare-denoise", action="store_true",
+                               help="also measure raw stills with --backend compare")
+            else:
+                p.add_argument("--wsl-distro", help="trusted Linux x64 distribution")
             p.add_argument("--animation", action="store_true",
                            help="animate both drawers and doors and verify every HIP frame")
-        if name == "handoff-report":
+        if name in ("handoff-report", "native-report"):
             p.add_argument("folder", type=Path)
             p.add_argument("--json", action="store_true")
             continue
@@ -92,7 +102,7 @@ def register(sub):
             p.add_argument("before", type=Path)
             p.add_argument("after", type=Path)
         p.add_argument(
-            "--output", type=Path, required=name in ("bench", "fetch", "devices", "handoff")
+            "--output", type=Path, required=name in ("bench", "fetch", "devices", "handoff", "native")
         )
         p.add_argument("--json", action="store_true")
 
@@ -134,6 +144,17 @@ def dispatch(args):
         if not args.json:
             data.pop("pairs")
             data.pop("by_case")
+        status = int(data["status"] != "passed")
+    elif args.action in ("native", "native-report"):
+        from . import native
+
+        if args.action == "native":
+            data = native.run(args.kit, args.output, args.scene, args.backend, args.repeats,
+                              args.animation, args.compare_denoise)
+        else:
+            data = native.assess(args.folder)
+        summary = native.summary(data)
+        data = data | summary if args.json else summary
         status = int(data["status"] != "passed")
     elif args.action in ("handoff", "handoff-report"):
         from . import handoff

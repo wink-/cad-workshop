@@ -123,6 +123,8 @@ Compare stock CPU and GPU renders with `./cad lab devices --device HIP --repeats
 
 ## Phase 18 · Engineering lab
 
+On Windows x64 with Radeon HIP, the [native Baku lab](docs/lab.md#render-with-native-windows-baku) can author and render the four public examples and the workbench animation. Use `cad lab native --help` for explicit HIP, HIP RT and matched stock Blender runs. The command requires the pinned community portable ZIP and leaves the station choice alone.
+
 Use `./cad lab studio NAME` to render a checked local design in stock Blender. On an isolated Linux x86-64 station, use `./cad lab fetch --output out/baku` and `./cad lab bench --kit out/baku --output out/cpu` to compare Blender with Baku 0.6.0. The four synthetic scenes cover a printed enclosure, a workbench, a shed frame and a garage. Review the saved images, geometry, time and memory in out/cpu/review/index.html. Pending adoption returns exit code 2.
 
 Use `./cad lab scan --online` for opt-in release monitoring. Discovery never changes installed tools. The lab keeps candidate testing separate from personal project renders.
