@@ -330,10 +330,14 @@ def _diagram_svg(job, data, plate, labels):
         )
 
     out = [
-        f'<svg class="diagram-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width:g} {height:g}" role="img" aria-label="{escape(plate.title if plate else "Assembled view")}">'
+        f'<svg class="diagram-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width:g} {height:g}" overflow="hidden" role="img" aria-label="{escape(plate.title if plate else "Assembled view")}">'
     ]
     if plate:
-        out.append('<g stroke="#8fa5a8" stroke-width="1" stroke-dasharray="4 3">')
+        clip_id = "diag-clip-" + re.sub(r"[^a-zA-Z0-9_-]", "-", plate.title)
+        out.append(
+            f'<defs><clipPath id="{clip_id}"><rect x="0" y="0" width="{width:g}" height="{height:g}"/></clipPath></defs>'
+            f'<g clip-path="url(#{clip_id})" stroke="#8fa5a8" stroke-width="1" stroke-dasharray="4 3">'
+        )
         for p in active:
             center = instructions._add(p.origin, [val / 2 for val in p.size])
             if data["family"] in ("mortise-tenon", "dado", "rabbet"):
@@ -539,6 +543,31 @@ def _joinery_callout(job, plate, ops, fittings):
             f'<span data-mm-val="{depth:g}">{depth:g} mm</span> deep'
         )
 
+    pocket_counts = Counter(
+        (o.face.upper(), o.depth)
+        for o in ops
+        if o.kind == "pocket-hole"
+    )
+    for (face, depth), qty in sorted(pocket_counts.items()):
+        items.append(
+            f'<strong>Pocket holes:</strong> {qty} × Ø <span data-mm-val="9.525">9.525 mm</span> '
+            f'jig bores on {escape(face)} (<span data-mm-val="{depth:g}">{depth:g} mm</span> entry depth); '
+            "clamp flush and drive matching pocket screws into the mating piece."
+        )
+
+    plate_profs = [
+        pr
+        for pr in getattr(job, "edge_profiles", ())
+        if pr.piece in {p.id for p in plate.pieces}
+    ]
+    for pr in plate_profs:
+        edges_txt = ", ".join(pr.edges)
+        items.append(
+            f'<strong>Edge routing:</strong> {escape(pr.kind)} '
+            f'(<span data-mm-val="{pr.size_mm:g}">{pr.size_mm:g} mm</span>) '
+            f'on {escape(pr.piece)} {escape(pr.face.upper())} ({escape(edges_txt)}).'
+        )
+
     roles = {p.role for p in plate.pieces}
     keys = {p.id for p in plate.pieces}
 
@@ -652,6 +681,22 @@ def _render_plate(job, data, plate, labels, page, total):
             f"</tr>"
         )
     extra_sections = []
+    dup_counts = Counter(
+        (p.material, tuple(round(v, 2) for v in p.size))
+        for p in plate.pieces
+    )
+    dup_chips = []
+    for (mat, sz), qty in sorted(dup_counts.items()):
+        if qty >= 2:
+            sz_attr = ",".join(f"{v:g}" for v in sz)
+            sz_txt = instructions._xyz(sz)
+            dup_chips.append(
+                f'<span class="chip">{qty} × <span data-mm-vec="{sz_attr}">{escape(sz_txt)} mm</span> ({escape(mat)})</span>'
+            )
+    if dup_chips:
+        extra_sections.append(
+            f'<div><h3>Identical cuts</h3><div class="chips">{"".join(dup_chips)}</div></div>'
+        )
     joinery_box = _joinery_callout(job, plate, ops, fittings)
     if joinery_box:
         extra_sections.append(joinery_box)

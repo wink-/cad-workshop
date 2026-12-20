@@ -81,12 +81,57 @@ def _count_polygons(data):
     return polygons
 
 
-def _xyz(values):
+def _is_imperial(data):
+    return bool(data.get("_imperial_clearances") or data.get("units") == "in")
+
+
+def _fmt_in(mm, *, quote=False):
+    inches = mm / 25.4
+    if abs(inches) < 1e-6:
+        return '0"' if quote else "0"
+    neg = "-" if inches < 0 else ""
+    abs_in = abs(inches)
+    # Match exact 1/16" first, then exact 1/32" (for 23/32, 15/32, 7/32 ply), else ~1/16".
+    text = None
+    for denom in (16, 32):
+        ticks = round(abs_in * denom)
+        if abs(abs_in - ticks / denom) <= 1e-4:
+            whole, rem = divmod(ticks, denom)
+            if rem == 0:
+                text = f"{neg}{whole}"
+            else:
+                g = math.gcd(rem, denom)
+                frac = f"{rem // g}/{denom // g}"
+                text = f"{neg}{whole}-{frac}" if whole else f"{neg}{frac}"
+            break
+    if text is None:
+        ticks = round(abs_in * 16)
+        whole, rem = divmod(ticks, 16)
+        if rem == 0:
+            text = f"~{neg}{whole}"
+        else:
+            g = math.gcd(rem, 16)
+            frac = f"{rem // g}/{16 // g}"
+            text = f"~{neg}{whole}-{frac}" if whole else f"~{neg}{frac}"
+    return f'{text}"' if quote else text
+
+
+def _fmt_scalar(value, imperial=False, *, unit=False):
+    if imperial:
+        return _fmt_in(value, quote=unit)
+    return f"{value:g} mm" if unit else f"{value:g}"
+
+
+def _xyz(values, imperial=False):
+    if imperial:
+        return " × ".join(_fmt_in(v) for v in values)
     return " × ".join(f"{v:.3f}".rstrip("0").rstrip(".") for v in values)
 
 
 def _size(data):
-    return _xyz(data[f"{key}_mm"] for key in ("width", "depth", "height")) + " mm"
+    imperial = _is_imperial(data)
+    unit = " in" if imperial else " mm"
+    return _xyz((data[f"{key}_mm"] for key in ("width", "depth", "height")), imperial) + unit
 
 
 def _id(number):
@@ -118,7 +163,11 @@ def _groups(job, data):
         if p.id in wing_ids or p.role in ("wing", "wing-cleat"):
             key = (8, "Folding wings")
         elif data.get("frame") == "explicit":
-            key = (7, p.role)
+            if p.role == "drawer-box":
+                prefix = re.sub(r"-(bottom|left|right|fb-front|fb-back)$", "", p.id)
+                key = (7, f"{prefix} box")
+            else:
+                key = (7, p.role)
         elif p.id in extra_ids or p.role in ("custom-board", "custom-panel"):
             key = (7, "Custom fixtures")
         elif p.role == "caster-block":
@@ -220,7 +269,10 @@ def _offsets(plate, data):
         elif p.role == "back":
             v = (0, span * 0.6, 0)
         else:
-            v = (0, 0, math.copysign(span * 0.47, z))
+            if abs(z) <= 1e-3:
+                v = (x * 0.14, y * 0.14, 0.0)
+            else:
+                v = (0, 0, math.copysign(span * 0.47, z))
         offsets[p.id] = v
     return offsets
 
@@ -518,6 +570,10 @@ def _diagram(c, job, data, plate, labels, panel):
         ) * scale
 
     if plate:
+        c.saveState()
+        clip = c.beginPath()
+        clip.rect(x, y, w, h)
+        c.clipPath(clip, stroke=0, fill=0)
         c.setDash(1.7, 1)
         for p in active:
             center = _add(p.origin, [v / 2 for v in p.size])
@@ -531,6 +587,7 @@ def _diagram(c, job, data, plate, labels, panel):
                 0.25,
             )
         c.setDash()
+        c.restoreState()
     dots = []
     anchors = {}
     for face, polygon in _visible(faces):
@@ -629,7 +686,8 @@ def _header(c, data, page, total, title, subtitle):
         c,
         100,
         8,
-        "Datum at front left bottom.   +X right    +Y back    +Z up.   Dimensions in mm.",
+        "Datum at front left bottom.   +X right    +Y back    +Z up.   "
+        + ("Dimensions in in." if _is_imperial(data) else "Dimensions in mm."),
         8,
         MID,
     )
@@ -694,8 +752,8 @@ def _cover(c, job, data, labels, total):
     c.showPage()
 
 
-def _operation_summary(c, ops, fittings, top):
-    if ops:
+def _operation_summary(c, ops, fittings, top, imperial=False, profiles=()):
+    if ops or profiles:
         _text(c, 273, top, "Machining", 10, TEAL, True)
         rows = Counter((o.face, o.kind, o.depth) for o in ops)
         top -= 7
@@ -711,7 +769,28 @@ def _operation_summary(c, ops, fittings, top):
                 )
                 break
             _text(c, 273, top, f"{qty} × {kind}    /    {face.upper()}", 8.5)
-            _text(c, 407, top, f"depth {depth:g} mm", 8.5, MID, right=True)
+            _text(
+                c,
+                407,
+                top,
+                f"depth {_fmt_scalar(depth, imperial, unit=True)}",
+                8.5,
+                MID,
+                right=True,
+            )
+            top -= 6
+        for prof in profiles:
+            if top < 66:
+                break
+            edges = ", ".join(prof.edges)
+            _text(
+                c,
+                273,
+                top,
+                f"1 × {prof.kind} {_fmt_scalar(prof.size_mm, imperial, unit=True)}    /    {prof.face.upper()}",
+                8.5,
+            )
+            _text(c, 407, top, edges, 8.0, MID, right=True)
             top -= 6
     if fittings and top >= 64:
         _text(c, 273, top - 2, "Fittings", 10, TEAL, True)
@@ -763,6 +842,7 @@ def _material(value):
 
 
 def _plate(c, job, data, plate, labels, page, total):
+    imperial = _is_imperial(data)
     keys = {p.id for p in plate.pieces}
     ops = [o for o in job.operations if o.piece in keys]
     fittings = [o for o in job.hardware if o.piece in keys]
@@ -792,8 +872,8 @@ def _plate(c, job, data, plate, labels, page, total):
         _badge(c, 277, y - 1, labels[p.id], INK)
         _text(c, 285, y, p.id, 9, INK, True, width=62)
         _text(c, 285, y - 5, _material(p.material), 8, MID, width=62)
-        _text(c, 407, y, _xyz(p.size), 9, TEAL, True, width=57, right=True)
-        _text(c, 407, y - 5, _xyz(p.origin), 8, MID, width=57, right=True)
+        _text(c, 407, y, _xyz(p.size, imperial), 9, TEAL, True, width=57, right=True)
+        _text(c, 407, y - 5, _xyz(p.origin, imperial), 8, MID, width=57, right=True)
         y -= 14
     _line(c, (273, y + 6), (407, y + 6))
     if data["family"] in joints.FAMILIES:
@@ -813,7 +893,7 @@ def _plate(c, job, data, plate, labels, page, total):
                 c,
                 407,
                 y,
-                f"{op.face.upper()}    /    {_xyz(op.uv)}    /    {_xyz(op.size)}    /    {op.depth:g}",
+                f"{op.face.upper()}    /    {_xyz(op.uv, imperial)}    /    {_xyz(op.size, imperial)}    /    {_fmt_scalar(op.depth, imperial)}",
                 8.5,
                 TEAL,
                 width=86,
@@ -834,7 +914,7 @@ def _plate(c, job, data, plate, labels, page, total):
                 c,
                 273,
                 y - 10,
-                f"{len(fittings)} dowels    /    diameter {data['dowel_diameter_mm']:g}    /    length {data['dowel_length_mm']:g}",
+                f"{len(fittings)} dowels    /    diameter {_fmt_scalar(data['dowel_diameter_mm'], imperial)}    /    length {_fmt_scalar(data['dowel_length_mm'], imperial)}",
                 9,
                 INK,
                 True,
@@ -857,7 +937,8 @@ def _plate(c, job, data, plate, labels, page, total):
             True,
         )
     else:
-        free = _operation_summary(c, ops, fittings, y - 2)
+        profs = [pr for pr in getattr(job, "edge_profiles", ()) if pr.piece in keys]
+        free = _operation_summary(c, ops, fittings, y - 2, imperial=imperial, profiles=profs)
         _locator(c, job, keys, free - 3)
     _rect(c, 13, 23, 394, 20, "#E2F1ED")
     if plate.step:
@@ -897,6 +978,7 @@ def verify(path, job, data):
         len(pages) == len(plates) + 1 and len(texts) == len(pages),
         "Missing assembly sheets",
     )
+    imperial = _is_imperial(data)
     seen = []
     labels = {p.id: _id(i) for i, p in enumerate(job.pieces, 1)}
     for i, (page, raw) in enumerate(zip(pages, texts), 1):
@@ -931,15 +1013,18 @@ def verify(path, job, data):
                         labels[p.id],
                         p.id,
                         _material(p.material),
-                        _xyz(p.size),
-                        _xyz(p.origin),
+                        _xyz(p.size, imperial),
+                        _xyz(p.origin, imperial),
                     )
                 )
                 require(row in text, f"Missing or changed assembly piece {p.id}")
                 seen.append(p.id)
             if data["family"] in joints.FAMILIES:
                 for op in job.operations[:6]:
-                    row = f"{op.id} {op.face.upper()} / {_xyz(op.uv)} / {_xyz(op.size)} / {op.depth:g}"
+                    row = (
+                        f"{op.id} {op.face.upper()} / {_xyz(op.uv, imperial)} "
+                        f"/ {_xyz(op.size, imperial)} / {_fmt_scalar(op.depth, imperial)}"
+                    )
                     require(row in text, f"Incorrect joint operation {op.id}")
             else:
                 require(

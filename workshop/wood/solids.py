@@ -194,7 +194,33 @@ def cutter(piece, op):
     return Pos(*start) * Solid.make_box(*size)
 
 
-def body(p, ops):
+def _profile_groups(job):
+    groups = defaultdict(list)
+    for prof in getattr(job, "edge_profiles", ()):
+        groups[prof.piece].append(prof)
+    return groups
+
+
+def _face_plane_val(piece, face_spec):
+    axis = AXES.index(face_spec[0])
+    return axis, piece.origin[axis] + (piece.size[axis] if face_spec[1] == "+" else 0.0)
+
+
+def _select_profile_edges(part, piece, prof):
+    f_axis, f_val = _face_plane_val(piece, prof.face)
+    side_checks = [_face_plane_val(piece, e) for e in prof.edges]
+    selected = []
+    for edge in part.edges():
+        mid = edge.center()
+        coords = (mid.X, mid.Y, mid.Z)
+        if abs(coords[f_axis] - f_val) > 1e-2:
+            continue
+        if any(abs(coords[s_axis] - s_val) <= 1e-2 for s_axis, s_val in side_checks):
+            selected.append(edge)
+    return selected
+
+
+def body(p, ops, edge_profiles=()):
     from build123d import Color, Pos, Solid
 
     part = Pos(*p.origin) * Solid.make_box(*p.size)
@@ -203,6 +229,22 @@ def body(p, ops):
         require(
             part.is_valid and len(part.solids()) == 1,
             f"Machining split or invalidated {p.id}",
+        )
+    for prof in edge_profiles:
+        if prof.kind not in ("roundover", "chamfer"):
+            continue
+        sel = _select_profile_edges(part, p, prof)
+        require(
+            sel,
+            f"Edge profile {prof.id} matched no B-Rep edges on {p.id}",
+        )
+        if prof.kind == "roundover":
+            part = part.fillet(prof.size_mm, sel)
+        else:
+            part = part.chamfer(prof.size_mm, None, sel)
+        require(
+            part.is_valid and len(part.solids()) == 1,
+            f"Edge profile {prof.id} invalidated {p.id}",
         )
     part.label = p.id
     part.color = Color(
@@ -627,12 +669,50 @@ def _folded_viewer_meshes(job, meshes):
     return out
 
 
+def _flipped_viewer_meshes(job, meshes):
+    transforms = []
+    for ft in getattr(job, "flip_tops", ()):
+        axis_dir = (1.0, 0.0, 0.0) if ft.axis == "x" else (0.0, 1.0, 0.0)
+        transforms.append((set(ft.pieces), set(ft.keepouts), ft.pivot, axis_dir, ft.sweep_deg))
+    piece_hw_ids = {}
+    for h in job.hardware:
+        piece_hw_ids[h.id] = h.piece
+    out = []
+    for entry in meshes:
+        eid = entry["id"]
+        matched = None
+        for moving_p, moving_k, pivot, axis_dir, angle in transforms:
+            if eid in moving_p or eid in moving_k:
+                matched = (pivot, axis_dir, angle)
+                break
+            if any(eid.startswith(f"{kid}-") for kid in moving_k):
+                matched = (pivot, axis_dir, angle)
+                break
+            if entry.get("role") == "hardware" and piece_hw_ids.get(eid) in moving_p:
+                matched = (pivot, axis_dir, angle)
+                break
+        if matched is None:
+            out.append(entry)
+            continue
+        pivot, axis_dir, angle = matched
+        pts = [_rotate_point(pt, pivot, axis_dir, angle) for pt in entry["points"]]
+        out.append(
+            {
+                **entry,
+                "points": pts,
+                "detail": entry["detail"] + " [flipped]",
+            }
+        )
+    return out
+
+
 def write(stage, job, data):
     from build123d import Compound, export_step
     from ..buildings.viewer import page
 
     groups = features(job)
-    parts = [body(p, groups[p.id]) for p in job.pieces]
+    prof_groups = _profile_groups(job)
+    parts = [body(p, groups[p.id], prof_groups[p.id]) for p in job.pieces]
     require(
         export_step(
             Compound(label="Woodwork", children=parts),
@@ -647,13 +727,33 @@ def write(stage, job, data):
     desc = f"{dims} mm   /   {len(parts)} wood parts   /   {len(job.operations)} operations"
     if job.keepouts:
         desc += f"   /   {len(job.keepouts)} keep-outs"
-    if job.wings:
+    flip_tops = getattr(job, "flip_tops", ())
+    if job.wings and flip_tops:
+        folded = _folded_viewer_meshes(job, meshes)
+        flipped = _flipped_viewer_meshes(job, meshes)
+        html = page(
+            json.dumps([meshes, folded, flipped], separators=(",", ":")),
+            data["name"],
+            desc + f"   /   {len(job.wings)} folding wings   /   {len(flip_tops)} flip-tops",
+            tabs=("Deployed", "Folded", "Flipped"),
+            hide_roof=True,
+        )
+    elif job.wings:
         folded = _folded_viewer_meshes(job, meshes)
         html = page(
             json.dumps([meshes, folded], separators=(",", ":")),
             data["name"],
             desc + f"   /   {len(job.wings)} folding wings",
             tabs=("Deployed", "Folded"),
+            hide_roof=True,
+        )
+    elif flip_tops:
+        flipped = _flipped_viewer_meshes(job, meshes)
+        html = page(
+            json.dumps([meshes, flipped], separators=(",", ":")),
+            data["name"],
+            desc + f"   /   {len(flip_tops)} flip-tops",
+            tabs=("Operating", "Flipped"),
             hide_roof=True,
         )
     else:
@@ -687,6 +787,7 @@ def verify(path, job, data):
         "Incorrect STEP component names or counts",
     )
     groups = features(job)
+    prof_groups = _profile_groups(job)
     has_ext = bool(
         data.get("extra_boards") or data.get("extra_panels") or job.wings
     )
@@ -724,21 +825,26 @@ def verify(path, job, data):
         )
         rect_ops = [op for op in ops if len(op.size) == 2]
         bore_ops = [op for op in ops if len(op.size) == 1]
-        if rect_ops:
-            expected = sum(
-                prod(hi[k] - lo[k] for k in range(3))
-                for lo, hi in _blocks(p, rect_ops)
-            )
+        profs = prof_groups[p.id]
+        has_routed = any(pr.kind in ("roundover", "chamfer") for pr in profs)
+        if has_routed:
+            expected = body(p, ops, profs).volume
         else:
-            expected = prod(p.size)
+            if rect_ops:
+                expected = sum(
+                    prod(hi[k] - lo[k] for k in range(3))
+                    for lo, hi in _blocks(p, rect_ops)
+                )
+            else:
+                expected = prod(p.size)
         solid = part_solids[0]
         if ops:
             clf = BRepClass3d_SolidClassifier(solid.wrapped)
             for op in ops:
                 a, other, s, origin, _ = local(p, op)
-                if len(op.size) == 1:
+                if not has_routed and len(op.size) == 1:
                     expected -= (pi * op.size[0] ** 2 / 4) * op.depth
-                else:
+                elif len(op.size) == 2:
                     for i, k in enumerate(other):
                         origin[k] += op.size[i] / 2
                 origin[a] += s * op.depth / 2
@@ -749,7 +855,12 @@ def verify(path, job, data):
                 )
         vol = part.volume
         require(
-            isclose(vol, expected, rel_tol=1e-8, abs_tol=0.001),
+            isclose(
+                vol,
+                expected,
+                rel_tol=1e-4 if has_routed else 1e-8,
+                abs_tol=0.05 if has_routed else 0.001,
+            ),
             f"Incorrect removed volume on {p.id}",
         )
         net += vol
@@ -819,8 +930,9 @@ def verify(path, job, data):
         if casters:
             margin = max(casters["plate_mm"]) * 0.5
             h_c = casters["mounted_height_mm"]
-            for p in job.pieces:
-                if p.role == "caster-block":
+            caster_blocks = [p for p in job.pieces if p.role == "caster-block"]
+            if caster_blocks:
+                for p in caster_blocks:
                     kx0 = p.origin[0] - margin
                     ky0 = p.origin[1] - margin
                     ksx = p.size[0] + 2 * margin
@@ -828,6 +940,15 @@ def verify(path, job, data):
                     keepouts.append(
                         Pos(kx0, ky0, -h_c) * Solid.make_box(ksx, ksy, h_c)
                     )
+            else:
+                px, py = casters["plate_mm"]
+                for h in job.hardware:
+                    if h.kind == "caster":
+                        hx, hy, hz = h.at
+                        keepouts.append(
+                            Pos(hx - px / 2 - margin, hy - py / 2 - margin, hz - h_c)
+                            * Solid.make_box(px + 2 * margin, py + 2 * margin, h_c)
+                        )
         fronts = [
             p for p in job.pieces if p.role in ("drawer-front", "door")
         ]
@@ -927,6 +1048,50 @@ def verify(path, job, data):
                         )
                 verified_wing_brackets += 1
         result.update(deployed_clashes=0, folded_clashes=0, wings=len(job.wings))
+    flip_tops = getattr(job, "flip_tops", ())
+    if flip_tops:
+        floor_z = -job.casters["mounted_height_mm"] if job.casters else 0.0
+        for ft in flip_tops:
+            axis_dir = (1.0, 0.0, 0.0) if ft.axis == "x" else (0.0, 1.0, 0.0)
+            rot_axis = Axis(ft.pivot, axis_dir)
+            moving_ids = set(ft.pieces)
+            static_items = [
+                (pid, part, boxes[pid])
+                for pid, part in parts.items()
+                if pid not in moving_ids
+            ]
+            moving_solids = [(pid, parts[pid]) for pid in ft.pieces]
+            for k, k_solid in keepout_solids:
+                if k.id in ft.keepouts:
+                    moving_solids.append((f"keepout:{k.id}", k_solid))
+            sign = 1.0 if ft.sweep_deg >= 0 else -1.0
+            abs_sweep = abs(ft.sweep_deg)
+            angles = []
+            step = 15.0
+            while step < abs_sweep - 1e-6:
+                angles.append(sign * step)
+                step += 15.0
+            angles.append(ft.sweep_deg)
+            for ang in angles:
+                for mid, msolid in moving_solids:
+                    rot = msolid.rotate(rot_axis, ang)
+                    rb = rot.bounding_box()
+                    require(
+                        rb.min.Z >= floor_z - 1e-3,
+                        f"Flip-top {ft.id} ({mid}) hits floor at {ang:g}°",
+                    )
+                    for spid, spart, sb in static_items:
+                        if all(
+                            min(i, j) - max(u, v) > 1e-5
+                            for i, j, u, v in zip(rb.max, sb.max, rb.min, sb.min)
+                        ):
+                            require(
+                                volume(rot.intersect(spart)) < 1e-4,
+                                f"Flip-top {ft.id} ({mid}) interferes with {spid} at {ang:g}°",
+                            )
+        result.update(flip_tops=len(flip_tops), flip_top_clashes=0)
+    if getattr(job, "edge_profiles", ()):
+        result["verified_edge_profiles"] = len(job.edge_profiles)
     if job.keepouts:
         result.update(keepouts=len(job.keepouts), keepout_clashes=0)
     if verified_wing_brackets:

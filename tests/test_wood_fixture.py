@@ -57,6 +57,324 @@ role = "Work surface"
         with self.assertRaisesRegex(ValueError, "explicit frame needs"):
             wood.parse(dict(data, extra_boards=[], extra_panels=[]))
 
+    def test_explicit_frame_casters_enable_mobility_and_validate_counts(self):
+        project = self.root / "explicit-casters"
+        project.mkdir()
+        (project / "out").mkdir()
+        (project / "src").mkdir()
+        source = """name = "explicit-casters"
+kind = "wood"
+family = "workbench"
+frame = "explicit"
+units = "in"
+currency = "USD"
+stock_preset = "us-ply-23-32"
+material = "birch-ply"
+width_in = 48
+depth_in = 24
+height_in = 30
+[casters]
+count = 4
+mounted_height_in = 5
+plate_in = [3.75, 2.5]
+load_rating_kg = 120
+payload_kg = 40
+payload_cg_z_in = 24
+[[extra_boards]]
+id = "base-f"
+material = "spf"
+origin_in = [0, 0, 0]
+size_in = [48, 1.5, 3.5]
+role = "base"
+[[extra_boards]]
+id = "base-r"
+material = "spf"
+origin_in = [0, 22.5, 0]
+size_in = [48, 1.5, 3.5]
+role = "base"
+[[extra_panels]]
+id = "top-p"
+material = "birch-ply"
+origin_in = [0, 0, 29.28125]
+size_in = [48, 24, "=preset_ply_t"]
+role = "top"
+[[extra_hardware]]
+id = "c1"
+kind = "caster"
+piece = "base-f"
+at_in = [2, 0.75, 0]
+[[extra_hardware]]
+id = "c2"
+kind = "caster"
+piece = "base-f"
+at_in = [46, 0.75, 0]
+[[extra_hardware]]
+id = "c3"
+kind = "caster"
+piece = "base-r"
+at_in = [2, 23.25, 0]
+[[extra_hardware]]
+id = "c4"
+kind = "caster"
+piece = "base-r"
+at_in = [46, 23.25, 0]
+"""
+        (project / "design.toml").write_text(source, encoding="utf8")
+        dest, report = wood.build(project)
+        self.assertEqual(wood.validate(project), (dest, report))
+        self.assertIn("mobility", report)
+        mob = report["mobility"]
+        self.assertEqual(mob["caster_count"], 4)
+        self.assertAlmostEqual(mob["finished_elevation_mm"], 35.0 * 25.4, places=2)
+        self.assertIn("static_tipping_screening", mob)
+        html = (dest / "model.html").read_text(encoding="utf8")
+        self.assertIn("c1", html)
+
+        data = tomllib.loads(source)
+        data["casters"]["count"] = 6
+        with self.assertRaisesRegex(ValueError, "must match"):
+            wood.parse(data)
+
+    def test_drawer_stacks_front_and_rear_build_validate_and_cut(self):
+        project = self.root / "dual-drawers"
+        project.mkdir()
+        (project / "out").mkdir()
+        (project / "src").mkdir()
+        source = """name = "dual-drawers"
+kind = "wood"
+family = "workbench"
+frame = "explicit"
+units = "in"
+currency = "USD"
+stock_preset = "us-ply-23-32"
+material = "birch-ply"
+width_in = 30
+depth_in = 42
+height_in = 28
+[[extra_panels]]
+id = "side-l"
+material = "birch-ply"
+origin_in = [0, 0.75, 0]
+size_in = ["=preset_ply_t", 40.5, 28]
+role = "carcass"
+[[extra_panels]]
+id = "side-r"
+material = "birch-ply"
+origin_in = ["=30 - preset_ply_t", 0.75, 0]
+size_in = ["=preset_ply_t", 40.5, 28]
+role = "carcass"
+[[extra_panels]]
+id = "mid-div"
+material = "birch-ply"
+origin_in = ["=preset_ply_t", 20.5, 0]
+size_in = ["=30 - 2 * preset_ply_t", "=preset_ply_t", 28]
+role = "carcass"
+[[drawer_stacks]]
+id = "front-bank"
+origin_in = [0, 0, 0]
+size_in = [30, 20.5, 28]
+face = "y-"
+front_heights_in = [8, 6, 4.5, 4.5, 4.25]
+side_inset_in = "=preset_ply_t"
+slide_length_in = 18
+slide_piece_left = "side-l"
+slide_piece_right = "side-r"
+[[drawer_stacks]]
+id = "rear-bank"
+origin_in = [0, 21.21875, 0]
+size_in = [30, 20.78125, 28]
+face = "y+"
+count = 3
+drawer_ratios = [2, 1, 1]
+side_inset_in = "=preset_ply_t"
+slide_length_in = 18
+"""
+        (project / "design.toml").write_text(source, encoding="utf8")
+        dest, report = wood.build(project)
+        self.assertEqual(wood.validate(project), (dest, report))
+        # 3 carcass panels + 5 front drawers * 6 panels + 3 rear drawers * 6 panels = 51 panels
+        self.assertEqual(report["panels"], 51)
+        self.assertEqual(report["checks"]["clashes"], 0)
+        # 8 drawers * (2 slides + 1 handle) = 24 hardware items
+        self.assertEqual(report["hardware_count"], 24)
+        hw_csv = (dest / "hardware.csv").read_text(encoding="utf8")
+        self.assertIn("front-bank-01-slide-l,slide,side-l", hw_csv)
+        self.assertIn("rear-bank-03-handle,handle,rear-bank-03-front", hw_csv)
+        cut_dest, cut_rep = cutting.build(project)
+        self.assertGreater(cut_rep["sheets"]["stock_count"], 0)
+        self.assertEqual(cutting.validate(project), (cut_dest, cut_rep))
+        guide = (dest / "assembly.html").read_text(encoding="utf8")
+        self.assertIn("<h2>front-bank-01 box</h2>", guide)
+        self.assertIn("Identical cuts", guide)
+
+    def test_edge_profiles_pocket_holes_and_specialty_hardware_meshes(self):
+        project = self.root / "joinery-routing"
+        project.mkdir()
+        (project / "out").mkdir()
+        (project / "src").mkdir()
+        source = """name = "joinery-routing"
+kind = "wood"
+family = "workbench"
+frame = "explicit"
+units = "in"
+currency = "USD"
+material = "birch-ply"
+width_in = 36
+depth_in = 24
+height_in = 10
+thickness_in = 0.75
+[[extra_boards]]
+id = "rail-a"
+material = "spf"
+origin_in = [0, 0, 0]
+size_in = [36, 1.5, 3.5]
+role = "frame"
+[[extra_panels]]
+id = "top-cap"
+material = "birch-ply"
+origin_in = [0, 0, 3.5]
+size_in = [36, 24, 0.75]
+role = "top"
+[[edge_profiles]]
+id = "top-round"
+piece = "top-cap"
+kind = "roundover"
+radius_in = 0.125
+face = "z+"
+edges = ["front", "left"]
+[[edge_profiles]]
+id = "top-chamfer"
+piece = "top-cap"
+kind = "chamfer"
+size_in = 0.125
+face = "z+"
+edges = ["right"]
+[[edge_profiles]]
+id = "top-rabbet"
+piece = "top-cap"
+kind = "rabbet"
+size_in = 0.375
+depth_in = 0.25
+face = "z-"
+edges = ["back"]
+[[pocket_holes]]
+id = "ph-rail"
+piece = "rail-a"
+face = "y+"
+edge = "left"
+count = 2
+[[extra_hardware]]
+id = "sl-28"
+kind = "slide-28in-locking"
+piece = "rail-a"
+at_in = [18, 0.75, 1.75]
+[[extra_hardware]]
+id = "brg-1"
+kind = "ucf204-12-flange-bearing"
+piece = "rail-a"
+at_in = [8, 0.75, 1.75]
+[[extra_hardware]]
+id = "tt-1"
+kind = "t-track-48in"
+piece = "top-cap"
+at_in = [18, 12, 4.25]
+[[extra_hardware]]
+id = "rp-1"
+kind = "router-insert-plate"
+piece = "top-cap"
+at_in = [18, 12, 4.25]
+"""
+        (project / "design.toml").write_text(source, encoding="utf8")
+        dest, report = wood.build(project)
+        self.assertEqual(wood.validate(project), (dest, report))
+        self.assertEqual(report["checks"]["verified_edge_profiles"], 3)
+        # 1 rabbet + 2 pocket-hole bores
+        self.assertEqual(report["operations"], 3)
+        ops_csv = (dest / "operations.csv").read_text(encoding="utf8")
+        self.assertIn("pocket-hole", ops_csv)
+        self.assertIn("rabbet", ops_csv)
+        hw_csv = (dest / "hardware.csv").read_text(encoding="utf8")
+        # 1.5" thick rail (38.1 mm) auto-selects pocket-screw-2-1-2
+        self.assertIn("pocket-screw-2-1-2", hw_csv)
+        guide = (dest / "assembly.html").read_text(encoding="utf8")
+        self.assertIn("Pocket holes:", guide)
+        self.assertIn("Edge routing:", guide)
+        viewer = (dest / "model.html").read_text(encoding="utf8")
+        for hid in ("sl-28", "brg-1", "tt-1", "rp-1"):
+            self.assertIn(hid, viewer)
+
+    def test_flip_top_sweep_passes_clear_and_rejects_obstacle(self):
+        project = self.root / "flip-bench"
+        project.mkdir()
+        (project / "out").mkdir()
+        (project / "src").mkdir()
+        base = """name = "flip-bench"
+kind = "wood"
+family = "workbench"
+frame = "explicit"
+units = "in"
+currency = "USD"
+material = "birch-ply"
+width_in = 36
+depth_in = 24
+height_in = 36
+thickness_in = 0.75
+[[extra_boards]]
+id = "post-l"
+material = "spf"
+origin_in = [0, 0, 0]
+size_in = [1.5, 3.5, 36]
+role = "frame"
+[[extra_boards]]
+id = "post-r"
+material = "spf"
+origin_in = [34.5, 0, 0]
+size_in = [1.5, 3.5, 36]
+role = "frame"
+[[extra_panels]]
+id = "flip-deck"
+material = "birch-ply"
+origin_in = [4, 2, 24]
+size_in = [28, 20, 0.75]
+role = "flip"
+[[keepouts]]
+id = "tool-box"
+label = "Miter Unit"
+origin_in = [6, 4, 24.75]
+size_in = [24, 16, 10]
+mode = "both"
+[[flip_tops]]
+id = "miter-flip"
+pieces = ["flip-deck"]
+keepouts = ["tool-box"]
+axis = "x"
+pivot_in = [18, 12, 24]
+sweep_deg = 180
+"""
+        (project / "design.toml").write_text(base, encoding="utf8")
+        dest, report = wood.build(project)
+        self.assertEqual(wood.validate(project), (dest, report))
+        self.assertEqual(report["checks"]["flip_tops"], 1)
+        self.assertEqual(report["checks"]["flip_top_clashes"], 0)
+        viewer = (dest / "model.html").read_text(encoding="utf8")
+        self.assertIn("Flipped", viewer)
+
+        blocked = base.replace('name = "flip-bench"', 'name = "flip-blocked"') + """
+[[extra_boards]]
+id = "blocker"
+material = "spf"
+origin_in = [10, 10, 14]
+size_in = [16, 1.5, 3.5]
+role = "frame"
+"""
+        with self.assertRaisesRegex(ValueError, "Flip-top miter-flip.*interferes with blocker"):
+            proj2 = self.root / "flip-blocked"
+            proj2.mkdir()
+            (proj2 / "out").mkdir()
+            (proj2 / "src").mkdir()
+            (proj2 / "design.toml").write_text(blocked, encoding="utf8")
+            wood.build(proj2)
+
     def setUp(self):
         tmp = TemporaryDirectory(prefix="saw stand ")
         self.addCleanup(tmp.cleanup)

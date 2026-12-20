@@ -99,3 +99,65 @@ class AssemblyInstructions(TestCase):
         duplicate = self.pdf.with_name("same.pdf")
         instructions.write(duplicate, job, data)
         self.assertEqual(self.pdf.read_bytes(), duplicate.read_bytes())
+
+    def test_imperial_pdf_formatting_and_coplanar_clipping(self):
+        source = """name = "imp-frame"
+kind = "wood"
+family = "workbench"
+frame = "explicit"
+units = "in"
+currency = "USD"
+stock_preset = "us-ply-23-32"
+material = "birch-ply"
+width_in = 48
+depth_in = 24
+height_in = 10.71875
+[[extra_boards]]
+id = "rail-f"
+material = "spf"
+origin_in = [0, 0, 0]
+size_in = [48, 1.5, 3.5]
+role = "base-frame"
+[[extra_boards]]
+id = "rail-r"
+material = "spf"
+origin_in = [0, 22.5, 0]
+size_in = [48, 1.5, 3.5]
+role = "base-frame"
+[[extra_panels]]
+id = "deck"
+material = "birch-ply"
+origin_in = [0, 0, 3.5]
+size_in = [48, 24, "=preset_ply_t"]
+role = "top"
+"""
+        raw = tomllib.loads(source)
+        job = wood.parse(raw)
+        from workshop.wood import params
+
+        norm = params.normalize(raw)
+        instructions.write(self.pdf, job, norm)
+        checks = instructions.verify(self.pdf, job, norm)
+        self.assertEqual(checks["assembly_pieces"], 3)
+        texts = pdf_texts(self.pdf)
+        joined = " ".join(texts)
+        self.assertIn("Dimensions in in.", joined)
+        self.assertNotIn("Dimensions in mm.", joined)
+        self.assertIn("23/32", joined)
+        self.assertIn("48 × 24 ×", joined)
+
+        # Coplanar base-frame plate must separate radially in XY (vz == 0), not shift vertically.
+        plates = instructions._groups(job, norm)
+        base_plate = next(p for p in plates if p.title == "base-frame")
+        offsets = instructions._offsets(base_plate, norm)
+        for vec in offsets.values():
+            self.assertEqual(vec[2], 0.0)
+        self.assertNotEqual(offsets["rail-f"][1], offsets["rail-r"][1])
+
+        # Exploded diagram page must clip dashed offset lines to the diagram viewport.
+        reader = PdfReader(self.pdf)
+        base_idx = next(
+            i for i, text in enumerate(texts) if "base-frame" in text and i > 0
+        )
+        stream = reader.pages[base_idx].get_contents().get_data()
+        self.assertIn(b"re W* n", stream)

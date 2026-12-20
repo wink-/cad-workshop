@@ -44,6 +44,8 @@ def price(value):
 _CUTTING_IN_KEYS = {
     "kerf_in": "kerf_mm",
     "trim_in": "trim_mm",
+    "board_trim_in": "board_trim_mm",
+    "sheet_trim_in": "sheet_trim_mm",
     "sheet_size_in": "sheet_size_mm",
     "sheet_sizes_in": "sheet_sizes_mm",
     "board_lengths_in": "board_lengths_mm",
@@ -65,7 +67,7 @@ def _scale_cutting_in(val, *, nested=False):
 
 
 def _convert_cutting_in(key, val):
-    if key in ("kerf_in", "trim_in"):
+    if key in ("kerf_in", "trim_in", "board_trim_in", "sheet_trim_in"):
         require(
             type(val) in (int, float) and math.isfinite(val),
             f"{key} must be a number",
@@ -99,7 +101,11 @@ def options(folder, overrides, *, kind=None):
         path = records.regular(src, True) / "cutting.toml"
         if path.exists() or path.is_symlink():
             user = tomllib.loads(records.regular(path).read_text(encoding="utf-8-sig"))
-            allowed = set(cfg.keys()) | {"sheet_sizes_mm"} | set(_CUTTING_IN_KEYS)
+            allowed = (
+                set(cfg.keys())
+                | {"sheet_sizes_mm", "board_trim_mm", "sheet_trim_mm"}
+                | set(_CUTTING_IN_KEYS)
+            )
             require(not (user.keys() - allowed), "Unexpected cutting settings")
             converted = {}
             for key, val in user.items():
@@ -127,6 +133,10 @@ def options(folder, overrides, *, kind=None):
     for key in ("kerf_mm", "trim_mm"):
         require(type(cfg[key]) in (int, float), f"{key} must be a number")
         ticks(cfg[key], zero=True)
+    for key in ("board_trim_mm", "sheet_trim_mm"):
+        if key in cfg:
+            require(type(cfg[key]) in (int, float), f"{key} must be a number")
+            ticks(cfg[key], zero=True)
     sizes = cfg["sheet_size_mm"]
     lengths = cfg["board_lengths_mm"]
     require(
@@ -285,7 +295,10 @@ class _Plan:
 def _plan(rec, cfg, sheet):
     """Keep the board and sheet material balances in their native units."""
     items, groups, rates = schedule(rec, cfg, sheet=sheet)
-    trim = ticks(cfg["trim_mm"], zero=True)
+    trim = ticks(
+        cfg.get("sheet_trim_mm" if sheet else "board_trim_mm", cfg["trim_mm"]),
+        zero=True,
+    )
     kerf = ticks(cfg["kerf_mm"], zero=True)
     sheet_candidates = _sheet_sizes(cfg)
     ref_sheet = tuple(map(ticks, cfg["sheet_size_mm"]))

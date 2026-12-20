@@ -422,6 +422,61 @@ class CuttingImperialTests(TestCase):
             with self.assertRaises(ValueError):
                 cutting.options(self.root, {}, kind="wood")
 
+    def test_separate_board_trim_and_sheet_trim(self):
+        proj = self.root / "sep-trim"
+        proj.mkdir()
+        (proj / "src").mkdir()
+        (proj / "out").mkdir()
+        (proj / "design.toml").write_text(
+            "\n".join(
+                [
+                    'name = "sep-trim"',
+                    'kind = "wood"',
+                    'family = "workbench"',
+                    'frame = "explicit"',
+                    'units = "in"',
+                    'currency = "USD"',
+                    'material = "birch-ply"',
+                    "width_in = 96",
+                    "depth_in = 48",
+                    "height_in = 10",
+                    "thickness_in = 0.75",
+                    "[[extra_boards]]",
+                    'id = "long-rail"',
+                    'material = "spf"',
+                    "origin_in = [0, 0, 0]",
+                    "size_in = [96, 1.5, 3.5]",
+                    'role = "base"',
+                    "[[extra_panels]]",
+                    'id = "full-sheet"',
+                    'material = "birch-ply"',
+                    "origin_in = [0, 0, 3.5]",
+                    "size_in = [96, 48, 0.75]",
+                    'role = "top"',
+                ]
+            ),
+            encoding="utf8",
+        )
+        (proj / "src" / "cutting.toml").write_text(
+            "\n".join(
+                [
+                    "kerf_in = 0.125",
+                    "sheet_trim_in = 0.0",
+                    "board_trim_in = 0.25",
+                    "sheet_size_in = [96, 48]",
+                    "board_lengths_in = [96, 120]",
+                ]
+            ),
+            encoding="utf8",
+        )
+        wood.build(proj)
+        dest, rep = cutting.build(proj)
+        self.assertEqual(cutting.validate(proj), (dest, rep))
+        # Sheet keeps 0 trim (fits 96x48), while 96" board adds 0.25" end trim -> needs 120" stock.
+        self.assertEqual(rep["sheets"]["trim_loss"], 0.0)
+        self.assertGreater(rep["boards"]["trim_loss"], 0.0)
+        self.assertAlmostEqual(rep["boards"]["gross"], 120 * 0.0254, places=4)
+
 
 class StockPresetTests(TestCase):
     def test_all_presets_exported_and_apply_defaults_and_idempotence(self):

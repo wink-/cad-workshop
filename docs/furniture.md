@@ -44,11 +44,22 @@ Verify sheet stock with calipers before cutting; US `"3/4 in."` retail plywood c
 
 For a workbench, table, bench or desk with a nonstandard frame, replace the entire
 `[frame]` table with the top-level setting `frame = "explicit"`. Supply all the
-stock in `[[extra_boards]]` and `[[extra_panels]]`, including the top. Use a common
-`role` per assembly group to group the illustrated plates. Specify the wood envelope
-in the overall dimensions. No standard bays, rails, pilot holes or caster blocks
-are added. Locate individual fittings with `[[extra_hardware]]`. The automatic
-`[casters]` layout and tipping estimate apply only to generated frames and cases.
+stock in `[[extra_boards]]`, `[[extra_panels]]`, and optional `[[drawer_stacks]]`,
+including the top. Use a common `role` per assembly group to group the illustrated
+plates. Specify the wood envelope in the overall dimensions. No standard bays,
+rails, pilot holes or caster blocks are added. Locate individual fittings with
+`[[extra_hardware]]`. Optional `[casters]` works on `frame = "explicit"` when
+matching `kind = "caster"` stations are supplied in `[[extra_hardware]]` (enabling
+3D caster rendering, floor datum lines, folded-wing caster clearance checks, and
+static tipping-moment screening).
+
+Use `[[drawer_stacks]]` to declare graduated or equal custom drawer banks in a
+single block (`id`, `origin_in`/`origin_mm`, `size_in`/`size_mm`, optional
+`face = "y-" | "y+"`, `count`, `front_heights_in`/`drawer_ratios`, `side_inset_in`,
+`slide_length_in`, `slide_clearance_in`, `reveal_in`, `box_clearance_top_in`,
+`box_clearance_bottom_in`, `front_gap_in`, `slide_piece_left`, `slide_piece_right`,
+`include_slides`, `include_handles`). Each stack expands into fronts (`role = "drawer-front"`),
+5-panel boxes (`role = "drawer-box"`), slides, and pulls.
 
 An explicit frame can include carts that swing about fixed vertical hinge pins.
 Add a `lift-off-hinge` in `[[extra_hardware]]` on a stationary board. Its X and Y
@@ -200,6 +211,9 @@ Optional fixture sections extend any `wood` `design.toml` without changing exist
 - **Locking casters & tipping screening** — Add `[casters]` (`count`, `mounted_height_mm`, `plate_mm`, `load_rating_kg`, optional `block_material`, `block_thickness_mm`, `payload_kg`, `payload_cg_z_mm`) to auto-generate flat face-grain corner backing blocks at `Z = 0`, record `finished_elevation_mm` (`Z_wood + mounted_height_mm`), and emit conservative analytical static tipping-moment screening metrics (`TIPPING_RISK` warning when marginal) in `cad review`.
 - **Folding wings & bracket backing** — Add `[[wings]]` (`id`, `material`, `size_mm`, `hinge_edge`, `hinge_origin_mm`, optional `fold_deg`, `bracket_clearance_mm`, cleats, bracket hardware, plus optional `bracket_positions_mm` / `bracket_positions_in` and `bracket_arm_height_mm` / `bracket_arm_height_in`). `cad validate` checks clashes in both `deployed` and `folded` states (solid-to-solid, floor/caster keepout, and drawer/door front access), probes 9 vertical points inward from the hinge plane via `BRepClass3d_SolidClassifier` when `bracket_arm_height_mm` is set to confirm continuous solid wood backing behind every bracket (`verified_wing_brackets`), and `model.html` includes a `Deployed` / `Folded` toggle alongside `panels.csv` and `cad cut` inclusion.
 - **Tool keep-out envelopes (`[[keepouts]]`)** — Reserve space for mounted equipment, rip-fence travel, and dust-port bends with `[[keepouts]]` (`id`, `origin_mm`/`origin_in`, `size_mm`/`size_in` or `arsenal_ref`, optional `label`, and `mode = "both" | "deployed" | "folded"`). `cad validate` checks every deployed and folded wood solid against matching keep-outs (`keepout_clashes`); `model.html` renders them as translucent blended boxes (with recognizable saw tabletop/blade/fence silhouettes on saw keep-outs) under a **Keep-outs on/off** toggle; and `review.svg` / `assembly.html` overlay them as dashed amber outlines.
-- **3D viewer hardware & gap ruler** — `model.html` renders `caster`, `folding-bracket`, `latch`, `handle`, `slide`, `switch`, and `bolt` hardware primitives (`role = "hardware"`, toggleable with **Hardware on/off**, leaving `model.step` wood-only) alongside a click-two-parts **Measure** gap ruler reporting `ΔX`, `ΔY`, `ΔZ`, center-to-center distance, and Top `ΔZ`.
+- **Horizontal flip-top sweeps (`[[flip_tops]]`)** — Define rotating tool platforms (`id`, `pieces`, optional `keepouts`, `axis = "x" | "y"`, `pivot_in`/`pivot_mm`, `sweep_deg = 180`). `cad validate` samples `15°` increments across the full sweep (always including exact `sweep_deg`) against all stationary wood solids and the floor (`flip_top_clashes = 0`), and `model.html` adds a **Flipped** pose tab.
+- **Edge routing (`[[edge_profiles]]`)** — Apply real B-Rep `"roundover"` (fillet), `"chamfer"`, or `"rabbet"` profiles (`id`, `piece`, `kind`, `size_in`/`radius_in`, optional `face`, `edges = "all" | ["front", "left", ...]`, `depth_in`). `roundover`/`chamfer` fillet or chamfer the actual `model.step` edges; `rabbet` also emits rectangular cuts on `operations.csv` and `machining.dxf`.
+- **Pocket-hole joinery (`[[pocket_holes]]`)** — Declare angled jig entry pockets (`id`, `piece`, `face`, `edge`, optional `offsets_in` or `count`, `setback_in`, `screw_kind`, `unit_cost`). Each pocket emits a real Ø `3/8"` (`9.525 mm`) B-Rep bore on `operations.csv`/`machining.dxf` and an auto-sized pocket screw (`pocket-screw-1`, `pocket-screw-1-1-4`, or `pocket-screw-2-1-2`) on `hardware.csv`/`shopping.csv`.
+- **3D viewer hardware & gap ruler** — `model.html` renders `caster`, `folding-bracket`, `latch`, `handle`, `slide*` (including `slide-28in*`), `bearing`, `t-track`, `router-insert-plate`, `hinge`, `switch`, and `bolt` hardware primitives (`role = "hardware"`, toggleable with **Hardware on/off**, leaving `model.step` wood-only) alongside a click-two-parts **Measure** gap ruler reporting `ΔX`, `ΔY`, `ΔZ`, center-to-center distance, and Top `ΔZ`.
 
 **Before construction** verify top support, rail and post connections, lower supports, racking resistance, wall restraints, loads and stability with drawers extended. The model leaves frame joinery, glue or fixings for backs, drawer boxes and plinths, countersinks and anchorage to the builder. The drawings show closed positions. Analytical tipping estimates and digital clash checks do not certify fit, load capacity, brake hold, safe seating or moving clearances.

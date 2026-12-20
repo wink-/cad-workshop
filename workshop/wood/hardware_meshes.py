@@ -1,6 +1,7 @@
 """Pure-Python 3D hardware primitives and tool silhouette meshes for model.html."""
 
 from math import cos, hypot, isfinite, pi, sin
+import re
 
 _BOX_FACES = (
     (0, 3, 2),
@@ -465,10 +466,21 @@ def _handle_mesh(h) -> dict:
     )
 
 
+_SLIDE_LEN_IN_RE = re.compile(r"(\d+(?:\.\d+)?)\s*in\b", re.IGNORECASE)
+_BRASS_COLOR = [0.76, 0.62, 0.24]
+_TTRACK_BLUE = [0.16, 0.42, 0.72]
+_BEARING_CAST = [0.22, 0.30, 0.34]
+_ROUTER_PLATE_COLOR = [0.64, 0.68, 0.72]
+
+
 def _slide_mesh(h, by_id: dict) -> dict:
     hx, hy, hz = h.at
     piece = by_id.get(h.piece)
     slide_len = h.length_mm
+    if slide_len is None:
+        m = _SLIDE_LEN_IN_RE.search(h.kind)
+        if m:
+            slide_len = float(m.group(1)) * 25.4
     if slide_len is None:
         # Unspecified extra hardware has only a mounting point.
         piece_d = float(piece.size[1]) if piece is not None else 450.0
@@ -486,6 +498,72 @@ def _slide_mesh(h, by_id: dict) -> dict:
         (10.0, slide_len, 36.0),
         role="hardware",
         color=_SLIDE_COLOR,
+        offset=(0.0, 0.0, 0.0),
+    )
+
+
+def _bearing_mesh(h) -> dict:
+    hx, hy, hz = h.at
+    flange = box_mesh("flange", "", (hx - 12.0, hy - 43.0, hz - 43.0), (24.0, 86.0, 86.0))
+    collar = cylinder_mesh("collar", "", (hx - 18.0, hy, hz), 16.0, 36.0, axis=0, sides=12)
+    return combine_meshes(
+        h.id,
+        _fmt_detail(h.id, f"hardware ({h.kind})", 36.0, 86.0, 86.0),
+        [flange, collar],
+        role="hardware",
+        color=_BEARING_CAST,
+        offset=(0.0, 0.0, 0.0),
+    )
+
+
+def _ttrack_mesh(h) -> dict:
+    hx, hy, hz = h.at
+    if "intersection" in h.kind.lower():
+        arm_x = box_mesh("ax", "", (hx - 38.0, hy - 9.5, hz - 9.5), (76.0, 19.0, 9.5))
+        arm_y = box_mesh("ay", "", (hx - 9.5, hy - 38.0, hz - 9.5), (19.0, 76.0, 9.5))
+        return combine_meshes(
+            h.id,
+            _fmt_detail(h.id, f"hardware ({h.kind})", 76.0, 76.0, 9.5),
+            [arm_x, arm_y],
+            role="hardware",
+            color=_TTRACK_BLUE,
+            offset=(0.0, 0.0, 0.0),
+        )
+    return box_mesh(
+        h.id,
+        _fmt_detail(h.id, f"hardware ({h.kind})", 304.8, 19.05, 9.5),
+        (hx - 152.4, hy - 9.525, hz - 9.5),
+        (304.8, 19.05, 9.5),
+        role="hardware",
+        color=_TTRACK_BLUE,
+        offset=(0.0, 0.0, 0.0),
+    )
+
+
+def _router_plate_mesh(h) -> dict:
+    hx, hy, hz = h.at
+    slab = box_mesh("plate", "", (hx - 117.5, hy - 149.2, hz - 9.5), (235.0, 298.4, 9.5))
+    ring = cylinder_mesh("ring", "", (hx, hy, hz - 1.5), 42.0, 2.0, axis=2, sides=16)
+    return combine_meshes(
+        h.id,
+        _fmt_detail(h.id, f"hardware ({h.kind})", 235.0, 298.4, 9.5),
+        [slab, ring],
+        role="hardware",
+        color=_ROUTER_PLATE_COLOR,
+        offset=(0.0, 0.0, 0.0),
+    )
+
+
+def _door_hinge_mesh(h) -> dict:
+    hx, hy, hz = h.at
+    barrel = cylinder_mesh("barrel", "", (hx, hy - 50.8, hz), 6.0, 101.6, axis=1, sides=10)
+    leaf = box_mesh("leaf", "", (hx - 3.0, hy - 50.8, hz - 25.0), (6.0, 101.6, 50.0))
+    return combine_meshes(
+        h.id,
+        _fmt_detail(h.id, f"hardware ({h.kind})", 12.0, 101.6, 50.0),
+        [barrel, leaf],
+        role="hardware",
+        color=_BRASS_COLOR,
         offset=(0.0, 0.0, 0.0),
     )
 
@@ -556,8 +634,16 @@ def build_hardware_meshes(job) -> list[dict]:
             meshes.append(_latch_mesh(h))
         elif kind == "handle":
             meshes.append(_handle_mesh(h))
-        elif kind == "slide":
+        elif "slide" in kind:
             meshes.append(_slide_mesh(h, by_id))
+        elif "bearing" in kind:
+            meshes.append(_bearing_mesh(h))
+        elif "t-track" in kind or "ttrack" in kind:
+            meshes.append(_ttrack_mesh(h))
+        elif "router" in kind and "plate" in kind:
+            meshes.append(_router_plate_mesh(h))
+        elif kind == "hinge":
+            meshes.append(_door_hinge_mesh(h))
         elif "switch" in kind:
             meshes.extend(_switch_meshes(h))
         elif "bolt" in kind:

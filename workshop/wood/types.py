@@ -61,6 +61,27 @@ class Keepout:
     mode: str = "both"
 
 
+@dataclass(frozen=True)
+class FlipTop:
+    id: str
+    pieces: tuple[str, ...]
+    keepouts: tuple[str, ...] = ()
+    axis: str = "x"
+    pivot: tuple[float, float, float] = (0.0, 0.0, 0.0)
+    sweep_deg: float = 180.0
+
+
+@dataclass(frozen=True)
+class EdgeProfile:
+    id: str
+    piece: str
+    face: str
+    edges: tuple[str, ...]
+    kind: str
+    size_mm: float
+    depth_mm: float | None = None
+
+
 @dataclass
 class Job:
     pieces: list[Piece]
@@ -72,3 +93,5 @@ class Job:
     keepouts: list[Keepout] = field(default_factory=list)
     appearance: dict | None = None
     cart_motion: dict | None = None
+    flip_tops: list[FlipTop] = field(default_factory=list)
+    edge_profiles: list[EdgeProfile] = field(default_factory=list)

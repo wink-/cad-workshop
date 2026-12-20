@@ -8,7 +8,7 @@ from ...parts.catalog import number, require, schema
 from .. import params, solids
 from ..appearance import normalize_appearance
 from ..hardware_meshes import caster_collar_width
-from ..types import Hardware, Job, Keepout, Op, Piece, Wing
+from ..types import EdgeProfile, FlipTop, Hardware, Job, Keepout, Op, Piece, Wing
 from .cases import cabinet, feet
 from .frame import caster_blocks, frame
 from .stock import PRICES, Builder
@@ -176,6 +176,494 @@ def _parse_extra_hardware(raw, prices):
                 "piece": entry["piece"],
                 "at": pos,
                 "unit_cost": cost,
+            }
+        )
+    return items
+
+
+def _parse_drawer_stacks(raw, data, prices):
+    require(
+        isinstance(raw, list) and len(raw) <= 16,
+        "Expected at most 16 drawer_stacks entries",
+    )
+    allowed = {
+        "id",
+        "origin_mm",
+        "size_mm",
+        "face",
+        "count",
+        "front_heights_mm",
+        "drawer_ratios",
+        "front_material",
+        "front_thickness_mm",
+        "box_material",
+        "box_thickness_mm",
+        "slide_length_mm",
+        "slide_clearance_mm",
+        "side_inset_mm",
+        "reveal_mm",
+        "box_clearance_top_mm",
+        "box_clearance_bottom_mm",
+        "front_gap_mm",
+        "slide_piece_left",
+        "slide_piece_right",
+        "slide_kind",
+        "handle_kind",
+        "include_handles",
+        "include_slides",
+        "grain",
+    }
+    required = {"id", "origin_mm", "size_mm"}
+    imperial = bool(data.get("_imperial_clearances", False))
+    items = []
+    for entry in raw:
+        require(isinstance(entry, dict), "Each drawer_stacks entry must be a table")
+        require(
+            required <= entry.keys() <= allowed,
+            "Missing or unknown drawer_stacks fields",
+        )
+        sid = entry["id"]
+        material(sid)
+        origin = _vec(entry["origin_mm"], "drawer_stacks origin_mm", 3, -10000, 10000)
+        size = _vec(entry["size_mm"], "drawer_stacks size_mm", 3, 50, 10000)
+        face = entry.get("face", "y-")
+        require(face in ("y-", "y+"), f"drawer_stacks face must be 'y-' or 'y+' on {sid}")
+
+        front_heights = entry.get("front_heights_mm")
+        ratios = entry.get("drawer_ratios")
+        require(
+            not (front_heights is not None and ratios is not None),
+            f"Specify either front_heights_mm or drawer_ratios on {sid}, not both",
+        )
+        if front_heights is not None:
+            require(
+                isinstance(front_heights, list) and 1 <= len(front_heights) <= 12,
+                f"front_heights_mm must contain 1 to 12 heights on {sid}",
+            )
+            heights = [
+                float(number(h, f"drawer_stacks front_heights_mm ({sid})", 30, 1000))
+                for h in front_heights
+            ]
+            qty = entry.get("count", len(heights))
+            count(qty, f"drawer_stacks count ({sid})", 12)
+            require(
+                qty == len(heights),
+                f"drawer_stacks count ({qty}) must match len(front_heights_mm) ({len(heights)}) on {sid}",
+            )
+        else:
+            require(
+                "count" in entry,
+                f"Specify count or front_heights_mm on drawer_stacks {sid}",
+            )
+            qty = entry["count"]
+            count(qty, f"drawer_stacks count ({sid})", 12)
+            if ratios is not None:
+                require(
+                    isinstance(ratios, list) and len(ratios) == qty,
+                    f"drawer_ratios must have {qty} entries on {sid}",
+                )
+                weights = [
+                    float(number(r, f"drawer_stacks drawer_ratios ({sid})", 0.01, 100))
+                    for r in ratios
+                ]
+            else:
+                weights = [1.0] * qty
+            heights = None
+
+        front_mat = entry.get("front_material", data["material"])
+        material(front_mat)
+        front_t = float(
+            number(
+                entry.get("front_thickness_mm", data["thickness_mm"]),
+                f"drawer_stacks front_thickness_mm ({sid})",
+                10,
+                40,
+            )
+        )
+        box_mat = entry.get("box_material", data["case"]["drawer_material"])
+        material(box_mat)
+        box_t = float(
+            number(
+                entry.get("box_thickness_mm", data["case"]["drawer_mm"]),
+                f"drawer_stacks box_thickness_mm ({sid})",
+                6,
+                25,
+            )
+        )
+        reveal = float(
+            number(
+                entry.get("reveal_mm", 3.175 if imperial else 2.0),
+                f"drawer_stacks reveal_mm ({sid})",
+                0,
+                12,
+            )
+        )
+        side_inset = float(
+            number(
+                entry.get("side_inset_mm", 0.0),
+                f"drawer_stacks side_inset_mm ({sid})",
+                0,
+                50,
+            )
+        )
+        slide_clr = float(
+            number(
+                entry.get("slide_clearance_mm", 12.7),
+                f"drawer_stacks slide_clearance_mm ({sid})",
+                0,
+                30,
+            )
+        )
+        clr_top = float(
+            number(
+                entry.get("box_clearance_top_mm", 12.7),
+                f"drawer_stacks box_clearance_top_mm ({sid})",
+                0,
+                80,
+            )
+        )
+        clr_bot = float(
+            number(
+                entry.get("box_clearance_bottom_mm", 6.35),
+                f"drawer_stacks box_clearance_bottom_mm ({sid})",
+                0,
+                50,
+            )
+        )
+        front_gap = float(
+            number(
+                entry.get("front_gap_mm", 0.79375 if imperial else 1.0),
+                f"drawer_stacks front_gap_mm ({sid})",
+                0,
+                10,
+            )
+        )
+        if heights is None:
+            avail_h = size[2] - (qty + 1) * reveal
+            require(avail_h >= qty * 30, f"Insufficient height for {qty} drawers in {sid}")
+            total_w = sum(weights)
+            heights = [avail_h * (w / total_w) for w in weights]
+        else:
+            req_h = sum(heights) + (qty + 1) * reveal
+            require(
+                req_h <= size[2] + 1e-3,
+                f"Drawer fronts plus reveals ({req_h:.2f} mm) exceed opening height ({size[2]:.2f} mm) on {sid}",
+            )
+        front_w = size[0] - 2 * reveal
+        box_w = size[0] - 2 * side_inset - 2 * slide_clr
+        require(
+            front_w > 40 and box_w > 2 * box_t + 20,
+            f"Drawer stack {sid} is too narrow for box stock and slide clearances",
+        )
+        default_slide = min(450.0, size[1] - front_t - front_gap - 5.0)
+        raw_slides = entry.get("slide_length_mm", default_slide)
+        if isinstance(raw_slides, list):
+            require(
+                len(raw_slides) == qty,
+                f"slide_length_mm list must have {qty} entries on {sid}",
+            )
+            slide_lens = [
+                float(number(v, f"drawer_stacks slide_length_mm ({sid})", 100, 1200))
+                for v in raw_slides
+            ]
+        else:
+            sl = float(number(raw_slides, f"drawer_stacks slide_length_mm ({sid})", 100, 1200))
+            slide_lens = [sl] * qty
+        for idx, sl in enumerate(slide_lens, 1):
+            require(
+                front_t + front_gap + sl <= size[1] + 1e-3,
+                f"Drawer {idx} slide length ({sl:.2f} mm) exceeds opening depth ({size[1]:.2f} mm) on {sid}",
+            )
+        for idx, fh in enumerate(heights, 1):
+            box_h = fh - clr_bot - box_t - clr_top
+            require(
+                box_h > 10,
+                f"Drawer {idx} in {sid} leaves insufficient box side height ({box_h:.2f} mm)",
+            )
+        slide_piece_l = entry.get("slide_piece_left")
+        slide_piece_r = entry.get("slide_piece_right")
+        if slide_piece_l is not None:
+            material(slide_piece_l)
+        if slide_piece_r is not None:
+            material(slide_piece_r)
+        slide_kind = entry.get("slide_kind", "slide")
+        handle_kind = entry.get("handle_kind", "handle")
+        material(slide_kind)
+        material(handle_kind)
+        include_handles = entry.get("include_handles", True)
+        include_slides = entry.get("include_slides", True)
+        require(type(include_handles) is bool, f"include_handles must be boolean on {sid}")
+        require(type(include_slides) is bool, f"include_slides must be boolean on {sid}")
+        grain = entry.get("grain", "width")
+        require(grain in ("width", "height", "none"), f"Invalid grain on {sid}")
+        items.append(
+            {
+                "id": sid,
+                "origin": origin,
+                "size": size,
+                "face": face,
+                "count": qty,
+                "front_heights": heights,
+                "front_material": front_mat,
+                "front_t": front_t,
+                "box_material": box_mat,
+                "box_t": box_t,
+                "slide_lengths": slide_lens,
+                "slide_clearance": slide_clr,
+                "side_inset": side_inset,
+                "reveal": reveal,
+                "clr_top": clr_top,
+                "clr_bot": clr_bot,
+                "front_gap": front_gap,
+                "slide_piece_left": slide_piece_l,
+                "slide_piece_right": slide_piece_r,
+                "slide_kind": slide_kind,
+                "handle_kind": handle_kind,
+                "include_handles": include_handles,
+                "include_slides": include_slides,
+                "grain": grain,
+            }
+        )
+    return items
+
+
+_EDGE_ALIASES = {
+    "left": "x-",
+    "right": "x+",
+    "front": "y-",
+    "back": "y+",
+    "rear": "y+",
+    "bottom": "z-",
+    "top": "z+",
+    "x-": "x-",
+    "x+": "x+",
+    "y-": "y-",
+    "y+": "y+",
+    "z-": "z-",
+    "z+": "z+",
+}
+
+_DEFAULT_POCKET_SCREWS = (
+    "pocket-screw-1",
+    "pocket-screw-1-1-4",
+    "pocket-screw-2-1-2",
+)
+
+
+def _norm_edge(value, label):
+    require(
+        isinstance(value, str) and value.lower() in _EDGE_ALIASES,
+        f"Invalid edge {value!r} on {label}; expected x-/x+/y-/y+/z-/z+ or left/right/front/back/bottom/top",
+    )
+    return _EDGE_ALIASES[value.lower()]
+
+
+def _parse_flip_tops(raw):
+    require(isinstance(raw, list) and len(raw) <= 8, "Expected at most 8 flip_tops entries")
+    allowed = {"id", "pieces", "keepouts", "axis", "pivot_mm", "sweep_deg"}
+    required = {"id", "pieces", "pivot_mm"}
+    items = []
+    for entry in raw:
+        require(isinstance(entry, dict), "Each flip_tops entry must be a table")
+        require(required <= entry.keys() <= allowed, "Missing or unknown flip_tops fields")
+        fid = entry["id"]
+        material(fid)
+        pieces = entry["pieces"]
+        require(
+            isinstance(pieces, list) and 1 <= len(pieces) <= 50,
+            f"flip_tops {fid} pieces must list 1 to 50 piece IDs",
+        )
+        for pid in pieces:
+            material(pid)
+        keepouts = entry.get("keepouts", [])
+        require(
+            isinstance(keepouts, list) and len(keepouts) <= 16,
+            f"flip_tops {fid} keepouts must be a list of up to 16 IDs",
+        )
+        for kid in keepouts:
+            material(kid)
+        axis = entry.get("axis", "x")
+        require(axis in ("x", "y"), f"flip_tops {fid} axis must be 'x' or 'y'")
+        pivot = _vec(entry["pivot_mm"], f"flip_tops pivot_mm ({fid})", 3, -10000, 10000)
+        sweep = float(number(entry.get("sweep_deg", 180.0), f"flip_tops sweep_deg ({fid})", -360, 360))
+        require(sweep != 0.0, f"flip_tops {fid} sweep_deg must be non-zero")
+        items.append(
+            {
+                "id": fid,
+                "pieces": tuple(pieces),
+                "keepouts": tuple(keepouts),
+                "axis": axis,
+                "pivot": pivot,
+                "sweep_deg": sweep,
+            }
+        )
+    return items
+
+
+def _parse_edge_profiles(raw):
+    require(
+        isinstance(raw, list) and len(raw) <= 64,
+        "Expected at most 64 edge_profiles entries",
+    )
+    allowed = {"id", "piece", "face", "edges", "kind", "size_mm", "radius_mm", "depth_mm"}
+    required = {"id", "piece", "kind"}
+    items = []
+    for entry in raw:
+        require(isinstance(entry, dict), "Each edge_profiles entry must be a table")
+        require(
+            required <= entry.keys() <= allowed,
+            "Missing or unknown edge_profiles fields",
+        )
+        eid = entry["id"]
+        material(eid)
+        material(entry["piece"])
+        kind = entry["kind"]
+        require(
+            kind in ("roundover", "chamfer", "rabbet"),
+            f"edge_profiles {eid} kind must be 'roundover', 'chamfer', or 'rabbet'",
+        )
+        require(
+            ("size_mm" in entry) ^ ("radius_mm" in entry),
+            f"Specify size_mm (or radius_mm) for edge_profiles {eid}",
+        )
+        size = float(
+            number(
+                entry.get("size_mm", entry.get("radius_mm")),
+                f"edge_profiles size_mm ({eid})",
+                0.5,
+                50.0,
+            )
+        )
+        face = entry.get("face", "z+")
+        require(
+            face in ("x-", "x+", "y-", "y+", "z-", "z+"),
+            f"Invalid face on edge_profiles {eid}",
+        )
+        raw_edges = entry.get("edges", "all")
+        face_axis = face[0]
+        perp = [e for e in ("x-", "x+", "y-", "y+", "z-", "z+") if e[0] != face_axis]
+        if raw_edges == "all":
+            edges = tuple(perp)
+        else:
+            require(
+                isinstance(raw_edges, list) and 1 <= len(raw_edges) <= 4,
+                f"edge_profiles {eid} edges must be 'all' or a list of 1 to 4 edges",
+            )
+            normed = []
+            for ev in raw_edges:
+                ne = _norm_edge(ev, f"edge_profiles {eid}")
+                require(
+                    ne[0] != face_axis,
+                    f"Edge {ev!r} is parallel to face {face} on edge_profiles {eid}",
+                )
+                if ne not in normed:
+                    normed.append(ne)
+            edges = tuple(normed)
+        depth = None
+        if "depth_mm" in entry:
+            require(
+                kind == "rabbet",
+                f"depth_mm applies only to rabbet profiles ({eid})",
+            )
+            depth = float(number(entry["depth_mm"], f"edge_profiles depth_mm ({eid})", 0.5, 50.0))
+        elif kind == "rabbet":
+            depth = size
+        items.append(
+            {
+                "id": eid,
+                "piece": entry["piece"],
+                "face": face,
+                "edges": edges,
+                "kind": kind,
+                "size_mm": size,
+                "depth_mm": depth,
+            }
+        )
+    return items
+
+
+def _parse_pocket_holes(raw):
+    require(
+        isinstance(raw, list) and len(raw) <= 128,
+        "Expected at most 128 pocket_holes entries",
+    )
+    allowed = {
+        "id",
+        "piece",
+        "face",
+        "edge",
+        "offsets_mm",
+        "count",
+        "setback_mm",
+        "screw_kind",
+        "unit_cost",
+    }
+    required = {"id", "piece", "face", "edge"}
+    items = []
+    for entry in raw:
+        require(isinstance(entry, dict), "Each pocket_holes entry must be a table")
+        require(
+            required <= entry.keys() <= allowed,
+            "Missing or unknown pocket_holes fields",
+        )
+        pid = entry["id"]
+        material(pid)
+        material(entry["piece"])
+        face = entry["face"]
+        require(
+            face in ("x-", "x+", "y-", "y+", "z-", "z+"),
+            f"Invalid face on pocket_holes {pid}",
+        )
+        edge = _norm_edge(entry["edge"], f"pocket_holes {pid}")
+        require(
+            edge[0] != face[0],
+            f"pocket_holes {pid} edge {edge} must be perpendicular to face {face}",
+        )
+        has_offsets = "offsets_mm" in entry
+        has_count = "count" in entry
+        require(
+            not (has_offsets and has_count),
+            f"Specify either offsets_mm or count on pocket_holes {pid}, not both",
+        )
+        offsets = None
+        qty = None
+        if has_offsets:
+            raw_off = entry["offsets_mm"]
+            require(
+                isinstance(raw_off, list) and 1 <= len(raw_off) <= 16,
+                f"offsets_mm must contain 1 to 16 values on pocket_holes {pid}",
+            )
+            offsets = [
+                float(number(v, f"pocket_holes offsets_mm ({pid})", 0.0, 10000.0))
+                for v in raw_off
+            ]
+        else:
+            qty = entry.get("count", 2)
+            count(qty, f"pocket_holes count ({pid})", 12)
+        setback = (
+            float(number(entry["setback_mm"], f"pocket_holes setback_mm ({pid})", 5.0, 200.0))
+            if "setback_mm" in entry
+            else None
+        )
+        screw_kind = entry.get("screw_kind")
+        if screw_kind is not None:
+            material(screw_kind)
+        unit_cost = (
+            float(number(entry["unit_cost"], f"pocket_holes unit_cost ({pid})", 0.0, 100.0))
+            if "unit_cost" in entry
+            else None
+        )
+        items.append(
+            {
+                "id": pid,
+                "piece": entry["piece"],
+                "face": face,
+                "edge": edge,
+                "offsets_mm": offsets,
+                "count": qty,
+                "setback_mm": setback,
+                "screw_kind": screw_kind,
+                "unit_cost": unit_cost,
             }
         )
     return items
@@ -620,6 +1108,10 @@ def settings(data):
         "extra_boards": [],
         "extra_panels": [],
         "extra_hardware": [],
+        "drawer_stacks": [],
+        "flip_tops": [],
+        "edge_profiles": [],
+        "pocket_holes": [],
         "notches": [],
         "grooves": [],
         "wings": [],
@@ -663,12 +1155,8 @@ def settings(data):
     number(data["thickness_mm"], "thickness_mm", 15, 30)
     if framed and data["frame"] == "explicit":
         require(
-            data["extra_boards"] or data["extra_panels"],
+            data["extra_boards"] or data["extra_panels"] or data["drawer_stacks"],
             "An explicit frame needs extra_boards or extra_panels",
-        )
-        require(
-            data["casters"] is None,
-            "Use extra_hardware for caster locations on an explicit frame",
         )
         case = table(data, "case", CASES)
     elif framed:
@@ -754,6 +1242,10 @@ def settings(data):
         data["extra_panels"], "sheet", "custom-panel", "extra_panels"
     )
     extra_hardware_raw = data["extra_hardware"]
+    drawer_stacks_raw = data["drawer_stacks"]
+    flip_tops_raw = data["flip_tops"]
+    edge_profiles_raw = data["edge_profiles"]
+    pocket_holes_raw = data["pocket_holes"]
     wings_raw = data["wings"]
     extra_price_keys = set()
     if data["casters"] is not None:
@@ -761,6 +1253,17 @@ def settings(data):
     for entry in extra_hardware_raw if isinstance(extra_hardware_raw, list) else ():
         if isinstance(entry, dict) and isinstance(entry.get("kind"), str):
             extra_price_keys.add(entry["kind"])
+    for entry in drawer_stacks_raw if isinstance(drawer_stacks_raw, list) else ():
+        if isinstance(entry, dict):
+            if entry.get("include_slides", True):
+                extra_price_keys.add(entry.get("slide_kind", "slide"))
+            if entry.get("include_handles", True):
+                extra_price_keys.add(entry.get("handle_kind", "handle"))
+    if isinstance(pocket_holes_raw, list) and pocket_holes_raw:
+        extra_price_keys.update(_DEFAULT_POCKET_SCREWS)
+        for entry in pocket_holes_raw:
+            if isinstance(entry, dict) and isinstance(entry.get("screw_kind"), str):
+                extra_price_keys.add(entry["screw_kind"])
     for entry in wings_raw if isinstance(wings_raw, list) else ():
         if isinstance(entry, dict):
             extra_price_keys.add(entry.get("bracket_kind", "folding-bracket"))
@@ -769,7 +1272,32 @@ def settings(data):
     for key, v in prices.items():
         number(v, key, 0, 100000)
     extra_hardware = _parse_extra_hardware(extra_hardware_raw, prices)
-    casters = _parse_casters(data["casters"], data, prices)
+    drawer_stacks = _parse_drawer_stacks(drawer_stacks_raw, data | {"case": case}, prices)
+    flip_tops = _parse_flip_tops(flip_tops_raw)
+    edge_profiles = _parse_edge_profiles(edge_profiles_raw)
+    pocket_holes = _parse_pocket_holes(pocket_holes_raw)
+    raw_casters = data["casters"]
+    if framed and data["frame"] == "explicit" and raw_casters is not None:
+        require(isinstance(raw_casters, dict), "Expected a casters table")
+        require(
+            data["cart_motion"] is None,
+            "Use either [casters] or [cart_motion] on an explicit frame, not both",
+        )
+        caster_hw = [h for h in extra_hardware if h["kind"] == "caster"]
+        require(
+            len(caster_hw) > 0,
+            "Use extra_hardware (kind = 'caster') to locate casters on an explicit frame",
+        )
+        if "count" not in raw_casters and len(caster_hw) in (4, 6, 8):
+            raw_casters = raw_casters | {"count": len(caster_hw)}
+        casters = _parse_casters(raw_casters, data, prices)
+        require(
+            len(caster_hw) == casters["count"],
+            f"Explicit frame [casters].count ({casters['count']}) must match "
+            f"extra_hardware caster stations ({len(caster_hw)})",
+        )
+    else:
+        casters = _parse_casters(raw_casters, data, prices)
     wings = _parse_wings(wings_raw, prices)
     keepouts = _parse_keepouts(data["keepouts"])
     notches = _parse_cuts(data["notches"], is_groove=False, label="notches")
@@ -782,6 +1310,10 @@ def settings(data):
         "extra_boards": extra_boards,
         "extra_panels": extra_panels,
         "extra_hardware": extra_hardware,
+        "drawer_stacks": drawer_stacks,
+        "flip_tops": flip_tops,
+        "edge_profiles": edge_profiles,
+        "pocket_holes": pocket_holes,
         "casters": casters,
         "wings": wings,
         "keepouts": keepouts,
@@ -795,6 +1327,122 @@ def settings(data):
 def _apply_extras(b, data):
     for piece in (*data["extra_boards"], *data["extra_panels"]):
         b.add(piece)
+    for st in data["drawer_stacks"]:
+        sid = st["id"]
+        x0, y0, z0 = st["origin"]
+        sx, sy, sz = st["size"]
+        face = st["face"]
+        front_t = st["front_t"]
+        box_t = st["box_t"]
+        reveal = st["reveal"]
+        front_w = sx - 2 * reveal
+        front_x0 = x0 + reveal
+        box_x0 = x0 + st["side_inset"] + st["slide_clearance"]
+        box_w = sx - 2 * st["side_inset"] - 2 * st["slide_clearance"]
+        z_cursor = z0 + reveal
+        for idx, (fh, sl) in enumerate(zip(st["front_heights"], st["slide_lengths"]), 1):
+            tag = f"{sid}-{idx:02d}"
+            if face == "y-":
+                front_y0 = y0
+                handle_y = y0
+                box_y0 = y0 + front_t + st["front_gap"]
+                slide_y = box_y0 + sl / 2.0
+            else:
+                front_y0 = y0 + sy - front_t
+                handle_y = y0 + sy
+                box_y0 = y0 + sy - front_t - st["front_gap"] - sl
+                slide_y = box_y0 + sl / 2.0
+            front_piece = b.sheet(
+                f"{tag}-front",
+                "drawer-front",
+                (front_x0, front_y0, z_cursor),
+                (front_w, front_t, fh),
+                normal=1,
+                material=st["front_material"],
+                grain=st["grain"],
+            )
+            box_z0 = z_cursor + st["clr_bot"]
+            box_h = fh - st["clr_bot"] - box_t - st["clr_top"]
+            b.sheet(
+                f"{tag}-bottom",
+                "drawer-box",
+                (box_x0, box_y0, box_z0),
+                (box_w, sl, box_t),
+                normal=2,
+                material=st["box_material"],
+                grain="none",
+            )
+            left_piece = b.sheet(
+                f"{tag}-left",
+                "drawer-box",
+                (box_x0, box_y0, box_z0 + box_t),
+                (box_t, sl, box_h),
+                normal=0,
+                material=st["box_material"],
+                grain="none",
+            )
+            right_piece = b.sheet(
+                f"{tag}-right",
+                "drawer-box",
+                (box_x0 + box_w - box_t, box_y0, box_z0 + box_t),
+                (box_t, sl, box_h),
+                normal=0,
+                material=st["box_material"],
+                grain="none",
+            )
+            b.sheet(
+                f"{tag}-fb-front",
+                "drawer-box",
+                (box_x0 + box_t, box_y0, box_z0 + box_t),
+                (box_w - 2 * box_t, box_t, box_h),
+                normal=1,
+                material=st["box_material"],
+                grain="none",
+            )
+            b.sheet(
+                f"{tag}-fb-back",
+                "drawer-box",
+                (box_x0 + box_t, box_y0 + sl - box_t, box_z0 + box_t),
+                (box_w - 2 * box_t, box_t, box_h),
+                normal=1,
+                material=st["box_material"],
+                grain="none",
+            )
+            if st["include_slides"]:
+                slide_z = box_z0 + box_t + box_h / 2.0
+                sl_cost = float(data["prices"].get(st["slide_kind"], 0.0))
+                b.job.hardware.append(
+                    Hardware(
+                        f"{tag}-slide-l",
+                        st["slide_kind"],
+                        st["slide_piece_left"] or left_piece.id,
+                        (box_x0 - st["slide_clearance"], slide_y, slide_z),
+                        sl_cost,
+                        length_mm=sl,
+                    )
+                )
+                b.job.hardware.append(
+                    Hardware(
+                        f"{tag}-slide-r",
+                        st["slide_kind"],
+                        st["slide_piece_right"] or right_piece.id,
+                        (box_x0 + box_w + st["slide_clearance"], slide_y, slide_z),
+                        sl_cost,
+                        length_mm=sl,
+                    )
+                )
+            if st["include_handles"]:
+                hd_cost = float(data["prices"].get(st["handle_kind"], 0.0))
+                b.job.hardware.append(
+                    Hardware(
+                        f"{tag}-handle",
+                        st["handle_kind"],
+                        front_piece.id,
+                        (front_x0 + front_w / 2.0, handle_y, z_cursor + fh / 2.0),
+                        hd_cost,
+                    )
+                )
+            z_cursor += fh + reveal
     for k in data["keepouts"]:
         b.keepout(k)
     for w in data["wings"]:
@@ -898,6 +1546,141 @@ def _apply_extras(b, data):
         op = Op(cut["id"], piece.id, face, cut["uv"], cut["size"], depth, cut["kind"])
         solids.local(piece, op)
         b.job.operations.append(op)
+    for prof in data["edge_profiles"]:
+        piece = by_id.get(prof["piece"])
+        require(piece is not None, f"Unknown piece {prof['piece']} for edge_profiles {prof['id']}")
+        face = prof["face"]
+        face_axis = "xyz".index(face[0])
+        other = [i for i in range(3) if i != face_axis]
+        size_mm = prof["size_mm"]
+        depth_mm = prof["depth_mm"]
+        min_face = min(piece.size[i] for i in other)
+        thickness = piece.size[face_axis]
+        if prof["kind"] in ("roundover", "chamfer"):
+            require(
+                size_mm < min_face * 0.48 and size_mm < thickness * 0.48,
+                f"Edge profile {prof['id']} ({size_mm:g} mm) is too large for {piece.id}",
+            )
+        else:
+            require(
+                size_mm < min_face * 0.48 and depth_mm < thickness - 1e-3,
+                f"Edge rabbet {prof['id']} ({size_mm:g} x {depth_mm:g} mm) is too large for {piece.id}",
+            )
+            for edge in prof["edges"]:
+                edge_axis = "xyz".index(edge[0])
+                rem_axis = 3 - face_axis - edge_axis
+                uv = []
+                op_size = []
+                for ax in other:
+                    if ax == edge_axis:
+                        uv.append(0.0 if edge[1] == "-" else piece.size[ax] - size_mm)
+                        op_size.append(size_mm)
+                    else:
+                        uv.append(0.0)
+                        op_size.append(piece.size[ax])
+                op = Op(
+                    f"{prof['id']}-{edge}",
+                    piece.id,
+                    face,
+                    tuple(uv),
+                    tuple(op_size),
+                    depth_mm,
+                    "rabbet",
+                )
+                solids.local(piece, op)
+                b.job.operations.append(op)
+        b.job.edge_profiles.append(
+            EdgeProfile(
+                prof["id"],
+                piece.id,
+                face,
+                prof["edges"],
+                prof["kind"],
+                size_mm,
+                depth_mm,
+            )
+        )
+    for ph in data["pocket_holes"]:
+        piece = by_id.get(ph["piece"])
+        require(piece is not None, f"Unknown piece {ph['piece']} for pocket_holes {ph['id']}")
+        face = ph["face"]
+        edge = ph["edge"]
+        face_axis = "xyz".index(face[0])
+        edge_axis = "xyz".index(edge[0])
+        rem_axis = 3 - face_axis - edge_axis
+        other = [i for i in range(3) if i != face_axis]
+        thickness = piece.size[face_axis]
+        bore_d = 9.525  # 3/8" standard pocket-hole jig entry bore
+        bore_depth = min(12.7, thickness * 0.55)
+        span_edge = piece.size[edge_axis]
+        span_rem = piece.size[rem_axis]
+        setback = (
+            ph["setback_mm"]
+            if ph["setback_mm"] is not None
+            else min(38.1, span_edge * 0.35)
+        )
+        require(
+            bore_d / 2.0 < setback < span_edge - bore_d / 2.0,
+            f"Pocket-hole setback ({setback:g} mm) does not fit on {piece.id} ({ph['id']})",
+        )
+        if ph["offsets_mm"] is not None:
+            offsets = ph["offsets_mm"]
+        else:
+            qty = ph["count"]
+            if qty == 1:
+                offsets = [span_rem / 2.0]
+            else:
+                margin = min(25.4, span_rem * 0.2)
+                offsets = [
+                    margin + i * (span_rem - 2 * margin) / (qty - 1) for i in range(qty)
+                ]
+        screw_kind = ph["screw_kind"]
+        if screw_kind is None:
+            if thickness >= 31.75:
+                screw_kind = "pocket-screw-2-1-2"
+            elif thickness >= 16.5:
+                screw_kind = "pocket-screw-1-1-4"
+            else:
+                screw_kind = "pocket-screw-1"
+        cost = (
+            ph["unit_cost"]
+            if ph["unit_cost"] is not None
+            else float(data["prices"].get(screw_kind, 0.08) or 0.08)
+        )
+        edge_coord = setback if edge[1] == "-" else span_edge - setback
+        for idx, pos in enumerate(offsets, 1):
+            require(
+                bore_d / 2.0 < pos < span_rem - bore_d / 2.0,
+                f"Pocket-hole offset ({pos:g} mm) does not fit on {piece.id} ({ph['id']})",
+            )
+            uv = [edge_coord if ax == edge_axis else pos for ax in other]
+            op = Op(
+                f"{ph['id']}-{idx:02d}",
+                piece.id,
+                face,
+                tuple(uv),
+                (bore_d,),
+                bore_depth,
+                "pocket-hole",
+            )
+            solids.local(piece, op)
+            b.job.operations.append(op)
+            world = list(piece.origin)
+            world[face_axis] += piece.size[face_axis] if face[1] == "+" else 0.0
+            world[edge_axis] += edge_coord
+            world[rem_axis] += pos
+            b.job.hardware.append(
+                Hardware(f"{ph['id']}-screw-{idx:02d}", screw_kind, piece.id, tuple(world), cost)
+            )
+    keepout_ids = {k.id for k in b.job.keepouts}
+    for ft in data["flip_tops"]:
+        for pid in ft["pieces"]:
+            require(pid in by_id, f"Unknown piece {pid} in flip_tops {ft['id']}")
+        for kid in ft["keepouts"]:
+            require(kid in keepout_ids, f"Unknown keepout {kid} in flip_tops {ft['id']}")
+        b.job.flip_tops.append(
+            FlipTop(ft["id"], ft["pieces"], ft["keepouts"], ft["axis"], ft["pivot"], ft["sweep_deg"])
+        )
 
 
 def parse(data: dict) -> Job:
@@ -984,7 +1767,7 @@ def parse(data: dict) -> Job:
         steps.append(
             "Check the rail pilots before fastening the replaceable top from above. Set heads flush to suit the chosen fastener."
         )
-    if data["extra_boards"] or data["extra_panels"]:
+    if data["extra_boards"] or data["extra_panels"] or data["drawer_stacks"]:
         steps.append(
             "Fit and secure custom fixture boards and panels. Check alignment and clearances before tightening fasteners."
         )
