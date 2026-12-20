@@ -75,9 +75,15 @@ def compatible(folder, key):
     design = core.read_toml(folder / "design.toml")
     kind = design.get("kind")
     kinds = module(key).KINDS
-    require(kind in kinds, f"{key} requires a project of type {', '.join(kinds)}")
+    message = f"{key} requires a project of type {', '.join(kinds)}"
+    if key == "router" and kind == "wood":
+        message += " (for woodworking 1:1 router templates, run: cad templates <name> --all)"
+    require(kind in kinds, message)
     if key == "sheetmetal":
-        require(design.get("part") == "plate", "Sheet metal requires a plate web")
+        require(
+            design.get("part") == "plate",
+            "Sheet metal requires a plate web (start with: cad new sheetmetal <name>)",
+        )
     return kind
 
 

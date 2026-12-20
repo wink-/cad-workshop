@@ -84,7 +84,10 @@ def compatible(folder, study):
     design = core.read_toml(folder / "design.toml")
     kind = design.get("kind")
     kinds = module(study).KINDS
-    require(kind in kinds, f"{study} requires a project of type {', '.join(kinds)}")
+    message = f"{study} requires a project of type {', '.join(kinds)}"
+    if study == "structural" and kind == "wood":
+        message += " (woodworking frame checks run during cad validate)"
+    require(kind in kinds, message)
     shape = {"optimization": "plate"}.get(study)
     if shape:
         require(design.get("part") == shape, f"{study} requires a {shape} part")
