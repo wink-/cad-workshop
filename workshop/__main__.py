@@ -1,6 +1,7 @@
 """Run from a checkout via ./cad or cad.cmd."""
 
 import argparse
+import difflib
 import importlib
 import json
 import subprocess
@@ -198,9 +199,182 @@ def plot_scale(value):
     return int(value.removeprefix("1:"))
 
 
+_ROOT_HELP_GROUPS = (
+    (
+        "Start & Studio",
+        ("start", "stop", "restart", "status", "app", "doctor", "settings", "mcp", "ai"),
+    ),
+    (
+        "Create & Build",
+        ("new", "build", "validate", "example", "parts", "hardware", "custom", "capture"),
+    ),
+    (
+        "Review & Shop Packet",
+        ("view", "review", "revisions", "compare", "assembly", "inspect", "intent"),
+    ),
+    (
+        "Manufacturing & Simulation",
+        ("print", "measure", "calibrate", "manufacture", "cut", "simulate", "electronics"),
+    ),
+    (
+        "Catalog & Arsenal",
+        ("catalog", "arsenal"),
+    ),
+    (
+        "Workspace, Sync & Fleet",
+        ("workspace", "backup", "restore", "sync", "fleet", "machine", "jobs"),
+    ),
+)
+
+_ALL_COMMAND_GROUPS = (
+    (
+        "Start & Studio",
+        ("start", "stop", "restart", "status", "app", "doctor", "apps", "settings", "mcp", "ai"),
+    ),
+    (
+        "Create & Build",
+        (
+            "new",
+            "build",
+            "validate",
+            "example",
+            "parts",
+            "hardware",
+            "custom",
+            "capture",
+            "dimensions",
+            "capture-check",
+            "templates",
+            "import-ifc",
+        ),
+    ),
+    (
+        "Review & Shop Packet",
+        (
+            "view",
+            "review",
+            "revisions",
+            "compare",
+            "assembly",
+            "inspect",
+            "live",
+            "components",
+            "dashboard",
+            "intent",
+            "layout",
+        ),
+    ),
+    (
+        "Manufacturing & Simulation",
+        (
+            "print",
+            "measure",
+            "calibrate",
+            "manufacture",
+            "verify-manufacturing",
+            "print-profiles",
+            "cut",
+            "simulate",
+            "electronics",
+            "ifc",
+            "miniature",
+            "freecad",
+            "bim-check",
+            "variants",
+            "release",
+            "verify-release",
+        ),
+    ),
+    (
+        "Catalog & Arsenal",
+        ("catalog", "arsenal"),
+    ),
+    (
+        "Workspace, Sync & Fleet",
+        (
+            "workspace",
+            "backup",
+            "restore",
+            "sync",
+            "cloud-sync",
+            "fleet",
+            "machine",
+            "jobs",
+            "auth",
+            "service",
+            "update",
+            "rollback",
+            "recover",
+            "benchmark",
+            "stack",
+            "lab",
+            "hardware-info",
+            "hardware-probe",
+            "vet",
+        ),
+    ),
+)
+
+
+def format_root_help(*, all_commands: bool = False) -> str:
+    """Format grouped root CLI help without importing subcommand modules."""
+    groups = _ALL_COMMAND_GROUPS if all_commands else _ROOT_HELP_GROUPS
+    lines = [
+        "usage: cad [-h] [--help-all] <command> [options]",
+        "",
+        "CAD Workshop",
+        "",
+    ]
+    width = 22
+    for title, names in groups:
+        lines.append(f"{title}:")
+        for name in names:
+            desc = _COMMAND_HELP.get(name, "")
+            if len(name) >= width - 1:
+                lines.append(f"  {name}")
+                lines.append(f"  {' ' * width}{desc}")
+            else:
+                lines.append(f"  {name:<{width}}{desc}")
+        lines.append("")
+    if not all_commands:
+        lines.append(
+            f"Showing {sum(len(names) for _, names in groups)} of {len(_COMMAND_HELP)} commands. "
+            "Run 'cad --help-all' for the complete list."
+        )
+        lines.append("")
+    lines.append(ROOT_EPILOG)
+    return "\n".join(lines)
+
+
+def _suggest_project_error(core_mod, name: str, exc: ValueError) -> ValueError:
+    try:
+        projects_dir = core_mod.data_root() / "projects"
+        if projects_dir.is_dir():
+            candidates = sorted(
+                p.name
+                for p in projects_dir.iterdir()
+                if p.is_dir() and (p / "design.toml").is_file()
+            )
+            matches = difflib.get_close_matches(name, candidates, n=3, cutoff=0.6)
+            if matches:
+                return ValueError(f"{exc} Did you mean: {', '.join(matches)}?")
+    except (OSError, ValueError):
+        pass
+    return exc
+
+
+def _print_next_hint(command: str, name: str) -> None:
+    if command == "new":
+        print(f"Next: cad build {name}  |  cad start --project {name}")
+    elif command == "build":
+        print(f"Next: cad view {name}  |  cad validate {name}  |  cad start --project {name}")
+    elif command == "validate":
+        print(f"Next: cad view {name}  |  cad start --project {name}")
+
+
 def _first_command(argv: list[str]) -> str | None:
     for token in argv:
-        if token in ("-h", "--help"):
+        if token in ("-h", "--help", "--help-all"):
             return None
         if token == "--":
             return None
@@ -418,9 +592,30 @@ def main():
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog=ROOT_EPILOG,
     )
+    parser.add_argument(
+        "--help-all",
+        action="store_true",
+        help="show all commands grouped by category",
+    )
     sub = parser.add_subparsers(dest="command", required=True)
     argv = sys.argv[1:]
     cmd = _first_command(argv)
+    if cmd is None:
+        if "--help-all" in argv and "--" not in argv:
+            print(format_root_help(all_commands=True))
+            raise SystemExit(0)
+        if ("-h" in argv or "--help" in argv) and "--" not in argv:
+            print(format_root_help(all_commands=False))
+            raise SystemExit(0)
+    if cmd is not None and cmd not in _COMMAND_HELP:
+        matches = difflib.get_close_matches(cmd, _COMMAND_HELP.keys(), n=3, cutoff=0.6)
+        hint = f" Did you mean: {', '.join(matches)}?" if matches else ""
+        print(f"cad: unknown command '{cmd}'.{hint}", file=sys.stderr)
+        print(
+            "Run 'cad --help' for common commands or 'cad --help-all' for all commands.",
+            file=sys.stderr,
+        )
+        raise SystemExit(2)
     if cmd is not None and cmd in _COMMAND_HELP:
         _register_command(sub, cmd)
     else:
@@ -621,12 +816,18 @@ def main():
                 family=args.family,
             )
         )
+        _print_next_hint("new", args.name)
     elif args.command in ("build", "validate", "print", "measure", "calibrate"):
         core = _load("core")
         intent = _load("intent")
         records = _load("records")
         cli = _load("cli")
-        folder = core.project(args.name)
+        try:
+            folder = core.project(args.name)
+        except ValueError as exc:
+            if "not found" in str(exc):
+                raise _suggest_project_error(core, args.name, exc) from exc
+            raise
         if args.command in ("validate", "print"):
             spec = intent.current(folder)
             if spec is not None:
@@ -655,6 +856,7 @@ def main():
                 for warning in report["warnings"]:
                     print("Review", warning)
                 print(dest)
+                _print_next_hint(args.command, args.name)
         elif kind in ("plan", "building"):
             if kind == "building":
                 from .buildings import workflow
@@ -710,6 +912,7 @@ def main():
                         *report["omitted_opening_chains"],
                     )
                 print(dest)
+                _print_next_hint(args.command, args.name)
         elif kind in ("custom", "cabinet", "profile", "wood"):
             engine = core.workflow(kind)
             if args.command == "print" and kind in ("custom", "profile"):
@@ -744,6 +947,7 @@ def main():
                         f"Verified {report['panels']} panels · {report['size_mm']} mm. Review panels.csv and drilling.csv."
                     )
                 print(dest)
+                _print_next_hint(args.command, args.name)
         elif kind == "part":
             if args.command == "build" and args.profile is None:
                 args.profile = config["printer"]
@@ -751,7 +955,10 @@ def main():
                 args.paper is not None or args.scale is not None
             ):
                 parser.error("--paper and --scale apply only to plans and buildings")
-            return cli.run(args) or 0
+            rc = cli.run(args) or 0
+            if rc == 0 and args.command in ("build", "validate") and not args.json:
+                _print_next_hint(args.command, args.name)
+            return rc
         else:
             parser.error("Unsupported project kind")
     else:

@@ -23,7 +23,14 @@ import psutil
 
 from .. import core, machine
 from ..parts.catalog import require
-from . import lifecycle, routes_agent, routes_cloud, routes_designer, routes_settings
+from . import (
+    lifecycle,
+    routes_agent,
+    routes_cloud,
+    routes_designer,
+    routes_projects,
+    routes_settings,
+)
 from .routes_agent import (
     AGENT_IDENTITY,
     _FallbackTurnManager,
@@ -587,6 +594,10 @@ class Session:
             }
         if op == "cloud-jobs":
             return routes_cloud._handle_cloud_jobs(self, q, p)
+        if op == "project-manage":
+            return routes_projects._handle_project_manage(self, q)
+        if op == "project-source":
+            return routes_projects._handle_project_source(self, q)
         if op == "designer":
             return self._handle_designer(q, p)
         if op == "fleet":
