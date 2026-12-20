@@ -6,14 +6,15 @@ from dataclasses import asdict
 from . import catalog, design
 
 
-def register(sub, new):
-    new.add_argument(
-        "--type",
-        dest="part",
-        choices=design.PARTS,
-        help="part template (default spacer)",
-    )
-    new.add_argument("--hardware", help="fastener ID (default M4)")
+def register(sub, new=None):
+    if new is not None:
+        new.add_argument(
+            "--type",
+            dest="part",
+            choices=design.PARTS,
+            help="part template (default spacer)",
+        )
+        new.add_argument("--hardware", help="fastener ID (default M4)")
     sub.add_parser("parts", help="list parametric part types")
     hw = sub.add_parser("hardware", help="list fasteners or show dimensions for an ID")
     hw.add_argument("id", nargs="?")

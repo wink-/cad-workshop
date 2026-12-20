@@ -167,3 +167,72 @@ class CliHelpAndSuggestionsTests(TestCase):
         parsed_v = json.loads(out_v_json)
         self.assertIn("directory", parsed_v)
         self.assertNotIn("Next:", out_v_json)
+
+    def test_lazy_part_subcommands_register_and_run(self):
+        rc_parts, out_parts, err_parts = self._run_main("parts")
+        self.assertEqual(rc_parts, 0, err_parts)
+        self.assertIn("plate", out_parts)
+        self.assertIn("spacer", out_parts)
+
+        rc_hw, out_hw, err_hw = self._run_main("hardware")
+        self.assertEqual(rc_hw, 0, err_hw)
+        self.assertIn("M6", out_hw)
+
+        rc_hw_json, out_hw_json, err_hw_json = self._run_main("hardware", "M6", "--json")
+        self.assertEqual(rc_hw_json, 0, err_hw_json)
+        parsed = json.loads(out_hw_json)
+        self.assertEqual(parsed["id"], "M6")
+
+        for cmd in ("print", "measure", "calibrate"):
+            with self.subTest(cmd=cmd):
+                rc_h, out_h, err_h = self._run_main(cmd, "--help")
+                self.assertEqual(rc_h, 0, err_h)
+                self.assertIn(f"usage: cad {cmd}", out_h)
+
+    def test_new_sheetmetal_scaffolds_plate_and_manufacturing_toml(self):
+        rc, out, err = self._run_main("new", "sheetmetal", "bracket-sm")
+        self.assertEqual(rc, 0, err)
+        self.assertIn("Next: cad build bracket-sm", out)
+        self.assertIn("cad manufacture bracket-sm --process sheetmetal --pack", out)
+
+        proj = self.home / "projects" / "bracket-sm"
+        design = core.read_toml(proj / "design.toml")
+        self.assertEqual(design["kind"], "part")
+        self.assertEqual(design["part"], "plate")
+        self.assertEqual(design["hardware"], "M5")
+        self.assertEqual(
+            design["dimensions"],
+            {
+                "width_mm": 110,
+                "depth_mm": 65,
+                "height_mm": 2.0,
+                "pitch_x_mm": 90,
+                "pitch_y_mm": 45,
+                "corner_mm": 3,
+            },
+        )
+        sm_toml = proj / "src" / "manufacturing" / "sheetmetal.toml"
+        self.assertTrue(sm_toml.is_file())
+        sm_data = core.read_toml(sm_toml)
+        self.assertIn("inside_radius_mm", sm_data)
+
+    def test_templates_help_text_matches_command(self):
+        expected = "generate full-size 1:1 woodworking templates for a project"
+        self.assertEqual(__main__._COMMAND_HELP["templates"], expected)
+        rc, out, err = self._run_main("--help-all")
+        self.assertEqual(rc, 0, err)
+        self.assertIn(expected, out)
+
+    def test_catalog_estimate_project_name_suggests_plan_command(self):
+        core.new_project("part", "shop-bracket", self.home / "projects", part="plate")
+        with self.assertRaises(ValueError) as ctx:
+            self._run_main("catalog", "estimate", "shop-bracket")
+        msg = str(ctx.exception)
+        self.assertIn("Unknown item 'shop-bracket'. Run cad catalog search.", msg)
+        self.assertIn("For a project demand plan, run: cad catalog plan shop-bracket", msg)
+
+        with self.assertRaises(ValueError) as ctx_missing:
+            self._run_main("catalog", "estimate", "no-such-item")
+        msg_missing = str(ctx_missing.exception)
+        self.assertIn("Unknown item 'no-such-item'. Run cad catalog search.", msg_missing)
+        self.assertNotIn("cad catalog plan", msg_missing)
