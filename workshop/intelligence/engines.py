@@ -1189,15 +1189,15 @@ class TurnManager:
                 "interrupted": was_running or rec.status == "cancelled",
             }
 
-    def close_all(self) -> None:
-        """Signal cancellation on all running turns and wait briefly for cleanup."""
+    def close_all(self, timeout: float = 6.0) -> None:
+        """Signal cancellation on all running turns and wait for cleanup."""
         with self._lock:
             threads: list[threading.Thread] = []
             for rec in self._turns.values():
                 rec.cancel_event.set()
                 if rec.thread is not None and rec.thread.is_alive():
                     threads.append(rec.thread)
-        deadline = time.monotonic() + 2.5
+        deadline = time.monotonic() + max(0.0, float(timeout))
         for thread in threads:
             remaining = max(0.0, deadline - time.monotonic())
             thread.join(timeout=remaining)

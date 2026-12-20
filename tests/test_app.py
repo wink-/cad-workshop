@@ -292,6 +292,7 @@ class AppTests(TestCase):
                     "/js/views/zen-engine-dialog.js",
                     "/js/views/zen-fff.js",
                     "/js/views/zen-instructions.js",
+                    "/js/views/zen-intake.js",
                     "/js/views/zen-state.js",
                 ):
                     status, body = request(path, "GET")

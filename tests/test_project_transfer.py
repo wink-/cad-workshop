@@ -94,7 +94,7 @@ class Backups(Projects):
             backup.backup(self.a, "cabin")
 
 
-class Sync(Projects):
+class _SyncBase(Projects):
     @classmethod
     def _populate_unpaired(cls, root):
         a = root / "first machine"
@@ -204,6 +204,7 @@ class Sync(Projects):
         self.action("push")
         self.action("clone", self.b)
 
+class SyncBasics(_SyncBase):
     def test_windows_toml_round_trip_preserves_bytes(self):
         path = self.folder / "design.toml"
         crlf = path.read_text(encoding="utf8").replace("\n", "\r\n").encode("utf8")
@@ -256,6 +257,7 @@ class Sync(Projects):
             self.action("pull")
         self.assertEqual((self.folder / "src/master.FCStd").read_bytes(), b"model")
 
+class SyncConflicts(_SyncBase):
     def test_private_github_required(self):
         with patch("subprocess.check_output") as query:
             for spec in (

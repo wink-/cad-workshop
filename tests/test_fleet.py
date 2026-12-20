@@ -171,7 +171,7 @@ class MachineTests(TestCase):
             self.assertFalse(core.doctor(["print"])["ok"])
 
 
-class ReleaseTests(TestCase):
+class _ReleaseBase(TestCase):
     @classmethod
     def _git_in(cls, repo, *args):
         return release.git(repo, *args)
@@ -241,7 +241,17 @@ class ReleaseTests(TestCase):
         shutil.copytree(self._tpl_dir, self.temp, dirs_exist_ok=True)
         self.remote = self.temp / "release source"
         self.root = self.temp / "test station"
-        release.git(self.root, "remote", "set-url", "origin", str(self.remote))
+        cfg = self.root / ".git" / "config"
+        text = cfg.read_text(encoding="utf8")
+        old_escaped = str(self._tpl_remote).replace("\\", "\\\\")
+        new_escaped = str(self.remote).replace("\\", "\\\\")
+        for old_val, new_val in (
+            (old_escaped, new_escaped),
+            (str(self._tpl_remote), str(self.remote)),
+            (self._tpl_remote.resolve().as_posix(), self.remote.resolve().as_posix()),
+        ):
+            text = text.replace(old_val, new_val)
+        cfg.write_text(text, encoding="utf8")
         self.old = self._old
         self.new = self._new
         self.install = self.enterContext(patch.object(release, "install"))
@@ -256,6 +266,7 @@ class ReleaseTests(TestCase):
         options = dict(offline=False, to=None, check=False) | kwargs
         release.run(Namespace(command=command, **options), self.root)
 
+class ReleaseUpdates(_ReleaseBase):
     def test_latest_tag_check_update_rollback_restore(self):
         self.run_release(check=True)
         self.assertEqual(release.clean(self.root), self.old)
@@ -295,6 +306,7 @@ class ReleaseTests(TestCase):
         self.run_release("recover", offline=True)
         self.assertEqual(release.clean(self.root), self.old)
 
+class ReleaseGuards(_ReleaseBase):
     def test_dirty_checkout_and_unknown_tag(self):
         with self.assertRaises(ValueError):
             self.run_release(to="v0.1.1", offline=True)

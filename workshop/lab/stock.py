@@ -17,7 +17,7 @@ from integrations import lab_worker
 from .. import core, intent
 from ..parts.catalog import require
 from ..review.records import file_sha, regular, sha
-from . import campaign, score, station, telemetry
+from . import station, telemetry
 
 DRIVER = core.ROOT / "integrations" / "lab_blender.py"
 BACKENDS = ("CPU", "HIP", "CUDA", "OPTIX", "METAL", "ONEAPI")
@@ -71,6 +71,8 @@ def environment(root):
 
 
 def invoke(exe, root, mode, job):
+    from . import campaign
+
     campaign.write(root / "job.json", job)
     result = subprocess.run(
         command(exe, mode),
@@ -160,6 +162,8 @@ def trial(exe, folder, dest, device, *, sandbox=False, blender=None, frames=()):
         source = src / "source.blend"
         shutil.copyfile(regular(folder / "source.blend"), source)
         state["source_sha256"] = sha(source.read_bytes())
+        from . import campaign
+
         campaign.write(src / "job.json", {"device": device})
         args = (
             station.box(src, out, device, "studio", blender=blender)
@@ -248,6 +252,8 @@ def trial(exe, folder, dest, device, *, sandbox=False, blender=None, frames=()):
                 json.dumps(receipt, separators=(",", ":"), allow_nan=False),
                 encoding="utf8",
             )
+            from . import campaign
+
             campaign.write(dest / "process.json", state)
     return state
 
@@ -308,6 +314,8 @@ def device_proof(receipt, device, log, *, samples=None, views=VIEWS):
 
 def telemetry_ok(telemetry, *, views=VIEWS):
     """Require independent process activity for Windows discrete GPU trials."""
+    from . import score
+
     for view in views:
         row = telemetry.get(view + "_render", {})
         if not (
@@ -339,6 +347,8 @@ def evaluate(
         <= {"receipt.json", "process.json", "cycles.log", "first.png", "warm.png"},
         "Unexpected stock trial files.",
     )
+    from . import score
+
     limit = 24_000_000 if size is not None else 8_000_000
     files = {k: score.load(folder, k, v, limit) for k, v in hashes.items()}
     state = intent.decode(files["process.json"])

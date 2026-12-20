@@ -9,7 +9,7 @@ from contextlib import closing
 
 from .. import intent
 from ..parts.catalog import require
-from . import codex_trial, keys, ollama, vault
+from . import _providers, codex_trial, keys, ollama, vault
 
 PROMPT_LIMIT = 16_384
 ANSWER_LIMIT = 8_192
@@ -226,13 +226,7 @@ def _answer(provider, model, data):
 
 def _remote(provider, model, prompt, key):
     path, body = _request(provider, model, prompt)
-    headers = {"Content-Type": "application/json", "Accept": "application/json"}
-    if provider == "gemini":
-        headers["x-goog-api-key"] = key
-    else:
-        headers["Authorization"] = "Bearer " + key
-    if provider == "anthropic":
-        headers["anthropic-version"] = "2026-10-21"
+    headers = _providers.provider_headers(provider, key)
     host = keys.ENDPOINTS[provider][1]
     with closing(http.client.HTTPSConnection(host, timeout=60)) as conn:
         conn.request("POST", path, body=json.dumps(body).encode(), headers=headers)
@@ -245,22 +239,7 @@ def _remote(provider, model, prompt, key):
 
 def _local(model, prompt):
     # Require local weights and match the server's manifest before sending text.
-    digest = ollama.manifest(model)
-    tags = ollama._call("/api/tags")["models"]
-    tag = _single([item for item in tags if item["name"] == model])
-    require(tag["digest"] == digest, "Unexpected model digest.")
-    info = ollama._call("/api/show", {"model": model})
-    require(
-        all(
-            not item.get(k)
-            for k in ("remote_model", "remote_host", "cloud")
-            for item in (info, tag)
-        )
-        and isinstance(info["capabilities"], list)
-        and "completion" in info["capabilities"]
-        and ollama.manifest(model) == digest,
-        "Expected local completion weights.",
-    )
+    digest = _providers.verify_local_ollama(model, ollama_mod=ollama)
     result = ollama._call(
         "/api/chat",
         dict(
@@ -278,10 +257,10 @@ def _local(model, prompt):
         and result["done"] is True
         and result["done_reason"] == "stop"
         and msg["role"] == "assistant"
-        and not msg.get("tool_calls")
-        and ollama.manifest(model) == digest,
+        and not msg.get("tool_calls"),
         "Local response not verified.",
     )
+    _providers.verify_ollama_post_call(model, digest, ollama_mod=ollama)
     return msg["content"]
 
 

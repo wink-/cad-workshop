@@ -197,7 +197,7 @@ def notify_user(job_id: str, severity: str, message: str) -> dict:
     )
 
     desktop_notified = False
-    is_windows = platform.system() == "Windows" or sys.platform == "win32"
+    is_windows = sys.platform == "win32" or platform.system() == "Windows"
     if (
         is_windows
         and os.environ.get("CAD_DISABLE_DESKTOP_NOTIFY") != "1"

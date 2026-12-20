@@ -83,6 +83,7 @@ FIXED = {
     "workshop/app/js/views/zen-engine-dialog.js",
     "workshop/app/js/views/zen-fff.js",
     "workshop/app/js/views/zen-instructions.js",
+    "workshop/app/js/views/zen-intake.js",
     "workshop/app/js/views/zen-state.js",
     "projects/README.md",
     "profiles/README.md",

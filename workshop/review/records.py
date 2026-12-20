@@ -12,7 +12,6 @@ from pathlib import Path
 
 from .. import core
 from ..parts.catalog import require
-from .access import from_source, routes
 
 PREFIX = {kind: "build" if kind == "part" else kind for kind in core.TEMPLATES}
 
@@ -378,6 +377,8 @@ def describe(r):
             "unresolved": "Verify actual fit, slicing and material on the intended machine.",
         }
     else:
+        from .access import from_source, routes
+
         plan = from_source(d, paper=rep["paper"], scale=rep["scale"])
         result["access"] = access = routes(plan)
         for label in access["unreachable"]:

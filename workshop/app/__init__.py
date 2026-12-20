@@ -185,6 +185,7 @@ STATIC = {
     "/js/views/zen-engine-dialog.js": ("js/views/zen-engine-dialog.js", "text/javascript"),
     "/js/views/zen-fff.js": ("js/views/zen-fff.js", "text/javascript"),
     "/js/views/zen-instructions.js": ("js/views/zen-instructions.js", "text/javascript"),
+    "/js/views/zen-intake.js": ("js/views/zen-intake.js", "text/javascript"),
     "/js/views/zen-state.js": ("js/views/zen-state.js", "text/javascript"),
 }
 LIMIT = 2_000_000

@@ -4,7 +4,6 @@ import json
 import sqlite3
 from pathlib import Path
 
-from ..benchmark import drawings
 from . import projects, routing
 
 
@@ -41,7 +40,7 @@ def summary(project):
 
 
 def register(sub):
-    from ..benchmark import qualification
+    from ..benchmark import drawings, qualification
     from . import ai_settings, keys
 
     group = sub.add_parser(
@@ -118,6 +117,8 @@ def register(sub):
 
 def run(args):
     if args.action == "drawings":
+        from ..benchmark import drawings
+
         return drawings.run(args)
     from . import workflow
 

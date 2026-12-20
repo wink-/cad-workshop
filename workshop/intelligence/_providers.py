@@ -423,17 +423,19 @@ def verify_local_ollama(
     *,
     required_caps: Sequence[str] = ("completion",),
     any_cap: bool = False,
+    ollama_mod: Any = None,
 ) -> str:
     """Verify an Ollama model is local-only, matches its manifest digest, and returns digest."""
-    digest = ollama.manifest(model)
-    tags_data = ollama._call("/api/tags")
+    client = ollama if ollama_mod is None else ollama_mod
+    digest = client.manifest(model)
+    tags_data = client._call("/api/tags")
     models = tags_data["models"]
     matches = [
         item for item in models if isinstance(item, dict) and item.get("name") == model
     ]
     tag = _single(matches)
     require(tag.get("digest") == digest, "Unexpected model digest.")
-    info = ollama._call("/api/show", {"model": model})
+    info = client._call("/api/show", {"model": model})
     require(
         all(
             not item.get(k)
@@ -449,10 +451,11 @@ def verify_local_ollama(
         if any_cap
         else all(c in caps for c in required_caps)
     )
-    require(cap_ok and ollama.manifest(model) == digest, "Expected local completion weights.")
+    require(cap_ok and client.manifest(model) == digest, "Expected local completion weights.")
     return digest
 
 
-def verify_ollama_post_call(model: str, digest: str) -> None:
+def verify_ollama_post_call(model: str, digest: str, *, ollama_mod: Any = None) -> None:
     """Recheck the Ollama model manifest digest after /api/chat returns."""
-    require(ollama.manifest(model) == digest, "Local response not verified.")
+    client = ollama if ollama_mod is None else ollama_mod
+    require(client.manifest(model) == digest, "Local response not verified.")

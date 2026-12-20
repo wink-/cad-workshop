@@ -3,7 +3,7 @@
 import sqlite3
 import sys
 
-from .. import resources, simulation
+from .. import resources
 from ..lab import inventory, stock
 from ..parts.catalog import require
 from . import advice, history, station, store
@@ -36,6 +36,8 @@ def _summary(db, discovered, *, write=False, doctor=None):
         updated = store.save(db, signature, facts, caps, checked)
         history.probes(db, renderer, discovered.status)
         state = "current"
+
+    from .. import simulation
 
     studies = store.latest(db, signature, "example")
     renders = store.latest(db, renderer, "render")
@@ -157,6 +159,8 @@ def portable():
 
 
 def remember_studies(studies, native, ok):
+    from .. import simulation
+
     signature = station.discover().signature
     with store.connect(write=True) as db:
         for study in studies:

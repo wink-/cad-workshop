@@ -4,7 +4,7 @@ import platform
 from pathlib import Path
 
 from .. import core, intent
-from ..lab import devices, hardware, stock
+from ..lab import stock
 from ..parts.catalog import require
 from ..review.records import regular
 from . import store
@@ -22,6 +22,8 @@ METRICS = (
 def probes(db, renderer, status):
     if not status["current"] or not status["verified_at"]:
         return
+    from ..lab import hardware
+
     tests = status["tests"]
     for backend in stock.BACKENDS:
         if backend not in tests:
@@ -59,6 +61,8 @@ def campaign(root, report=None):
         "Use stock evidence outside the checkout.",
     )
     try:
+        from ..lab import devices, hardware
+
         if report is None:
             report = devices.assess(root)
         data = intent.read(root / "campaign.json")
@@ -147,6 +151,8 @@ def project(row, renderer):
 def recent(db, renderer):
     if db is None:
         return []
+    from ..lab import devices
+
     key = intent.digest([renderer, devices.driver_digests()]) if renderer else None
     return [
         project(row, key if row["kind"] == "campaign" else renderer)
