@@ -23,6 +23,7 @@ import {
   note,
   safeInlineSvg,
   setUnits,
+  shortRev,
   svgURL,
   tag,
   title,
@@ -332,7 +333,7 @@ export async function renderPacket(p, ticket, ctx) {
   screen.innerHTML =
     title(
       `${esc(projMeta.title || label(p.name))} · Shop Packet`,
-      `${tag(p)} <span class="minor">${label(projMeta.kind || p.kind)} · Rev ${esc(rev.slice(0, 8))}</span>`,
+      `${tag(p)} <span class="minor">${label(projMeta.kind || p.kind)} · Rev ${esc(shortRev(rev))}</span>`,
       headerActions,
     ) +
     `<div class="packetLayout" id="packetRoot">

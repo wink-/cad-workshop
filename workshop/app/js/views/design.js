@@ -37,6 +37,7 @@ import {
   openDialog,
   setUnits,
   setupToolbarRoving,
+  shortRev,
   size,
   svgURL,
   table,
@@ -624,7 +625,7 @@ export async function renderAssemblyDesign(p, ticket, ctx) {
   screen.innerHTML =
     title(
       esc(p.title),
-      `${tag(p)} <span class="minor">Mesh assembly · Source ${esc(p.revision.slice(0, 8))}</span>`,
+      `${tag(p)} <span class="minor">Mesh assembly · Source ${esc(shortRev(p.revision))}</span>`,
       ready
         ? btn("files", "Exports", "download") +
             btn("validate", "Validate", "check", "primary")

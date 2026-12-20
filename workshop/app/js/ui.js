@@ -19,6 +19,12 @@ export const esc = (value) =>
       ],
   );
 
+export function shortRev(rev) {
+  if (!rev) return "";
+  const s = String(rev).trim();
+  return /^[0-9a-f]{12,}$/i.test(s) ? s.slice(0, 8) : s;
+}
+
 export const label = (v) =>
   esc(v)
     .replace(/[_-]/g, " ")

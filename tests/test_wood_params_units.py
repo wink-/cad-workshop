@@ -277,6 +277,41 @@ class ImperialUnitsTests(TestCase):
             max(88.9, metric_norm["casters"]["plate_mm"][0] + 20),
         )
 
+    def test_drawers_accept_scalar_and_mixed_slide_lengths(self):
+        norm = normalize(_imperial_workbench_data())
+        base_case = furniture.CASES | norm["case"] | {"drawers": 2, "drawer_ratios": []}
+
+        # Scalar slide_length_mm passed directly from furniture.FITTINGS
+        scalar_fittings = furniture.FITTINGS | norm["hardware"] | {"slide_length_mm": 400}
+        scalar_data = {
+            **norm,
+            "case": base_case,
+            "hardware": scalar_fittings,
+            "prices": furniture.PRICES,
+        }
+        b_scalar = Builder(scalar_data)
+        cabinet(b_scalar, "ds", "drawers", (0, 0, 0), (500, 500, 700))
+        scalar_slides = [
+            f.length_mm for f in b_scalar.job.hardware if f.kind == "slide"
+        ]
+        self.assertEqual(scalar_slides, [400, 400, 400, 400])
+
+        # Explicit mixed-length list (bottom to top)
+        mixed_fittings = furniture.FITTINGS | norm["hardware"] | {"slide_length_mm": [450, 350]}
+        mixed_data = {
+            **norm,
+            "case": base_case,
+            "hardware": mixed_fittings,
+            "prices": furniture.PRICES,
+        }
+        b_mixed = Builder(mixed_data)
+        cabinet(b_mixed, "dm", "drawers", (0, 0, 0), (500, 500, 700))
+        mixed_by_id = {
+            f.id: f.length_mm for f in b_mixed.job.hardware if f.kind == "slide"
+        }
+        self.assertEqual([mixed_by_id[k] for k in sorted(mixed_by_id) if "slide-01" in k], [450, 450])
+        self.assertEqual([mixed_by_id[k] for k in sorted(mixed_by_id) if "slide-02" in k], [350, 350])
+
     def test_build_validate_review_and_packet_with_imperial_params(self):
         with TemporaryDirectory(prefix="wood imp e2e ") as tmp:
             proj = Path(tmp) / "imp-bench"

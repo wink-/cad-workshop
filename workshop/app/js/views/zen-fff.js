@@ -3,7 +3,7 @@
 import { api, geo, isAbortError } from "../api.js";
 import { getSetting, onSettingsChange } from "../settings.js";
 import { showMesh } from "../shared.js";
-import { $, all, btn, click, esc, fmtDims, fmtLen, getUnits, icon, label, toast } from "../ui.js";
+import { $, all, btn, click, esc, fmtDims, fmtLen, getUnits, icon, label, shortRev, toast } from "../ui.js";
 import {
   applySwatchColors,
   DEFAULT_FINISHES,
@@ -341,7 +341,7 @@ export async function renderFffStage(p, ticket, ctx) {
                 <h1>${esc(p.title || label(p.name))}</h1>
                 ${!isWood ? `<span class="zenDomainTag">${esc(DOMAIN_LABELS[domainKind] || label(domainKind))}</span>` : ""}
               </div>
-              <p>Rev ${esc((fffData?.revision || p.revision || "").slice(0, hasCarts ? undefined : 8))} · ${hasCarts ? "Checks cover the saved position only. Hardware is illustrative." : "Grounded CAD check"}${fffData?.summary ? ` · ${esc(fffData.summary)}` : ""}</p>
+              <p>Rev ${esc(shortRev(fffData?.revision || p.revision))} · ${hasCarts ? "Checks cover the saved position only. Hardware is illustrative." : "Grounded CAD check"}${fffData?.summary ? ` · ${esc(fffData.summary)}` : ""}</p>
             </div>
             <span class="zenVerifyBadge ${overallBadge.cls}">${fffData?.overall_ok === false ? "Review notes" : hasCarts ? "Saved pose" : "Verified"}</span>
           </header>

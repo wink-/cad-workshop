@@ -254,6 +254,7 @@ body.zen-mode #screen:has(.zenDesignMode) {
   min-height: 0;
   display: flex;
   flex-direction: column;
+  overflow: hidden;
   background: transparent;
 }
 .zenViewportTopBar {
@@ -274,12 +275,19 @@ body.zen-mode #screen:has(.zenDesignMode) {
 .zenCanvasHost {
   flex: 1 1 auto;
   height: auto;
-  min-height: 360px;
+  min-height: 240px;
   display: grid;
   place-items: center;
   position: relative;
+  overflow: hidden;
 }
-.zenCanvasHost canvas,
+.zenCanvasHost > canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
 .zenFffViewport canvas {
   width: 100%;
   height: 100%;

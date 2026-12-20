@@ -1,56 +1,11 @@
 """Run from a checkout via ./cad or cad.cmd."""
 
 import argparse
+import importlib
 import json
 import subprocess
 import sys
 from pathlib import Path
-
-from setup import release
-
-from . import (
-    app,
-    apps,
-    arsenal,
-    backup,
-    benchmark,
-    bim,
-    capture,
-    catalog,
-    cloud_sync,
-    core,
-    custom,
-    cutting,
-    desk,
-    electronics,
-    fleet,
-    handoff,
-    intent,
-    intelligence,
-    jobs,
-    lab,
-    layout,
-    machine,
-    manufacturing,
-    miniature,
-    native_bim,
-    packet,
-    service,
-    settings,
-    simulation,
-    stack,
-    sync,
-    variants,
-    vet,
-    workspace,
-)
-from .app import auth
-from .architecture import exchange as architectural_exchange
-from .lab import hardware
-from .parts import cli
-from .review import cli as review
-from .review import records, server
-from .wood import FAMILIES, templates
 
 ROOT_EPILOG = """Quick start:
   ./cad start                      Open the Web Studio and built-in AI assistant
@@ -70,88 +25,197 @@ Common workflows:
   ./cad doctor                     Verify the runtime and CAD reference round trip
   ./cad ai keys list               Check configured provider API keys (personal session)"""
 
+# Lazy module map for PEP 562 __getattr__ and single-command subparser registration.
+_LAZY_MODULES = {
+    "app": "workshop.app",
+    "apps": "workshop.apps",
+    "architectural_exchange": "workshop.architecture.exchange",
+    "arsenal": "workshop.arsenal",
+    "auth": "workshop.app.auth",
+    "backup": "workshop.backup",
+    "benchmark": "workshop.benchmark",
+    "bim": "workshop.bim",
+    "capture": "workshop.capture",
+    "catalog": "workshop.catalog",
+    "cli": "workshop.parts.cli",
+    "cloud_sync": "workshop.cloud_sync",
+    "core": "workshop.core",
+    "custom": "workshop.custom",
+    "cutting": "workshop.cutting",
+    "desk": "workshop.desk",
+    "electronics": "workshop.electronics",
+    "fleet": "workshop.fleet",
+    "handoff": "workshop.handoff",
+    "hardware": "workshop.lab.hardware",
+    "intent": "workshop.intent",
+    "intelligence": "workshop.intelligence",
+    "jobs": "workshop.jobs",
+    "lab": "workshop.lab",
+    "layout": "workshop.layout",
+    "machine": "workshop.machine",
+    "manufacturing": "workshop.manufacturing",
+    "miniature": "workshop.miniature",
+    "native_bim": "workshop.native_bim",
+    "packet": "workshop.packet",
+    "records": "workshop.review.records",
+    "release": "setup.release",
+    "review": "workshop.review.cli",
+    "server": "workshop.review.server",
+    "service": "workshop.service",
+    "settings": "workshop.settings",
+    "simulation": "workshop.simulation",
+    "stack": "workshop.stack",
+    "sync": "workshop.sync",
+    "templates": "workshop.wood.templates",
+    "variants": "workshop.variants",
+    "vet": "workshop.vet",
+    "workspace": "workshop.workspace",
+}
+
+_ADDON_MODULES = {
+    "app": "app",
+    "auth": "auth",
+    "service": "service",
+    "cloud-sync": "cloud_sync",
+    "benchmark": "benchmark",
+    "stack": "stack",
+    "intent": "intent",
+    "ai": "intelligence",
+    "jobs": "jobs",
+    "lab": "lab",
+    "hardware-info": "hardware",
+    "hardware-probe": "hardware",
+    "vet": "vet",
+    "arsenal": "arsenal",
+    "catalog": "catalog",
+    "manufacture": "manufacturing",
+    "verify-manufacturing": "manufacturing",
+    "print-profiles": "manufacturing",
+    "import-ifc": "architectural_exchange",
+    "templates": "templates",
+    "capture": "capture",
+    "dimensions": "capture",
+    "capture-check": "capture",
+    "custom": "custom",
+    "cut": "cutting",
+    "electronics": "electronics",
+    "layout": "layout",
+    "ifc": "bim",
+    "miniature": "miniature",
+    "dashboard": "desk",
+    "view": "packet",
+    "variants": "variants",
+    "release": "handoff",
+    "verify-release": "handoff",
+}
+
+# Lightweight command index used for root --help and fast unknown-command errors.
+_COMMAND_HELP = {
+    "workspace": "show or configure the active personal workspace",
+    "review": "inspect saved revisions and review artifacts",
+    "revisions": "list saved revisions for a project",
+    "compare": "compare two revisions of a project",
+    "assembly": "inspect a native SolidCraft assembly or motion study",
+    "inspect": "inspect a saved CAD revision or export .glb",
+    "live": "inspect the latest live revision",
+    "components": "list components in a saved CAD revision",
+    "mcp": "run the CAD Workshop stdio MCP server",
+    "update": "update the local CAD Workshop checkout",
+    "rollback": "roll back to the previous release checkpoint",
+    "recover": "recover an interrupted release update",
+    "machine": "manage local station hardware capabilities",
+    "freecad": "run optional FreeCAD BIM round trips",
+    "bim-check": "verify IFC and BIM checks",
+    "simulate": "run engineering simulation studies",
+    "backup": "create a local workspace backup archive",
+    "restore": "restore a local workspace backup archive",
+    "sync": "sync projects with a configured private remote",
+    "fleet": "run portable fleet readiness checks",
+    "settings": "inspect, update, or reset personal workspace settings",
+    "app": "start the local CAD Workshop application",
+    "auth": "manage self-hosted authentication credentials",
+    "service": "manage self-hosted background service integration",
+    "cloud-sync": "manage opt-in cloud workspace sync",
+    "benchmark": "prepare and evaluate CAD Workshop benchmarks",
+    "stack": "manage software stack inventory and rollout gates",
+    "intent": "manage measured requirements and intent checks",
+    "ai": "manage AI providers, keys, and review helpers",
+    "jobs": "queue, inspect, and run background CAD jobs",
+    "lab": "run isolated synthetic renderer and Baku lab trials",
+    "hardware-info": "display local hardware and GPU diagnostics",
+    "hardware-probe": "probe optional native render devices",
+    "vet": "review candidate tools, plugins, and integrations",
+    "arsenal": "search and maintain the personal hardware arsenal",
+    "catalog": "look up hardware, materials, stock, and estimates",
+    "manufacture": "prepare checked manufacturing packages",
+    "verify-manufacturing": "verify a manufacturing archive digest",
+    "print-profiles": "list available 3D print profiles",
+    "import-ifc": "import an IFC building model into a project",
+    "templates": "list woodworking templates and families",
+    "capture": "reconstruct geometry from photos, scans, or drawings",
+    "dimensions": "extract calibrated dimensions from references",
+    "capture-check": "check capture evidence against target geometry",
+    "custom": "manage custom declarative solid projects",
+    "cut": "generate woodworking and sheet cut plans",
+    "electronics": "inspect KiCad PCBs, traces, and enclosures",
+    "layout": "check room layouts and clearances",
+    "ifc": "export IFC4 BIM files",
+    "miniature": "export scaled printable miniatures",
+    "dashboard": "build an offline project dashboard",
+    "view": "serve or write a unified HTML shop packet",
+    "variants": "compare parametric design variants",
+    "release": "package a checked design release archive",
+    "verify-release": "verify a design release archive",
+    "status": "inspect active workspace, projects, skills and station capabilities",
+    "start": "launch the local CAD Workshop Web Studio",
+    "stop": "stop the running local CAD Workshop Web Studio server",
+    "restart": "restart the running local CAD Workshop Web Studio server",
+    "doctor": "verify the runtime and rebuild a temporary CAD sample",
+    "apps": "preview optional native applications and install on request",
+    "example": "generate sample designs under out/",
+    "build": "build a local design",
+    "validate": "validate a local design",
+    "new": "start a local project brief and parameter file",
+    "print": "prepare print handoff for a part or enclosure",
+    "measure": "record physical measurements for a part",
+    "calibrate": "update printer calibration from measured coupons",
+    "parts": "list available parametric part templates",
+    "hardware": "inspect shared hardware definitions",
+}
+
+
+def _load(name: str):
+    return importlib.import_module(_LAZY_MODULES[name])
+
+
+def __getattr__(name: str):
+    if name in _LAZY_MODULES:
+        return _load(name)
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
 
 def plot_scale(value):
     return int(value.removeprefix("1:"))
 
 
-def main():
-    parser = argparse.ArgumentParser(
-        prog="cad",
-        description="CAD Workshop",
-        formatter_class=argparse.RawDescriptionHelpFormatter,
-        epilog=ROOT_EPILOG,
-    )
-    sub = parser.add_subparsers(dest="command", required=True)
-    workspace.register(sub)
-    review.register(sub)
-    review.register_models(sub)
-    server.register(sub)
-    release.register(sub)
-    machine.register(sub)
-    native_bim.register(sub)
-    simulation.register(sub)
-    backup.register(sub)
-    sync.register(sub)
-    fleet.register(sub)
-    settings.register(sub)
-    addons = {
-        "app": app,
-        "auth": auth,
-        "service": service,
-        "cloud-sync": cloud_sync,
-        "benchmark": benchmark,
-        "stack": stack,
-        "intent": intent,
-        "ai": intelligence,
-        "jobs": jobs,
-        "lab": lab,
-        "hardware-info": hardware,
-        "hardware-probe": hardware,
-        "vet": vet,
-        "arsenal": arsenal,
-        "catalog": catalog,
-        "manufacture": manufacturing,
-        "verify-manufacturing": manufacturing,
-        "print-profiles": manufacturing,
-        "import-ifc": architectural_exchange,
-        "templates": templates,
-        "capture": capture,
-        "dimensions": capture,
-        "capture-check": capture,
-        "custom": custom,
-        "cut": cutting,
-        "electronics": electronics,
-        "layout": layout,
-        "ifc": bim,
-        "miniature": miniature,
-        "dashboard": desk,
-        "view": packet,
-        "variants": variants,
-        "release": handoff,
-        "verify-release": handoff,
-    }
-    for module in dict.fromkeys(addons.values()):
-        module.register(sub)
-    status = sub.add_parser(
-        "status",
-        help="inspect active workspace, projects, skills and station capabilities",
-    )
-    status.add_argument(
-        "--json", action="store_true", help="print a machine-readable report"
-    )
-    start = sub.add_parser(
-        "start", help="launch the local CAD Workshop Web Studio"
-    )
+def _first_command(argv: list[str]) -> str | None:
+    for token in argv:
+        if token in ("-h", "--help"):
+            return None
+        if token == "--":
+            return None
+        if not token.startswith("-"):
+            return token
+    return None
+
+
+def _register_start(sub) -> None:
+    start = sub.add_parser("start", help=_COMMAND_HELP["start"])
     start.add_argument(
         "--demo", action="store_true", help="use disposable sample projects and stock"
     )
-    start.add_argument(
-        "--project", help="start in Design for a local project name"
-    )
-    start.add_argument(
-        "--port", type=int, default=0, help="loopback port, default automatic"
-    )
+    start.add_argument("--project", help="start in Design for a local project name")
+    start.add_argument("--port", type=int, default=0, help="loopback port, default automatic")
     start.add_argument(
         "--model", help="use an installed Ollama model on the local computer for chat"
     )
@@ -196,15 +260,10 @@ def main():
         action="store_true",
         help="start detached in the background and print the session link",
     )
-    stop_p = sub.add_parser(
-        "stop", help="stop the running local CAD Workshop Web Studio server"
-    )
-    stop_p.add_argument(
-        "--json", action="store_true", help="print a machine-readable report"
-    )
-    restart_p = sub.add_parser(
-        "restart", help="restart the running local CAD Workshop Web Studio server"
-    )
+
+
+def _register_restart(sub) -> None:
+    restart_p = sub.add_parser("restart", help=_COMMAND_HELP["restart"])
     restart_p.add_argument(
         "-d",
         "--background",
@@ -214,70 +273,114 @@ def main():
     restart_p.add_argument(
         "--port", type=int, default=0, help="override port (defaults to prior port or auto)"
     )
-    restart_p.add_argument(
-        "--project", help="override Design startup project name"
-    )
-    restart_p.add_argument(
-        "--model", help="override Ollama chat model"
-    )
+    restart_p.add_argument("--project", help="override Design startup project name")
+    restart_p.add_argument("--model", help="override Ollama chat model")
     restart_p.add_argument(
         "--no-open",
         action="store_true",
         help="print the session link without opening a browser",
     )
     restart_p.add_argument(
-        "--json", action="store_true", help="print JSON startup metadata (use with --background)"
-    )
-    doctor = sub.add_parser(
-        "doctor", help="verify the runtime and rebuild a temporary CAD sample"
-    )
-    doctor.add_argument("--profile", action="append", default=[], choices=apps.PROFILES)
-    doctor.add_argument(
-        "--refresh-machine",
+        "--json",
         action="store_true",
-        help="also update the private machine capability store",
+        help="print JSON startup metadata (use with --background)",
     )
-    doctor.add_argument(
-        "--json", action="store_true", help="print a machine-readable report"
-    )
-    native = sub.add_parser(
-        "apps", help="preview optional native applications and install on request"
-    )
-    native.add_argument("profiles", nargs="+", choices=apps.PROFILES)
-    native.add_argument(
-        "--install", action="store_true", help="run missing application installs"
-    )
-    example = sub.add_parser("example", help="generate sample designs under out/")
-    example.add_argument(
-        "kind",
-        nargs="?",
-        default="shed",
-        choices=(
-            "assembly",
-            "shed",
-            "building",
-            "plan",
-            "workshop",
-            "capture",
-            "wood",
-            "architecture",
-            "simulation",
-            "manufacturing",
-            "catalog",
-            "electronics",
-        ),
-    )
-    simulation.options(example, example=True)
-    example.add_argument(
-        "--process",
-        choices=[*manufacturing.PROCESSES, "all"],
-        help="manufacturing example (default all)",
-    )
-    for action in ("build", "validate"):
-        task = sub.add_parser(action, help=f"{action} a local design")
+
+
+def _register_command(sub, cmd: str) -> None:
+    if cmd == "workspace":
+        _load("workspace").register(sub)
+    elif cmd in ("review", "revisions", "compare"):
+        _load("review").register(sub)
+    elif cmd in ("assembly", "inspect", "live", "components"):
+        _load("review").register_models(sub)
+    elif cmd == "mcp":
+        _load("server").register(sub)
+    elif cmd in ("update", "rollback", "recover"):
+        _load("release").register(sub)
+    elif cmd == "machine":
+        _load("machine").register(sub)
+    elif cmd in ("freecad", "bim-check"):
+        _load("native_bim").register(sub)
+    elif cmd == "simulate":
+        _load("simulation").register(sub)
+    elif cmd in ("backup", "restore"):
+        _load("backup").register(sub)
+    elif cmd == "sync":
+        _load("sync").register(sub)
+    elif cmd == "fleet":
+        _load("fleet").register(sub)
+    elif cmd == "settings":
+        _load("settings").register(sub)
+    elif cmd in _ADDON_MODULES:
+        _load(_ADDON_MODULES[cmd]).register(sub)
+    elif cmd == "status":
+        status = sub.add_parser("status", help=_COMMAND_HELP["status"])
+        status.add_argument(
+            "--json", action="store_true", help="print a machine-readable report"
+        )
+    elif cmd == "start":
+        _register_start(sub)
+    elif cmd == "stop":
+        stop_p = sub.add_parser("stop", help=_COMMAND_HELP["stop"])
+        stop_p.add_argument(
+            "--json", action="store_true", help="print a machine-readable report"
+        )
+    elif cmd == "restart":
+        _register_restart(sub)
+    elif cmd == "doctor":
+        apps = _load("apps")
+        doctor = sub.add_parser("doctor", help=_COMMAND_HELP["doctor"])
+        doctor.add_argument("--profile", action="append", default=[], choices=apps.PROFILES)
+        doctor.add_argument(
+            "--refresh-machine",
+            action="store_true",
+            help="also update the private machine capability store",
+        )
+        doctor.add_argument(
+            "--json", action="store_true", help="print a machine-readable report"
+        )
+    elif cmd == "apps":
+        apps = _load("apps")
+        native = sub.add_parser("apps", help=_COMMAND_HELP["apps"])
+        native.add_argument("profiles", nargs="+", choices=apps.PROFILES)
+        native.add_argument(
+            "--install", action="store_true", help="run missing application installs"
+        )
+    elif cmd == "example":
+        simulation = _load("simulation")
+        manufacturing = _load("manufacturing")
+        example = sub.add_parser("example", help=_COMMAND_HELP["example"])
+        example.add_argument(
+            "kind",
+            nargs="?",
+            default="shed",
+            choices=(
+                "assembly",
+                "shed",
+                "building",
+                "plan",
+                "workshop",
+                "capture",
+                "wood",
+                "architecture",
+                "simulation",
+                "manufacturing",
+                "catalog",
+                "electronics",
+            ),
+        )
+        simulation.options(example, example=True)
+        example.add_argument(
+            "--process",
+            choices=[*manufacturing.PROCESSES, "all"],
+            help="manufacturing example (default all)",
+        )
+    elif cmd in ("build", "validate"):
+        task = sub.add_parser(cmd, help=_COMMAND_HELP[cmd])
         task.add_argument("name")
         task.add_argument("--json", action="store_true")
-        if action == "build":
+        if cmd == "build":
             task.add_argument("--profile", help="part FDM profile name")
             task.add_argument(
                 "--paper",
@@ -289,49 +392,80 @@ def main():
                 type=plot_scale,
                 help="drawing scale denominator or ratio, e.g. 48 or 1:48",
             )
-    new = sub.add_parser("new", help="start a local project brief and parameter file")
-    new.add_argument("kind", choices=core.TEMPLATES)
-    new.add_argument("name")
-    new.add_argument("--family", choices=FAMILIES, help="woodworking design family")
-    new.add_argument(
-        "--units", choices=("in", "mm"), help="plan or building units (default in)"
+    elif cmd == "new":
+        core = _load("core")
+        from .wood import FAMILIES
+
+        new = sub.add_parser("new", help=_COMMAND_HELP["new"])
+        new.add_argument("kind", choices=core.TEMPLATES)
+        new.add_argument("name")
+        new.add_argument("--family", choices=FAMILIES, help="woodworking design family")
+        new.add_argument(
+            "--units", choices=("in", "mm"), help="plan or building units (default in)"
+        )
+        new.add_argument(
+            "--from-plan", help="copy a local plan into a new building project"
+        )
+        _load("cli").register(sub, new)
+    elif cmd in ("print", "measure", "calibrate", "parts", "hardware"):
+        _load("cli").register(sub)
+
+
+def main():
+    parser = argparse.ArgumentParser(
+        prog="cad",
+        description="CAD Workshop",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog=ROOT_EPILOG,
     )
-    new.add_argument(
-        "--from-plan", help="copy a local plan into a new building project"
-    )
-    cli.register(sub, new)
-    args = parser.parse_args()
+    sub = parser.add_subparsers(dest="command", required=True)
+    argv = sys.argv[1:]
+    cmd = _first_command(argv)
+    if cmd is not None and cmd in _COMMAND_HELP:
+        _register_command(sub, cmd)
+    else:
+        for name, help_text in _COMMAND_HELP.items():
+            sub.add_parser(name, help=help_text)
+    args = parser.parse_args(argv)
+
     if args.command in ("assembly", "inspect", "live", "components"):
-        return review.models(args)
+        return _load("review").models(args)
     if args.command == "mcp":
-        return server.run(args)
+        return _load("server").run(args)
     if args.command in ("revisions", "review", "compare"):
-        return review.run(args)
+        return _load("review").run(args)
     if args.command in ("update", "rollback", "recover"):
-        return release.run(args)
+        return _load("release").run(args)
     if args.command == "workspace":
-        return workspace.run(args)
+        return _load("workspace").run(args)
     if args.command == "backup":
-        print(backup.backup(core.data_root(), args.name, args.references))
+        core = _load("core")
+        print(_load("backup").backup(core.data_root(), args.name, args.references))
         return 0
     if args.command == "restore":
-        print(backup.restore(core.data_root(), args.archive))
+        core = _load("core")
+        print(_load("backup").restore(core.data_root(), args.archive))
         return 0
     if args.command == "sync":
-        return sync.run(args)
+        return _load("sync").run(args)
     if args.command == "machine":
-        return machine.run(args)
+        return _load("machine").run(args)
     if args.command == "settings":
-        return settings.run(args)
+        return _load("settings").run(args)
     if args.command == "jobs" and args.action == "cloud":
-        return jobs.run(args)
+        return _load("jobs").run(args)
+
+    machine = _load("machine")
     config = machine.load()
     machine.apply(config)
+
     if args.command == "status":
         from . import capabilities
         from .app import assistant
         from .app import projects as app_projects
 
+        core = _load("core")
+        workspace = _load("workspace")
         ws_raw = workspace.show(core.ROOT)
         ws_info = {
             "ok": bool(ws_raw.get("ok")),
@@ -374,6 +508,8 @@ def main():
     if args.command == "start":
         from . import capabilities
 
+        core = _load("core")
+        workspace = _load("workspace")
         try:
             summary = capabilities.adapt.profile(demo=args.demo).get("summary_text")
         except Exception:  # noqa: BLE001 - station summary must not block launch
@@ -387,11 +523,11 @@ def main():
                     mode = "local"
             print(f"CAD Workshop ({mode}) · {summary}", flush=True)
         args.open = not args.no_open
-        return app.run(args)
+        return _load("app").run(args)
     if args.command == "stop":
-        return app.stop_command(args)
+        return _load("app").stop_command(args)
     if args.command == "restart":
-        return app.restart_command(args)
+        return _load("app").restart_command(args)
     if args.command == "example":
         if args.process and args.kind != "manufacturing":
             parser.error("--process is only for example manufacturing")
@@ -401,28 +537,24 @@ def main():
             from .review import native_assembly
 
             return native_assembly.example(args.json)
-        runners = {
-            "manufacturing": manufacturing.run,
-            "catalog": catalog.run,
-            "electronics": electronics.run,
-        }
-        if args.kind in runners:
-            return runners[args.kind](args)
+        if args.kind in ("manufacturing", "catalog", "electronics"):
+            return _load(args.kind).run(args)
     if args.command == "simulate" or (
         args.command == "example" and args.kind == "simulation"
     ):
-        return simulation.run(args)
+        return _load("simulation").run(args)
     if args.command == "example" and (args.study or args.native or args.json):
         parser.error(
             "--study and --native require example simulation. --json requires example assembly, simulation, manufacturing, catalog or electronics."
         )
     if args.command in ("freecad", "bim-check"):
-        return native_bim.run(args)
-    if args.command in addons:
-        return addons[args.command].run(args)
+        return _load("native_bim").run(args)
+    if args.command in _ADDON_MODULES:
+        return _load(_ADDON_MODULES[args.command]).run(args)
     if args.command == "fleet":
-        return fleet.run(args, config)
+        return _load("fleet").run(args, config)
     if args.command == "doctor":
+        core = _load("core")
         report = core.doctor([*config["required"], *args.profile], config["printer"])
         if args.refresh_machine:
             from . import capabilities
@@ -440,7 +572,7 @@ def main():
             )
         return 0 if report["ok"] else 1
     if args.command == "apps":
-        apps.provision(args.profiles, args.install)
+        _load("apps").provision(args.profiles, args.install)
         if args.install:
             from . import capabilities
 
@@ -455,13 +587,13 @@ def main():
 
             print(showcase())
         elif args.kind == "capture":
-            print(capture.example())
+            print(_load("capture").example())
         elif args.kind == "workshop":
             from .desk import showcase
 
             print(showcase())
         elif args.kind == "shed":
-            print(core.example())
+            print(_load("core").example())
         elif args.kind == "building":
             from .buildings.workflow import example
 
@@ -471,6 +603,7 @@ def main():
 
             print(example())
     elif args.command == "new":
+        core = _load("core")
         if (
             args.kind in ("plan", "building")
             and not args.from_plan
@@ -489,6 +622,10 @@ def main():
             )
         )
     elif args.command in ("build", "validate", "print", "measure", "calibrate"):
+        core = _load("core")
+        intent = _load("intent")
+        records = _load("records")
+        cli = _load("cli")
         folder = core.project(args.name)
         if args.command in ("validate", "print"):
             spec = intent.current(folder)
@@ -618,7 +755,7 @@ def main():
         else:
             parser.error("Unsupported project kind")
     else:
-        return cli.run(args) or 0
+        return _load("cli").run(args) or 0
     return 0
 
 

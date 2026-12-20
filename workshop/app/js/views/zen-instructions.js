@@ -1,7 +1,7 @@
 // Zen Designer Stages 3 & 4: Step-by-step Instructions & Build shop packet views.
 
 import { api, isAbortError } from "../api.js";
-import { $, btn, click, download, esc, getUnits, icon, label, safeInlineSvg, svgURL, toast } from "../ui.js";
+import { $, btn, click, download, esc, getUnits, icon, label, safeInlineSvg, shortRev, svgURL, toast } from "../ui.js";
 import { renderPacket } from "./packet.js";
 import { formatFffValue } from "./zen-fff.js";
 import { DOMAIN_LABELS, renderMissingProjectCard } from "./zen-state.js";
@@ -98,7 +98,7 @@ export async function renderInstructionsStage(p, ticket, ctx) {
     <article class="zenManual">
       <header class="zenManualHeader">
         <div>
-          <span class="zenManualEyebrow">${esc(isWood ? "Assembly & Fabrication Manual" : `${DOMAIN_LABELS[domainKind] || label(domainKind)} Fabrication Guide`)} · Rev ${esc((data.revision || p.revision || "").slice(0, 8))}</span>
+          <span class="zenManualEyebrow">${esc(isWood ? "Assembly & Fabrication Manual" : `${DOMAIN_LABELS[domainKind] || label(domainKind)} Fabrication Guide`)} · Rev ${esc(shortRev(data.revision || p.revision))}</span>
           <h1>${esc(data.title || p.title || label(p.name))}</h1>
           ${data.summary ? `<p class="zenManualSummary">${esc(data.summary)}</p>` : ""}
         </div>

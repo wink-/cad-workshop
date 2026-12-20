@@ -207,6 +207,59 @@ def verify_objects(blobs, *, staged=False):
             proc.stdin.close()
 
 
+def _stream_headers(objects):
+    """Yield (kind, payload) for commits/tags in one git cat-file --batch stream."""
+    if not objects:
+        return
+    with subprocess.Popen(
+        ["git", "cat-file", "--batch"],
+        env=os.environ.copy(),
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+    ) as proc:
+        try:
+            for oid in objects:
+                proc.stdin.write(oid + b"\n")
+                proc.stdin.flush()
+                head = proc.stdout.readline().split()
+                if len(head) != 3 or int(head[2]) > LIMIT:
+                    raise ValueError("Unexpected or oversized Git object")
+                payload = proc.stdout.read(int(head[2]))
+                if proc.stdout.read(1) != b"\n":
+                    raise ValueError("Truncated Git object")
+                yield head[1], payload
+        finally:
+            proc.stdin.close()
+
+
+def _history_entries(raw):
+    """Parse `git log --raw --no-abbrev --no-renames -z --root -m` output."""
+    parts = raw.split(b"\0")
+    i = 0
+    n = len(parts)
+    while i < n:
+        meta = parts[i].lstrip(b"\r\n")
+        if not meta:
+            i += 1
+            continue
+        if not meta.startswith(b":") or i + 1 >= n:
+            raise ValueError("Unexpected Git log raw record")
+        fields = meta[1:].split()
+        if len(fields) != 5:
+            raise ValueError("Malformed Git log raw record")
+        _old_mode, new_mode, _old_oid, new_oid, status = fields
+        path = parts[i + 1].decode("utf8")
+        i += 2
+        if status.startswith(b"D"):
+            continue
+        if new_mode not in (b"100644", b"100755") or not path_ok(path):
+            raise ValueError(
+                "Private, unresolved, linked or unexpected path in Git. Check git status locally."
+            )
+        verify_text(path.encode())
+        yield new_oid.decode(), path
+
+
 def check(staged=False, message=None):
     if message:
         with open(message, "rb") as stream:
@@ -220,24 +273,44 @@ def check(staged=False, message=None):
     else:
         if git("rev-parse", "--is-shallow-repository").strip() == b"true":
             raise ValueError("Full Git history required")
-        ids = git("rev-list", "--all", "HEAD").splitlines()
-        for commit in ids:
-            meta = git("cat-file", "commit", commit.decode())
-            verify_text(meta)
-            for line in meta.split(b"\n\n", 1)[0].splitlines():
-                if line.startswith((b"author ", b"committer ")):
-                    verify_identity(line)
-            blobs.update(entries(git("ls-tree", "-r", "-z", commit.decode()), False))
-        for tag in git(
-            "for-each-ref", "--format=%(objecttype) %(objectname)", "refs/tags"
-        ).splitlines():
-            kind, oid = tag.split()
-            if kind == b"tag":
-                meta = git("cat-file", "tag", oid.decode())
+        commit_ids = git("rev-list", "--all", "HEAD").splitlines()
+        tag_ids = [
+            oid
+            for line in git(
+                "for-each-ref", "--format=%(objecttype) %(objectname)", "refs/tags"
+            ).splitlines()
+            for kind, oid in (line.split(),)
+            if kind == b"tag"
+        ]
+        for kind, meta in _stream_headers(commit_ids + tag_ids):
+            if kind == b"commit":
+                verify_text(meta)
+                for line in meta.split(b"\n\n", 1)[0].splitlines():
+                    if line.startswith((b"author ", b"committer ")):
+                        verify_identity(line)
+            elif kind == b"tag":
                 verify_text(meta)
                 for line in meta.split(b"\n\n", 1)[0].splitlines():
                     if line.startswith(b"tagger "):
                         verify_identity(line)
+            else:
+                raise ValueError("Unexpected Git object type in history")
+        blobs.update(
+            _history_entries(
+                git(
+                    "log",
+                    "--all",
+                    "HEAD",
+                    "--format=",
+                    "--raw",
+                    "--no-abbrev",
+                    "--no-renames",
+                    "-z",
+                    "--root",
+                    "-m",
+                )
+            )
+        )
         verify_text(git("for-each-ref", "--format=%(refname)"))
     if not blobs:
         raise ValueError("No source files to check")
