@@ -31,13 +31,17 @@ import {
   all,
   btn,
   click,
+  closeDialog,
+  confirmDialog,
   entries,
   esc,
   getUnits,
   icon,
+  initCopyDelegation,
   label,
   navNames,
   note,
+  openDialog,
   select,
   setUnits,
   tiny,
@@ -54,7 +58,13 @@ import {
   renderWork,
 } from "./js/views/engineering.js";
 import { renderBenchmarks, renderFleet } from "./js/views/fleet.js";
-import { newProject, renderHome } from "./js/views/home.js";
+import {
+  newProject,
+  openArchiveDialog,
+  openDuplicateDialog,
+  openRenameDialog,
+  renderHome,
+} from "./js/views/home.js";
 import { renderPacket } from "./js/views/packet.js";
 import { renderZen } from "./js/views/zen.js";
 
@@ -88,6 +98,208 @@ function requestedInitialStage() {
     if (qStage && ZEN_STAGES.some((s) => s.id === qStage)) return qStage;
   } catch {}
   return "design";
+}
+
+function requestedInitialProject() {
+  try {
+    const qProj = new URLSearchParams(location.search).get("project");
+    if (qProj && /^[a-z0-9][a-z0-9_\-]{0,62}$/i.test(qProj)) return qProj;
+  } catch {}
+  return null;
+}
+
+function syncHistoryUrl(mode = "push") {
+  if (mode === "none") return;
+  try {
+    const params = new URLSearchParams();
+    params.set("tab", tab);
+    if (current?.name) params.set("project", current.name);
+    if (tab === "zen" && zenStage) params.set("stage", zenStage);
+    const qs = params.toString();
+    const nextUrl = location.pathname + (qs ? `?${qs}` : "");
+    const curUrl = location.pathname + location.search;
+    if (nextUrl === curUrl && !location.hash) return;
+    const state = {
+      tab,
+      project: current?.name || null,
+      stage: tab === "zen" ? zenStage : null,
+    };
+    if (mode === "replace") history.replaceState(state, "", nextUrl);
+    else history.pushState(state, "", nextUrl);
+  } catch {}
+}
+
+async function confirmDiscard(message) {
+  const canSave = Boolean($("#save") && !$("#save").disabled);
+  const choice = await confirmDialog({
+    title: "Discard unsaved changes?",
+    message,
+    confirmLabel: "Discard changes",
+    cancelLabel: "Stay",
+    secondaryLabel: canSave ? "Save & continue" : "",
+    tone: "danger",
+  });
+  if (choice === "secondary") {
+    window.dispatchEvent(new Event("cad-design-save"));
+    toast("Saving revision…");
+    return false;
+  }
+  return choice === "confirm";
+}
+
+function openManageProjectDialog(project) {
+  if (!project?.name) return;
+  const isAsm = project.kind === "assembly";
+  const html = `<div class="row"><h1 class="dialogTitle" id="manageProjectTitle">Manage ${esc(project.name)}</h1><div class="grow"></div>${tiny("cancelManageTop", "Close", "close")}</div>
+    <p>${esc(label(project.kind))} · Choose an action for this project.</p>
+    <div class="manageActionList">
+      ${!isAsm ? `<button type="button" id="manageDup">${icon("duplicate")}Duplicate project</button>` : ""}
+      ${!isAsm ? `<button type="button" id="manageRen">${icon("rename")}Rename project</button>` : ""}
+      <button type="button" id="manageArc" class="btnDanger">${icon("archive")}Archive project</button>
+    </div>`;
+  openDialog(html, {
+    closedBy: "any",
+    labelledBy: "manageProjectTitle",
+    focusSelector: !isAsm ? "#manageDup" : "#manageArc",
+  });
+  click("#cancelManageTop", () => closeDialog());
+  click("#manageDup", () => {
+    closeDialog();
+    openDuplicateDialog(project, ctx);
+  });
+  click("#manageRen", () => {
+    closeDialog();
+    openRenameDialog(project, ctx);
+  });
+  click("#manageArc", async () => {
+    closeDialog();
+    await openArchiveDialog(project, ctx);
+  });
+}
+
+function openCommandPalette() {
+  const items = [
+    ...ZEN_STAGES.map((s) => ({
+      group: "Zen Stage",
+      label: `${s.num}. ${s.label}`,
+      search: `zen stage ${s.num} ${s.label} ${s.id}`,
+      badge: "Stage",
+      run: () => {
+        zenStage = s.id;
+        go("zen");
+      },
+    })),
+    ...entries(navNames).map(([k, v]) => ({
+      group: "View",
+      label: v,
+      search: `view tab ${k} ${v}`,
+      badge: "View",
+      run: () => go(k),
+    })),
+    ...(db?.projects || []).map((p) => {
+      const display = p.kind === "assembly" ? p.title || p.name : p.name;
+      return {
+        group: "Project",
+        label: display,
+        sub: `${label(p.kind)}${p.status ? " · " + p.status : ""}`,
+        search: `project ${p.name} ${p.title || ""} ${p.kind} ${p.status || ""}`,
+        badge: label(p.kind),
+        run: () => {
+          const targetTab =
+            tab === "zen"
+              ? "zen"
+              : ["packet", "drawings", "history", "engineering", "manufacturing", "materials"].includes(tab)
+                ? tab
+                : "design";
+          go(targetTab, p.name);
+        },
+      };
+    }),
+  ];
+
+  const html = `<div class="row"><h1 class="dialogTitle" id="cmdPaletteTitle">Quick switcher</h1><div class="grow"></div>${tiny("cmdPaletteClose", "Close", "close")}</div>
+    <input type="search" id="cmdPaletteInput" class="cmdPaletteInput" placeholder="Jump to a project, view, or Zen stage…" autocomplete="off" spellcheck="false" aria-label="Search projects, views, and stages">
+    <div id="cmdPaletteList" class="cmdPaletteList" role="listbox" aria-label="Quick switcher results"></div>
+    <p class="cmdPaletteHint">↑↓ Navigate · Enter Open · Esc Close</p>`;
+
+  const dlg = openDialog(html, {
+    className: "cmdPalette",
+    closedBy: "any",
+    labelledBy: "cmdPaletteTitle",
+    focusSelector: "#cmdPaletteInput",
+  });
+  if (!dlg) return;
+
+  const inputEl = $("#cmdPaletteInput", dlg);
+  const listEl = $("#cmdPaletteList", dlg);
+  let filtered = items.slice();
+  let activeIdx = 0;
+
+  const syncActive = () => {
+    const rows = all(".cmdPaletteItem", listEl);
+    rows.forEach((row, i) => {
+      const on = i === activeIdx;
+      row.classList.toggle("isActive", on);
+      row.setAttribute("aria-selected", String(on));
+      if (on) row.scrollIntoView({ block: "nearest" });
+    });
+  };
+
+  const renderList = () => {
+    const q = (inputEl?.value || "").trim().toLowerCase();
+    filtered = q
+      ? items.filter((it) => it.search.toLowerCase().includes(q))
+      : items.slice();
+    activeIdx = 0;
+    if (!filtered.length) {
+      listEl.innerHTML = `<p class="cmdPaletteEmpty">No matching projects or views.</p>`;
+      return;
+    }
+    listEl.innerHTML = filtered
+      .map(
+        (it, i) =>
+          `<button type="button" class="cmdPaletteItem${i === 0 ? " isActive" : ""}" role="option" aria-selected="${i === 0}" data-cmd-idx="${i}">
+            <span class="cmdPaletteLabel"><strong>${esc(it.label)}</strong>${it.sub ? `<small>${esc(it.sub)}</small>` : ""}</span>
+            <span class="tag">${esc(it.badge)}</span>
+          </button>`,
+      )
+      .join("");
+    all(".cmdPaletteItem", listEl).forEach((row) => {
+      row.onclick = () => {
+        const idx = Number(row.dataset.cmdIdx);
+        const picked = filtered[idx];
+        closeDialog("selected");
+        picked?.run?.();
+      };
+      row.onmouseenter = () => {
+        activeIdx = Number(row.dataset.cmdIdx);
+        syncActive();
+      };
+    });
+  };
+
+  click("#cmdPaletteClose", () => closeDialog("cancel"));
+  inputEl.oninput = renderList;
+  inputEl.onkeydown = (e) => {
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      if (!filtered.length) return;
+      activeIdx = (activeIdx + 1) % filtered.length;
+      syncActive();
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      if (!filtered.length) return;
+      activeIdx = (activeIdx - 1 + filtered.length) % filtered.length;
+      syncActive();
+    } else if (e.key === "Enter") {
+      e.preventDefault();
+      const picked = filtered[activeIdx];
+      if (!picked) return;
+      closeDialog("selected");
+      picked.run?.();
+    }
+  };
+  renderList();
 }
 
 let db;
@@ -381,7 +593,7 @@ function nav() {
             db.projects.map((x) => x.name),
             current.name,
             "Active project",
-          )}`
+          )}${tiny("manageProject", "Manage project", "more")}`
         : ""
     }
  <div class="grow"></div>${db.demo ? '<span class="demo">Demo workspace</span>' : ""}${serveControlsHtml()}${tiny("reload", "Refresh workspace", "refresh")}${btn("create", "New project", "plus", "primary")}`;
@@ -403,6 +615,7 @@ function nav() {
   click("#signOut", () => logout());
   click("#reload", () => refresh());
   click("#create", () => newProject(ctx));
+  click("#manageProject", () => openManageProjectDialog(current));
   if ($("#switch")) {
     $("#switch").onchange = (e) =>
       go(tab === "home" ? "design" : tab, e.target.value);
@@ -446,10 +659,14 @@ const ctx = {
     zenStage = nextStage;
     if (opts.render === false) {
       syncZenTabBar();
+      syncHistoryUrl("replace");
       return;
     }
     return go("zen");
   },
+  openDuplicateDialog: (proj) => openDuplicateDialog(proj, ctx),
+  openRenameDialog: (proj) => openRenameDialog(proj, ctx),
+  openArchiveDialog: (proj) => openArchiveDialog(proj, ctx),
   isDirty: () => dirty,
   setDirty: (val) => {
     dirty = Boolean(val);
@@ -464,7 +681,7 @@ async function refresh(name = current?.name, dest = tab, force = false) {
   if (
     !force &&
     dirty &&
-    !confirm("Discard unsaved parameter changes and refresh?")
+    !(await confirmDiscard("Discard unsaved parameter changes and refresh?"))
   ) {
     nav();
     return;
@@ -479,15 +696,24 @@ async function refresh(name = current?.name, dest = tab, force = false) {
     setAgentState(null);
     setStationProfile(null);
   }
-  if (opening && db.start_project) {
-    const start = db.projects.find((p) => p.name === db.start_project);
-    if (start && start.kind !== "unknown") {
-      name = start.name;
-      zenNewConcept = false;
-      if (dest === "zen") {
-        zenStage = start.digest ? "fff" : "design";
-      }
-    } else toast("Check the requested project in this workspace.");
+  if (opening) {
+    const urlProject = requestedInitialProject();
+    if (urlProject) {
+      const matched = db.projects.find((p) => p.name === urlProject);
+      if (matched && matched.kind !== "unknown") {
+        name = matched.name;
+        zenNewConcept = false;
+      } else toast("Check the requested project in this workspace.");
+    } else if (db.start_project) {
+      const start = db.projects.find((p) => p.name === db.start_project);
+      if (start && start.kind !== "unknown") {
+        name = start.name;
+        zenNewConcept = false;
+        if (dest === "zen") {
+          zenStage = start.digest ? "fff" : "design";
+        }
+      } else toast("Check the requested project in this workspace.");
+    }
   }
   active =
     active ||
@@ -498,15 +724,19 @@ async function refresh(name = current?.name, dest = tab, force = false) {
     : db.projects.find(
         (p) => p.name === (name || sessionStorage.activeProject),
       ) || db.projects[0];
-  await go(dest);
+  await go(dest, undefined, undefined, { history: "replace" });
   ensureEventStream();
   // Load slow station capability profile after the active view renders so it never blocks 3D meshes.
   refreshStudioMeta();
 }
 
-async function go(dest, name, settingsSection) {
-  if (dirty && !confirm("Leave the preview and discard unsaved changes?")) {
+async function go(dest, name, settingsSection, opts = {}) {
+  if (
+    dirty &&
+    !(await confirmDiscard("Leave the preview and discard unsaved changes?"))
+  ) {
     nav();
+    if (opts.history === "none") syncHistoryUrl("replace");
     return;
   }
   dirty = false;
@@ -520,6 +750,7 @@ async function go(dest, name, settingsSection) {
   }
   if (current) sessionStorage.activeProject = current.name;
   tab = Object.hasOwn(navNames, dest) ? dest : "zen";
+  syncHistoryUrl(opts.history || "push");
   nav();
   window.scrollTo(0, 0);
   const p = current;
@@ -579,10 +810,72 @@ function closeRailDrawer() {
 $("#railBackdrop")?.addEventListener("click", closeRailDrawer);
 window.matchMedia("(775px < width <= 900px)").addEventListener("change", closeRailDrawer);
 
+window.addEventListener("popstate", () => {
+  if (!db) return;
+  const nextTab = requestedInitialTab();
+  const nextStage = requestedInitialStage();
+  const nextProject = requestedInitialProject();
+  zenStage = nextStage;
+  go(nextTab, nextProject || undefined, undefined, { history: "none" });
+});
+
 window.addEventListener("keydown", (e) => {
-  if (e.key === "Escape" && document.body.classList.contains("menu")) {
-    closeRailDrawer();
-    $("#menu")?.focus();
+  const key = e.key;
+  const mod = e.ctrlKey || e.metaKey;
+  const dlg = $("#dialog");
+  const hasOpenDialog = Boolean(dlg?.open || document.querySelector("dialog[open]"));
+
+  if (mod && !e.altKey && key.toLowerCase() === "k") {
+    e.preventDefault();
+    if (dlg?.open && dlg.classList.contains("cmdPalette")) {
+      closeDialog("cancel");
+    } else if (!document.querySelector("dialog[open]:not(#dialog)")) {
+      openCommandPalette();
+    }
+    return;
+  }
+
+  if (mod && !e.altKey && key.toLowerCase() === "s") {
+    if (tab === "design") {
+      const saveBtn = $("#save");
+      if (saveBtn && !saveBtn.disabled) {
+        e.preventDefault();
+        window.dispatchEvent(new Event("cad-design-save"));
+      }
+    }
+    return;
+  }
+
+  if (key === "Escape") {
+    if (document.body.classList.contains("menu")) {
+      closeRailDrawer();
+      $("#menu")?.focus();
+    } else if (!hasOpenDialog) {
+      window.dispatchEvent(new Event("cad-viewer-clear"));
+    }
+    return;
+  }
+
+  if (hasOpenDialog) return;
+  const target = e.target;
+  const editable =
+    target &&
+    (target.isContentEditable ||
+      ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName));
+  if (editable || mod || e.altKey) return;
+
+  if (key === "/") {
+    const searchEl =
+      tab === "home"
+        ? $("#filter")
+        : tab === "design"
+          ? $("#paramFilter")
+          : null;
+    if (searchEl) {
+      e.preventDefault();
+      searchEl.focus();
+      if (typeof searchEl.select === "function") searchEl.select();
+    }
   }
 });
 
@@ -624,4 +917,5 @@ onSettingsChange(({ changedKeys }) => {
   }
 });
 
+initCopyDelegation();
 refresh().catch((e) => (screen.innerHTML = note(e.message)));

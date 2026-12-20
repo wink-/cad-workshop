@@ -183,6 +183,14 @@ export const paths = {
   ruler: "M3 7h18v10H3zM7 7v4m4-4v3m4-3v4m4-4v3",
   cut: "M4 6h16M4 18h16M12 2v20M7 10l-3 2 3 2M17 10l3 2-3 2",
   explode: "M12 2v5m0 10v5M2 12h5m10 0h5M5 5l3.5 3.5M15.5 15.5 19 19M19 5l-3.5 3.5M8.5 15.5 5 19",
+  copy: "M9 9h11v11H9zM5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1",
+  more: "M5 12h.01M12 12h.01M19 12h.01",
+  undo: "M9 14 4 9l5-5M4 9h10a6 6 0 1 1 0 12h-3",
+  redo: "m15 14 5-5-5-5M20 9H10a6 6 0 1 0 0 12h3",
+  code: "m8 7-5 5 5 5m8-10 5 5-5 5m-3-13-2 16",
+  archive: "M3 4h18v4H3zM5 8v12h14V8m-9 4h4",
+  rename: "M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z",
+  duplicate: "M8 8h12v12H8zM16 8V4H4v12h4",
 };
 
 export const icon = (k) =>
@@ -387,6 +395,113 @@ export function openDialog(html, opts = {}) {
     $(opts.focusSelector, dlg)?.focus();
   }
   return dlg;
+}
+
+export function confirmDialog({
+  title: heading = "Confirm action",
+  message = "",
+  confirmLabel = "Continue",
+  cancelLabel = "Cancel",
+  secondaryLabel = "",
+  tone = "",
+} = {}) {
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (result) => {
+      if (settled) return;
+      settled = true;
+      resolve(result);
+    };
+    const primaryCls = tone === "danger" ? "btnDanger" : "primary";
+    const html = `<div class="row"><h1 class="dialogTitle" id="confirmDialogTitle">${esc(heading)}</h1><div class="grow"></div>${tiny("confirmCloseTop", "Close", "close")}</div>
+      ${message ? `<p class="confirmMessage">${esc(message)}</p>` : ""}
+      <div class="confirmActions">
+        <button type="button" id="confirmCancel">${esc(cancelLabel)}</button>
+        ${secondaryLabel ? `<button type="button" id="confirmSecondary">${esc(secondaryLabel)}</button>` : ""}
+        <button type="button" id="confirmPrimary" class="${primaryCls}">${esc(confirmLabel)}</button>
+      </div>`;
+    const dlg = openDialog(html, {
+      className: "confirmDialog",
+      closedBy: "any",
+      labelledBy: "confirmDialogTitle",
+      focusSelector: tone === "danger" ? "#confirmCancel" : "#confirmPrimary",
+      onClose: (val) => {
+        if (val === "confirm" || val === "secondary") finish(val);
+        else finish("cancel");
+      },
+    });
+    if (!dlg) {
+      finish("cancel");
+      return;
+    }
+    $("#confirmCloseTop", dlg)?.addEventListener("click", () => closeDialog("cancel"));
+    $("#confirmCancel", dlg)?.addEventListener("click", () => closeDialog("cancel"));
+    $("#confirmSecondary", dlg)?.addEventListener("click", () => closeDialog("secondary"));
+    $("#confirmPrimary", dlg)?.addEventListener("click", () => closeDialog("confirm"));
+  });
+}
+
+export function confirmAction(message, opts = {}) {
+  return confirmDialog({ ...opts, message }).then((res) => res === "confirm");
+}
+
+function fallbackCopyText(text) {
+  const activeEl = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  const ta = document.createElement("textarea");
+  ta.value = text;
+  ta.setAttribute("readonly", "");
+  ta.style.cssText = "position:fixed;left:-9999px;top:0;opacity:0;pointer-events:none;";
+  document.body.appendChild(ta);
+  let ok = false;
+  try {
+    ta.select();
+    ta.setSelectionRange(0, text.length);
+    ok = Boolean(document.execCommand?.("copy"));
+  } catch {
+    ok = false;
+  } finally {
+    ta.remove();
+    if (activeEl?.isConnected) activeEl.focus({ preventScroll: true });
+  }
+  return ok;
+}
+
+export async function copyText(text, copyLabel = "Copied") {
+  const value = String(text ?? "");
+  let ok = false;
+  if (navigator.clipboard?.writeText) {
+    try {
+      await navigator.clipboard.writeText(value);
+      ok = true;
+    } catch {
+      ok = fallbackCopyText(value);
+    }
+  } else {
+    ok = fallbackCopyText(value);
+  }
+  toast(ok ? `${copyLabel} copied to clipboard.` : "Could not copy to clipboard.");
+  return ok;
+}
+
+export const copyBtn = (
+  text,
+  copyLabel = "Copy",
+  titleText = "Copy to clipboard",
+) =>
+  `<button type="button" class="copyBtn" data-copy="${esc(text)}" data-copy-label="${esc(copyLabel)}" title="${esc(titleText)}" aria-label="${esc(titleText)}">${icon("copy")}<span>${esc(copyLabel)}</span></button>`;
+
+let copyDelegationInstalled = false;
+export function initCopyDelegation() {
+  if (copyDelegationInstalled) return;
+  copyDelegationInstalled = true;
+  document.addEventListener("click", (e) => {
+    const btnEl = e.target?.closest?.("[data-copy]");
+    if (!btnEl) return;
+    e.stopPropagation();
+    const text = btnEl.getAttribute("data-copy") ?? "";
+    const rawLabel = btnEl.getAttribute("data-copy-label") || "Copy";
+    copyText(text, rawLabel === "Copy" ? "Text" : rawLabel);
+  });
 }
 
 export function setupToolbarRoving(bar) {

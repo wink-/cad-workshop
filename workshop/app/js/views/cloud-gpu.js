@@ -7,6 +7,7 @@ import {
   btn,
   click,
   closeDialog,
+  confirmAction,
   entries,
   esc,
   facts,
@@ -583,9 +584,15 @@ export function mountCloudGpu({ db, ticket, getGeneration, schedule }) {
         button.onclick = task(async () => {
           const jobId = button.dataset.killCloud;
           if (
-            !confirm(
+            !(await confirmAction(
               `Stop any active remote GPU session and cancel cloud job ${jobId}?`,
-            )
+              {
+                title: "Stop cloud GPU job?",
+                confirmLabel: "Kill & stop GPU",
+                cancelLabel: "Cancel",
+                tone: "danger",
+              },
+            ))
           )
             return;
           await api("cloud-jobs", { action: "kill", job_id: jobId });

@@ -13,6 +13,8 @@ import {
   all,
   btn,
   click,
+  confirmAction,
+  copyBtn,
   details,
   download,
   entries,
@@ -143,11 +145,16 @@ export async function renderRevisions(p, ticket, ctx) {
   click("#restore", async () => {
     const base = $("#base").value;
     if (
-      !confirm(
+      !(await confirmAction(
         "Replace design.toml with " +
           base +
           " and rebuild? Previous builds will remain available.",
-      )
+        {
+          title: "Restore revision?",
+          confirmLabel: "Restore & rebuild",
+          cancelLabel: "Cancel",
+        },
+      ))
     )
       return;
     await api("restore", { base, baseline }, p);
@@ -294,11 +301,12 @@ function independentReview({ providers, review }, project, db) {
  <p>Attempts · ${esc(review.attempts)}</p>${findings}
  <h3>Provider readiness</h3>${providerTable}
  <p>Detection alone cannot confirm access. Review the plan before preparing a private handoff in a new directory outside the checkout. Keep it local.</p>
- ${details("Offline review commands", steps)}`;
+ <details><summary>Offline review commands</summary><div class="codeCopyRow"><pre>${esc(steps)}</pre>${copyBtn(steps, "Copy", "Copy offline review commands")}</div></details>`;
 }
 
 function assemblyInspection(result, project) {
-  const command = `<code>cad assembly ${esc(project)} --all-studies</code>`;
+  const rawCommand = `cad assembly ${project} --all-studies`;
+  const command = `<span class="codeCopyRow"><code>${esc(rawCommand)}</code>${copyBtn(rawCommand, "Copy", "Copy SolidCraft command")}</span>`;
   if (result.state !== "current") {
     const message = {
       stale: "The assembly or checked revision has changed.",
@@ -377,7 +385,7 @@ export async function renderWork(p, ticket, which, ctx) {
     if (ticket !== getGeneration() || n !== seq) return;
     $("#job").innerHTML =
       `<h3>${s.ready ? "Current settings" : "Example settings"} · src/${eng ? "" : "manufacturing/"}${esc(key)}.toml</h3>
-   <pre>${esc(s.text)}</pre><div class="actions">${s.ready ? btn("run", eng ? "Run screening" : "Prepare package", null, "primary") + btn("check", "Verify latest", "check") : btn("init", "Create settings", "plus", "primary")}</div><div id="result"></div>`;
+   <div class="codeCopyRow"><pre>${esc(s.text)}</pre>${copyBtn(s.text, "Copy TOML", "Copy settings TOML")}</div><div class="actions">${s.ready ? btn("run", eng ? "Run screening" : "Prepare package", null, "primary") + btn("check", "Verify latest", "check") : btn("init", "Create settings", "plus", "primary")}</div><div id="result"></div>`;
     click("#init", async () => {
       await run("init");
       if (ticket === getGeneration() && n === seq) await choose();

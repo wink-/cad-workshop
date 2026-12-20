@@ -1,5 +1,5 @@
 import { api } from "../api.js";
-import { download, esc, readFileAsDataUrl } from "../ui.js";
+import { confirmAction, download, esc, readFileAsDataUrl } from "../ui.js";
 import { view } from "../../viewer.js";
 
 // A display mesh stays in its rest frame. All degrees of freedom are evaluated
@@ -450,13 +450,18 @@ function renderMotionBuilds(ctx) {
       });
   at("Save", async () => {
     if (
-      !window.confirm(
+      !(await confirmAction(
         "Save " +
           draft.name +
           " as a new local project from " +
           draft.digest.slice(0, 10) +
           "?",
-      )
+        {
+          title: "Save as new project?",
+          confirmLabel: "Save project",
+          cancelLabel: "Cancel",
+        },
+      ))
     )
       return;
     await call("accept", target());
@@ -768,14 +773,21 @@ export function openMotion(current, onAdopt) {
       build: renderMotionBuilds,
     })[page](ctx);
   }
-  function discard() {
-    if (dirty && !window.confirm("Discard pending form edits?")) return false;
+  async function discard() {
+    if (!dirty) return true;
+    const ok = await confirmAction("Discard pending form edits?", {
+      title: "Discard edits?",
+      confirmLabel: "Discard",
+      cancelLabel: "Keep editing",
+      tone: "danger",
+    });
+    if (closed || !ok) return false;
     dirty = false;
     return true;
   }
   for (const b of dialog.querySelectorAll("[data-page]"))
-    b.onclick = () => {
-      if (!busy && discard()) {
+    b.onclick = async () => {
+      if (!busy && (await discard()) && !busy && !closed) {
         page = b.dataset.page;
         notice("");
         render();
@@ -806,7 +818,7 @@ export function openMotion(current, onAdopt) {
   };
   $("Follow").onclick = () =>
     task(async () => {
-      if (!follow && !discard()) return;
+      if (!follow && !(await discard())) return;
       follow = !follow;
       $("Follow").setAttribute("aria-pressed", follow);
       $("Follow").textContent = follow ? "Follow agent" : "Resume live";
@@ -814,15 +826,15 @@ export function openMotion(current, onAdopt) {
     });
   $("Pick").onchange = () =>
     task(async () => {
-      if (!$("Pick").value || !discard()) {
+      if (!$("Pick").value || !(await discard())) {
         $("Pick").value = draft?.name || "";
         return;
       }
       page = "edit";
       await load($("Pick").value);
     });
-  $("New").onclick = () => {
-    if (!busy && discard()) {
+  $("New").onclick = async () => {
+    if (!busy && (await discard()) && !busy && !closed) {
       draft = null;
       preview = null;
       study = null;
@@ -836,11 +848,16 @@ export function openMotion(current, onAdopt) {
       $("Name").focus();
     }
   };
-  $("Close").onclick = () => {
-    if (discard()) dialog.close();
+  $("Close").onclick = async () => {
+    if (await discard()) dialog.close();
   };
   dialog.oncancel = (e) => {
-    if (!discard()) e.preventDefault();
+    if (dirty) {
+      e.preventDefault();
+      discard().then((ok) => {
+        if (ok && dialog.open) dialog.close();
+      });
+    }
   };
   dialog.onkeydown = (e) => {
     e.stopPropagation();

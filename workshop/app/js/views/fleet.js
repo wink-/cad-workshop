@@ -7,6 +7,7 @@ import {
   all,
   btn,
   click,
+  copyBtn,
   details,
   download,
   entries,
@@ -54,9 +55,12 @@ function hardwarePanel(data) {
       (vulkan.available === false ? "None detected" : "Unknown"),
   });
   const launcher = launcherFor(os);
+  const probeCmd = data.blender
+    ? `${launcher} hardware-probe --save`
+    : `${launcher} doctor --profile render`;
   const advice = data.blender
-    ? `To test devices and save the selection, run <code>${launcher} hardware-probe --save</code> in the checkout, then inspect again.`
-    : `Blender was not found. Check the installation with <code>${launcher} doctor --profile render</code>.`;
+    ? `To test devices and save the selection, run <span class="codeCopyRow"><code>${esc(probeCmd)}</code>${copyBtn(probeCmd, "Copy", "Copy hardware probe command")}</span> in the checkout, then inspect again.`
+    : `Blender was not found. Check the installation with <span class="codeCopyRow"><code>${esc(probeCmd)}</code>${copyBtn(probeCmd, "Copy", "Copy doctor command")}</span>.`;
   const verified = data.current && data.tests[data.selected]?.ok;
   const renderer = facts({
     "Stock Blender": data.blender ? data.version || "Detected" : "Missing",
@@ -164,8 +168,8 @@ function capabilityPanel(data, estimates) {
      : "<p>No local measurements recorded.</p>"
  }
  <details><summary>Software inventory</summary>${table(["Tool", "Installation", "Version", "Matches pin"], software)}</details>
- ${details("Repeat this check from the command line", command)}
- ${["missing", "stale"].includes(c.store) ? `<p>To update the local record, run <code>${launcher} machine refresh</code> in the checkout.</p>` : ""}`;
+ <details><summary>Repeat this check from the command line</summary><div class="codeCopyRow"><pre>${esc(command)}</pre>${copyBtn(command, "Copy", "Copy machine recommend command")}</div></details>
+ ${["missing", "stale"].includes(c.store) ? `<p>To update the local record, run <span class="codeCopyRow"><code>${esc(launcher)} machine refresh</code>${copyBtn(`${launcher} machine refresh`, "Copy", "Copy machine refresh command")}</span> in the checkout.</p>` : ""}`;
 }
 
 function queuePanel({ items, counts }, demo) {
