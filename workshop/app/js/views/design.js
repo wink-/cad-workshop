@@ -24,6 +24,7 @@ import {
   btn,
   click,
   closeDialog,
+  copyText,
   details,
   entries,
   esc,
@@ -110,30 +111,6 @@ export function parseDimensionInput(raw, defaultUnits = "mm") {
   const rounded = +value.toFixed(6);
   const clean = Object.is(rounded, -0) ? 0 : rounded;
   return String(clean);
-}
-
-async function copyToClipboard(text) {
-  if (!text) return false;
-  try {
-    if (globalThis.navigator?.clipboard?.writeText) {
-      await navigator.clipboard.writeText(text);
-      return true;
-    }
-  } catch {}
-  try {
-    const ta = document.createElement("textarea");
-    ta.value = text;
-    ta.setAttribute("readonly", "");
-    ta.style.position = "fixed";
-    ta.style.opacity = "0";
-    document.body.appendChild(ta);
-    ta.select();
-    const ok = document.execCommand("copy");
-    ta.remove();
-    return Boolean(ok);
-  } catch {
-    return false;
-  }
 }
 
 function viewerHintSeen() {
@@ -379,8 +356,7 @@ function bindViewerControls({ getViewer, onUnitsChange }) {
   click("#copyMeasure", async () => {
     const txt = $("#measureText")?.textContent || lastMeasurement?.text || "";
     if (!txt) return;
-    const ok = await copyToClipboard(txt);
-    toast(ok ? "Measurement copied." : "Could not copy measurement.");
+    await copyText(txt, "Measurement");
   });
 
   click("#clearMeasure", () => {
@@ -1084,8 +1060,8 @@ export async function renderDesign(p, ticket, ctx) {
       try {
         const res = await api("project-source", { action: "read" }, p);
         if (ticket !== getGeneration()) return;
-        loadedSource = String(res?.text ?? "");
-        sourceEditor.value = loadedSource;
+        sourceEditor.value = String(res?.text ?? "");
+        loadedSource = sourceEditor.value;
         const editable = res?.editable !== false;
         sourceEditor.readOnly = !editable;
         if (sourcePreviewBtn) sourcePreviewBtn.disabled = !editable;

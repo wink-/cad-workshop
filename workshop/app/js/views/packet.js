@@ -14,6 +14,8 @@ import {
   all,
   btn,
   click,
+  confirmAction,
+  copyText,
   download,
   entries,
   esc,
@@ -51,30 +53,6 @@ function saveCheckedSet(storageKey, set) {
   try {
     localStorage.setItem(storageKey, JSON.stringify([...set]));
   } catch {}
-}
-
-async function copyToClipboard(text) {
-  if (!text) return false;
-  try {
-    if (globalThis.navigator?.clipboard?.writeText) {
-      await navigator.clipboard.writeText(text);
-      return true;
-    }
-  } catch {}
-  try {
-    const ta = document.createElement("textarea");
-    ta.value = text;
-    ta.setAttribute("readonly", "");
-    ta.style.position = "fixed";
-    ta.style.opacity = "0";
-    document.body.appendChild(ta);
-    ta.select();
-    const ok = document.execCommand("copy");
-    ta.remove();
-    return Boolean(ok);
-  } catch {
-    return false;
-  }
 }
 
 function csvCell(v) {
@@ -503,7 +481,18 @@ export async function renderPacket(p, ticket, ctx) {
     }
   };
 
-  click("#packetChkReset", () => {
+  click("#packetChkReset", async () => {
+    if (!checkedSet.size) return;
+    const ok = await confirmAction(
+      "Clear all checked items for this revision?",
+      {
+        title: "Reset shop checklist",
+        confirmLabel: "Reset checklist",
+        cancelLabel: "Keep checks",
+        tone: "danger",
+      },
+    );
+    if (!ok) return;
     checkedSet.clear();
     saveCheckedSet(storeKey, checkedSet);
     all(".shop-chk", rootEl).forEach((chk) => {
@@ -520,8 +509,7 @@ export async function renderPacket(p, ticket, ctx) {
       const tableEl = $("#" + btnEl.dataset.tableCopy, rootEl);
       if (!tableEl) return;
       const matrix = extractTableMatrix(tableEl);
-      const ok = await copyToClipboard(toTsv(matrix));
-      toast(ok ? "Table copied to clipboard." : "Could not copy table.");
+      await copyText(toTsv(matrix), "Table");
     };
   });
 

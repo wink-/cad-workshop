@@ -106,10 +106,10 @@ if(gl){
 prog=gl.createProgram();
 const sh=(t,s)=>{const o=gl.createShader(t);gl.shaderSource(o,s);gl.compileShader(o);if(!gl.getShaderParameter(o,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(o));gl.attachShader(prog,o);};
 sh(gl.VERTEX_SHADER,`attribute vec3 P,C;attribute float pt;uniform vec3 right,up,eye,nm;uniform vec2 scale,pan;uniform float s1,s2,lm;uniform bool pk;varying float dc;varying vec3 ti;void main(){dc=dot(P,nm)-lm;gl_Position=vec4(dot(P,right)*scale.x+pan.x,dot(P,up)*scale.y+pan.y,-dot(P,eye)*.48,1.);ti=pk?vec3(mod(pt,256.),floor(pt/256.),0.)/255.:(pt>0.&&pt==s1?mix(C,vec3(.05,.8,.68),.64):(pt>0.&&pt==s2?mix(C,vec3(.95,.58,.14),.64):C));}`);
-sh(gl.FRAGMENT_SHADER,`precision highp float;uniform float al;varying vec3 ti;varying float dc;void main(){if(dc>0.)discard;gl_FragColor=vec4(ti*al,al);}`);
+sh(gl.FRAGMENT_SHADER,`precision highp float;uniform float alpha;varying vec3 ti;varying float dc;void main(){if(dc>0.)discard;gl_FragColor=vec4(ti*alpha,alpha);}`);
 gl.linkProgram(prog);if(!gl.getProgramParameter(prog,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(prog));
 gl.useProgram(prog);gl.enable(gl.DEPTH_TEST);gl.disable(gl.DITHER);
-for(const n of["right","up","eye","nm","scale","pan","s1","s2","lm","pk","al"])uL[n]=gl.getUniformLocation(prog,n);
+for(const n of["right","up","eye","nm","scale","pan","s1","s2","lm","pk","alpha"])uL[n]=gl.getUniformLocation(prog,n);
 buf=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,buf);
 for(const[n,sz,off]of[["P",3,0],["C",3,3],["pt",1,6]]){const l=gl.getAttribLocation(prog,n);if(l>=0){gl.enableVertexAttribArray(l);gl.vertexAttribPointer(l,sz,gl.FLOAT,false,28,4*off);}}
 }
@@ -179,7 +179,7 @@ gl.viewport(0,0,w,h);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
 u3("right",[cy,sy,0]);u3("up",[-sy*st,cy*st,ct]);u3("eye",[sy*ct,-cy*ct,st]);
 u3("nm",[+(cA===0),+(cA===1),+(cA===2)]);u1("lm",th);
 u2("scale",sz/w,sz/h);u2("pan",2*offset[0]*ratio/w,-2*offset[1]*ratio/h);
-u1("s1",sel);u1("s2",selB);gl.uniform1i(uL.pk,pick?1:0);u1("al",1);
+u1("s1",sel);u1("s2",selB);gl.uniform1i(uL.pk,pick?1:0);u1("alpha",1);
 if(tc){gl.enable(gl.POLYGON_OFFSET_FILL);gl.polygonOffset(1,1);gl.drawArrays(gl.TRIANGLES,0,tc);gl.disable(gl.POLYGON_OFFSET_FILL);}
 if(pick)return;let off=tc;
 if(edges&&lc)gl.drawArrays(gl.LINES,off,lc);off+=lc;
@@ -188,10 +188,10 @@ if(rc){u3("nm",[0,0,0]);u1("lm",1);gl.drawArrays(gl.LINES,off,rc);}off+=rc;
 if(gtc||glc){
 u3("nm",[+(cA===0),+(cA===1),+(cA===2)]);u1("lm",th);
 gl.enable(gl.BLEND);gl.blendFunc(gl.ONE??1,gl.ONE_MINUS_SRC_ALPHA);gl.depthMask(false);
-if(gtc>shc){u1("al",.22);gl.drawArrays(gl.TRIANGLES,off,gtc-shc);}
-if(shc){u1("al",.11);gl.drawArrays(gl.TRIANGLES,off+gtc-shc,shc);}
-if(glc){u1("al",.85);gl.drawArrays(gl.LINES,off+gtc,glc);}
-gl.depthMask(true);gl.disable(gl.BLEND);u1("al",1);
+if(gtc>shc){u1("alpha",.22);gl.drawArrays(gl.TRIANGLES,off,gtc-shc);}
+if(shc){u1("alpha",.11);gl.drawArrays(gl.TRIANGLES,off+gtc-shc,shc);}
+if(glc){u1("alpha",.85);gl.drawArrays(gl.LINES,off+gtc,glc);}
+gl.depthMask(true);gl.disable(gl.BLEND);u1("alpha",1);
 }
 off+=gtc+glc;
 if(interactive&&trc){

@@ -393,7 +393,69 @@ class StudioBrowserSmokeTests(TestCase):
                         "(() => { const c = document.querySelector('#screen canvas'); if (!c) return false; const r = c.getBoundingClientRect(); return r.width > 0 && r.height > 0; })()",
                         desc="Design 3D canvas",
                     )
+                    self.assertIn(
+                        "tab=design",
+                        cdp.evaluate("location.search") or "",
+                        "Expected URL query to update to tab=design",
+                    )
+                    # Verify Source drawer loads design.toml via project-source read
+                    cdp.evaluate(
+                        "(() => { const d = document.querySelector('#sourceDrawer'); if (d) { d.open = true; d.dispatchEvent(new Event('toggle')); } })()"
+                    )
+                    cdp.wait_for(
+                        "Boolean(document.querySelector('#sourceEditor') && document.querySelector('#sourceEditor').value.includes('fixture'))",
+                        desc="design.toml source drawer loaded",
+                    )
+                    # Verify fractional parameter input with explicit unit conversion is accepted cleanly
+                    frac_ok = cdp.evaluate(
+                        "(() => {"
+                        " const inp = document.querySelector('.fields input[data-key*=\"width\"]') || document.querySelector('.fields input');"
+                        " if (!inp) return false;"
+                        " inp.value = '3 1/2 in';"
+                        " inp.dispatchEvent(new Event('input', {bubbles: true}));"
+                        " return true;"
+                        "})()"
+                    )
+                    self.assertTrue(frac_ok, "Could not enter fractional parameter input")
+                    cdp.wait_for(
+                        "/(Fast preview|Preview ready)/i.test(document.querySelector('#preview')?.textContent || '')",
+                        desc="fractional preview succeeded",
+                    )
+                    # Revert back so subsequent nav checks aren't blocked by dirty prompt
+                    cdp.evaluate("document.querySelector('#revert')?.click()")
+                    cdp.wait_for(
+                        "Boolean(document.querySelector('#revert')?.disabled) && /Saved dimensions/i.test(document.querySelector('#preview')?.textContent || '')",
+                        desc="revert restores saved dimensions",
+                    )
                     check_no_error_toast("Design")
+
+                    # Verify Ctrl+K quick-switcher opens, filters projects, and closes on Escape
+                    cdp.evaluate(
+                        "window.dispatchEvent(new KeyboardEvent('keydown', {key: 'k', ctrlKey: true, bubbles: true, cancelable: true}))"
+                    )
+                    cdp.wait_for(
+                        "Boolean(document.querySelector('#dialog[open] .cmdPaletteInput'))",
+                        desc="Ctrl+K quick-switcher dialog",
+                    )
+                    cdp.evaluate(
+                        "(() => { const i = document.querySelector('.cmdPaletteInput'); i.value = 'fixture'; i.dispatchEvent(new Event('input', {bubbles: true})); })()"
+                    )
+                    cdp.wait_for(
+                        "document.querySelectorAll('.cmdPaletteItem').length > 0 && /fixture/i.test(document.querySelector('.cmdPaletteList')?.textContent || '')",
+                        desc="Ctrl+K quick-switcher filtered results",
+                    )
+                    cdp.evaluate(
+                        "(() => { const d = document.querySelector('#dialog'); if (d && d.open) d.close('dismiss'); })()"
+                    )
+                    cdp.drain(0.15)
+
+                    # Verify browser Back restores previous Home view
+                    cdp.evaluate("history.back()")
+                    cdp.wait_for(
+                        "(location.search || '').includes('tab=home')",
+                        desc="history.back() restores tab=home",
+                    )
+                    check_no_error_toast("history.back() Home")
 
                     # 2. Zen Design Studio (1. Design, 2. FFF, 3. Instructions, 4. Build)
                     click_nav("zen")
@@ -457,7 +519,32 @@ class StudioBrowserSmokeTests(TestCase):
                             "Boolean(document.querySelector('#screen') && document.querySelector('#screen').textContent.trim().length > 0)",
                             desc=f"{nav_id} view",
                         )
+                        if nav_id == "packet":
+                            packet_ux = cdp.evaluate(
+                                "(() => ({"
+                                " hasRecal: Boolean(document.querySelector('#packetRecalDrawer')),"
+                                " hasCopyOrCsv: document.querySelectorAll('[data-table-copy], [data-table-csv]').length > 0,"
+                                " hasChkProgress: Boolean(document.querySelector('#packetChkProgress')),"
+                                " hasTables: document.querySelectorAll('.smartTable').length > 0,"
+                                " hasChecklist: document.querySelectorAll('.shopChecklist').length > 0"
+                                "}))()"
+                            )
+                            self.assertTrue(packet_ux["hasRecal"], "Missing #packetRecalDrawer in Shop Packet")
+                            if packet_ux["hasTables"]:
+                                self.assertTrue(packet_ux["hasCopyOrCsv"], "Missing Copy/CSV buttons in Shop Packet tables")
+                            if packet_ux["hasChecklist"]:
+                                self.assertTrue(packet_ux["hasChkProgress"], "Missing #packetChkProgress in Shop Packet checklist")
                         check_no_error_toast(nav_id)
+
+                    # Verify zero native confirm() calls remain anywhere in Studio JS
+                    js_root = Path(__file__).resolve().parent.parent / "workshop" / "app"
+                    native_confirms = []
+                    for js_file in sorted(js_root.rglob("*.js")):
+                        txt = js_file.read_text(encoding="utf-8")
+                        for ln_no, ln in enumerate(txt.splitlines(), 1):
+                            if re.search(r"(?<![A-Za-z0-9_])(?:window\.)?confirm\(", ln):
+                                native_confirms.append(f"{js_file.name}:{ln_no}")
+                    self.assertEqual(native_confirms, [], f"Native confirm() calls found: {native_confirms}")
 
                     self.assertEqual(cdp.exceptions, [], f"Uncaught JS exceptions: {cdp.exceptions}")
                     self.assertEqual(cdp.console_errors, [], f"console.error entries: {cdp.console_errors}")

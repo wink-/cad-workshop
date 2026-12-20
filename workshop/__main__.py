@@ -595,6 +595,7 @@ def main():
     parser.add_argument(
         "--help-all",
         action="store_true",
+        default=argparse.SUPPRESS,
         help="show all commands grouped by category",
     )
     sub = parser.add_subparsers(dest="command", required=True)
