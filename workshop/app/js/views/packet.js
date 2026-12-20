@@ -3,6 +3,7 @@
 // persistent per-revision shop checklist, print, and CSP-safe HTML exports.
 
 import { api, isAbortError } from "../api.js";
+import { parseDimensionInput } from "./design.js";
 import {
   bindSmartTable,
   renderSmartTable,
@@ -50,6 +51,109 @@ function saveCheckedSet(storageKey, set) {
   try {
     localStorage.setItem(storageKey, JSON.stringify([...set]));
   } catch {}
+}
+
+async function copyToClipboard(text) {
+  if (!text) return false;
+  try {
+    if (globalThis.navigator?.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch {}
+  try {
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    ta.setAttribute("readonly", "");
+    ta.style.position = "fixed";
+    ta.style.opacity = "0";
+    document.body.appendChild(ta);
+    ta.select();
+    const ok = document.execCommand("copy");
+    ta.remove();
+    return Boolean(ok);
+  } catch {
+    return false;
+  }
+}
+
+function csvCell(v) {
+  const s = String(v ?? "");
+  return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+}
+
+function tsvCell(v) {
+  return String(v ?? "").replace(/[\t\r\n]+/g, " ");
+}
+
+function extractTableMatrix(tableEl) {
+  if (!tableEl) return { headers: [], rows: [] };
+  const skipIdx = new Set();
+  const headers = [];
+  const headRow = tableEl.tHead?.rows?.[0];
+  if (headRow) {
+    [...headRow.cells].forEach((th, idx) => {
+      if (th.classList.contains("chk-col")) {
+        skipIdx.add(idx);
+        return;
+      }
+      const btnText = th.querySelector(".sortBtn span")?.textContent;
+      headers.push((btnText ?? th.textContent ?? "").trim());
+    });
+  }
+  const rows = [];
+  const tbody = tableEl.tBodies?.[0];
+  if (tbody) {
+    for (const tr of tbody.rows) {
+      if (tr.hidden) continue;
+      const row = [];
+      [...tr.cells].forEach((cell, idx) => {
+        if (skipIdx.has(idx) || cell.classList.contains("chk-cell")) return;
+        row.push((cell.textContent ?? "").trim());
+      });
+      rows.push(row);
+    }
+  }
+  return { headers, rows };
+}
+
+function toTsv(matrix) {
+  return [matrix.headers, ...matrix.rows]
+    .map((r) => r.map(tsvCell).join("\t"))
+    .join("\n");
+}
+
+function toCsv(matrix) {
+  return [matrix.headers, ...matrix.rows]
+    .map((r) => r.map(csvCell).join(","))
+    .join("\r\n");
+}
+
+function renderRecalDrawer(editableFields, units) {
+  if (!editableFields.length) return "";
+  const unitLabel = units === "in" ? "in" : "mm";
+  const rows = editableFields
+    .map(([k, v], i) => {
+      const shortName = k
+        .split(".")
+        .slice(-2)
+        .filter((x) => x !== "dimensions" && x !== "parameters")
+        .join(" · ");
+      const dispName = label(shortName);
+      return `<div class="paramRow"><label title="${esc(k)}" for="recal${i}">${dispName}</label><div class="paramInputWrap"><input id="recal${i}" type="text" inputmode="decimal" value="${esc(v)}" data-recal-key="${esc(k)}" autocomplete="off" spellcheck="false"><span class="paramUnit">${esc(unitLabel)}</span></div></div>`;
+    })
+    .join("");
+  return `<details id="packetRecalDrawer" class="recalDrawer noPrint">
+    <summary>Recalibrate stock &amp; dimensions</summary>
+    <div class="recalBody">
+      <p class="minor">Enter measured values (${esc(unitLabel)}). Supports decimals, fractions (e.g. 23/32), and mixed numbers (e.g. 36 1/2).</p>
+      <div class="fields">${rows}</div>
+      <div class="row recalActions">
+        <button type="button" id="packetRecalApply" class="primary">Preview &amp; Rebuild</button>
+        <p id="packetRecalStatus" class="minor" role="status"></p>
+      </div>
+    </div>
+  </details>`;
 }
 
 function normalizeRowsAndCols(rawTable) {
@@ -293,7 +397,12 @@ export async function renderPacket(p, ticket, ctx) {
   const renderTableCard = (id, titleText, tbl, filterPh, chkPrefix = "") => {
     if (!tbl.rows.length) return "";
     return `<section class="panel pad packetSection">
-      <div class="row"><h2>${esc(titleText)} (${tbl.rows.length})</h2><div class="grow"></div></div>
+      <div class="row"><h2>${esc(titleText)} (${tbl.rows.length})</h2><div class="grow"></div>
+        <div class="packetTableActions noPrint">
+          <button type="button" class="copyBtn" data-table-copy="${esc(id)}" title="Copy visible rows as TSV">Copy</button>
+          <button type="button" class="copyBtn" data-table-csv="${esc(id)}" title="Download visible rows as CSV">CSV</button>
+        </div>
+      </div>
       ${renderSmartTable({
         id,
         caption: titleText,
@@ -307,9 +416,20 @@ export async function renderPacket(p, ticket, ctx) {
     </section>`;
   };
 
+  const editableFields = entries(p.parameters || {}).filter(
+    ([, v]) => typeof v === "number" && Number.isFinite(v),
+  );
+  const designUnits = projMeta.units || p.units || "mm";
+
   const checklistHtml = checklistItems.length
     ? `<section class="panel pad packetSection">
-        <div class="row"><h2>Shop &amp; Assembly Checklist</h2><div class="grow"></div><span id="packetChkCounter" class="tag good"></span></div>
+        <div class="row"><h2>Shop &amp; Assembly Checklist</h2><div class="grow"></div>
+          <div class="chkProgressWrap">
+            <progress id="packetChkProgress" class="chkProgress" max="1" value="0"></progress>
+            <span id="packetChkCounter" class="tag good"></span>
+            <button type="button" id="packetChkReset" class="tinyLink noPrint">Reset checklist</button>
+          </div>
+        </div>
         <ul class="shopChecklist">${checklistItems
           .map((item, idx) => {
             const itemId = String(item.id || `step:${idx + 1}`);
@@ -351,6 +471,7 @@ export async function renderPacket(p, ticket, ctx) {
           : ""
       }
       ${renderParamsSection(data.params, currentUnits)}
+      ${renderRecalDrawer(editableFields, designUnits)}
       ${checklistHtml}
       ${renderTableCard("packet-cutlist", "Cut List", cutList, "Filter cut list…", "cut")}
       ${renderTableCard("packet-panels", "Panels", panels, "Filter panels…", "panel")}
@@ -375,7 +496,109 @@ export async function renderPacket(p, ticket, ctx) {
     const done = boxes.filter((b) => b.checked).length;
     const counter = $("#packetChkCounter");
     if (counter) counter.textContent = `${done} / ${boxes.length} checked`;
+    const prog = $("#packetChkProgress");
+    if (prog) {
+      prog.max = Math.max(1, boxes.length);
+      prog.value = done;
+    }
   };
+
+  click("#packetChkReset", () => {
+    checkedSet.clear();
+    saveCheckedSet(storeKey, checkedSet);
+    all(".shop-chk", rootEl).forEach((chk) => {
+      chk.checked = false;
+      chk.closest("tr")?.classList.remove("row-done");
+      chk.closest("li")?.classList.remove("isDone");
+    });
+    updateChecklistCounter();
+    toast("Checklist reset.");
+  });
+
+  all("[data-table-copy]", rootEl).forEach((btnEl) => {
+    btnEl.onclick = async () => {
+      const tableEl = $("#" + btnEl.dataset.tableCopy, rootEl);
+      if (!tableEl) return;
+      const matrix = extractTableMatrix(tableEl);
+      const ok = await copyToClipboard(toTsv(matrix));
+      toast(ok ? "Table copied to clipboard." : "Could not copy table.");
+    };
+  });
+
+  all("[data-table-csv]", rootEl).forEach((btnEl) => {
+    btnEl.onclick = () => {
+      const tableId = btnEl.dataset.tableCsv;
+      const tableEl = $("#" + tableId, rootEl);
+      if (!tableEl) return;
+      const matrix = extractTableMatrix(tableEl);
+      const slug = tableId.replace(/^packet-/, "");
+      download(
+        `${p.name}-${slug}.csv`,
+        new Blob([toCsv(matrix)], { type: "text/csv;charset=utf-8" }),
+      );
+    };
+  });
+
+  const recalApplyBtn = $("#packetRecalApply", rootEl);
+  if (recalApplyBtn) {
+    recalApplyBtn.onclick = async () => {
+      const statusEl = $("#packetRecalStatus", rootEl);
+      const inputs = all("[data-recal-key]", rootEl);
+      const setStatus = (msg, cls = "minor") => {
+        if (!statusEl) return;
+        statusEl.textContent = msg;
+        statusEl.className = cls;
+      };
+      const changesMap = {};
+      for (const inp of inputs) {
+        const key = inp.dataset.recalKey;
+        const raw = inp.value.trim();
+        const parsed = parseDimensionInput(raw, designUnits);
+        if (parsed === null) {
+          inp.setAttribute("aria-invalid", "true");
+          setStatus(
+            `Invalid value for ${key}. Use a decimal, fraction (23/32), or mixed number (36 1/2).`,
+            "problem",
+          );
+          return;
+        }
+        inp.removeAttribute("aria-invalid");
+        const saved = Number(p.parameters[key]);
+        if (Math.abs(Number(parsed) - saved) > 1e-9) {
+          changesMap[key] = parsed;
+        }
+      }
+      if (!Object.keys(changesMap).length) {
+        setStatus("No changes to apply.", "minor");
+        return;
+      }
+      recalApplyBtn.disabled = true;
+      inputs.forEach((i) => (i.disabled = true));
+      setStatus("Previewing changes…", "minor");
+      try {
+        const res = await api("preview", { changes: changesMap }, p);
+        if (ticket !== getGeneration()) return;
+        if (res.intent && !res.intent.ok) {
+          setStatus("Correction required: saved requirements not met.", "problem");
+          return;
+        }
+        setStatus("Saving and rebuilding shop packet…", "minor");
+        await api("save", { changes: changesMap, preview: res.preview }, p);
+        if (ticket !== getGeneration()) return;
+        await refresh(p.name, "packet", true);
+        toast("Stock & dimensions updated.");
+      } catch (err) {
+        if (!isAbortError(err) && ticket === getGeneration()) {
+          setStatus(err.message || "Recalibration failed.", "problem");
+        }
+      } finally {
+        if (ticket === getGeneration()) {
+          recalApplyBtn.disabled = false;
+          inputs.forEach((i) => (i.disabled = false));
+        }
+      }
+    };
+  }
 
   all(".shop-chk", rootEl).forEach((chk) => {
     chk.onchange = () => {
