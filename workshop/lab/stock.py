@@ -1,4 +1,4 @@
-"""Trusted stock Blender only. Candidate execution stays in station.box."""
+"""Trusted stock Blender only. Candidate execution lives in separate workers."""
 
 import json
 import os
@@ -140,7 +140,7 @@ def memory(pid, done, data):
         pass
 
 
-def trial(exe, folder, dest, device, *, sandbox=False, blender=None, frames=()):
+def trial(exe, folder, dest, device, *, sandbox=False, blender=None, frames=(), denoise=None):
     require(device in BACKENDS, "Unknown Cycles backend.")
     require(not frames or (device == "HIP" and not sandbox), "Invalid sequence backend.")
     views = tuple(f"frame_{n:04d}" for n in frames) if frames else VIEWS
@@ -164,7 +164,12 @@ def trial(exe, folder, dest, device, *, sandbox=False, blender=None, frames=()):
         state["source_sha256"] = sha(source.read_bytes())
         from . import campaign
 
-        campaign.write(src / "job.json", {"device": device})
+        job = {"device": device}
+        if denoise is not None:
+            require(type(denoise) is bool and device == "HIP" and not sandbox,
+                    "Invalid lab denoising control.")
+            job["denoise"] = denoise
+        campaign.write(src / "job.json", job)
         args = (
             station.box(src, out, device, "studio", blender=blender)
             if sandbox

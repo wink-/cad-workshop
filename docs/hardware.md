@@ -36,7 +36,7 @@ A change to the reported processors, adapters, driver information, OS version, B
 | Windows HIP, CUDA and OptiX | Each view also needs positive per-process 3D or compute activity and dedicated memory on Windows performance counters. A disabled counter provider or a render too short to sample can block qualification. |
 | EEVEE Vulkan | A separate stock factory scene must render a nonblank PNG and identify a hardware Vulkan context. Device enumeration alone never qualifies it. This check does not participate in Cycles selection. |
 | Workbench | Reported when registered. No performance or acceleration claim. |
-| Baku | Only the [signed synthetic lab](lab.md) may run this candidate. See the [upstream review](baku-compatibility.md). |
+| Baku | The [synthetic lab](lab.md) supports the signed Linux kits and a separately pinned, unsigned [Windows HIP fork](lab.md#render-with-native-windows-baku). Neither can qualify a project renderer. See the [build review](baku-compatibility.md). |
 
 Device labels in preferences show intent. The path tracing report identifies the renderer that executed the work. CPU kernel initialization can appear in an accelerated process. A CPU path tracing record in either GPU view fails the trial. A build with a different diagnostic format may need an updated parser before it can qualify. Use recent stock Blender with Cycles debug reports. Test each OS and GPU combination locally.
 

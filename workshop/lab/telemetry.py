@@ -1,4 +1,4 @@
-"""Sample GPU activity belonging to the stock renderer process.
+"""Sample GPU activity belonging to a single renderer process.
 
 These counters complement render receipts. They cannot identify a Cycles backend.
 """
@@ -209,8 +209,11 @@ class Monitor:
         def peak(index):
             return max((r[index] for r in rows if r[index] is not None), default=None)
 
+        busy = [r[2] for r in rows if r[2] is not None]
         return {
             "samples": len(rows),
+            "busy_samples": len(busy),
+            "mean_busy": round(sum(busy) / len(busy), 4) if busy else None,
             "busy_pct": peak(2),
             "used_mib": peak(3),
             "source": self.source,

@@ -75,6 +75,9 @@ class Blender:
 class Baku:
     def __init__(self):
         self.p = process("ba", "mcp", "--session", "workshop")
+        self.initialize()
+
+    def initialize(self):
         self.idx = 0
         self.rpc(
             "initialize",

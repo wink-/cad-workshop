@@ -1,6 +1,6 @@
 # Engineering lab
 
-Use the lab to [author public scenes in Baku and render in stock Blender](#author-the-public-references-in-baku-and-finish-on-windows-hip) or [compare two renderers on the same input](#run-a-matched-trial). These workflows have separate release pins. CAD and BIM masters remain authoritative. Stock Blender remains the default for project renders. No model provider is involved.
+Use the lab to [render with native Windows Baku](#render-with-native-windows-baku), [author public scenes in Baku and render in stock Blender](#author-the-public-references-in-baku-and-finish-on-windows-hip) or [compare two renderers on the same input](#run-a-matched-trial). These workflows have separate release pins. CAD and BIM masters remain authoritative. Stock Blender remains the default for project renders. No model provider is involved.
 
 ## Choose a verified device
 
@@ -23,6 +23,93 @@ The lab is offline unless a network action such as scan --online or fetch is req
 Scan returns 0 on success, 1 for incomplete discovery and 2 when a watched version, digest or newly discovered repository warrants review. See changes.json. API errors remain visible. No discovered text or installer is executed. Pin changes require a separate code review.
 
 For a recurring local watch, schedule `bash setup/monitor-tools.sh` from this checkout with an existing scheduler, for example weekly. The script keeps independent reports and the last complete snapshot under out/tool-radar. Use one consistent topic and watch list per checkout. It does not set up a background job or send messages.
+
+## Render with native Windows Baku
+
+This opt-in backend authors, reopens and renders the built-in public examples on Windows x64.
+Use a trusted, isolated test station with one Radeon HIP device, stock Blender 5.3
+for independent verification and the local [0.7.5-hiprt.1 portable ZIP](https://github.com/wink-/baku/releases/tag/v0.7.5-hiprt.1).
+The community build is **unsigned**. Use it only for an explicitly authorized synthetic trial.
+The [worker](../workshop/lab/native_worker.py) accepts the portable ZIP with SHA-256
+`f98d502f34365ccb793449047dc339f4894eeabfbe6368b14f6705e05b2dbc17`.
+The installer kit, upstream releases, extracted directories and launchers on PATH
+are ineligible. The command never downloads, installs or updates software.
+
+Each invocation extracts its own engine. Each session uses a new temporary profile,
+short runtime directory, allowlisted environment and stdio connection. Keep the
+system temporary path short for Windows sockets. The processes run with the
+current user's Windows permissions. Separate profiles do not provide OS-level
+filesystem or network isolation. Use an offline test machine without sensitive data.
+The command accepts no projects, custom scripts or existing scenes.
+
+Run these examples separately in a fresh checkout. Set `$kit` to the local portable
+ZIP. Use a new external destination each time. The memory and disk figures are
+planning estimates for one case. Check available resources before larger runs.
+
+```powershell
+$kit = "../baku-0.7.5-hiprt.1-windows-x64.zip"
+.\cad.cmd hardware-info --json
+.\cad.cmd machine recommend render --ram-mib 4096 --vram-mib 2048 --disk-mib 4096 --json
+.\cad.cmd lab native --kit $kit --backend hiprt --scene all --output "../native-stills" --json
+.\cad.cmd lab native-report "../native-stills" --json
+.\cad.cmd lab native --kit $kit --backend hip --animation --output "../native-loop" --json
+.\cad.cmd lab native-report "../native-loop" --json
+```
+
+- Pick `--scene enclosure`, `workbench` (default), `shed`, `garage` or `all`.
+  Stills use Hero and Detail at 1920 × 1080, 64 samples and four threads.
+  Only the workbench accepts `--animation`. Its [motion preset](#animate-the-workbench-drawers-and-doors)
+  renders all 144 frames at 1280 × 720, 24 samples and 12 threads with persistent data.
+  Local FFmpeg with libx264 and OpenCV video decoding are required for motion.
+- Select `--backend hip` or `--backend hiprt` explicitly. Both report HIP. The
+  worker requests a trace in both modes. Only HIP RT may emit the successful
+  closest-hit dispatch marker. The fork logs this once per queue. Each frame
+  needs a matching worker PID, HIP receipt, expected camera, samples, dimensions
+  and positive per-process 3D or compute activity and dedicated memory.
+- Every run respects CPU-only preferences, performs a fresh unsaved stock CPU/HIP
+  probe and verifies Baku's editable file in stock Blender. Stock checks the mesh,
+  units, materials, cameras, lights and any animation. Only `--backend compare`
+  also renders the same file in stock Blender and both native modes.
+  The command never changes project rendering, jobs or station choices.
+
+### Repeatability and denoising
+
+```powershell
+.\cad.cmd lab native --kit $kit --backend compare --scene workbench --repeats 3 --compare-denoise --output "../denoise-study" --json
+.\cad.cmd lab native-report "../denoise-study" --json
+```
+
+Choose one to five fresh render sessions per mode and setting. Each case shares
+one Baku-authored file across all sessions. The renderer order rotates across
+rounds. The still-only `--compare-denoise` option adds paired raw renders by
+disabling Cycles denoising in memory. The order of raw and denoised sessions
+alternates. The editable scene keeps denoising enabled.
+
+Each repeat is compared with the same mode and setting in round one. In compare
+mode each Baku image is also compared with the matching stock PNG in that round.
+Both checks require luminance SSIM ≥ 0.95 and mean absolute RGB error ≤ 8/255.
+The difference between raw and denoised images is informational. A single run
+of one mode checks image validity, scene readback and GPU evidence without
+claiming agreement with another renderer. Motion replay decodes the complete
+movie, checks local and global errors, verifies visible motion and loop closure.
+
+Inspect `summary.json` for medians, ranges, peak memory and worst similarity,
+and `results.json` for per-session measurements. The JSON CLI includes both.
+The paired time change is the median percentage change from stock in the same
+round and setting. Denoising cost is the median difference between the two
+render request totals. It includes any associated work. Times include writing
+PNGs and selecting animation frames. Startup and scene opening are recorded
+separately. Encoding and validation are excluded. GPU activity uses the busiest
+Windows 3D or compute queue sampled for that process, including CPU waits.
+
+Open `<scene>/model/source.blend` for the editable file and
+`<scene>/<round>-<mode>/hip/first.png` and `warm.png` for the two views.
+Raw diagnostic folders end in `-raw`. Motion writes `workbench.mp4` beside
+the run's `hip` folder. Replay verifies the recorded hashes and measurements
+without starting a renderer. Keep the entire trial local. A nonzero exit or
+missing report means the trial is incomplete or failed. Keep that folder and
+retry in a new destination. A digest cannot authenticate the publisher or
+authorize adoption. See the [compatibility review](baku-compatibility.md).
 
 ## Author the public references in Baku and finish on Windows HIP
 
@@ -108,7 +195,7 @@ Run the focused checks from the repository root on Windows with the pinned
 environment. They do not need Blender, a GPU or a downloaded Baku kit.
 
 ```powershell
-.\.cad\venv\Scripts\python.exe -Es setup\test.py tests.test_lab_authoring tests.test_lab_handoff tests.test_lab tests.test_render_devices tests.test_public_release.PublicSourceTests.test_path_policy
+.\.cad\venv\Scripts\python.exe -Es setup\test.py tests.test_lab_authoring tests.test_lab_handoff tests.test_lab_native tests.test_lab tests.test_render_devices tests.test_public_release.PublicSourceTests.test_path_policy
 ```
 
 After changing a driver, rerun the affected native trials. See the
