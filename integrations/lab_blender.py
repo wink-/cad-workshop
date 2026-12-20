@@ -27,6 +27,11 @@ def finish(name):
         "oak": (0.57, 0.32, 0.14),
         "walnut": (0.33, 0.145, 0.049),
         "cedar": (0.55, 0.246, 0.09),
+        "osb": (0.42, 0.28, 0.13),
+        "birch": (0.64, 0.48, 0.27),
+        "maple": (0.70, 0.54, 0.31),
+        "spf": (0.66, 0.47, 0.25),
+        "ply": (0.62, 0.46, 0.26),
         "ground": (0.35, 0.397, 0.43),
         "concrete": (0.34, 0.35, 0.36),
         "glazing": (0.026, 0.114, 0.16),
@@ -43,14 +48,16 @@ def finish(name):
     tree = mat.node_tree
     bsdf = tree.nodes.get("Principled BSDF")
     bsdf.inputs["Base Color"].default_value = (*color, 1)
-    bsdf.inputs["Roughness"].default_value = 0.3 if name == "lagoon" else 0.49
-    if name in ("cedar", "oak", "walnut"):
+    bsdf.inputs["Roughness"].default_value = 0.78 if "osb" in name.lower() else (0.3 if name == "lagoon" else 0.49)
+    if any(k in name.lower() for k in ("cedar", "oak", "walnut", "birch", "maple", "spf", "osb", "ply")):
         tex = tree.nodes.new("ShaderNodeTexCoord")
         stretch = tree.nodes.new("ShaderNodeVectorMath")
         stretch.operation = "MULTIPLY"
-        stretch.inputs[1].default_value = (1.5, 26, 4)
+        stretch.inputs[1].default_value = (18, 18, 18) if "osb" in name.lower() else (1.5, 26, 4)
         noise = tree.nodes.new("ShaderNodeTexNoise")
-        noise.inputs["Scale"].default_value = 3
+        noise.inputs["Scale"].default_value = 4.5 if "osb" in name.lower() else 3
+        if "osb" in name.lower():
+            noise.inputs["Detail"].default_value = 8
         ramp = tree.nodes.new("ShaderNodeValToRGB")
         for el, factor in zip(ramp.color_ramp.elements, [0.45, 1.42]):
             el.color = (*[c * factor for c in color], 1)
@@ -83,7 +90,9 @@ def prepare():
     scene.render.engine = "CYCLES"
     scene.cycles.samples = CONFIG["samples"]
     scene.cycles.seed = 18
-    scene.cycles.use_denoising = False
+    scene.cycles.use_denoising = bool(CONFIG.get("denoise", False))
+    if scene.cycles.use_denoising:
+        scene.cycles.denoiser = "OPENIMAGEDENOISE"
     scene.cycles.use_adaptive_sampling = False
     scene.cycles.max_bounces = 4
     scene.render.threads_mode = "FIXED"
@@ -115,17 +124,18 @@ def prepare():
         ob.rotation_euler = (center - ob.location).to_track_quat("-Z", "Y").to_euler()
         return ob
 
+    y_sign = 1.0 if CONFIG.get("camera_side") == "+y" else -1.0
     for label, offset, power, color in [
-        ("Key", (-1.7, -1.8, 3.1), 160, (1, 0.89, 0.73)),
-        ("Fill", (2.2, -0.3, 2.6), 85, (0.71, 0.85, 1)),
-        ("Rim", (0.2, 2.1, 2.3), 120, (1, 0.95, 0.85)),
+        ("Key", (-1.7, 1.8 * y_sign, 3.1), 160, (1, 0.89, 0.73)),
+        ("Fill", (2.2, 0.3 * y_sign, 2.6), 85, (0.71, 0.85, 1)),
+        ("Rim", (0.2, -2.1 * y_sign, 2.3), 120, (1, 0.95, 0.85)),
     ]:
         light = bpy.data.lights.new(label, "AREA")
         light.energy = power * size * size
         light.size = size * 1.65
         light.color = color
         place(light, offset)
-    for label, offset in [("Detail", (-2.3, -3.3, 3.35)), ("Hero", (2.1, -4.2, 2.65))]:
+    for label, offset in [("Detail", (-2.3, 3.3 * y_sign, 3.35)), ("Hero", (2.1, 4.2 * y_sign, 2.65))]:
         cam = bpy.data.cameras.new(label)
         cam.type = "ORTHO"
         cam.clip_start = size * 0.001

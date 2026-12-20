@@ -17,6 +17,10 @@ Read the [station guide](../../../docs/hardware.md). Run `cad hardware-info` loc
 
 Use `cad lab devices --device HIP --repeats 3 --output "../device trial"` with the requested accelerator and an unused external folder. Run serially, then replay with `cad lab devices-report "../device trial" --json`. Check all pairs, both views, recovery, peak memory and flags. Name the four-thread CPU control. Report missing counters and failures. Use only trusted stock Blender with these commands.
 
+### Front-facing & composite B-Rep studio renders
+
+For single-project wall systems projecting toward `+Y`, run `cad lab studio NAME --camera-side +y --size 1280x720 --samples 32 --denoise --json` (or `--camera-side auto`), which enables OpenImageDenoise, front-side `+Y` cameras/lighting, and procedural wood tones (`osb`, `birch`, `maple`, `spf`, `ply`). For multi-project composite scenes (e.g. a wall plus mounted holders), export each validated project's real B-Rep tessellation via `workshop.review.model.live_data(records.read(proj), False, False, brep=True)` joined with `panels.csv` (`material`, `role`) and convert `mm` to `m` (`× 0.001`), keeping `.json`, `.blend`, and `.png` outputs inside gitignored `projects/`. Visually inspect every rendered PNG before reporting.
+
 ## Native Windows Baku
 
 For an explicitly requested [Windows fork trial](../../../docs/lab.md#render-with-native-windows-baku), use the pinned 0.7.5-hiprt.1 portable ZIP on a trusted, isolated Windows x64 HIP station. This community build is unsigned. Never pass the PATH launcher, a project, a custom script or the upstream kit. Check machine advice and station preferences first. Keep all trial folders external and run serially.

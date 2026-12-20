@@ -72,6 +72,13 @@ def register(sub):
             p.add_argument("--device", choices=cloud_gpu.CYCLES_DEVICES)
             p.add_argument("--size")
             p.add_argument("--samples", type=int)
+            p.add_argument("--denoise", action="store_true", help="enable Cycles OpenImageDenoise on local stock Blender renders")
+            p.add_argument(
+                "--camera-side",
+                choices=("-y", "+y", "auto"),
+                default="-y",
+                help="camera side along Y ('+y' faces front-projecting wall systems; 'auto' picks based on geometry)",
+            )
             p.add_argument("--high-mem", action="store_true")
             p.add_argument("--auth", choices=cloud_gpu.AUTH_MODES, default="oauth2")
             p.add_argument("--stage-only", action="store_true")

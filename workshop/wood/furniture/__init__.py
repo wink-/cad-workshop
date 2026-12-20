@@ -1101,6 +1101,8 @@ def settings(data):
     imperial = bool(data.get("_imperial_clearances", False))
     clean = {k: v for k, v in data.items() if k != "_imperial_clearances"}
     framed = clean["family"] in FRAMED
+    explicit_family = framed or clean["family"] in ("workshop", "garage")
+    is_explicit = explicit_family and clean.get("frame") == "explicit"
     defaults = {
         "case": {},
         "hardware": {},
@@ -1134,7 +1136,7 @@ def settings(data):
         "thickness_mm",
         *defaults,
     ]
-    schema(data, keys + ["frame"] if framed else keys, "furniture")
+    schema(data, keys + ["frame"] if (framed or is_explicit) else keys, "furniture")
     require(
         data["kind"] == "wood" and data["units"] == "mm",
         "Expected a wood project in millimeters",
@@ -1150,10 +1152,11 @@ def settings(data):
     )
     material(data["name"])
     material(data["material"])
+    min_dim = 25.0 if is_explicit else 200.0
     for k in ("width_mm", "depth_mm", "height_mm"):
-        number(data[k], k, 200)
+        number(data[k], k, min_dim)
     number(data["thickness_mm"], "thickness_mm", 15, 30)
-    if framed and data["frame"] == "explicit":
+    if is_explicit:
         require(
             data["extra_boards"] or data["extra_panels"] or data["drawer_stacks"],
             "An explicit frame needs extra_boards or extra_panels",
@@ -1557,8 +1560,9 @@ def _apply_extras(b, data):
         min_face = min(piece.size[i] for i in other)
         thickness = piece.size[face_axis]
         if prof["kind"] in ("roundover", "chamfer"):
+            limit = 0.96 if (prof["kind"] == "chamfer" and len(prof["edges"]) == 1) else 0.48
             require(
-                size_mm < min_face * 0.48 and size_mm < thickness * 0.48,
+                size_mm < min_face * limit and size_mm < thickness * limit,
                 f"Edge profile {prof['id']} ({size_mm:g} mm) is too large for {piece.id}",
             )
         else:

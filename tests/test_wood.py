@@ -80,3 +80,79 @@ class WoodWorkflow(TestCase):
         (path / "checks.json").write_text(json.dumps(report), encoding="utf8")
         with self.assertRaisesRegex(ValueError, "Incorrect schedule"):
             wood.validate(project)
+
+    def test_explicit_compact_fixture_wide_wall_and_cleat_chamfer(self):
+        project = core.new_project("wood", "cleat", base=self.root, family="workbench")
+        toml = """name = "cleat"
+kind = "wood"
+units = "in"
+currency = "USD"
+family = "workbench"
+frame = "explicit"
+material = "birch-ply"
+stock_preset = "us-ply-23-32"
+width_in = 192.0
+depth_in = 4.5
+height_in = 10.0
+
+[[extra_panels]]
+id = "wall-cleat"
+material = "birch-ply"
+origin_in = [0.0, 0.0, 0.0]
+size_in = [192.0, 0.71875, 3.5]
+
+[[edge_profiles]]
+id = "cleat-bevel-45"
+piece = "wall-cleat"
+face = "y-"
+edges = ["z+"]
+kind = "chamfer"
+size_in = 0.6875
+"""
+        (project / "design.toml").write_text(toml, encoding="utf8")
+        path, report = wood.build(project)
+        self.assertEqual(report["checks"]["step_solids"], 1)
+        self.assertEqual(report["checks"]["clashes"], 0)
+        self.assertEqual(report["checks"]["verified_edge_profiles"], 1)
+        self.assertTrue((path / "model.step").exists())
+        self.assertGreater((path / "model.step").stat().st_size, 0)
+        self.assertEqual(wood.validate(project)[1]["checks"]["step_solids"], 1)
+
+    def test_explicit_workshop_and_garage_families(self):
+        for fam, expected_title in (("workshop", "Workshop assembly"), ("garage", "Garage assembly")):
+            project = core.new_project("wood", f"exp-{fam}", base=self.root, family="workbench")
+            toml = f"""name = "exp-{fam}"
+kind = "wood"
+units = "in"
+currency = "USD"
+family = "{fam}"
+frame = "explicit"
+material = "birch-ply"
+stock_preset = "us-ply-23-32"
+width_in = 24.0
+depth_in = 5.0
+height_in = 12.0
+
+[[extra_panels]]
+id = "cleat-top"
+material = "birch-ply"
+origin_in = [0.0, 0.0, 8.5]
+size_in = [24.0, 0.71875, 3.5]
+
+[[edge_profiles]]
+id = "cleat-bevel"
+piece = "cleat-top"
+face = "y+"
+edges = ["z-"]
+kind = "chamfer"
+size_in = 0.6875
+"""
+            (project / "design.toml").write_text(toml, encoding="utf8")
+            path, report = wood.build(project)
+            self.assertEqual(report["family"], fam)
+            self.assertEqual(report["checks"]["step_solids"], 1)
+            self.assertEqual(report["checks"]["verified_edge_profiles"], 1)
+            self.assertIn(expected_title, (path / "assembly.html").read_text(encoding="utf8"))
+            self.assertEqual(wood.validate(project)[1]["checks"]["clashes"], 0)
+
+

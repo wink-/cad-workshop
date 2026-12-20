@@ -91,20 +91,20 @@ def invoke(exe, root, mode, job):
         raise ValueError("Missing Blender reply.")
 
 
-def prepare(exe, folder, expected):
+def prepare(exe, folder, expected, *, size=None, samples=None, denoise=False, camera_side="-y"):
+    job = {
+        "size": list(size) if size else station.SIZE,
+        "samples": samples if samples is not None else station.SAMPLES,
+        "materials": {k: v["material"] for k, v in expected.items()},
+    }
+    if denoise:
+        job["denoise"] = True
+    if camera_side != "-y":
+        job["camera_side"] = camera_side
     with TemporaryDirectory() as tmp:
         root = Path(tmp)
         shutil.copyfile(regular(folder / "live.json"), root / "live.json")
-        invoke(
-            exe,
-            root,
-            "prepare",
-            {
-                "size": station.SIZE,
-                "samples": station.SAMPLES,
-                "materials": {k: v["material"] for k, v in expected.items()},
-            },
-        )
+        invoke(exe, root, "prepare", job)
         shutil.copyfile(regular(root / "source.blend"), folder / "source.blend")
 
 

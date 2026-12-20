@@ -274,3 +274,49 @@ tray-small,birch-ply,18,500,400,width,0,0,0,500,400,18
             sum(Decimal(row["cost"]) for row in shopping),
             Decimal(str(partial_r["estimated_cost"])),
         )
+
+    def test_combine_shared_sheets_and_exclude_material(self):
+        p1 = self.folder / "wall-a"
+        p2 = self.folder / "holder-b"
+        for p in (p1, p2):
+            (p / "out").mkdir(parents=True)
+            (p / "src").mkdir(parents=True)
+        rec1 = sample(
+            p1,
+            boards=header(BOARDS),
+            panels="""id,material,thickness_mm,width_mm,height_mm,grain,x_mm,y_mm,z_mm,span_x_mm,span_y_mm,span_z_mm
+osb-ref,osb-7-16,11.1125,1219.2,2438.4,none,0,0,0,1219.2,11.1125,2438.4
+cleat-1,birch-ply,18.25625,1200,300,width,0,0,0,1200,18.25625,300
+""",
+            hardware="""id,kind,piece,x_mm,y_mm,z_mm,unit_cost
+w1,wall-screw,cleat-1,10,10,10,0.15
+o1,osb-nail,osb-ref,10,10,10,0.05
+""",
+        )
+        rec2 = sample(
+            p2,
+            boards=header(BOARDS),
+            panels="""id,material,thickness_mm,width_mm,height_mm,grain,x_mm,y_mm,z_mm,span_x_mm,span_y_mm,span_z_mm
+back,birch-ply,18.25625,900,350,width,0,0,0,900,18.25625,350
+""",
+            hardware="""id,kind,piece,x_mm,y_mm,z_mm,unit_cost
+h1,pocket-screw,back,10,10,10,0.08
+""",
+        )
+
+        def fake_read(folder):
+            return rec1 if Path(folder).resolve() == p1.resolve() else rec2
+
+        with patch.object(cutting.records, "read", side_effect=fake_read):
+            dest, report = cutting.combine([p1, p2], exclude_materials=["osb-7-16"])
+
+        # Both birch-ply strips nest onto ONE shared 96"x48" sheet (instead of 2 separate sheets + 1 OSB sheet!)
+        self.assertEqual(report["sheets"]["stock_count"], 1)
+        self.assertEqual(report["excluded_panels"], 1)
+        self.assertEqual(report["excluded_materials"], ["osb-7-16"])
+        self.assertEqual(report["hardware_count"], 2)
+        self.assertEqual([x["name"] for x in report["combined_projects"]], ["wall-a", "holder-b"])
+        with (dest / "shop.csv").open(encoding="utf8", newline="") as stream:
+            shop_ids = {row["id"] for row in csv.DictReader(stream)}
+        self.assertEqual(shop_ids, {"wall-a/cleat-1", "holder-b/back"})
+

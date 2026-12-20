@@ -526,6 +526,124 @@ def build(folder, *, kerf_mm=None, trim_mm=None):
     return dest, report
 
 
+class _CombinedRecord:
+    """Adapter presenting multiple checked wood revisions as one combined cut schedule."""
+
+    def __init__(self, recs, *, exclude_materials=()):
+        self.kind = "wood"
+        self.folder = recs[0].folder
+        self.directory = recs[0].directory
+        self._recs = list(recs)
+        excluded = {m.strip().lower() for m in exclude_materials if m and m.strip()}
+        self._excluded = excluded
+        self._tables = {"panels.csv": [], "cut-list.csv": [], "hardware.csv": []}
+        self.excluded_panels = 0
+        self.excluded_boards = 0
+        kept_pieces = set()
+        currency = recs[0].data.get("currency")
+        for rec in recs:
+            require(
+                rec.kind == "wood",
+                f"Combined cut planning requires wood projects ({rec.folder.name} is {rec.kind})",
+            )
+            require(
+                rec.data.get("currency") == currency,
+                f"Combined projects must share the same currency ({rec.folder.name}: {rec.data.get('currency')} != {currency})",
+            )
+            prefix = f"{rec.folder.name}/"
+            for row in rec.table("panels.csv"):
+                if row.get("material", "").strip().lower() in excluded:
+                    self.excluded_panels += 1
+                    continue
+                uid = prefix + row["id"]
+                kept_pieces.add(uid)
+                self._tables["panels.csv"].append(dict(row, id=uid))
+            for row in rec.table("cut-list.csv"):
+                if row.get("material", "").strip().lower() in excluded:
+                    self.excluded_boards += 1
+                    continue
+                uid = prefix + row["id"]
+                kept_pieces.add(uid)
+                self._tables["cut-list.csv"].append(dict(row, id=uid))
+            for row in rec.table("hardware.csv"):
+                pref_piece = prefix + row["piece"]
+                if pref_piece not in kept_pieces:
+                    continue
+                self._tables["hardware.csv"].append(
+                    dict(row, id=prefix + row["id"], piece=pref_piece)
+                )
+        self.data = {"currency": currency, "units": recs[0].data.get("units", "mm")}
+        self.report = {}
+        self.sources = [
+            {
+                "name": r.folder.name,
+                "revision": r.directory.name,
+                "source_sha256": r.identity()["source_sha256"],
+                "record_sha256": r.digest,
+            }
+            for r in recs
+        ]
+        self.digest = records.sha(json.dumps(self.sources, sort_keys=True).encode("utf8"))
+
+    def table(self, name):
+        return list(self._tables[name])
+
+    def identity(self):
+        return {
+            "kind": "wood",
+            "revision": "combined-" + self.folder.name,
+            "source_sha256": self.digest,
+            "record_sha256": self.digest,
+        }
+
+
+def combine(folders, *, output=None, kerf_mm=None, trim_mm=None, exclude_materials=()):
+    """Nest multiple checked wood projects onto shared sheets and boards."""
+    require(len(folders) >= 2, "Provide at least two wood projects to combine")
+    seen = set()
+    recs = []
+    for folder in folders:
+        resolved = Path(folder).resolve()
+        require(resolved not in seen, f"Duplicate project in combined cut plan: {resolved.name}")
+        seen.add(resolved)
+        recs.append(records.read(folder))
+    flags = {
+        k: v
+        for k, v in {"kerf_mm": kerf_mm, "trim_mm": trim_mm}.items()
+        if v is not None
+    }
+    cfg = options(folders[0], flags, kind="wood")
+    combined_rec = _CombinedRecord(recs, exclude_materials=exclude_materials)
+    files, report = layouts(combined_rec, cfg)
+    report.update(
+        overrides=flags,
+        combined_projects=combined_rec.sources,
+        excluded_materials=sorted(combined_rec._excluded),
+        excluded_panels=combined_rec.excluded_panels,
+        excluded_boards=combined_rec.excluded_boards,
+        sha256={k: records.sha(v) for k, v in files.items()},
+    )
+    if output is not None:
+        dest = Path(output)
+        parent = dest.parent
+        parent.mkdir(parents=True, exist_ok=True)
+    else:
+        parent = folders[0] / "out"
+        dest = parent / datetime.now(UTC).strftime("cutting-combined-%Y%m%d-%H%M%S-%fZ")
+    with TemporaryDirectory(dir=parent) as tmp:
+        stage = Path(tmp) / "plan"
+        stage.mkdir()
+        for name, blob in files.items():
+            (stage / name).write_bytes(blob)
+        (stage / "checks.json").write_text(
+            json.dumps(report, indent=2) + "\n", encoding="utf8"
+        )
+        _verify(stage, files, report)
+        require(not dest.exists() and not dest.is_symlink(), "Cutting output exists")
+        stage.rename(dest)
+    return dest, report
+
+
 def _verify(dest, files, report):
     expected = WOOD_FILES if report["kind"] == "wood" else FILES
     require(set(files) == set(expected), "Incomplete cutting outputs")
@@ -587,6 +705,25 @@ def register(sub):
     p.add_argument("--kerf-mm", type=float, help="override blade width for this plan")
     p.add_argument("--trim-mm", type=float, help="override edge trim per end or side")
     p.add_argument(
+        "--with",
+        dest="extra_projects",
+        nargs="+",
+        metavar="PROJECT",
+        help="additional checked wood projects to nest onto shared sheets and boards",
+    )
+    p.add_argument(
+        "--exclude-material",
+        action="append",
+        default=[],
+        metavar="MATERIAL",
+        help="exclude reference-only material (e.g. osb-7-16) from a combined cut plan",
+    )
+    p.add_argument(
+        "--output",
+        type=Path,
+        help="output directory for a combined multi-project cut plan",
+    )
+    p.add_argument(
         "--check", action="store_true", help="verify the latest plan and its source"
     )
     p.add_argument("--json", action="store_true")
@@ -594,13 +731,33 @@ def register(sub):
 
 def run(args):
     folder = records.project(args.name)
+    extras = getattr(args, "extra_projects", None) or []
+    excluded = getattr(args, "exclude_material", None) or []
+    output = getattr(args, "output", None)
     if args.check:
         require(
             args.kerf_mm is None and args.trim_mm is None,
             "--check uses the recorded overrides",
         )
+        require(
+            not extras and not excluded and output is None,
+            "--check cannot be combined with --with, --exclude-material, or --output",
+        )
         dest, report = validate(folder)
+    elif extras:
+        folders = [folder, *(records.project(n) for n in extras)]
+        dest, report = combine(
+            folders,
+            output=output,
+            kerf_mm=args.kerf_mm,
+            trim_mm=args.trim_mm,
+            exclude_materials=excluded,
+        )
     else:
+        require(
+            not excluded and output is None,
+            "--exclude-material and --output require --with for a combined cut plan",
+        )
         dest, report = build(folder, kerf_mm=args.kerf_mm, trim_mm=args.trim_mm)
     if args.json:
         print(json.dumps({"directory": str(dest), **report}, indent=2))

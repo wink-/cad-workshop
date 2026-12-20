@@ -45,3 +45,16 @@ These are illustrative rates for the bundled design and [wood stock defaults](..
 The planner searches combinations of lumber cuts for manageable groups, preferring less purchased length, then fewer boards and a larger intact offcut. Large groups use a bounded best-fit search. Sheet layouts try several part orders, grain-compatible orientations and straight cuts across free rectangles. The result can depend on the available lengths and does not guarantee the lowest possible cost. Verify stock quality, actual dimensions, grain, blade, clamping, fittings, tolerances and assembly details before fabrication. These are reference layouts. They do not operate tools.
 
 For cabinet-only or architectural building projects, see [stock planning](cutting.md).
+
+## Combine multiple wood projects onto shared stock
+
+When building a matched suite of wood projects (for example, a wall system plus mounted tool holders), pass `--with` to nest all checked revisions together onto shared sheets and boards instead of rounding each project up separately:
+
+```sh
+./cad cut wall --with holder-01 holder-02 --exclude-material osb-7-16 --json
+```
+
+- All listed projects must be checked `wood` revisions sharing the same currency; stock settings (`kerf`, `trim`, sheet/board sizes, prices) come from the first project's `src/cutting.toml`.
+- Piece and hardware IDs are prefixed as `{project}/{id}` across `cutting.html`, `labels.html`, `shop.csv`, and `shopping.csv` so cut stickers never collide.
+- Repeat `--exclude-material MATERIAL` (case-insensitive) to omit reference-only layers (such as existing wall sheathing) from purchasing totals; hardware bound exclusively to excluded pieces is omitted automatically.
+- `checks.json` records `combined_projects` provenance, `excluded_materials`, `excluded_panels`, and `excluded_boards`. Pass `--output DIR` to choose a custom destination; otherwise output is written under the first project's `out/cutting-combined-…Z/`.

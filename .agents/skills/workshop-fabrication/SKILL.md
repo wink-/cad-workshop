@@ -19,6 +19,15 @@ Read AGENTS.md, the project brief and the guide for the requested job. Inspect G
 3. Follow docs/wood-cutting.md. Recheck the plan (`cutting.html`, `labels.html`, and `shopping.csv`) with current supplier rates and allowances (note `units = "in"` defaults to `1/8"` kerf, `1/4"` trim, and supports `*_in` cutting keys). Report board length, sheet area and hardware quantities separately.
 4. Read docs/templates.md before `cad templates NAME --piece ID`. Match the revision, selected face, datum and inward depth. Verify both 100 mm scale bars on the actual print, check registration and test the fit in scrap. Keep the physical steps open until the user verifies them.
 
+### Compact fixtures, French cleats & multi-project showcases
+
+- Check `cad settings list --json` defaults first (`units.display_units`, `wood.default_stock_preset`).
+- `frame = "explicit"` works with `workbench`, `bench`, `desk`, `table`, `workshop`, and `garage` families, accepts envelopes down to `25 mm` (`~1"`), and allows single-edge `[[edge_profiles]]` `chamfer` up to `0.96 × thickness` (e.g. `11/16"` on `23/32"` ply) for full-depth `45°` cleat bevels (`face = "y-", edges = ["z+"]` on wall rails; `face = "y+", edges = ["z-"]` on holder cleats).
+- When generating `design.toml` coordinates from Python, format floats to 6 fixed decimals (`f"{v:.6f}".rstrip("0").rstrip(".")`) or `[params]` formulas — never Python `:g`, whose 6-sig-fig truncation causes micron-scale B-Rep clash failures.
+- Pass explicit `offsets_in` / `offsets_mm` on `[[pocket_holes]]` whenever a piece also has `[[notches]]` or `[[grooves]]` (`≥ 3 mm` web), and set `grain = "none"` on vertical `48" × 96"` wall sheets for `cad cut`.
+- `[[wings]]` models horizontal (`normal = 2`) hinged flaps with folded `Z = 0` clearance checks (`hinge_z > wing_depth` for `fold_deg = -90`). Model vertical side-hinged doors/leaves with a fixed spine, leaf panel, and butt-hinge `[[extra_hardware]]` stations.
+- For multi-project suites (e.g. wall + mounted holders), use `cad cut WALL --with HOLDER_1 HOLDER_2 ... --exclude-material osb-7-16 --json` to guillotine-nest all projects onto shared `4' × 8'` sheets and exclude reference-only sheathing. Keep multi-project HTML showcases strictly on `127.0.0.1` rooted at `projects/` so `../sibling/out/...` links resolve; for phone or remote viewing, copy PNG previews into the conversation artifact directory and publish a user-facing markdown gallery instead of binding off loopback.
+
 ## Moving carts and folding benches
 
 Follow [cart interference checks](../../../docs/furniture.md#cart-interference-checks). Keep mounting plates on supported stock. Set `[[cart_motion.swivel_offsets]]` from the plate center in saved XY axes and `swivel_radius_mm` from the pivot to the furthest wheel, fork or brake. Model the parked latch body and keeper on their own rails. Label every unmeasured value.
