@@ -1,6 +1,7 @@
 // Shared station capability state, export bindings, validation, and assembly placement.
 
 import { view } from "../viewer.js";
+import { createStudioView, swapCanvas } from "./studio-render.js";
 import { cartScene, mountCartMotion } from "./cart-motion.js";
 import { api } from "./api.js";
 import {
@@ -228,11 +229,25 @@ export function renderAdaptBanner(area, db, go) {
   if (btnEl) btnEl.onclick = () => go("fleet");
 }
 
+export { swapCanvas };
+
 export function showMesh(canvas, mesh, kind, interactive, views, opts = {}) {
   if (!canvas || !canvas.isConnected) return null;
   const scene = opts.motionHost && cartScene(mesh);
-  const viewer = view(canvas, scene?.bodies || mesh, kind, interactive,
-    scene ? { ...opts, fitMotion: true } : opts);
+  const bodies = scene?.bodies || mesh;
+  const viewOpts = scene ? { ...opts, fitMotion: true } : opts;
+  let viewer = null;
+  if (opts.renderMode === "studio") {
+    try {
+      viewer = createStudioView(canvas, bodies, kind, interactive, viewOpts);
+    } catch (err) {
+      console.warn("Studio WebGL 2 render unavailable; falling back to technical viewer.", err);
+      canvas = swapCanvas(canvas);
+      viewer = view(canvas, bodies, kind, interactive, viewOpts);
+    }
+  } else {
+    viewer = view(canvas, bodies, kind, interactive, viewOpts);
+  }
   if (scene) {
     const controls = mountCartMotion(
       opts.motionHost, scene, () => viewer.updatePose(),

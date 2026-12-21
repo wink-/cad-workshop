@@ -41,6 +41,13 @@ Run `cad workspace show` to confirm the [personal workspace](workspaces.md) befo
 
 The side panel edits simple decimal fields and named wall, door, window, level and opening dimensions in supported TOML layouts. For example, in the inch studio plan try `set doors.D1.width to 34`. Use the original input units. Some values such as scale are unitless. Use the editable project master for expressions, arrays of points, new geometry and other schema changes, then refresh and build. Complicated edits can take several seconds.
 
+### Technical vs. Studio render mode
+
+Both **Design** (including **Zen Visual Designer**) and **Motion & live drafts** include a **Technical / Studio render** toggle backed by a pinned, offline [Three.js `0.174.0`](../workshop/app/vendor/VENDOR.md) WebGL 2 PBR renderer served locally under `script-src 'self'` (zero CDN, zero Node.js build step, zero runtime network access).
+
+- **Technical** (default) keeps the lightweight WebGL 1.0 CAD viewport with crisp edge lines, part picking, cutaway planes, explode spread, and click-to-measure gap rulers.
+- **Studio render** displays the exact same live CAD meshes and units (Z-up, mm converted to m) using procedural grain-aligned wood textures, matte/satin/gloss painted finishes, metallic hardware, translucent keep-outs/glazing, procedural `RoomEnvironment` IBL lighting, soft shadows, grounded contact shading, and `AgXToneMapping`. Use **Hero** alongside **Iso**, **Front**, **Right**, and **Top**, and click **Export PNG** (**PNG 1080p** in Zen Designer) for a local `1920×1080` PNG still independent of window size. Stock Blender remains optional for path-traced hero renders.
+
 ## Zen Visual Designer
 
 `./cad start` opens **Designer** by default. Select **Advanced Studio** to open the engineering views or **Settings** to change workspace preferences and model roles.

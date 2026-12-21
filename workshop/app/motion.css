@@ -168,6 +168,17 @@ dialog.zm {
   font-variant-numeric: tabular-nums;
   text-align: right;
 }
+#zmSpeed {
+  padding: 5px 6px;
+  font-size: 12px;
+  min-height: 30px;
+}
+.zmModeGroup,
+.zmExportGroup {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
 .zm .zmPrimary,
 .zm #zmPlay {
   color: white;

@@ -278,12 +278,19 @@ export async function renderDesignStage(p, ticket, ctx) {
 
             ${
               !showPhotoreal && state.previewMeshes?.length
-                ? `<div class="zenCanvasCamBar" role="group" aria-label="Camera shortcuts">
+                ? (() => {
+                    const isStudio = state.renderMode === "studio";
+                    return `<div class="zenCanvasCamBar" role="group" aria-label="Camera shortcuts">
+                    <button type="button" id="zenRenderTech" aria-pressed="${!isStudio}">Technical</button>
+                    <button type="button" id="zenRenderStudio" aria-pressed="${isStudio}">Studio</button>
+                    <button type="button" data-zen-cam="hero"${isStudio ? "" : " hidden"}>Hero</button>
                     <button type="button" data-zen-cam="iso">Iso</button>
                     <button type="button" data-zen-cam="front">Front</button>
                     <button type="button" data-zen-cam="top">Top</button>
                     <button type="button" data-zen-cam="reset">Reset</button>
-                  </div>`
+                    <button type="button" id="zenExportPng"${isStudio ? "" : " hidden"}>PNG 1080p</button>
+                  </div>`;
+                  })()
                 : ""
             }
           </div>
@@ -476,18 +483,23 @@ export async function renderDesignStage(p, ticket, ctx) {
       viewer = null;
       const canvas = $("#zenCanvas", screen);
       if (canvas && state.previewMeshes?.length && !showPhotoreal) {
+        const renderMode = state.renderMode === "studio" ? "studio" : "technical";
         viewer = showMesh(canvas, state.previewMeshes, activeDomain || "wood", true, views, {
           motionHost: $("#zenCartMotion", screen),
           units,
           zen: true,
+          renderMode,
+          appearance: state.spec?.appearance || null,
           preserveDrawingBuffer: true,
         });
         if (viewer) {
-          viewer.act?.("edges", Boolean(getSetting("viewer.show_edges", true)));
+          if (renderMode !== "studio") {
+            viewer.act?.("edges", Boolean(getSetting("viewer.show_edges", true)));
+          }
           viewer.act?.("keepouts", Boolean(getSetting("viewer.show_keepouts", true)));
           viewer.act?.("hardware", Boolean(getSetting("viewer.show_hardware", true)));
-          const defCam = getSetting("viewer.default_camera", "iso");
-          if (defCam && defCam !== "iso") viewer.act?.(defCam);
+          const defCam = getSetting("viewer.default_camera", renderMode === "studio" ? "hero" : "iso");
+          if (defCam && defCam !== (renderMode === "studio" ? "hero" : "iso")) viewer.act?.(defCam);
         }
       }
     };
@@ -552,6 +564,33 @@ export async function renderDesignStage(p, ticket, ctx) {
     all("[data-zen-cam]", screen).forEach((b) => {
       b.onclick = () => viewer?.act?.(b.dataset.zenCam);
     });
+    click("#zenRenderTech", () => {
+      if (state.renderMode === "technical") return;
+      viewer?.dispose?.();
+      state.renderMode = "technical";
+      paintShell();
+    }, screen);
+    click("#zenRenderStudio", () => {
+      if (state.renderMode === "studio") return;
+      viewer?.dispose?.();
+      state.renderMode = "studio";
+      paintShell();
+    }, screen);
+    click("#zenExportPng", async () => {
+      if (!viewer?.renderStill) return;
+      try {
+        const res = await viewer.renderStill({ width: 1920, height: 1080, mime: "image/png" });
+        const link = document.createElement("a");
+        link.href = res.dataUrl;
+        link.download = `${p?.name || "concept"}-studio-1080p.png`;
+        document.body.append(link);
+        link.click();
+        link.remove();
+        toast(`Exported 1920×1080 PNG (${Math.round(res.renderMs)} ms).`);
+      } catch (err) {
+        toast(err.message || "Could not export PNG.");
+      }
+    }, screen);
 
     click("#zenUndoBtn", performUndo, screen);
     click("#zenRedoBtn", performRedo, screen);

@@ -88,6 +88,13 @@ class PublicSourceTests(TestCase):
             "workshop/app/js/views/zen-instructions.js",
             "workshop/app/js/views/zen-intake.js",
             "workshop/app/js/views/zen-state.js",
+            "workshop/app/js/studio-materials.js",
+            "workshop/app/js/studio-render.js",
+            "workshop/app/vendor/three.core.min.js",
+            "workshop/app/vendor/three.module.min.js",
+            "workshop/app/vendor/OrbitControls.js",
+            "workshop/app/vendor/RoomEnvironment.js",
+            "workshop/app/vendor/VENDOR.md",
             "examples/shed/shed.toml",
             "examples/electronics/controller.kicad_pcb",
         ):

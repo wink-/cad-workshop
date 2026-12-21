@@ -194,6 +194,12 @@ STATIC = {
     "/js/views/zen-instructions.js": ("js/views/zen-instructions.js", "text/javascript"),
     "/js/views/zen-intake.js": ("js/views/zen-intake.js", "text/javascript"),
     "/js/views/zen-state.js": ("js/views/zen-state.js", "text/javascript"),
+    "/js/studio-materials.js": ("js/studio-materials.js", "text/javascript"),
+    "/js/studio-render.js": ("js/studio-render.js", "text/javascript"),
+    "/vendor/three.core.min.js": ("vendor/three.core.min.js", "text/javascript"),
+    "/vendor/three.module.min.js": ("vendor/three.module.min.js", "text/javascript"),
+    "/vendor/OrbitControls.js": ("vendor/OrbitControls.js", "text/javascript"),
+    "/vendor/RoomEnvironment.js": ("vendor/RoomEnvironment.js", "text/javascript"),
 }
 LIMIT = 2_000_000
 INTAKE_BODY_LIMIT = 18_000_000
