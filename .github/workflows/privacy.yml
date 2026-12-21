@@ -11,7 +11,7 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-      - name: Inspect paths, history, author emails and annotated tags
+      - name: Check tracked files for private paths, emails and credentials
         run: python3 -I setup/privacy.py
       - name: Cache Gitleaks archive
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0

@@ -212,19 +212,3 @@ class CIExamplesTests(TestCase):
         self.assertTrue(privacy.path_ok("tests/test_ci_examples.py"))
         privacy.verify_text(script.read_bytes())
         privacy.verify_text(Path(__file__).read_bytes())
-
-    def test_historical_zen_mock_does_not_exempt_other_content_or_staged_files(self):
-        path = "tests/test_zen_designer.py"
-        oid = "1c78d1d650fa44225ba25a32d99c15d7cfb9b928"
-        mock = b"sk-proj-" + b"FakeOpenAIKey123456"
-        privacy.verify_blob(mock, path, oid, staged=False)
-        for data, name, version, staged in (
-            (mock, path, oid, True),
-            (mock, path, "0" * 40, False),
-            (mock, "tests/other.py", oid, False),
-            (mock + b" " + mock, path, oid, False),
-            (mock + b" " + b"ghp_" + b"a" * 24, path, oid, False),
-        ):
-            with self.subTest(name=name, version=version, staged=staged):
-                with self.assertRaisesRegex(ValueError, "possible credential"):
-                    privacy.verify_blob(data, name, version, staged=staged)

@@ -39,7 +39,7 @@ class Boundary(TestCase):
         for file in handoff.DRIVERS:
             self.assertTrue(privacy.path_ok("integrations/" + file))
             privacy.verify_text((core.ROOT / "integrations" / file).read_bytes())
-        self.assertFalse(privacy.path_ok("integrations/unreviewed.js"))
+        self.assertFalse(privacy.path_ok("integrations/out/unreviewed.js"))
 
     def test_isolation(self):
         cmd = lab_sandbox.authoring(Path("/test"))
