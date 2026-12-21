@@ -48,6 +48,20 @@ Both **Design** (including **Zen Visual Designer**) and **Motion & live drafts**
 - **Technical** (default) keeps the lightweight WebGL 1.0 CAD viewport with crisp edge lines, part picking, cutaway planes, explode spread, and click-to-measure gap rulers.
 - **Studio render** displays the exact same live CAD meshes and units (Z-up, mm converted to m) using procedural grain-aligned wood textures, matte/satin/gloss painted finishes, metallic hardware, translucent keep-outs/glazing, procedural `RoomEnvironment` IBL lighting, soft shadows, grounded contact shading, and `AgXToneMapping`. Use **Hero** alongside **Iso**, **Front**, **Right**, and **Top**, and click **Export PNG** (**PNG 1080p** in Zen Designer) for a local `1920×1080` PNG still independent of window size. Stock Blender remains optional for path-traced hero renders.
 
+For reproducible headless captures (still PNGs and folding-table WebM clips), run:
+
+```sh
+.cad/venv/bin/python -Es -m workshop.app.studio_capture --out out/studio-eval
+```
+
+Keep outputs under ignored `out/` folders so local captures stay out of Git.
+
+| Renderer | Visual role | Typical timing | Dependencies | When to use |
+| --- | --- | --- | --- | --- |
+| **Technical WebGL 1.0** | Crisp CAD inspection with edges, picking, cutaway, explode, and click-to-measure | ~25–30 ms interactive frame | Built-in browser WebGL 1.0 (2D CPU fallback) | Modeling, gap measurement, clash review, and low-spec devices |
+| **Studio render (Three.js `0.174.0`)** | Grain-aligned wood PBR, `RoomEnvironment` IBL, soft shadows, grounded floor, `AgXToneMapping`, and motion playback | ~25–30 ms interactive; ~130–250 ms per `1920×1080` PNG on headless CPU SwiftShader (faster on hardware WebGL); ~14 s per 48-frame `1280×720` WebM | Vendored ~743 KB ES modules under `workshop/app/vendor/` (zero Node, zero CDN) | Shop/catalog stills, folding-table motion clips, and everyday presentation without Blender |
+| **Stock Blender Cycles (optional plugin)** | Path-traced global illumination, bounces, reflections, and denoising | Multi-second to multi-minute external renders | Optional `./cad setup --profile render` / `./cad apps render --install` (~400 MiB download, ~6 GiB disk headroom) | Opt-in path-traced hero renders and GPU qualification (`cad lab studio`, `cad hardware-probe`) |
+
 ## Zen Visual Designer
 
 `./cad start` opens **Designer** by default. Select **Advanced Studio** to open the engineering views or **Settings** to change workspace preferences and model roles.
@@ -179,7 +193,7 @@ With the machine skill enabled, type `machine recommend render` in the Workshop 
 | Designer | Walk through the 4-stage **Zen Visual Designer** (`Design`, `Form · Fit · Function`, `Instructions`, `Build`) with conversational 3D/photoreal concept iteration, 3-pillar verification, print-ready build guides, and an **Advanced Studio** toggle. |
 | Projects | Inspect machine-adaptation badges, start templates with the Studio Home agent, search by name, filter by type and see recent activity. Start a part, custom solid, profile, plan, building, architecture, cabinet or wood project. A stale or unbuilt design must be rebuilt before inspection. |
 | Mesh assemblies | Open a [prepared set of STL parts](#build-a-mesh-assembly) from Projects. Build the assembly, inspect the fit coupon and save individual print files. |
-| Design | Inspect nominal WebGL CAD meshes (with automatic 2D CPU fallback, cutaway, explode, keep-outs/hardware, click-to-select, and 3D Measure) or a 2D plan, run fast geometry-only parameter previews, and discuss the saved revision with Offline commands, Local Ollama or a BYO-key AI provider. Appearance colors are illustrative. |
+| Design | Inspect nominal WebGL CAD meshes (with automatic 2D CPU fallback, cutaway, explode, keep-outs/hardware, click-to-select, and 3D Measure) or toggle **Studio render** (offline Three.js PBR with `1920×1080` PNG export), inspect a 2D plan, run fast geometry-only parameter previews, and discuss the saved revision with Offline commands, Local Ollama or a BYO-key AI provider. Appearance colors are illustrative. |
 | Shop Packet | View inline `review.svg`, parameter and stock chips, sortable/filterable Cut List, Panels, Hardware & Bores, and Keep-outs schedules with live `mm`/`in` (`1/16"`) toggling, persistent per-revision shop checklists, **Print Shop Packet**, and allowlisted HTML downloads (`assembly.html`, `cutting.html`, `labels.html`, `shop-packet.html`, `model.html`). |
 | Drawings | Switch from the review drawing to any generated PDF, move between sheets and zoom. Download the original PDF to print at actual size and check the scale bar. Screen pixels do not establish printed scale. |
 | History | Compare an earlier build against the latest. Review the exact volume comparison for supported mechanical designs and changed features or door routes where available. |

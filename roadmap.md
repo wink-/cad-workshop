@@ -107,9 +107,24 @@ See the [Studio agent implementation plan](docs/studio-agent-plan.md) for archit
 
 1. **Hardware- & Goal-Aware Onboarding Planner (`workshop/onboarding.py`, `workshop/__main__.py`)**:
    - Added lazy `./cad setup` (`--json`, `--goal`, `--profile`, `--apply`, `--countdown`, `--yes`, `--skip-apps`, `--skip-workspace`, `--units`) checking `setup/uv.csv` platform support, OS package managers (`winget`, `brew`, `apt-get` + `sudo`), Linux headless mode, RAM, free disk, GPU/VRAM / Apple Silicon headroom, installed tools, and detected agent CLIs (`agy`, `claude`, `codex`).
-   - Excludes `workstation` from default auto-recommendations so Codex CLI is not forced onto users of other agents (explicit `--profile workstation` still works), recommends user-local `bim` (FreeCAD 26.3) and GPU-appropriate `render` (Blender), and promotes `print`, `draft`, and `electronics` via `--goal`.
+   - Excludes `workstation` from default auto-recommendations so Codex CLI is not forced onto users of other agents (explicit `--profile workstation` still works), recommends user-local `bim` (FreeCAD 26.3), and promotes `print`, `draft`, and `electronics` via `--goal`. (`render` / Blender was later excluded from default auto-recommendations and demoted to opt-in in Step 10.)
 2. **Non-Interactive Native Installs & 30-Second Cancel Countdown (`workshop/apps.py`, `workshop/onboarding.py`)**:
    - Added `--accept-source-agreements --accept-package-agreements` to Windows `winget install` and `-y` to Linux `sudo apt-get install`.
    - `./cad setup --apply` initializes a personal workspace when in `local` mode, previews optional desktop installs, gives the user a 30-second interruptible auto-continue countdown (`n`/`Ctrl+C` to cancel, `Enter` to continue now), and redirects preview text to `stderr` when `--json` is set.
 3. **Canonical `main`-Branch Onboarding Docs & Tests (`README.md`, `AGENTS.md`, `.agents/skills/workshop-start/SKILL.md`, `docs/deployment.md`, `docs/plugins.md`, `tests/test_onboarding.py`)**:
    - Aligned fresh-install guidance on `main` across the README, agent rules, start skill, deployment guide, and plugin guide, with full unit coverage in `tests/test_onboarding.py`.
+
+---
+
+## Step 10 · Completed: Offline Three.js Studio Render & Blender Demotion
+
+1. **Vendored Offline Three.js `0.174.0` Renderer (`workshop/app/vendor/`, `workshop/app/js/studio-materials.js`, `workshop/app/js/studio-render.js`)**:
+   - Added a pinned, MIT-licensed ES-module subset of Three.js `0.174.0` (`three.core.min.js`, `three.module.min.js`, `OrbitControls.js`, `RoomEnvironment.js`, `VENDOR.md` with SHA-256 checksums) served locally under `script-src 'self'` with zero CDN, zero Node.js build step, and zero runtime network access.
+   - Integrated a **Technical / Studio render** toggle alongside the WebGL 1.0 technical viewport in `design.js`, `zen-design.js`, and `motion.js` without removing or degrading picking, cutaway, explode, or click-to-measure.
+2. **Woodworking & CAD Presentation Quality**:
+   - Maps design finishes and geometry roles to procedural grain-aligned wood textures, matte/satin/gloss paint, metallic hardware, rubber wheels, and translucent keep-outs/glazing over procedural `RoomEnvironment` IBL lighting, soft shadows, a grounded shadow catcher, `AgXToneMapping`, **Hero** camera preset, and deterministic `1920×1080` PNG export.
+3. **Folding-Table Motion & Deterministic Capture (`workshop/app/js/views/motion.js`, `workshop/app/studio_capture.py`, `tests/test_studio_render.py`)**:
+   - Added `0.5×`/`1×`/`2×` fixed-step (`1/60 s`) playback with authoritative clash highlighting, local browser WebM export (`MediaRecorder`), and a loopback-only headless Chrome/Edge CDP capture helper (`.cad/venv/bin/python -Es -m workshop.app.studio_capture --out out/studio-eval`).
+4. **Blender Demoted to Optional Plugin (`workshop/onboarding.py`, `workshop/capabilities/adapt.py`, `workshop/app/js/shared.js`, `workshop/review/server.py`, `tests/test_onboarding.py`, `tests/test_capabilities_adapt.py`)**:
+   - Removed `render` (Blender) from default `cad setup` recommendations and marked the `rendering` workflow `ready` via built-in Three.js Studio render on every station.
+   - Kept explicit `./cad setup --profile render`, `./cad apps render --install`, `cad lab studio`, and GPU/hardware probes intact for opt-in path-traced Cycles hero renders.
