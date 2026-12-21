@@ -15,7 +15,21 @@ bash setup/install.sh
 
 - Use `./cad start` (without `--demo`) to open your active [personal workspace](docs/workspaces.md).
 - Run `./cad status` (or `./cad status --json`) to inspect this computer's verified hardware, core CAD readiness, AI providers, and optional native tools.
+- Run `./cad setup` (or `./cad setup --apply`) to get hardware- and goal-aware optional tool recommendations and finish personal workspace setup.
 - Run `./cad workspace show` after installation, or `./cad workspace init` once to create a separate personal data folder outside the checkout.
+
+## Install with an AI agent
+
+Ask your agent (Antigravity, Codex, Claude Code, or any shell-capable agent):
+
+> Install `wink-/cad-workshop` on this computer and set up the tools appropriate for it.
+
+The agent follows this four-step workflow (using `main` until versioned releases are tagged):
+
+1. **Clone `main` & install core CAD**: `git clone --branch main https://github.com/wink-/cad-workshop.git && cd cad-workshop`, then run `bash setup/install.sh` (or `.\setup\install.ps1` on Windows PowerShell).
+2. **Plan station-appropriate tools**: run `./cad setup --json` (add `--goal print|bim|render|electronics|draft` if known) to inspect OS, RAM, free disk, headless/desktop mode, GPU, and package managers.
+3. **Apply with a 30-second cancel window**: run `./cad setup --apply` to initialize the personal workspace, preview the recommended optional desktop installs, and give the user **30 seconds to cancel** (`n` or `Ctrl+C`) before auto-continuing (`--skip-apps` skips desktop installs; `--yes` skips the wait).
+4. **Verify & connect the agent**: run any listed post-checks (`./cad doctor`, `./cad bim-check`, `./cad hardware-probe --save`), connect the matching plugin or MCP config (`agy plugin install .`, `claude plugin marketplace add .`, `codex plugin marketplace add .`, or `./cad mcp --studio --config`), and offer `./cad start`.
 
 ## Interface 1 · Tell your AI agent
 
@@ -238,21 +252,14 @@ In the installed checkout, run `./cad fleet check` or `.\cad.cmd fleet check`. U
 
 ## Install manually on a new computer
 
-Choose a checkout before running the installer. To keep an existing release intact while trying Phases 18.1 through 20, clone the development branch into a separate directory.
+Clone `main` into a writable local directory (fresh installs track `main` while no stable release tag is pinned):
 
 ```text
-git clone --branch main https://github.com/wink-/cad-workshop.git cad-workshop-main
-cd cad-workshop-main
-```
-
-For the pinned v0.19.0 release, use the following commands instead.
-
-```text
-git clone --branch v0.19.0 https://github.com/wink-/cad-workshop.git
+git clone --branch main https://github.com/wink-/cad-workshop.git
 cd cad-workshop
 ```
 
-You can also select the desired branch or tag on GitHub, download **Code → Download ZIP**, extract it and open a terminal inside the directory. Continue below with the installer for your platform.
+You can also select `main` on GitHub, download **Code → Download ZIP**, extract it and open a terminal inside the directory. Continue below with the installer for your platform.
 
 **Linux x64 or macOS on Intel or Apple Silicon**
 

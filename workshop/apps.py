@@ -67,6 +67,8 @@ def command_for(app, system):
             "--source",
             "winget",
             "--no-upgrade",
+            "--accept-source-agreements",
+            "--accept-package-agreements",
         ]
     if system == "Darwin":
         return ["brew", "install", *app["brew"]]
@@ -80,7 +82,7 @@ def command_for(app, system):
                 str(Path.home() / ".local"),
                 app["npm"],
             ]
-        return ["sudo", "apt-get", "install", app["apt"]]
+        return ["sudo", "apt-get", "install", "-y", app["apt"]]
     raise ValueError(f"No package manager configured for {system}")
 
 

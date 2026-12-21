@@ -100,3 +100,16 @@ See the [Studio agent implementation plan](docs/studio-agent-plan.md) for archit
    - Added `tests/test_studio_js_integrity.py` to enforce `STATIC`/`FIXED` allowlist parity, relative ES imports/exports, shared helper references, and `node --check` syntax checks when Node is available.
    - Added the zero-dependency headless Chrome/Edge CDP smoke test (`tests/test_studio_browser_smoke.py`) covering Home, Design, Zen stages 1–4, Settings, Engineering, Fleet, Benchmarks, and Shop Packet with zero console, HTTP, or toast errors.
    - Parallelized slow suites in `tests/test_project_transfer.py` and `tests/test_fleet.py` to keep full-suite runs fast.
+
+---
+
+## Step 9 · Completed: Agent-Guided New-Computer Setup (`cad setup`)
+
+1. **Hardware- & Goal-Aware Onboarding Planner (`workshop/onboarding.py`, `workshop/__main__.py`)**:
+   - Added lazy `./cad setup` (`--json`, `--goal`, `--profile`, `--apply`, `--countdown`, `--yes`, `--skip-apps`, `--skip-workspace`, `--units`) checking `setup/uv.csv` platform support, OS package managers (`winget`, `brew`, `apt-get` + `sudo`), Linux headless mode, RAM, free disk, GPU/VRAM / Apple Silicon headroom, installed tools, and detected agent CLIs (`agy`, `claude`, `codex`).
+   - Excludes `workstation` from default auto-recommendations so Codex CLI is not forced onto users of other agents (explicit `--profile workstation` still works), recommends user-local `bim` (FreeCAD 26.3) and GPU-appropriate `render` (Blender), and promotes `print`, `draft`, and `electronics` via `--goal`.
+2. **Non-Interactive Native Installs & 30-Second Cancel Countdown (`workshop/apps.py`, `workshop/onboarding.py`)**:
+   - Added `--accept-source-agreements --accept-package-agreements` to Windows `winget install` and `-y` to Linux `sudo apt-get install`.
+   - `./cad setup --apply` initializes a personal workspace when in `local` mode, previews optional desktop installs, gives the user a 30-second interruptible auto-continue countdown (`n`/`Ctrl+C` to cancel, `Enter` to continue now), and redirects preview text to `stderr` when `--json` is set.
+3. **Canonical `main`-Branch Onboarding Docs & Tests (`README.md`, `AGENTS.md`, `.agents/skills/workshop-start/SKILL.md`, `docs/deployment.md`, `docs/plugins.md`, `tests/test_onboarding.py`)**:
+   - Aligned fresh-install guidance on `main` across the README, agent rules, start skill, deployment guide, and plugin guide, with full unit coverage in `tests/test_onboarding.py`.

@@ -56,6 +56,15 @@ The GitHub Actions workflow **Verify CAD installations** runs on demand on Linux
 - **Native import failure.** Read the error from the CAD round trip. Check that your Python matches the pin and the OS has the required system libraries. Installing packages in FreeCAD's Python will not repair the workshop runtime.
 - **Missing desktop app.** Check the native manager, relaunch the terminal and use a path override if needed. FreeCAD, Blender and slicers keep their own interpreters and settings.
 
+## Agent-guided setup (`cad setup`)
+
+Fresh installs track `main` until versioned releases are tagged. After running `bash setup/install.sh` (or `.\setup\install.ps1`), run `./cad setup` (or `./cad setup --json`) to generate a passive, privacy-safe recommendation plan tailored to the computer:
+
+- **Hardware & environment checks**: verifies OS/architecture support against `setup/uv.csv`, detects package managers (`winget`, `brew`, or `sudo` + `apt-get`), checks free disk space and RAM, detects Linux headless environments (no `DISPLAY`/`WAYLAND_DISPLAY`), and checks GPU/VRAM or Apple Silicon unified memory for Blender recommendations.
+- **Profile selection**: excludes `workstation` from default auto-recommendations so Codex CLI is not forced onto users of other agents. User-local `bim` (FreeCAD 26.3) is recommended when RAM/disk allow; `render` (Blender) is recommended on capable GPUs or Apple Silicon; `print`, `draft`, and `electronics` are promoted via `--goal` (`--goal print`, `--goal electronics`, `--goal all`, etc.) or explicit `--profile`.
+- **30-second auto-continue countdown**: `./cad setup --apply` initializes a separate personal workspace if the checkout is still in `local` mode, previews the exact non-interactive commands (`winget` includes `--accept-source-agreements --accept-package-agreements`; `apt-get` includes `-y`), and waits `--countdown 30` seconds so the user can press `n` or `Ctrl+C` to cancel (or `Enter` to continue immediately). Pass `--yes` to skip waiting, `--skip-apps` to configure only the workspace/units, or `--units in|mm` to save default station units.
+- **Post-checks & agent wiring**: prints follow-up checks (`./cad doctor`, `./cad bim-check`, `./cad hardware-probe --save`) and copy-pasteable plugin/MCP setup commands for detected agent CLIs (`agy`, `claude`, `codex`, and standalone MCP).
+
 
 ## Updating to v0.3.0
 

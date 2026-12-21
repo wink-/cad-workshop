@@ -18,6 +18,7 @@ Use the reported capability profile to adapt cleanly:
 
 - **Core CAD** (`build123d`, Open CASCADE, `ezdxf`, `ifcopenshell`, `lib3mf`, `shapely`, `reportlab`) runs offline on every installed station for parts, solids, plans, woodworking, buildings, KiCad `.kicad_pcb` enclosures, analytical screening, `.glb` exports (`./cad inspect NAME --glb`) and packaging.
 - **Optional native apps** (`FreeCAD 26.3` for BIM round trips and native CalculiX/Gmsh FEA, `Blender` for Cycles/EEVEE rendering, `PrusaSlicer` for slicing, `KiCad CLI` and `ngspice` for native PCB/SPICE cross-checks, `Ollama` for local inference) expand capabilities when installed and verified. Never run `./cad apps ... --install` unless the user explicitly asks to install desktop software.
+- **New-computer onboarding**: when the user asks you to install or set up `wink-/cad-workshop` on a new computer, clone `main`, run `setup/install.sh` (or `.\setup\install.ps1`), inspect `./cad setup --json` for station-appropriate optional tools, and run `./cad setup --apply` (which shows the preview and gives a 30-second auto-continue cancel countdown before optional desktop installs) followed by any listed post-checks and agent plugin/MCP setup.
 
 ## 2. Route the user's goal to a template and domain skill
 

@@ -14,7 +14,10 @@ Verify the station cleanly offline:
 ```sh
 ./cad status --json
 ./cad doctor
+./cad setup --json
 ```
+
+For fresh-machine onboarding, run `./cad setup --apply` to initialize a separate personal workspace and preview station-appropriate optional tools with a 30-second auto-continue countdown to cancel (`n` or `Ctrl+C`; pass `--skip-apps` to skip desktop installs or `--yes` to skip waiting).
 
 If `.cad/venv` is missing, `setup/plugin_mcp.py` exits with code `1` and instructs the operator to run the setup installer without leaking host paths.
 

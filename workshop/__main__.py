@@ -57,6 +57,7 @@ _LAZY_MODULES = {
     "manufacturing": "workshop.manufacturing",
     "miniature": "workshop.miniature",
     "native_bim": "workshop.native_bim",
+    "onboarding": "workshop.onboarding",
     "packet": "workshop.packet",
     "records": "workshop.review.records",
     "release": "setup.release",
@@ -77,6 +78,7 @@ _ADDON_MODULES = {
     "app": "app",
     "auth": "auth",
     "service": "service",
+    "setup": "onboarding",
     "cloud-sync": "cloud_sync",
     "benchmark": "benchmark",
     "stack": "stack",
@@ -168,6 +170,7 @@ _COMMAND_HELP = {
     "release": "package a checked design release archive",
     "verify-release": "verify a design release archive",
     "status": "inspect active workspace, projects, skills and station capabilities",
+    "setup": "inspect this computer, recommend optional tools, and finish station setup",
     "start": "launch the local CAD Workshop Web Studio",
     "stop": "stop the running local CAD Workshop Web Studio server",
     "restart": "restart the running local CAD Workshop Web Studio server",
@@ -202,7 +205,7 @@ def plot_scale(value):
 _ROOT_HELP_GROUPS = (
     (
         "Start & Studio",
-        ("start", "stop", "restart", "status", "app", "doctor", "settings", "mcp", "ai"),
+        ("start", "stop", "restart", "status", "setup", "app", "doctor", "settings", "mcp", "ai"),
     ),
     (
         "Create & Build",
@@ -229,7 +232,7 @@ _ROOT_HELP_GROUPS = (
 _ALL_COMMAND_GROUPS = (
     (
         "Start & Studio",
-        ("start", "stop", "restart", "status", "app", "doctor", "apps", "settings", "mcp", "ai"),
+        ("start", "stop", "restart", "status", "setup", "app", "doctor", "apps", "settings", "mcp", "ai"),
     ),
     (
         "Create & Build",
