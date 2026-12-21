@@ -571,7 +571,15 @@ def _normalize_custom_spec(raw: dict) -> dict:
     return _attach_common_meta(out, raw)
 
 
-def _build_rect_plan_geometry(w: float, d: float, t: float, rooms_in: list | None = None) -> dict:
+def _build_rect_plan_geometry(
+    w: float,
+    d: float,
+    t: float,
+    rooms_in: list | None = None,
+    *,
+    door_width_mm: float | None = None,
+    window_count: int = 1,
+) -> dict:
     h = t / 2.0
     walls = [
         {"id": "south", "start": [round(h, 3), round(h, 3)], "end": [round(w - h, 3), round(h, 3)], "thickness_mm": round(t, 3)},
@@ -583,7 +591,9 @@ def _build_rect_plan_geometry(w: float, d: float, t: float, rooms_in: list | Non
     windows: list[dict] = []
     south_len = w - 2.0 * h
     north_len = w - 2.0 * h
-    door_w = min(914.4, max(600.0, south_len * 0.28))
+    side_len = d - 2.0 * h
+    desired_door_w = float(door_width_mm) if door_width_mm is not None and math.isfinite(float(door_width_mm)) and float(door_width_mm) > 0 else 914.4
+    door_w = min(desired_door_w, max(600.0, south_len * 0.45)) if door_width_mm is not None else min(914.4, max(600.0, south_len * 0.28))
     if south_len > door_w + 2.0 * t + 100.0 and d - 2.0 * t > door_w + 150.0:
         doors.append(
             {
@@ -596,18 +606,44 @@ def _build_rect_plan_geometry(w: float, d: float, t: float, rooms_in: list | Non
                 "swing": "left",
             }
         )
-    win_w = min(1219.2, max(500.0, north_len * 0.3))
-    if north_len > win_w + 2.0 * t + 100.0:
-        windows.append(
-            {
-                "id": "W1",
-                "wall": "north",
-                "offset_mm": round((north_len - win_w) * 0.5, 3),
-                "width_mm": round(win_w, 3),
-                "height_mm": 1219.2,
-                "sill_mm": 914.4,
-            }
-        )
+    target_wins = max(0, min(6, int(window_count)))
+    win_candidates = [
+        ("north", north_len),
+        ("east", side_len),
+        ("west", side_len),
+    ]
+    for wall_id, wall_len in win_candidates:
+        if len(windows) >= target_wins:
+            break
+        win_w = min(1219.2, max(500.0, wall_len * 0.35))
+        if wall_len > win_w + 2.0 * t + 100.0:
+            windows.append(
+                {
+                    "id": f"W{len(windows) + 1}",
+                    "wall": wall_id,
+                    "offset_mm": round((wall_len - win_w) * 0.5, 3),
+                    "width_mm": round(win_w, 3),
+                    "height_mm": 1219.2,
+                    "sill_mm": 914.4,
+                }
+            )
+    if target_wins > len(windows) and north_len > 2.0 * (600.0 + t + 50.0):
+        # Fallback: fit two side-by-side windows on north wall when side walls are too short.
+        windows = []
+        win_w = min(914.4, (north_len - 3.0 * t - 200.0) / 2.0)
+        if win_w >= 450.0:
+            gap = (north_len - 2.0 * win_w) / 3.0
+            for idx in range(min(2, target_wins)):
+                windows.append(
+                    {
+                        "id": f"W{idx + 1}",
+                        "wall": "north",
+                        "offset_mm": round(gap + idx * (win_w + gap), 3),
+                        "width_mm": round(win_w, 3),
+                        "height_mm": 1219.2,
+                        "sill_mm": 914.4,
+                    }
+                )
     room_name = "Main Space"
     if isinstance(rooms_in, list) and rooms_in and isinstance(rooms_in[0], dict):
         room_name = _ascii_label(rooms_in[0].get("name", ""), 28, "Main Space")
@@ -664,7 +700,42 @@ def _normalize_plan_spec(raw: dict) -> dict:
         except Exception:
             pass
 
-    geom = _build_rect_plan_geometry(w, d, t, rooms if isinstance(rooms, list) else None)
+    door_width_hint = raw.get("_door_width_mm")
+    window_count_hint = raw.get("_window_count")
+    geom = _build_rect_plan_geometry(
+        w,
+        d,
+        t,
+        rooms if isinstance(rooms, list) else None,
+        door_width_mm=float(door_width_hint) if isinstance(door_width_hint, (int, float)) and type(door_width_hint) is not bool else None,
+        window_count=int(window_count_hint) if isinstance(window_count_hint, (int, float)) and type(window_count_hint) is not bool else 1,
+    )
+    if (isinstance(doors, list) and doors) or (isinstance(windows, list) and windows):
+        if door_width_hint is None and window_count_hint is None:
+            rect_walls = geom["walls"]
+            try:
+                from ...plans import model as plans_model
+                from .compile import _compile_plan_toml
+
+                cand = {
+                    "domain": "plan",
+                    "kind": "plan",
+                    "units": units,
+                    "paper": paper,
+                    "scale": scale,
+                    "width_mm": round(w, 3),
+                    "depth_mm": round(d, 3),
+                    "wall_thickness_mm": round(t, 3),
+                    "walls": rect_walls,
+                    "doors": doors if isinstance(doors, list) else geom["doors"],
+                    "windows": windows if isinstance(windows, list) else geom["windows"],
+                    "rooms": geom["rooms"],
+                    "title": _ascii_label(raw.get("title") or base["title"], 42, "Floor Plan"),
+                }
+                plans_model.parse(tomllib.loads(_compile_plan_toml("concept-preview", cand)))
+                return _attach_common_meta(cand, raw)
+            except Exception:
+                pass
     out = {
         "domain": "plan",
         "kind": "plan",

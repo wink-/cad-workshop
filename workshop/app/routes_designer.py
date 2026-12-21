@@ -223,7 +223,9 @@ def _execute_designer_prompt(
             "warnings": [],
         }
     elif engine_id == "offline":
-        interpreted = designer.interpret_prompt(message, current_spec)
+        interpreted = designer.interpret_prompt(
+            message, current_spec, allow_domain_switch=(folder is None)
+        )
     else:
         interpreted = designer.interpret_with_engine(
             message,
@@ -233,6 +235,7 @@ def _execute_designer_prompt(
             on_delta=_on_delta if emit is not None else None,
             cancel_event=cancel_event,
             demo=session.demo,
+            allow_domain_switch=(folder is None),
         )
 
     if (cancel_event is not None and cancel_event.is_set()) or interpreted.get(

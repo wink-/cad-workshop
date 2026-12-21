@@ -1087,3 +1087,101 @@ class ZenDesignerStudioApiTests(TestCase):
         # Invalid units rejected directly by compiler
         with self.assertRaises(ValueError):
             designer.compile_spec_to_toml("bad-units", spec, units="ft")
+
+    def test_multi_domain_offline_prompts_and_preview_compile(self):
+        # 1. Mechanical part (plate, M6, 100 x 60 x 6 mm)
+        r_part = designer.interpret_prompt(
+            "Design an M6 steel mounting plate 100mm wide by 60mm tall and 6mm thick with 4 corner holes",
+            designer.default_spec("wood"),
+        )
+        sp_part = r_part["spec"]
+        self.assertEqual(sp_part["domain"], "part")
+        self.assertEqual(sp_part["part"], "plate")
+        self.assertEqual(sp_part["hardware"], "M6")
+        self.assertEqual(sp_part["dimensions"]["width_mm"], 100.0)
+        self.assertEqual(sp_part["dimensions"]["depth_mm"], 60.0)
+        self.assertEqual(sp_part["dimensions"]["height_mm"], 6.0)
+        prev_part = designer.preview_spec(sp_part)
+        self.assertGreaterEqual(len(prev_part["meshes"]), 1)
+        self.assertIn('kind = "part"', designer.compile_for_domain("test-part", sp_part))
+
+        # 2. Custom 3D electronics enclosure (tray, 120 x 80 x 45 mm, 3 mm walls)
+        r_custom = designer.interpret_prompt(
+            "Custom 3D electronics enclosure box 120mm wide by 80mm deep by 45mm tall with 3mm walls",
+            designer.default_spec("wood"),
+        )
+        sp_custom = r_custom["spec"]
+        self.assertEqual(sp_custom["domain"], "custom")
+        self.assertEqual(sp_custom["shape_kind"], "tray")
+        self.assertEqual(sp_custom["width_mm"], 120.0)
+        self.assertEqual(sp_custom["depth_mm"], 80.0)
+        self.assertEqual(sp_custom["height_mm"], 45.0)
+        self.assertEqual(sp_custom["wall_mm"], 3.0)
+        prev_custom = designer.preview_spec(sp_custom)
+        self.assertGreaterEqual(len(prev_custom["meshes"]), 1)
+        self.assertIn('kind = "custom"', designer.compile_for_domain("test-custom", sp_custom))
+
+        # 3. Floor plan (14 ft x 12 ft, 36 in door, 2 windows)
+        r_plan = designer.interpret_prompt(
+            "Draft a 14 ft by 12 ft workshop studio floor plan with one 36 inch entry door and two windows",
+            designer.default_spec("wood"),
+        )
+        sp_plan = r_plan["spec"]
+        self.assertEqual(sp_plan["domain"], "plan")
+        self.assertEqual(sp_plan["units"], "in")
+        self.assertAlmostEqual(sp_plan["width_mm"], 4267.2, places=1)
+        self.assertAlmostEqual(sp_plan["depth_mm"], 3657.6, places=1)
+        self.assertEqual(len(sp_plan["doors"]), 1)
+        self.assertAlmostEqual(sp_plan["doors"][0]["width_mm"], 914.4, places=1)
+        self.assertEqual(len(sp_plan["windows"]), 2)
+        prev_plan = designer.preview_spec(sp_plan)
+        self.assertGreaterEqual(len(prev_plan["meshes"]), 4)
+        self.assertIn('kind = "plan"', designer.compile_for_domain("test-plan", sp_plan))
+
+    def test_apply_spec_patch_domain_switching_guard(self):
+        from workshop.intelligence._designer.interpret import _apply_spec_patch
+
+        wood_spec = designer.default_spec("wood")
+        sp_part, w_part = _apply_spec_patch(
+            wood_spec,
+            {
+                "domain": "part",
+                "part": "plate",
+                "hardware": "M6",
+                "width_mm": 100,
+                "depth_mm": 60,
+                "height_mm": 6,
+            },
+            allow_domain_switch=True,
+        )
+        self.assertEqual(sp_part["domain"], "part")
+        self.assertEqual(sp_part["hardware"], "M6")
+        self.assertEqual(sp_part["dimensions"]["width_mm"], 100.0)
+        self.assertEqual(sp_part["dimensions"]["depth_mm"], 60.0)
+        self.assertEqual(sp_part["dimensions"]["height_mm"], 6.0)
+        self.assertEqual(w_part, [])
+
+        sp_custom, _ = _apply_spec_patch(
+            wood_spec,
+            {"domain": "custom", "shape_kind": "tray", "width_mm": 120, "depth_mm": 80, "height_mm": 45, "wall_mm": 3},
+            allow_domain_switch=True,
+        )
+        self.assertEqual(sp_custom["domain"], "custom")
+        self.assertEqual(sp_custom["wall_mm"], 3.0)
+
+        sp_plan, _ = _apply_spec_patch(
+            wood_spec,
+            {"domain": "plan", "units": "in", "width_mm": 4267.2, "depth_mm": 3657.6, "_door_width_mm": 914.4, "_window_count": 2},
+            allow_domain_switch=True,
+        )
+        self.assertEqual(sp_plan["domain"], "plan")
+        self.assertEqual(len(sp_plan["windows"]), 2)
+
+        # Saved project lock prevents switching domains
+        blocked, b_warn = _apply_spec_patch(
+            wood_spec,
+            {"domain": "part", "part": "plate", "hardware": "M6"},
+            allow_domain_switch=False,
+        )
+        self.assertEqual(designer.spec_domain(blocked), "wood")
+        self.assertTrue(any("Cannot switch saved wood project" in msg for msg in b_warn))
