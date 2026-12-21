@@ -2,7 +2,26 @@
 
 **Stock Blender remains the project renderer.** The [synthetic lab](lab.md) supports three separately pinned Baku workflows. Only the community Windows fork below was exercised on native Windows HIP. The upstream Windows builds were reviewed from source and release metadata.
 
-## Native Windows 0.7.5-hiprt.1
+## Native Windows 0.7.5-hiprt.3 (current pin)
+
+The lab currently pins the [0.7.5-hiprt.3 community release](https://github.com/wink-/baku/releases/tag/v0.7.5-hiprt.3)
+(single dual-mode portable ZIP, SHA-256 `cab2a285d7311628d898ea75e7bed99e0b9396785d1611ee7cd1ef92fff99a04`).
+On 20 December 2026, a single-round matched `workbench` comparison (`--backend compare --repeats 1 --compare-denoise`)
+passed end-to-end and offline replay (`max_vertex_error_mm: 0.000119 mm`, `60` parts, `58,016` triangles).
+Both `1-hiprt` frames logged `BAKU_HIPRT_DISPATCH gfx1032 491520` while `1-hip` omitted it; both logged the
+harmless CUEW warning on AMD.
+
+| Renderer | Denoising on | Denoising off | Paired denoise cost | Change vs stock (on / off) | GPU on / off | Peak VRAM on / off | Min SSIM vs stock (on / off) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Stock Blender 5.3.1 | 30.97 s | 10.37 s | 20.60 s | — | 26.1% / 79.9% | 1,286 / 1,207 MiB | — |
+| Baku HIP | 37.06 s | 11.16 s | 25.90 s | +19.67% / +7.67% | 25.9% / 85.3% | 1,376 / 1,296 MiB | 0.999975 / 0.999970 |
+| Baku HIP RT | 36.85 s | 10.50 s | 26.35 s | +18.99% / +1.28% | 22.4% / 79.2% | 1,355 / 1,276 MiB | 0.999996 / 0.999998 |
+
+Raw GPU ray-tracing times matched Stock Blender closely (`+1.28%` for HIP RT, max MAE `0.0002` raw / `0.0005` denoised).
+Because this check used a single round (`n = 1`), the higher denoised times (`25.90–26.35 s` denoise cost vs. `17.54–17.66 s`
+in the earlier three-round `0.7.5-hiprt.1` run) should be re-measured with `--repeats 3` before drawing speed conclusions.
+
+## Native Windows 0.7.5-hiprt.1 (previous baseline)
 
 The [community release](https://github.com/wink-/baku/releases/tag/v0.7.5-hiprt.1)
 includes a modified Blender 5.3.0 library, Radeon kernels and a trace of the first

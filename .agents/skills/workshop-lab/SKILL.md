@@ -23,7 +23,7 @@ For single-project wall systems projecting toward `+Y`, run `cad lab studio NAME
 
 ## Native Windows Baku
 
-For an explicitly requested [Windows fork trial](../../../docs/lab.md#render-with-native-windows-baku), use the pinned 0.7.5-hiprt.1 portable ZIP on a trusted, isolated Windows x64 HIP station. This community build is unsigned. Never pass the PATH launcher, a project, a custom script or the upstream kit. Check machine advice and station preferences first. Keep all trial folders external and run serially.
+For an explicitly requested [Windows fork trial](../../../docs/lab.md#render-with-native-windows-baku), use the pinned 0.7.5-hiprt.3 portable ZIP on a trusted, isolated Windows x64 HIP station. This community build is unsigned. Never pass the PATH launcher, a project, a custom script or the upstream kit. Check machine advice and station preferences first. Keep all trial folders external and run serially.
 
 Use `cad lab native --kit ZIP --backend hiprt --scene all --output TRIAL --json` for stills or `--backend hip --animation` for the workbench loop. For a matched denoising study choose `--backend compare --scene workbench --repeats 3 --compare-denoise`. Require a passing unsaved CPU/HIP control, stock readback, HIP receipts and process counters. Require a successful HIP RT dispatch only in that mode. Replay with `cad lab native-report TRIAL --json` and inspect the images or movie. Report raw and denoised results separately. Project renders and station defaults remain with stock Blender.
 

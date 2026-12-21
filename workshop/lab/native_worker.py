@@ -21,8 +21,8 @@ from ..parts.catalog import require
 from ..review.records import file_sha, regular
 from . import campaign, handoff, motion, stock, telemetry
 
-VERSION = "0.7.5-hiprt.1"
-ARCHIVE = "f98d502f34365ccb793449047dc339f4894eeabfbe6368b14f6705e05b2dbc17"
+VERSION = "0.7.5-hiprt.3"
+ARCHIVE = "cab2a285d7311628d898ea75e7bed99e0b9396785d1611ee7cd1ef92fff99a04"
 TRACE = re.compile(rb"BAKU_HIPRT_DISPATCH\s+gfx[0-9a-z]+\s+[1-9][0-9]*\b")
 SETTINGS = """
 const s=C.scene;

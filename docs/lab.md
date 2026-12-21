@@ -28,10 +28,10 @@ For a recurring local watch, schedule `bash setup/monitor-tools.sh` from this ch
 
 This opt-in backend authors, reopens and renders the built-in public examples on Windows x64.
 Use a trusted, isolated test station with one Radeon HIP device, stock Blender 5.3
-for independent verification and the local [0.7.5-hiprt.1 portable ZIP](https://github.com/wink-/baku/releases/tag/v0.7.5-hiprt.1).
-The community build is **unsigned**. Use it only for an explicitly authorized synthetic trial.
+for independent verification and the local [0.7.5-hiprt.3 portable ZIP](https://github.com/wink-/baku/releases/tag/v0.7.5-hiprt.3).
+The community build is **unsigned** (self-signed publisher certificate). Use it only for an explicitly authorized synthetic trial.
 The [worker](../workshop/lab/native_worker.py) accepts the portable ZIP with SHA-256
-`f98d502f34365ccb793449047dc339f4894eeabfbe6368b14f6705e05b2dbc17`.
+`cab2a285d7311628d898ea75e7bed99e0b9396785d1611ee7cd1ef92fff99a04`.
 The installer kit, upstream releases, extracted directories and launchers on PATH
 are ineligible. The command never downloads, installs or updates software.
 
@@ -47,7 +47,7 @@ ZIP. Use a new external destination each time. The memory and disk figures are
 planning estimates for one case. Check available resources before larger runs.
 
 ```powershell
-$kit = "../baku-0.7.5-hiprt.1-windows-x64.zip"
+$kit = "../baku-0.7.5-hiprt.3-windows-x64.zip"
 .\cad.cmd hardware-info --json
 .\cad.cmd machine recommend render --ram-mib 4096 --vram-mib 2048 --disk-mib 4096 --json
 .\cad.cmd lab native --kit $kit --backend hiprt --scene all --output "../native-stills" --json
