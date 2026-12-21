@@ -38,9 +38,276 @@ FITTINGS = {
 }
 
 
-def starter(name: str, family: str = "workbench") -> str:
+_IMPERIAL_STARTERS = {
+    "workbench": """# Front left floor corner at XYZ zero. Overall envelope in inches.
+name = "workbench"
+kind = "wood"
+family = "workbench"
+units = "in"
+currency = "USD"
+width_in = 144
+depth_in = 30
+height_in = 36
+material = "birch-ply"
+stock_preset = "baltic-birch-18"  # 18/12/6 mm ply + 2x4; switch to "us-ply-23-32" for 23/32" retail ply
+
+[frame]
+# Bay contents run left to right. Split tops meet on cross rails.
+bays = ["drawers", "open", "shelves", "doors"]
+top_sections = 2
+material = "spf"
+thickness_in = 1.5  # measured narrow dimension (2x4)
+width_in = 3.5
+inset_in = 1
+lower_rail_z_in = 2.75
+
+[case]
+back_material = "hardboard"
+shelves = 1  # per open-front or hinged case
+shelf_bottoms_in = []  # optional heights relative to the case bottom
+doors = 2    # leaves per hinged case
+single_hinge = "left"  # for a single leaf
+drawers = 2  # per drawer stack
+drawer_ratios = []  # bottom to top, e.g. [2, 1] for two unequal fronts
+drawer_material = "maple-ply"
+
+[hardware]
+# Generic example geometry. Verify against the actual fittings.
+reveal_in = 0.0625
+hinge_inset_in = 3.5
+pull_centers_mm = 96   # Euro standard; or use pull_centers_in
+slide_length_mm = 500  # Euro standard; or use slide_length_in
+""",
+    "bench": """# Front left floor corner at XYZ zero. Overall envelope in inches.
+name = "bench"
+kind = "wood"
+family = "bench"
+units = "in"
+currency = "USD"
+width_in = 54
+depth_in = 16
+height_in = 18
+material = "birch-ply"
+stock_preset = "baltic-birch-18"  # 18/12/6 mm ply + 2x4; switch to "us-ply-23-32" for 23/32" retail ply
+
+[frame]
+# Bay contents run left to right. Split tops meet on cross rails.
+bays = ["open"]
+top_sections = 1
+material = "spf"
+thickness_in = 1.5  # measured narrow dimension (2x4)
+width_in = 3.5
+inset_in = 1
+lower_rail_z_in = 2.75
+""",
+    "table": """# Front left floor corner at XYZ zero. Overall envelope in inches.
+name = "table"
+kind = "wood"
+family = "table"
+units = "in"
+currency = "USD"
+width_in = 60
+depth_in = 30
+height_in = 30
+material = "birch-ply"
+stock_preset = "baltic-birch-18"  # 18/12/6 mm ply + 2x4; switch to "us-ply-23-32" for 23/32" retail ply
+
+[frame]
+# Bay contents run left to right. Split tops meet on cross rails.
+bays = ["open"]
+top_sections = 1
+material = "spf"
+thickness_in = 1.5  # measured narrow dimension (2x4)
+width_in = 3.5
+inset_in = 1
+lower_rail_z_in = 2.75
+""",
+    "desk": """# Front left floor corner at XYZ zero. Overall envelope in inches.
+name = "desk"
+kind = "wood"
+family = "desk"
+units = "in"
+currency = "USD"
+width_in = 66
+depth_in = 28
+height_in = 30
+material = "birch-ply"
+stock_preset = "baltic-birch-18"  # 18/12/6 mm ply + 2x4; switch to "us-ply-23-32" for 23/32" retail ply
+
+[frame]
+# Bay contents run left to right. Split tops meet on cross rails.
+bays = ["drawers", "open"]
+top_sections = 1
+material = "spf"
+thickness_in = 1.5  # measured narrow dimension (2x4)
+width_in = 3.5
+inset_in = 1
+lower_rail_z_in = 2.75
+
+[case]
+back_material = "hardboard"
+shelves = 1  # per open-front or hinged case
+shelf_bottoms_in = []  # optional heights relative to the case bottom
+doors = 2    # leaves per hinged case
+single_hinge = "left"  # for a single leaf
+drawers = 2  # per drawer stack
+drawer_ratios = []  # bottom to top, e.g. [2, 1] for two unequal fronts
+drawer_material = "maple-ply"
+
+[hardware]
+# Generic example geometry. Verify against the actual fittings.
+reveal_in = 0.0625
+hinge_inset_in = 3.5
+pull_centers_mm = 96   # Euro standard; or use pull_centers_in
+slide_length_mm = 500  # Euro standard; or use slide_length_in
+""",
+    "kitchen": """# Front left floor corner at XYZ zero. Overall envelope in inches.
+name = "kitchen"
+kind = "wood"
+family = "kitchen"
+units = "in"
+currency = "USD"
+width_in = 36
+depth_in = 24
+height_in = 36
+material = "birch-ply"
+stock_preset = "baltic-birch-18"  # 18/12/6 mm ply + 2x4; switch to "us-ply-23-32" for 23/32" retail ply
+
+[case]
+fronts = "doors"
+plinth_in = 4
+toe_in = 2.5
+back_material = "hardboard"
+shelves = 2  # per open-front or hinged case
+shelf_bottoms_in = []  # optional heights relative to the case bottom
+doors = 2    # leaves per hinged case
+single_hinge = "left"  # for a single leaf
+drawers = 2  # per drawer stack
+drawer_ratios = []  # bottom to top, e.g. [2, 1] for two unequal fronts
+drawer_material = "maple-ply"
+
+[hardware]
+# Generic example geometry. Verify against the actual fittings.
+reveal_in = 0.0625
+hinge_inset_in = 3.5
+slide_clearance_in = 0.5
+pull_centers_mm = 96
+slide_length_mm = 500
+pin_pitch_mm = 32
+""",
+    "garage": """# Front left floor corner at XYZ zero. Overall envelope in inches.
+name = "garage"
+kind = "wood"
+family = "garage"
+units = "in"
+currency = "USD"
+width_in = 44
+depth_in = 24
+height_in = 84
+material = "birch-ply"
+stock_preset = "baltic-birch-18"  # 18/12/6 mm ply + 2x4; switch to "us-ply-23-32" for 23/32" retail ply
+
+[case]
+fronts = "doors"
+plinth_in = 0
+toe_in = 2.5
+back_material = "hardboard"
+shelves = 4  # per open-front or hinged case
+shelf_bottoms_in = []  # optional heights relative to the case bottom
+doors = 2    # leaves per hinged case
+single_hinge = "left"  # for a single leaf
+drawers = 2  # per drawer stack
+drawer_ratios = []  # bottom to top, e.g. [2, 1] for two unequal fronts
+drawer_material = "maple-ply"
+
+[hardware]
+# Generic example geometry. Verify against the actual fittings.
+reveal_in = 0.0625
+hinge_inset_in = 3.5
+slide_clearance_in = 0.5
+pull_centers_mm = 96
+slide_length_mm = 500
+pin_pitch_mm = 32
+""",
+    "workshop": """# Front left floor corner at XYZ zero. Overall envelope in inches.
+name = "workshop"
+kind = "wood"
+family = "workshop"
+units = "in"
+currency = "USD"
+width_in = 32
+depth_in = 24
+height_in = 34
+material = "birch-ply"
+stock_preset = "baltic-birch-18"  # 18/12/6 mm ply + 2x4; switch to "us-ply-23-32" for 23/32" retail ply
+
+[case]
+fronts = "drawers"
+plinth_in = 0
+toe_in = 2.5
+back_material = "hardboard"
+shelves = 1  # per open-front or hinged case
+shelf_bottoms_in = []  # optional heights relative to the case bottom
+doors = 2    # leaves per hinged case
+single_hinge = "left"  # for a single leaf
+drawers = 4  # per drawer stack
+drawer_ratios = []  # bottom to top, e.g. [2, 1] for two unequal fronts
+drawer_material = "maple-ply"
+
+[hardware]
+# Generic example geometry. Verify against the actual fittings.
+reveal_in = 0.0625
+hinge_inset_in = 3.5
+slide_clearance_in = 0.5
+pull_centers_mm = 96
+slide_length_mm = 500
+pin_pitch_mm = 32
+""",
+    "shelves": """# Front left floor corner at XYZ zero. Overall envelope in inches.
+name = "shelves"
+kind = "wood"
+family = "shelves"
+units = "in"
+currency = "USD"
+width_in = 32
+depth_in = 12.5
+height_in = 72
+material = "birch-ply"
+stock_preset = "baltic-birch-18"  # 18/12/6 mm ply + 2x4; switch to "us-ply-23-32" for 23/32" retail ply
+
+[case]
+fronts = "shelves"
+plinth_in = 0
+toe_in = 2.5
+back_material = "hardboard"
+shelves = 4  # per open-front or hinged case
+shelf_bottoms_in = []  # optional heights relative to the case bottom
+doors = 2    # leaves per hinged case
+single_hinge = "left"  # for a single leaf
+drawers = 2  # per drawer stack
+drawer_ratios = []  # bottom to top, e.g. [2, 1] for two unequal fronts
+drawer_material = "maple-ply"
+
+[hardware]
+# Generic example geometry. Verify against the actual fittings.
+reveal_in = 0.0625
+hinge_inset_in = 3.5
+slide_clearance_in = 0.5
+pull_centers_mm = 96
+slide_length_mm = 250
+pin_pitch_mm = 32
+""",
+}
+
+
+def starter(name: str, family: str = "workbench", units: str = "mm") -> str:
     core.valid_name(name)
     require(family in FAMILIES, "Choose a supported furniture family")
+    require(units in ("in", "mm"), "Choose units 'in' or 'mm'")
+    if units == "in":
+        return _IMPERIAL_STARTERS[family].replace(
+            f'name = "{family}"', f'name = "{name}"', 1
+        )
     path = Path(__file__).parents[3] / "examples" / "wood" / f"{family}.toml"
     return path.read_text(encoding="utf8").replace(
         f'name = "{family}"', f'name = "{name}"'

@@ -15,16 +15,16 @@ Open **cutting.html** in the returned `projects/workbench/out/cutting-…Z/` fol
 
 The planner reserves the full square-ended length of each board blank and the full rectangle of each panel. Holes, housings and other later operations do not reduce purchasing quantities. Lumber groups use material and actual section. Panel groups use material and thickness. A board-only or sheet-only design uses the same workflow.
 
-| Example from the [workbench](../examples/wood/workbench.toml) | Quantity purchased | Example USD |
+| Example from a new inch workbench | Quantity purchased | Example USD |
 | --- | --- | ---: |
-| 38.1 × 88.9 mm SPF lumber | Three 10 ft and four 14 ft boards | 55.04 |
+| 38.1 × 88.9 mm SPF lumber | Five 10 ft and three 12 ft boards | 55.04 |
 | 18 mm birch plywood | Seven sheets | 588.00 |
 | 6 mm hardboard | One sheet | 25.00 |
 | 12 mm maple plywood | One sheet | 70.00 |
 | Hardware | 52 individual fittings and fasteners | 71.68 |
 | **Total** | **60 wood pieces plus hardware** | **809.72** |
 
-These are illustrative rates for the bundled design and [wood stock defaults](../examples/cutting/wood.toml). The budget excludes delivery, tax, labour and supplies outside the schedules. It gives no credit for unused stock. For a small joinery test, check existing scraps before buying full sheets or lengths.
+These are illustrative rates for a new inch workbench. Inch projects use a `1/8"` kerf, `1/4"` trim, and 8 ft, 10 ft and 12 ft boards. A millimetre project (such as `--units mm` or [examples/wood/workbench.toml](../examples/wood/workbench.toml)) keeps the [wood stock defaults](../examples/cutting/wood.toml) and uses three 10 ft and four 14 ft boards (seven boards total). The budget excludes delivery, tax, labour and supplies outside the schedules. It gives no credit for unused stock. For a small joinery test, check existing scraps before buying full sheets or lengths.
 
 ## Enter actual stock and prices
 

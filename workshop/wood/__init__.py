@@ -33,8 +33,8 @@ def engine(family):
     return joints if family in joints.FAMILIES else furniture
 
 
-def starter(name, family="workbench"):
-    return engine(family).starter(name, family)
+def starter(name, family="workbench", units="mm"):
+    return engine(family).starter(name, family, units)
 
 
 def parse(data) -> Job:

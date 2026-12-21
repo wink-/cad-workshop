@@ -12,7 +12,7 @@ Start with the [12 ft garage workbench](../examples/wood/workbench.toml). Run th
 
 Edit `projects/garage-bench/design.toml` and record measured dimensions and shop assumptions in `brief.md`. Build and validate again after an edit, then regenerate the cut plan. Leave the earlier revision in place for comparison.
 
-All internal geometry and STEP/DXF exports stay in millimeters (`25.4 mm/in` at unit boundaries), and `design.toml` supports either `units = "mm"` (default) or native `units = "in"`. The origin is the front left floor corner. X points right, Y toward the back and Z up. Width × depth × height describe the closed wood envelope. Include extra room for handles, open drawers, door swings, baseboards, clamps and installation access.
+`cad new wood` writes the starter in inches. Pass `--units mm` to keep the millimetre example values. All internal geometry and STEP/DXF exports stay in millimeters (`25.4 mm/in` at unit boundaries), and `design.toml` supports native `units = "in"` or `units = "mm"`. The origin is the front left floor corner. X points right, Y toward the back and Z up. Width × depth × height describe the closed wood envelope. Include extra room for handles, open drawers, door swings, baseboards, clamps and installation access.
 
 ## Parametric `[params]`, Imperial `units = "in"`, and `stock_preset`
 
@@ -29,16 +29,18 @@ All internal geometry and STEP/DXF exports stay in millimeters (`25.4 mm/in` at 
 
 Verify sheet stock with calipers before cutting; US `"3/4 in."` retail plywood commonly measures `23/32 in.` (`18.26 mm`), so `cad view` and `packet_params` flag nominal `0.75 in.` designs with a stock-preset advisory until calibrated.
 
-| `--family` | Example size | What you get |
+The linked example files hold the `--units mm` metric starters. A new inch project uses clean shop-native dimensions with `stock_preset = "baltic-birch-18"` (switch to `"us-ply-23-32"` for retail `23/32"` plywood).
+
+| `--family` | New project size | What you get |
 | --- | --- | --- |
-| [workbench](../examples/wood/workbench.toml) | 3657.6 × 762 × 914.4 | Replaceable split top, drawers, open knee space, adjustable shelving and a hinged cabinet |
-| [bench](../examples/wood/bench.toml) | 1371.6 × 406.4 × 457.2 | Low open timber frame with sheet seat |
-| [table](../examples/wood/table.toml) | 1524 × 762 × 762 | Four legs, front and rear rails, three transverse supports |
-| [desk](../examples/wood/desk.toml) | 1650 × 720 × 760 | Left drawer stack and right knee space |
-| [kitchen](../examples/wood/kitchen.toml) | 900 × 600 × 900 | Two doors and a recessed plinth. Add countertop clearance separately. |
-| [garage](../examples/wood/garage.toml) | 1100 × 600 × 2100 | Tall cabinet with paired doors and four adjustable shelves |
-| [workshop](../examples/wood/workshop.toml) | 800 × 620 × 850 | Four drawers with side-mounted slides |
-| [shelves](../examples/wood/shelves.toml) | 800 × 320 × 1800 | Open-front bookcase with four adjustable shelves |
+| [workbench](../examples/wood/workbench.toml) | 144 × 30 × 36 in | Replaceable split top, drawers, open knee space, adjustable shelving and a hinged cabinet |
+| [bench](../examples/wood/bench.toml) | 54 × 16 × 18 in | Low open timber frame with sheet seat |
+| [table](../examples/wood/table.toml) | 60 × 30 × 30 in | Four legs, front and rear rails, three transverse supports |
+| [desk](../examples/wood/desk.toml) | 66 × 28 × 30 in | Left drawer stack and right knee space |
+| [kitchen](../examples/wood/kitchen.toml) | 36 × 24 × 36 in | Two doors and a recessed plinth. Add countertop clearance separately. |
+| [garage](../examples/wood/garage.toml) | 44 × 24 × 84 in | Tall cabinet with paired doors and four adjustable shelves |
+| [workshop](../examples/wood/workshop.toml) | 32 × 24 × 34 in | Four drawers with side-mounted slides |
+| [shelves](../examples/wood/shelves.toml) | 32 × 12.5 × 72 in | Open-front bookcase with four adjustable shelves |
 
 ## Size the frame
 

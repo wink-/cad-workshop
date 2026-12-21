@@ -47,7 +47,7 @@ Settings live in `.cad/machine.json`. Unspecified fields retain their values. Ea
 
 A profile requirement affects verification, including verification during updates. Preview missing native packages with `./cad apps workstation print`. Only add `--install` when you want the native installers to run. After installation, restart the terminal and check `./cad doctor`. Discovery checks executable availability. Confirm desktop versions and plugin compatibility separately.
 
-Units apply to new plans and buildings. Explicit command flags and copied plan units win. Each existing design keeps its declared units. Part geometry uses millimeters. The printer default applies to new part builds and can be overridden with `--profile`. Validation uses the settings recorded in that revision. Keep actual printer profiles and measured corrections in `profiles/local/` on the appropriate machine. The generic PLA example remains the reference for fleet comparisons.
+Station units apply to new plans, buildings and wood projects. Explicit command flags and copied plan units win. Each existing design keeps its declared units. Part geometry uses millimeters. The printer default applies to new part builds and can be overridden with `--profile`. Validation uses the settings recorded in that revision. Keep actual printer profiles and measured corrections in `profiles/local/` on the appropriate machine. The generic PLA example remains the reference for fleet comparisons.
 
 ## Verify and compare
 

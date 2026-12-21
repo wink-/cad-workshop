@@ -10,7 +10,7 @@ Use one of these small assemblies to check a fit in scrap before committing a la
 ./cad templates fit-test --paper a4
 ```
 
-Edit `projects/fit-test/design.toml` and rebuild after each change. Record measured stock, the datum face and the trial fit in the project brief. Run `./cad cut fit-test --json` for a stock estimate. Check actual prices, available widths, grain, trim and kerf against the [cutting guide](wood-cutting.md).
+`cad new wood` writes the starter in inches (`8 × 4.5 × 6 in` dado/rabbet in `3/4"` stock, `8 × 5 × 3/4 in` dowel with `5/16" × 1-1/2"` pins, and `8 × 1 × 6 in` mortise-and-tenon). Pass `--units mm` to keep the millimetre example values listed in the table below. Edit `projects/fit-test/design.toml` and rebuild after each change. Record measured stock, the datum face and the trial fit in the project brief. Run `./cad cut fit-test --json` for a stock estimate. Check actual prices, available widths, grain, trim and kerf against the [cutting guide](wood-cutting.md).
 
 | Family and starter | What mates | Key dimensions to verify in the starter |
 | --- | --- | --- |
@@ -21,7 +21,7 @@ Edit `projects/fit-test/design.toml` and rebuild after each change. Record measu
 
 ## Read the dimensions
 
-The origin is the lower front left of the **assembled** envelope. X runs right along `width_mm`, Y runs back along `depth_mm`, and Z runs up along `height_mm`. A face name identifies its outward normal. For instance, `x+` is the right face. Operations on that face use Y and Z from the minimum corner of that piece. A bore coordinate locates its center. A rectangular cut starts at its low corner. Depth goes into the stock.
+The origin is the lower front left of the **assembled** envelope. On an inch project, X runs right along `width_in`, Y runs back along `depth_in`, and Z runs up along `height_in`. A millimetre project uses the matching `*_mm` keys. A face name identifies its outward normal. For instance, `x+` is the right face. Operations on that face use Y and Z from the minimum corner of that piece. A bore coordinate locates its center. A rectangular cut starts at its low corner. Depth goes into the stock. The table above lists the millimetre example files.
 
 ### Dado and rabbet
 

@@ -57,7 +57,7 @@ class CatalogProjectTest(unittest.TestCase):
         result = self.plan("bench")
         self.assertEqual(result["kind"], "wood")
         lines = {line["id"]: line for line in result["lines"]}
-        for category, expected in (("lumber", 7), ("sheet", 9), ("cabinet", 52)):
+        for category, expected in (("lumber", 8), ("sheet", 9), ("cabinet", 52)):
             self.assertEqual(
                 sum(
                     row["quantity"]
@@ -69,7 +69,9 @@ class CatalogProjectTest(unittest.TestCase):
         self.assertEqual(lines["slide"]["quantity"], 4)
         self.assertEqual(lines["shelf-pin"]["quantity"], 8)
         self.assertNotIn("slide-450", lines)
-        self.assertEqual(lines["spf-2x4-14ft"]["length_mm"], 4267.2)
+        self.assertEqual(lines["spf-2x4-12ft"]["length_mm"], 3657.6)
+        self.assertEqual(lines["spf-2x4-10ft"]["quantity"], 5)
+        self.assertEqual(lines["spf-2x4-12ft"]["quantity"], 3)
         panel = lines["birch-ply-18-4x8"]
         self.assertEqual(
             (panel["length_mm"], panel["width_mm"], panel["grain"]),
@@ -178,7 +180,7 @@ class CatalogProjectTest(unittest.TestCase):
         cutting.build(folder)
         self.assertEqual(
             {r["id"]: r["quantity"] for r in self.plan("joint")["lines"]},
-            {"dowel-8x40-mm": 3, "maple-60x20-8ft": 1},
+            {"dowel-5-16x1p5-in": 3, "maple-2p5x0p75-8ft": 1},
         )
         core.workflow("wood").build(folder)
         with self.assertRaisesRegex(ValueError, "cad cut"):

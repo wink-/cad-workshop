@@ -35,9 +35,93 @@ FAMILIES = tuple(_FIELDS)
 _ZERO_OK = {"rail_z_mm", "clearance_mm", "end_gap_mm", "slot_allowance_mm"}
 
 
-def starter(name: str, family: str) -> str:
+_IMPERIAL_STARTERS = {
+    "dado": """# Two pieces of test stock, assembled outside dimensions in inches.
+name = "dado"
+kind = "wood"
+family = "dado"
+units = "in"
+currency = "USD"
+width_in = 8
+depth_in = 4.5
+height_in = 6
+material = "birch-ply"
+
+# Replace both thicknesses with measured values.
+side_thickness_in = 0.75
+mate_thickness_in = 0.75
+housing_depth_in = 0.25   # into the side from X+
+clearance_in = 0.015      # between the shelf end and housing root
+shelf_z_in = 2.75         # underside above the side bottom
+slot_allowance_in = 0.01  # extra space above the shelf
+""",
+    "rabbet": """# The top of the cap sits flush with the top of the vertical side.
+name = "rabbet"
+kind = "wood"
+family = "rabbet"
+units = "in"
+currency = "USD"
+width_in = 8
+depth_in = 4.5
+height_in = 6
+material = "birch-ply"
+
+side_thickness_in = 0.75
+mate_thickness_in = 0.75  # measured cap thickness
+housing_depth_in = 0.25   # into the side from X+
+clearance_in = 0.015      # between the cap end and rabbet root
+""",
+    "dowel": """# Two planks with long grain along X. Use the same left end as datum.
+name = "dowel"
+kind = "wood"
+family = "dowel"
+units = "in"
+currency = "USD"
+width_in = 8
+depth_in = 5
+height_in = 0.75  # common 3/4" board thickness
+material = "maple"
+
+seam_y_in = 2.5         # front plank width
+dowel_count = 3         # equally spaced
+edge_offset_in = 1.25   # outer hole centers from left and right ends
+dowel_diameter_in = 0.3125
+dowel_length_in = 1.5
+clearance_in = 0.005    # total increase in bore diameter
+end_gap_in = 0.0625     # extra depth beyond each pin tip
+dowel_unit_cost = 0.15  # example price per pin
+""",
+    "mortise-tenon": """# Vertical stile on the left, horizontal rail on the right.
+name = "mortise-tenon"
+kind = "wood"
+family = "mortise-tenon"
+units = "in"
+currency = "USD"
+width_in = 8
+depth_in = 1     # common 4/4 board thickness
+height_in = 6
+material = "maple"
+
+stile_width_in = 2.25
+rail_height_in = 2.25
+rail_z_in = 2            # rail underside above the stile bottom
+tenon_thickness_in = 0.375
+tenon_height_in = 1.25
+tenon_length_in = 1
+clearance_in = 0.01      # total increase in each mortise opening dimension
+end_gap_in = 0.0625      # extra depth beyond the tenon tip
+""",
+}
+
+
+def starter(name: str, family: str, units: str = "mm") -> str:
     core.valid_name(name)
     require(family in FAMILIES, "Unknown joinery family")
+    require(units in ("in", "mm"), "Choose units 'in' or 'mm'")
+    if units == "in":
+        return _IMPERIAL_STARTERS[family].replace(
+            f'name = "{family}"', f'name = "{name}"', 1
+        )
     path = Path(__file__).parents[2] / "examples" / "joinery" / f"{family}.toml"
     return path.read_text(encoding="utf8").replace(
         f'name = "{family}"', f'name = "{name}"'
@@ -63,7 +147,11 @@ def parse(data: dict) -> Job:
         "clearance_mm",
     }
     schema(
-        {k: v for k, v in data.items() if k != "appearance"},
+        {
+            k: v
+            for k, v in data.items()
+            if k not in ("appearance", "_imperial_clearances")
+        },
         fields.union(_FIELDS[family]),
         family,
     )

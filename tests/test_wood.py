@@ -19,6 +19,11 @@ class WoodWorkflow(TestCase):
 
     def test_default_workbench(self):
         project = core.new_project("wood", "sample", base=self.root)
+        design = core.read_toml(project / "design.toml")
+        self.assertEqual(design["units"], "in")
+        self.assertEqual(design["width_in"], 144)
+        self.assertEqual(design["stock_preset"], "baltic-birch-18")
+        self.assertNotIn("width_mm", design)
         path, report = core.workflow("wood").build(project)
         self.assertEqual(report["size_mm"], [3657.6, 762, 914.4])
         self.assertEqual((report["panels"], report["boards"]), (33, 27))
@@ -36,7 +41,7 @@ class WoodWorkflow(TestCase):
         _, estimate = cutting.build(project)
         self.assertEqual(estimate["estimated_cost"], 809.72)
         self.assertEqual(estimate["sheets"]["stock_count"], 9)
-        self.assertEqual(estimate["boards"]["stock_count"], 7)
+        self.assertEqual(estimate["boards"]["stock_count"], 8)
 
     def test_joint_portfolio_and_variants(self):
         project = core.new_project("wood", "joint", base=self.root, family="dowel")

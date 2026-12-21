@@ -6,7 +6,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase
 
-from workshop import cutting, packet, wood
+from workshop import core, cutting, packet, wood
 from workshop.review import records
 from workshop.wood import furniture
 from workshop.wood.furniture.cases import cabinet
@@ -723,3 +723,111 @@ class StockPresetTests(TestCase):
             rec = records.read(proj)
             info = records.describe(rec)
             self.assertAlmostEqual(info["metrics"]["width_mm"], 48 * INCH_MM)
+
+
+class WoodStarterUnits(TestCase):
+    def test_new_wood_projects_default_to_inches_and_assistant_resolves(self):
+        import tomllib
+
+        with TemporaryDirectory(prefix="wood units ") as tmp:
+            root = Path(tmp)
+            inch = core.new_project("wood", "inch-bench", base=root, family="workbench")
+            metric = core.new_project(
+                "wood", "metric-bench", base=root, family="workbench", units="mm"
+            )
+            inch_data = tomllib.loads((inch / "design.toml").read_text(encoding="utf8"))
+            metric_data = tomllib.loads(
+                (metric / "design.toml").read_text(encoding="utf8")
+            )
+            self.assertEqual(inch_data["units"], "in")
+            self.assertEqual(inch_data["width_in"], 144)
+            self.assertEqual(inch_data["stock_preset"], "baltic-birch-18")
+            self.assertEqual(inch_data["frame"]["width_in"], 3.5)
+            self.assertNotIn("width_mm", inch_data)
+            self.assertEqual(metric_data["units"], "mm")
+            self.assertEqual(metric_data["width_mm"], 3657.6)
+            self.assertEqual(
+                normalize(inch_data)["width_mm"], normalize(metric_data)["width_mm"]
+            )
+            dado = core.new_project("wood", "inch-dado", base=root, family="dado")
+            self.assertEqual(core.read_toml(dado / "design.toml")["units"], "in")
+            wood.parse(core.read_toml(dado / "design.toml"))
+
+            from workshop.app import assistant, projects
+
+            info = projects.describe(inch)
+            self.assertEqual(
+                assistant.proposal(info, "set width to 146"), {"width_in": "146"}
+            )
+            self.assertEqual(
+                assistant.proposal(info, "set width_in to 146"), {"width_in": "146"}
+            )
+
+            with self.assertRaises(ValueError):
+                core.new_project("wood", "bad-units", base=root, units="cm")
+
+    def test_all_wood_families_parse_in_clean_inches_and_mm(self):
+        import re
+        import tomllib
+
+        in_num = re.compile(r"^\s*[A-Za-z0-9_]+_in\s*=\s*([+-]?\d+(?:\.(\d+))?)")
+        with TemporaryDirectory(prefix="wood all families ") as tmp:
+            root = Path(tmp)
+            for family in wood.FAMILIES:
+                with self.subTest(family=family):
+                    inch_dir = core.new_project(
+                        "wood", f"{family}-in", base=root, family=family
+                    )
+                    mm_dir = core.new_project(
+                        "wood", f"{family}-mm", base=root, family=family, units="mm"
+                    )
+                    inch_text = (inch_dir / "design.toml").read_text(encoding="utf8")
+                    mm_text = (mm_dir / "design.toml").read_text(encoding="utf8")
+                    for line in inch_text.splitlines():
+                        m = in_num.match(line)
+                        if m and m.group(2):
+                            self.assertLessEqual(
+                                len(m.group(2)),
+                                4,
+                                f"Expected clean inch literal in {family}: {line}",
+                            )
+                    inch_data = tomllib.loads(inch_text)
+                    mm_data = tomllib.loads(mm_text)
+                    self.assertEqual(inch_data["units"], "in")
+                    self.assertEqual(mm_data["units"], "mm")
+                    wood.parse(inch_data)
+                    wood.parse(mm_data)
+
+    def test_cli_new_wood_honors_station_units_and_explicit_override(self):
+        import io
+        import sys
+        from contextlib import redirect_stdout
+        from unittest.mock import patch
+
+        from workshop import __main__ as cli, machine
+
+        with TemporaryDirectory(prefix="wood cli units ") as tmp:
+            root = Path(tmp)
+            (root / "projects").mkdir()
+
+            def run_new(name, station_units, extra=()):
+                cfg = machine.defaults()
+                cfg["units"] = station_units
+                buf = io.StringIO()
+                with (
+                    patch.object(sys, "argv", ["cad", "new", "wood", name, *extra]),
+                    patch.object(core, "data_root", return_value=root),
+                    patch.object(machine, "load", return_value=cfg),
+                    redirect_stdout(buf),
+                ):
+                    cli.main()
+                return core.read_toml(root / "projects" / name / "design.toml")
+
+            self.assertEqual(run_new("station-mm", "mm")["units"], "mm")
+            self.assertEqual(run_new("station-in", "in")["units"], "in")
+            self.assertEqual(
+                run_new("override-in", "mm", ("--units", "in"))["units"], "in"
+            )
+            self.assertEqual(
+                run_new("override-mm", "in", ("--units", "mm"))["units"], "mm"
+            )
