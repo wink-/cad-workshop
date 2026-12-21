@@ -596,7 +596,7 @@ function nav() {
           )}${tiny("manageProject", "Manage project", "more")}`
         : ""
     }
- <div class="grow"></div>${db.demo ? '<span class="demo">Demo workspace</span>' : ""}${serveControlsHtml()}${tiny("reload", "Refresh workspace", "refresh")}${btn("create", "New project", "plus", "primary")}`;
+ <div class="grow"></div>${db.demo ? '<span class="demo">Demo workspace</span>' : ""}${serveControlsHtml()}<button type="button" id="advancedBackToZen" class="tiny">Back to Zen</button>${tiny("reload", "Refresh workspace", "refresh")}${btn("create", "New project", "plus", "primary")}`;
   syncRailToggle();
   click("#railToggle", () => {
     const collapsed = document.body.classList.toggle("railCollapsed");
@@ -614,6 +614,7 @@ function nav() {
   });
   click("#signOut", () => logout());
   click("#reload", () => refresh());
+  click("#advancedBackToZen", () => go("zen"));
   click("#create", () => newProject(ctx));
   click("#manageProject", () => openManageProjectDialog(current));
   if ($("#switch")) {

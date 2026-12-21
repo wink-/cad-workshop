@@ -908,6 +908,172 @@ def _guide_plan(
     }
 
 
+def _guide_cabinet(
+    folder: Path, rec, data: dict, _saved_spec, units: str, review_svg: str, has_html: bool, has_pdf: bool
+) -> dict:
+    rep = rec.report
+    panels = rec.table("panels.csv")
+    hardware = rec.table("hardware.csv")
+    drilling = rec.table("drilling.csv")
+    stock = [
+        f"{row['id']}: {row['width_mm']} × {row['height_mm']} × {row['thickness_mm']} mm · {row['material']}"
+        for row in panels
+    ]
+    hardware_list = [
+        f"{row['quantity']} {row['unit']} · {row['item']}: {row['note']}"
+        for row in hardware
+    ]
+    drill_hardware = [
+        line
+        for line, row in zip(hardware_list, hardware)
+        if row["item"] in {"case-screw", "shelf-pin"}
+    ]
+    assembly_hardware = [
+        line
+        for line, row in zip(hardware_list, hardware)
+        if row["item"] in {"case-screw", "back-bond", "tip-restraint"}
+    ]
+    through = sum(1 for row in drilling if row.get("operation") == "THROUGH")
+    pins = sum(1 for row in drilling if row.get("operation") == "PINS")
+    size = rep.get("size_mm") or [
+        data.get("width_mm", 0),
+        data.get("depth_mm", 0),
+        data.get("height_mm", 0),
+    ]
+    steps = [
+        {
+            "step": 1,
+            "title": "Cut and label the panels",
+            "parts": [row["id"] for row in panels],
+            "hardware": [],
+            "action": "Cut each panel to the schedule. Mark the inside face and the front edge before drilling.",
+            "check": "Compare each blank with panels.csv before machining.",
+        },
+        {
+            "step": 2,
+            "title": "Drill the side panels",
+            "parts": ["left", "right"],
+            "hardware": drill_hardware,
+            "action": (
+                f"Drill {through} through holes and {pins} shelf-pin holes from the inside faces, "
+                "using the drilling schedule."
+            ),
+            "check": "Keep the front and rear rows separate and match the pin depth on scrap.",
+        },
+        {
+            "step": 3,
+            "title": "Assemble the case",
+            "parts": [row["id"] for row in panels],
+            "hardware": assembly_hardware,
+            "action": "Fit the top and bottom between the sides. Set the back, then place the shelves on their pins.",
+            "check": str(rep.get("status") or "Check shelf loads, fasteners, and wall restraint."),
+        },
+    ]
+    return {
+        "name": folder.name,
+        "revision": rec.directory.name,
+        "title": f"{_human_title(folder.name)} · Build Guide",
+        "units": units or data.get("units", "mm"),
+        "summary": (
+            f"{size[0]:g} × {size[1]:g} × {size[2]:g} mm · {rep.get('panels', len(panels))} panels · "
+            f"{rep.get('shelves', data.get('shelves', 0))} shelves"
+        ),
+        "prep": {
+            "stock": stock,
+            "finish": ["Sand the exposed edges", "Finish as specified for the room"],
+            "hardware": hardware_list,
+            "tools": ["Track saw or panel saw", "Drill and shelf-pin jig", "Clamps and a square"],
+        },
+        "steps": steps,
+        "review_svg": review_svg,
+        "has_assembly_html": has_html,
+        "has_assembly_pdf": has_pdf,
+    }
+
+
+def _guide_building(
+    folder: Path, rec, data: dict, _saved_spec, units: str, review_svg: str, has_html: bool, has_pdf: bool
+) -> dict:
+    rep = rec.report
+    members = rep.get("members") or {}
+    stock = [f"{count} × {role}" for role, count in sorted(members.items())]
+    if not stock and "takeoff.csv" in rec.files:
+        stock = [
+            f"{row.get('item') or row.get('role') or 'item'}: {row.get('quantity') or row.get('count') or ''}".strip()
+            for row in rec.table("takeoff.csv")
+        ]
+    return {
+        "name": folder.name,
+        "revision": rec.directory.name,
+        "title": f"{_human_title(folder.name)} · Build Guide",
+        "units": units or data.get("units", "in"),
+        "summary": str(rep.get("status") or "Concept building"),
+        "prep": {
+            "stock": stock or ["Review the cut list and takeoff before ordering"],
+            "finish": ["Confirm the roof, wall, and floor assemblies on the drawings"],
+            "hardware": ["Specify connectors, anchors, and fasteners for the actual loads"],
+            "tools": ["Drawings.pdf", "Tape, level, and square"],
+        },
+        "steps": [
+            {
+                "step": 1,
+                "title": "Check the site and drawings",
+                "parts": ["drawings.pdf"],
+                "hardware": [],
+                "action": "Compare the plan, openings, and ridge height with the measured site.",
+                "check": "Resolve omitted dimensions before cutting.",
+            },
+            {
+                "step": 2,
+                "title": "Frame from the cut list",
+                "parts": ["cut-list.csv"],
+                "hardware": [],
+                "action": "Cut and label the members. Keep rough openings separate from clear widths.",
+                "check": str(rep.get("status") or "Concept only."),
+            },
+        ],
+        "review_svg": review_svg,
+        "has_assembly_html": has_html,
+        "has_assembly_pdf": has_pdf,
+    }
+
+
+def _guide_architecture(
+    folder: Path, rec, data: dict, _saved_spec, units: str, review_svg: str, has_html: bool, has_pdf: bool
+) -> dict:
+    rep = rec.report
+    return {
+        "name": folder.name,
+        "revision": rec.directory.name,
+        "title": f"{_human_title(folder.name)} · Coordination Guide",
+        "units": units or data.get("units", "mm"),
+        "summary": str(rep.get("status") or "Concept architecture"),
+        "prep": {
+            "stock": [
+                f"{rep.get('storeys', 0)} storeys",
+                f"{rep.get('elements', 0)} elements",
+                f"{rep.get('net_m2', 0):g} m² net",
+            ],
+            "finish": ["Review the drawing set and schedules before sharing the IFC"],
+            "hardware": ["Confirm fixtures and service routes on the schedules"],
+            "tools": ["IFC viewer", "Drawing set"],
+        },
+        "steps": [
+            {
+                "step": 1,
+                "title": "Review the coordinated model",
+                "parts": ["model.ifc"],
+                "hardware": [],
+                "action": "Check storey, wall, and opening IDs against the drawings and schedules.",
+                "check": str(rep.get("status") or "Concept only."),
+            }
+        ],
+        "review_svg": review_svg,
+        "has_assembly_html": has_html,
+        "has_assembly_pdf": has_pdf,
+    }
+
+
 def _guide_wood(
     folder: Path, rec, data: dict, saved_spec, units: str, review_svg: str, has_html: bool, has_pdf: bool
 ) -> dict:
@@ -1031,6 +1197,9 @@ _GUIDE_BY_KIND: dict[str, Callable[..., dict]] = {
     "custom": _guide_custom,
     "plan": _guide_plan,
     "wood": _guide_wood,
+    "cabinet": _guide_cabinet,
+    "building": _guide_building,
+    "architecture": _guide_architecture,
 }
 
 

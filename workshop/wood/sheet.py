@@ -110,6 +110,26 @@ def sheet(job, d):
                     page.append(
                         f'<rect x="{sx}" y="{sy - op.size[1] * scale}" width="{op.size[0] * scale}" height="{op.size[1] * scale}" fill="#c48559" stroke="{ink}"/>'
                     )
+        if a == 0 and b == 1 and c == 2:
+            # The top view paints the tabletop last. Redraw covered frame members
+            # as dashed outlines so legs and rails stay visible.
+            for p in job.pieces:
+                covered = any(
+                    other.id != p.id
+                    and other.origin[2] + 1e-6 >= p.origin[2] + p.size[2]
+                    and p.origin[0] < other.origin[0] + other.size[0]
+                    and other.origin[0] < p.origin[0] + p.size[0]
+                    and p.origin[1] < other.origin[1] + other.size[1]
+                    and other.origin[1] < p.origin[1] + p.size[1]
+                    for other in job.pieces
+                )
+                if not covered:
+                    continue
+                u = x0 + (p.origin[a] - lo[a]) * scale
+                v = y0 - (p.origin[b] - lo[b] + p.size[b]) * scale
+                page.append(
+                    f'<rect x="{u:g}" y="{v:g}" width="{p.size[a] * scale:g}" height="{p.size[b] * scale:g}" fill="none" stroke="{ink}" stroke-width="1.1" stroke-dasharray="5,3"/>'
+                )
         for k in keepouts:
             ku = x0 + (k.origin[a] - lo[a]) * scale
             kv = y0 - (k.origin[b] - lo[b] + k.size[b]) * scale

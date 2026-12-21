@@ -106,12 +106,16 @@ class ReviewTests(TestCase):
                 "metrics",
                 "features",
                 "input_sections",
-                "findings",
                 "cuts",
                 "routes",
                 "takeoff",
             ):
                 self.assertFalse(result.get(key))
+            findings = result.get("findings") or []
+            self.assertTrue(
+                all(item.get("code") == "CONCEPT_ONLY" for item in findings),
+                findings,
+            )
             if r.kind == "part":
                 self.assertEqual(result["material"], {"added_mm3": 0, "removed_mm3": 0})
 

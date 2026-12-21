@@ -105,14 +105,7 @@ def _fmt_in(mm, *, quote=False):
                 text = f"{neg}{whole}-{frac}" if whole else f"{neg}{frac}"
             break
     if text is None:
-        ticks = round(abs_in * 16)
-        whole, rem = divmod(ticks, 16)
-        if rem == 0:
-            text = f"~{neg}{whole}"
-        else:
-            g = math.gcd(rem, 16)
-            frac = f"{rem // g}/{16 // g}"
-            text = f"~{neg}{whole}-{frac}" if whole else f"~{neg}{frac}"
+        text = f"{neg}{abs_in:.3f}".rstrip("0").rstrip(".")
     return f'{text}"' if quote else text
 
 

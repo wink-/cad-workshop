@@ -156,7 +156,8 @@ def describe(folder):
                 intent=assessment,
                 intent_sha=intent.digest(spec),
                 status="Review"
-                if review["findings"] or (assessment and not assessment["ok"])
+                if any(item.get("code") != "CONCEPT_ONLY" for item in review["findings"])
+                or (assessment and not assessment["ok"])
                 else "Current",
                 files=list(rec.report["sha256"]),
                 metrics=review["metrics"],

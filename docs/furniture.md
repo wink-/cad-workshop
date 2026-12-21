@@ -31,6 +31,8 @@ Verify sheet stock with calipers before cutting; US `"3/4 in."` retail plywood c
 
 The linked example files hold the `--units mm` metric starters. A new inch project uses clean shop-native dimensions with `stock_preset = "baltic-birch-18"` (switch to `"us-ply-23-32"` for retail `23/32"` plywood).
 
+`cad new wood NAME` requires `--family`. Square lumber is allowed when the frame width equals the frame thickness, including dressed 4x4 stock.
+
 | `--family` | New project size | What you get |
 | --- | --- | --- |
 | [workbench](../examples/wood/workbench.toml) | 144 × 30 × 36 in | Replaceable split top, drawers, open knee space, adjustable shelving and a hinged cabinet |
@@ -45,7 +47,8 @@ The linked example files hold the `--units mm` metric starters. A new inch proje
 ## Size the frame
 
 For a workbench, table, bench or desk with a nonstandard frame, replace the entire
-`[frame]` table with the top-level setting `frame = "explicit"`. Supply all the
+`[frame]` table with the top-level setting `frame = "explicit"`. An explicit frame
+does not add the family's top screws; list those fasteners in the explicit hardware. Supply all the
 stock in `[[extra_boards]]`, `[[extra_panels]]`, and optional `[[drawer_stacks]]`,
 including the top. Use a common `role` per assembly group to group the illustrated
 plates. Specify the wood envelope in the overall dimensions. No standard bays,

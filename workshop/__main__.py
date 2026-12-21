@@ -579,7 +579,7 @@ def _register_command(sub, cmd: str) -> None:
         new.add_argument(
             "--family",
             choices=FAMILIES,
-            help="woodworking design family (furniture/cabinetry, or joinery specimens: dado, rabbet, dowel, mortise-tenon)",
+            help="required woodworking family (furniture/cabinetry, or joinery specimens: dado, rabbet, dowel, mortise-tenon)",
         )
         new.add_argument(
             "--units",
@@ -815,6 +815,8 @@ def main():
             and args.units is None
         ):
             args.units = config["units"]
+        if args.kind == "wood" and not args.family:
+            parser.error("Choose a wood family with --family")
         if args.kind == "sheetmetal":
             if args.part not in (None, "plate"):
                 raise ValueError("--type applies to part projects; sheetmetal uses plate")
@@ -846,20 +848,22 @@ def main():
                 if template.is_file():
                     sm_path.parent.mkdir(parents=True, exist_ok=True)
                     sm_path.write_text(template.read_text(encoding="utf8"), encoding="utf8")
-            print(project_dir)
+            print(core.public_path(project_dir))
             print(
                 f"Next: cad build {args.name}  |  cad manufacture {args.name} --process sheetmetal --pack"
             )
         else:
             print(
-                core.new_project(
-                    args.kind,
-                    args.name,
-                    part=args.part,
-                    fastener=args.hardware,
-                    units=args.units,
-                    from_plan=args.from_plan,
-                    family=args.family,
+                core.public_path(
+                    core.new_project(
+                        args.kind,
+                        args.name,
+                        part=args.part,
+                        fastener=args.hardware,
+                        units=args.units,
+                        from_plan=args.from_plan,
+                        family=args.family,
+                    )
                 )
             )
             _print_next_hint("new", args.name)
@@ -890,7 +894,11 @@ def main():
             else:
                 parser.error("Use build or validate for architectural projects")
             if args.json:
-                print(json.dumps({"directory": str(dest), **report}, indent=2))
+                print(
+                    json.dumps(
+                        core.public_cli({"directory": dest, **report}), indent=2
+                    )
+                )
             else:
                 print(
                     f"{report['storeys']} storeys, {report['net_m2']:.2f} m² net, {report['elements']} verified STEP and IFC elements, {report['checks']['drawing_pages']} sheets."
@@ -901,7 +909,7 @@ def main():
                 )
                 for warning in report["warnings"]:
                     print("Review", warning)
-                print(dest)
+                print(core.public_path(dest))
                 _print_next_hint(args.command, args.name)
         elif kind in ("plan", "building"):
             if kind == "building":
@@ -929,7 +937,10 @@ def main():
             if args.json:
                 print(
                     json.dumps(
-                        {"directory": str(dest), **report, "access": access}, indent=2
+                        core.public_cli(
+                            {"directory": dest, **report, "access": access}
+                        ),
+                        indent=2,
                     )
                 )
             else:
@@ -957,12 +968,12 @@ def main():
                         "Tight opening chains omitted. See openings.csv for",
                         *report["omitted_opening_chains"],
                     )
-                print(dest)
+                print(core.public_path(dest))
                 _print_next_hint(args.command, args.name)
         elif kind in ("custom", "cabinet", "profile", "wood"):
             engine = core.workflow(kind)
             if args.command == "print" and kind in ("custom", "profile"):
-                engine.handoff(folder, args.open)
+                engine.handoff(folder, args.open, as_json=args.json)
                 return 0
             if args.command == "build":
                 if any(
@@ -978,7 +989,11 @@ def main():
             else:
                 parser.error("This command requires a compatible part project")
             if args.json:
-                print(json.dumps({"directory": str(dest), **report}, indent=2))
+                print(
+                    json.dumps(
+                        core.public_cli({"directory": dest, **report}), indent=2
+                    )
+                )
             else:
                 if kind == "wood":
                     print(
@@ -992,7 +1007,7 @@ def main():
                     print(
                         f"Verified {report['panels']} panels · {report['size_mm']} mm. Review panels.csv and drilling.csv."
                     )
-                print(dest)
+                print(core.public_path(dest))
                 _print_next_hint(args.command, args.name)
         elif kind == "part":
             if args.command == "build" and args.profile is None:

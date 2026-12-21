@@ -66,7 +66,7 @@ def frame(b, data):
         n % sections == 0, "Use an equal number of frame bays under each top section"
     )
     require(
-        wide > narrow and d >= 2 * (narrow + inset) + 100,
+        wide >= narrow and d >= 2 * (narrow + inset) + 100,
         "Check rail section and frame depth",
     )
     # Equally spaced interior posts center on the seams of the removable tops.

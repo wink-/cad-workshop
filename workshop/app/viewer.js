@@ -5,7 +5,7 @@ const clamp=(x,lo,hi)=>min(hi,max(lo,x)),cameras={iso:[-.56,.57],top:[0,M.PI/2],
 const sub=(a,b)=>[a[0]-b[0],a[1]-b[1],a[2]-b[2]],cross=(u,v)=>[u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0]];
 function fmtIn(mm,quote=true){
 const inc=mm/25.4,ai=abs(inc),s16=round(ai*16),ex=abs(ai-s16/16)<.004,neg=inc<0&&s16>0?"-":"",w=floor(s16/16),r=s16%16;
-const t=(ex?"":"~")+neg+(r?`${w>0?w+"-":""}${r/gcd(r,16)}/${16/gcd(r,16)}`:w);
+const t=ex?(neg+(r?`${w>0?w+"-":""}${r/gcd(r,16)}/${16/gcd(r,16)}`:w)):((inc<0?"-":"")+ai.toFixed(3).replace(/0+$/,"").replace(/\.$/,""));
 return quote?t+'"':t;
 }
 function bodyEdges(s){

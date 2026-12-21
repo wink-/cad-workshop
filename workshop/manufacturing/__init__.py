@@ -341,6 +341,7 @@ def run(args):
                 check=args.check,
                 pack=args.pack,
             )
+    data = core.public_cli(data)
     if args.json:
         print(json.dumps(data, indent=2))
     else:

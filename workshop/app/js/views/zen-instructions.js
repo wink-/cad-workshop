@@ -287,7 +287,7 @@ export async function renderBuildStage(p, ticket, ctx) {
 
   click("#zenBackInstrBtn", () => setZenStage("instructions"), screen);
   click("#zenBuildCutPlanBtn", () => go?.("materials", p.name), screen);
-  click("#zenBuildEditDimsBtn", () => go?.("design", p.name), screen);
+  click("#zenBuildEditDimsBtn", () => setZenStage("design"), screen);
 
   const packetHost = $("#zenPacketHost", screen);
   const zenHostCtx = {
