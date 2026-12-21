@@ -369,6 +369,22 @@ export function isPhotorealConcept(concept) {
   );
 }
 
+export function cleanConceptsForPromote(concepts) {
+  if (!Array.isArray(concepts)) return [];
+  return concepts.map((item) => {
+    if (!item || typeof item !== "object") return item;
+    const {
+      preview_meshes: _pm,
+      preview_metrics: _pk,
+      intake_meta: _im,
+      reference_preview_url: _rp,
+      reference_views: _rv,
+      ...cleanItem
+    } = item;
+    return cleanItem;
+  });
+}
+
 
 export function zenEngineOptions(state) {
   const byId = new Map();

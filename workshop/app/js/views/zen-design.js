@@ -9,6 +9,7 @@ import {
   $,
   all,
   click,
+  cloneJson,
   esc,
   fmtLen,
   getUnits,
@@ -29,6 +30,7 @@ import {
   applySwatchColors,
   captureCanvasPng,
   captureSnapshot,
+  cleanConceptsForPromote,
   cloneConceptList,
   cloneSpec,
   copyStateForPromotedProject,
@@ -710,6 +712,9 @@ export async function renderDesignStage(p, ticket, ctx) {
           ...res.concept,
           ...(isPhotoRes ? {} : { image_data_url: "" }),
           spec: cloneSpec(state.spec),
+          intake_meta: null,
+          reference_preview_url: "",
+          reference_views: [],
           ...(Array.isArray(res?.preview_meshes) && res.preview_meshes.length
             ? {
                 preview_meshes: res.preview_meshes,
@@ -1214,6 +1219,10 @@ export async function renderDesignStage(p, ticket, ctx) {
         if (concept.preview_metrics) {
           state.previewMetrics = concept.preview_metrics;
         }
+        state.intakeMeta = cloneJson(concept.intake_meta || null, null);
+        state.referencePreviewUrl = concept.reference_preview_url || "";
+        state.referenceViews = cloneJson(concept.reference_views || [], []);
+        if (!state.intakeMeta) state.showReferenceCard = false;
         state.viewMode = targetViewMode;
         if (targetViewMode === "photoreal") {
           state.visualMode = "photoreal";
@@ -1238,16 +1247,14 @@ export async function renderDesignStage(p, ticket, ctx) {
         const statusEl = $("#zenComposerStatus", screen);
         if (statusEl) statusEl.textContent = "Building verified CAD model…";
         state.busy = true;
-        const conceptsForPromote = state.concepts.map((item) => {
-          const { preview_meshes: _pm, preview_metrics: _pk, ...cleanItem } = item || {};
-          return cleanItem;
-        });
+        const conceptsForPromote = cleanConceptsForPromote(state.concepts);
         try {
           const res = await api(
             "designer",
             {
               action: "promote",
               spec: state.spec,
+              units,
               ...(state.intakeMeta?.intake_id
                 ? { intake_id: state.intakeMeta.intake_id,
                     ...(state.intakeMeta.intake_ids?.length ? {intake_ids: state.intakeMeta.intake_ids} : {}) }

@@ -208,11 +208,17 @@ export function createIntakeController({
           preview_metrics: state.previewMetrics || null,
         }
       : {};
+    const intakeProps = {
+      intake_meta: cloneJson(intakeMeta, null),
+      reference_preview_url: state.referencePreviewUrl || "",
+      reference_views: cloneJson(state.referenceViews, []),
+    };
     if (photoConcept) {
       const stored = {
         ...photoConcept,
         spec: cloneSpec(state.spec),
         ...meshProps,
+        ...intakeProps,
       };
       state.concepts.push(stored);
       state.activeConceptId = stored.id;
@@ -226,6 +232,7 @@ export function createIntakeController({
         image_data_url: "",
         spec: cloneSpec(state.spec),
         ...meshProps,
+        ...intakeProps,
       };
       state.concepts.push(cadConcept);
       state.activeConceptId = cadConcept.id;

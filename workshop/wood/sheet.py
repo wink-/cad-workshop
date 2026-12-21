@@ -30,7 +30,7 @@ def sheet(job, d):
         '<svg xmlns="http://www.w3.org/2000/svg" width="1320" height="900" viewBox="0 0 1320 900">',
         '<rect width="1320" height="900" fill="#fbfaf6"/>',
         '<rect width="1320" height="100" fill="#143b3f"/>',
-        "<style>text{font:17px Arial,sans-serif;fill:#173b41} .note{font-size:15px;fill:#527075}.light{fill:white}.head{font-weight:bold;letter-spacing:2px;font-size:15px}.value{font-weight:bold;font-size:23px}.dim{fill:#a14c24;font-weight:bold;font-size:16px}.subdim{fill:#0e6b64;font-weight:bold;font-size:14px;paint-order:stroke;stroke:#fbfaf6;stroke-width:4px}.clear-val{fill:#0e6b64;font-weight:bold;font-size:16px}</style>",
+        "<style>text{font:17px Arial,sans-serif;fill:#173b41} .note{font-size:15px;fill:#527075}.floor-note{font-size:11px}.light{fill:white}.head{font-weight:bold;letter-spacing:2px;font-size:15px}.value{font-weight:bold;font-size:23px}.value-sm{font-size:20px}.clear-label{font-size:15px}.dim{fill:#a14c24;font-weight:bold;font-size:16px}.subdim{fill:#0e6b64;font-weight:bold;font-size:14px;paint-order:stroke;stroke:#fbfaf6;stroke-width:4px}.clear-val{fill:#0e6b64;font-weight:bold;font-size:16px}</style>",
     ]
 
     def text(x, y, s, cls="", align="start", **attrs):
@@ -176,7 +176,7 @@ def sheet(job, d):
             page.append(
                 f'<path d="M{x0 - 8:g},{floor_y:g} L{x_span_end + 8:g},{floor_y:g}" stroke="#527075" stroke-width="1.2" stroke-dasharray="6,4" fill="none"/>'
             )
-            text(x0 + 2, floor_y - 4, "FLOOR", "note", style="font-size:11px")
+            text(x0 + 2, floor_y - 4, "FLOOR", "note floor-note")
             if a == 1:
                 deck_h = round(h + mounted_h, 3)
                 deck_y = y0 - (h - lo[2]) * scale
@@ -203,7 +203,7 @@ def sheet(job, d):
     ):
         ry = 540 + 32 * i
         text(900, ry, title)
-        text(1287, ry, n, "value", "end", style="font-size:20px")
+        text(1287, ry, n, "value value-sm", "end")
         line(900, ry + 10, 1287, ry + 10)
 
     clearances = []
@@ -246,7 +246,7 @@ def sheet(job, d):
         line(900, 682, 1287, 682)
         for j, (label, val_text, mm_val) in enumerate(clearances[:4]):
             cy = 703 + 23 * j
-            text(900, cy, label, style="font-size:15px")
+            text(900, cy, label, "clear-label")
             if mm_val is not None:
                 text(
                     1287,

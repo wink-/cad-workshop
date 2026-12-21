@@ -570,6 +570,7 @@ def _handle_designer(session, q, projects_mod):
                     "concepts",
                     "intake_id",
                     "intake_ids",
+                    "units",
                 }
                 | AGENT_IDENTITY
             ),
@@ -594,6 +595,12 @@ def _handle_designer(session, q, projects_mod):
         concepts = q.get("concepts")
         if concepts is not None:
             require(isinstance(concepts, list), "Concepts must be a list.")
+        raw_units = q.get("units")
+        if raw_units is None:
+            req_units = "mm"
+        else:
+            require(raw_units in ("in", "mm"), "Units must be 'in' or 'mm'.")
+            req_units = raw_units
 
         session._ensure_projects_dir()
 
@@ -622,10 +629,12 @@ def _handle_designer(session, q, projects_mod):
                         "This project has an explicit frame. Save the concept under a "
                         "new project name to preserve its custom stock and hardware.",
                     )
-                toml_text = designer.compile_for_domain(name, spec)
+                toml_text = designer.compile_for_domain(name, spec, units=req_units)
                 (folder / "design.toml").write_text(toml_text, encoding="utf-8")
             else:
-                folder = designer.scaffold_project(domain, name, session.projects, spec)
+                folder = designer.scaffold_project(
+                    domain, name, session.projects, spec, units=req_units
+                )
             for reference_id in intake_ids:
                 intake.attach_intake_to_project(
                     reference_id,

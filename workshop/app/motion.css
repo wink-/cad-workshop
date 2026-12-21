@@ -141,10 +141,14 @@ dialog.zm {
   min-width: 0;
 }
 .zmTrack {
-  flex: 1;
-  min-width: 0;
+  flex: 1 1 120px;
+  min-width: 120px;
   display: flex;
   position: relative;
+}
+#zmSlide > button {
+  flex: 0 0 auto;
+  white-space: nowrap;
 }
 #zmMarks {
   position: absolute;
@@ -163,17 +167,23 @@ dialog.zm {
   cursor: ew-resize;
 }
 #zmPct {
+  flex: 0 0 auto;
   min-width: 52px;
   font-weight: 650;
   font-variant-numeric: tabular-nums;
   text-align: right;
 }
 #zmSpeed {
+  width: auto;
+  flex: 0 0 auto;
+  margin: 0;
   padding: 5px 6px;
   font-size: 12px;
+  height: 30px;
   min-height: 30px;
 }
 .zmModeGroup,
+.zmCamGroup,
 .zmExportGroup {
   display: inline-flex;
   align-items: center;
@@ -393,6 +403,7 @@ dialog.zm {
   #zmSlide {
     padding: 4px 10px;
     gap: 5px;
+    flex-wrap: wrap;
   }
   .zmFoot {
     font-size: 11px;

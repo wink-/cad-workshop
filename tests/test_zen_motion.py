@@ -10,7 +10,7 @@ import math
 from workshop import core, machine
 from workshop.app import Session, mesh_assembly
 from workshop.review import server
-from workshop.zen import motion, folding, video, store
+from workshop.zen import motion, folding, video, store, service
 
 
 class Motion(TestCase):
@@ -284,3 +284,11 @@ class Draft(TestCase):
         self.assertTrue(self.call("instructions")["guide"])
         self.app.dispatch({"op": "zen-draft", "action": "accept", **self.d})
         self.assertTrue((self.home / "projects" / "fixture" / "design.toml").is_file())
+
+    def test_create_rejects_empty_and_invalid_name(self):
+        (self.home / "projects").mkdir(parents=True, exist_ok=True)
+        for bad in ("", "   "):
+            with self.assertRaisesRegex(ValueError, r"^Enter a draft name\.$"):
+                service.run(self.home, "create", {"name": bad, "kind": "folding"})
+        with self.assertRaisesRegex(ValueError, "portable project name"):
+            service.run(self.home, "create", {"name": "../escape", "kind": "folding"})

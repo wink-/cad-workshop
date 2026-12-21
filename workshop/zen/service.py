@@ -9,6 +9,7 @@ from pathlib import Path
 import secrets
 from tempfile import TemporaryDirectory
 
+from .. import core
 from ..intelligence import designer
 from ..parts.catalog import require
 from ..review import records
@@ -178,6 +179,8 @@ def valid_args(action, args):
             )
         else:
             ok = type(v) is bool
+        if key == "name" and isinstance(v, str):
+            require(bool(v.strip()), "Enter a draft name.")
         require(ok, "Invalid Designer argument: " + key)
     require(len(store.encode(args)) <= 18000000, "Designer input too large.")
 
@@ -555,7 +558,9 @@ def run(home, action, args, *, config=None, browser=False, guard=None):
     if action == "list":
         return {"drafts": store.listing(home)}
     name = args["name"]
+    require(isinstance(name, str) and bool(name.strip()), "Enter a draft name.")
     if action == "create":
+        core.valid_name(name)
         require(
             not os.path.lexists(home / "projects" / name),
             "Project already exists. Choose an unused draft name.",

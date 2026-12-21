@@ -942,3 +942,148 @@ class ZenDesignerStudioApiTests(TestCase):
         self.assertEqual(_human_title("tote-shelf-3x3-27gal"), "Tote Shelf 3×3 27-gal")
         self.assertEqual(_human_title("3d-fc-01-cord-hook"), "3D Fc 01 Cord Hook")
         self.assertEqual(_human_title("backyard-adu-2x4"), "Backyard ADU 2×4")
+
+    def test_save_concepts_preserves_on_none_and_strips_transient_keys(self):
+        with TemporaryDirectory(prefix="zen concepts ") as tmp:
+            folder = core.new_project("wood", "keep-concepts", Path(tmp), family="shelves")
+            spec = designer.default_spec()
+            img = "data:image/png;base64," + base64.b64encode(_SAMPLE_PNG).decode("ascii")
+            designer.save_concepts(
+                folder,
+                spec,
+                [
+                    {
+                        "id": "c1",
+                        "label": "First",
+                        "prompt": "tote shelf",
+                        "image_data_url": img,
+                        "mode": "photoreal",
+                        "provider": "gemini",
+                        "preview_meshes": [{"id": "big"}],
+                        "preview_metrics": {"tote_count": 9},
+                        "intake_meta": {"summary": "ref"},
+                        "reference_preview_url": img,
+                        "reference_views": [img],
+                    }
+                ],
+            )
+            concepts_path = folder / "concept" / "concepts.json"
+            saved_before = json.loads(concepts_path.read_text(encoding="utf-8"))
+            self.assertEqual(len(saved_before), 1)
+            for forbidden in (
+                "preview_meshes",
+                "preview_metrics",
+                "intake_meta",
+                "reference_preview_url",
+                "reference_views",
+            ):
+                self.assertNotIn(forbidden, saved_before[0])
+
+            # Passing concepts=None (e.g. Stage 2 finish swatch repromote) preserves concepts.json
+            updated_spec = {
+                **spec,
+                "appearance": {**spec["appearance"], "frame_color": "navy"},
+            }
+            designer.save_concepts(folder, updated_spec, None)
+            saved_after = json.loads(concepts_path.read_text(encoding="utf-8"))
+            self.assertEqual(saved_after, saved_before)
+            reloaded_spec, _ = designer.load_concepts(folder)
+            self.assertEqual(reloaded_spec["appearance"]["frame_color"], "navy")
+
+    def test_wood_sheet_svg_has_no_inline_style_attributes(self):
+        from workshop.wood import sheet as wood_sheet
+
+        with TemporaryDirectory(prefix="zen svg ") as tmp:
+            spec = designer.default_spec()
+            spec.update(cols=2, rows=2, casters=True, family="garage")
+            folder = designer.scaffold_project("wood", "svg-csp-test", Path(tmp), spec, units="in")
+            data = wood_params.normalize(tomllib.loads((folder / "design.toml").read_text("utf-8")))
+            job = wood.parse(data)
+            svg = wood_sheet.sheet(job, data).decode("utf-8")
+            self.assertNotIn(" style=", svg)
+            self.assertIn(".floor-note{font-size:11px}", svg)
+            self.assertIn(".value-sm{font-size:20px}", svg)
+            self.assertIn(".clear-label{font-size:15px}", svg)
+            self.assertIn("FLOOR", svg)
+            self.assertIn("KEY CLEARANCES", svg)
+
+    def test_compile_imperial_wood_toml_builds_and_roundtrips(self):
+        cases = [
+            (2, 2, True, "shelves"),
+            (3, 2, True, "garage"),
+            (2, 2, True, "workbench"),
+        ]
+        with TemporaryDirectory(prefix="zen imperial ") as tmp:
+            root = Path(tmp)
+            for idx, (cols, rows, casters, family) in enumerate(cases):
+                with self.subTest(cols=cols, rows=rows, casters=casters, family=family):
+                    spec = designer.default_spec()
+                    spec.update(cols=cols, rows=rows, casters=casters, family=family)
+                    toml_text = designer.compile_spec_to_toml(f"imp-{idx}", spec, units="in")
+                    parsed = tomllib.loads(toml_text)
+                    self.assertEqual(parsed["units"], "in")
+                    self.assertIn("width_in", parsed)
+                    self.assertIn("depth_in", parsed)
+                    self.assertIn("height_in", parsed)
+                    self.assertIn("thickness_in", parsed)
+                    self.assertNotIn("width_mm", parsed)
+                    for panel in parsed.get("extra_panels", []):
+                        self.assertIn("origin_in", panel)
+                        self.assertIn("size_in", panel)
+                        self.assertNotIn("origin_mm", panel)
+                    for ko in parsed.get("keepouts", []):
+                        self.assertIn("origin_in", ko)
+                        self.assertIn("size_in", ko)
+                        self.assertNotIn("origin_mm", ko)
+
+                    folder = designer.scaffold_project(
+                        "wood", f"imp-{idx}", root, spec, units="in"
+                    )
+                    _, report = wood.build(folder)
+                    _, val_report = wood.validate(folder)
+                    self.assertEqual(report, val_report)
+                    self.assertEqual(val_report["checks"]["clashes"], 0)
+                    self.assertEqual(val_report["checks"]["keepout_clashes"], 0)
+
+                    # Round-trip from design.toml without concept/spec.json
+                    rt = designer.spec_from_project(folder)
+                    self.assertEqual(rt["family"], family)
+                    self.assertEqual(rt["cols"], cols)
+                    self.assertEqual(rt["rows"], rows)
+                    self.assertEqual(rt["casters"], casters)
+                    self.assertAlmostEqual(rt["thickness_mm"], spec["thickness_mm"], places=3)
+
+        # Promote endpoint accepts units="in" and rejects invalid units
+        session, server = self._start_server(demo=True)
+        spec = designer.default_spec()
+        spec.update(cols=2, rows=2, casters=True, family="workbench")
+        code, bad = self._post(
+            server,
+            session,
+            {"op": "designer", "action": "promote", "spec": spec, "units": "cm"},
+        )
+        self.assertEqual(code, 400)
+        self.assertIn("in", bad["error"])
+
+        code, prom = self._post(
+            server,
+            session,
+            {
+                "op": "designer",
+                "action": "promote",
+                "spec": spec,
+                "name": "imp-promote",
+                "units": "in",
+            },
+        )
+        self.assertEqual(code, 200)
+        self.assertTrue(prom["fff"]["overall_ok"])
+        prom_toml = tomllib.loads(
+            (self.home / "projects" / "imp-promote" / "design.toml").read_text("utf-8")
+        )
+        self.assertEqual(prom_toml["units"], "in")
+        self.assertIn("width_in", prom_toml)
+
+        # Invalid units rejected directly by compiler
+        with self.assertRaises(ValueError):
+            designer.compile_spec_to_toml("bad-units", spec, units="ft")

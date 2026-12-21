@@ -1064,6 +1064,9 @@ body.zen-mode #screen:has(.zenDesignMode) {
   color: var(--zen-accent, #1e5f56);
   font-weight: 600;
 }
+.zenToolGroup button[hidden] {
+  display: none;
+}
 .zenFffCanvasWrap {
   position: relative;
   background: radial-gradient(ellipse at 50% 44%, #fdfcf9 0%, #f1eee7 100%);

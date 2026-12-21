@@ -296,7 +296,13 @@ export function formatReviewSvgUnits(svgText, units = getUnits()) {
     return svgText || "";
   }
   try {
-    const doc = new DOMParser().parseFromString(svgText, "image/svg+xml");
+    const styleBlocks = [];
+    const masked = svgText.replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, (m) => {
+      const idx = styleBlocks.length;
+      styleBlocks.push(m);
+      return `<!--CAD_STYLE_${idx}-->`;
+    });
+    const doc = new DOMParser().parseFromString(masked, "application/xml");
     if (doc.querySelector("parsererror")) return svgText;
     doc.querySelectorAll("[data-unit-label]").forEach((el) => {
       const txt = el.textContent || "";
@@ -321,7 +327,10 @@ export function formatReviewSvgUnits(svgText, units = getUnits()) {
         }
       });
     }
-    return new XMLSerializer().serializeToString(doc.documentElement);
+    const serialized = new XMLSerializer().serializeToString(doc.documentElement);
+    return styleBlocks.length
+      ? serialized.replace(/<!--CAD_STYLE_(\d+)-->/g, (_, idx) => styleBlocks[Number(idx)] ?? "")
+      : serialized;
   } catch {
     return svgText;
   }

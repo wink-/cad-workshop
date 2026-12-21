@@ -510,7 +510,7 @@ export function openMotion(current, onAdopt) {
             <button type="button" id="zmTech" aria-pressed="true">Technical</button>
             <button type="button" id="zmStudio" aria-pressed="false">Studio render</button>
           </span>
-          <span>
+          <span class="zmCamGroup">
             <button type="button" data-cam="hero" id="zmHero" hidden>Hero</button>
             <button type="button" data-cam="iso">Iso</button>
             <button type="button" data-cam="front">Side</button>
@@ -838,13 +838,19 @@ export function openMotion(current, onAdopt) {
       <button class="zmPrimary" id="zmCreate">Create draft</button>`;
     $("Kind").value = current ? "current" : "folding";
     at("Create", async () => {
+      const draftName = $("Name").value.trim();
+      if (!draftName) {
+        notice("Enter a draft name.", true);
+        $("Name").focus();
+        return;
+      }
       const kind = $("Kind").value;
       const fields =
         kind === "current"
           ? { kind: current.domain || current.kind || "wood", spec: current }
           : { kind };
       const res = await call("create", {
-        name: $("Name").value.trim(),
+        name: draftName,
         ...fields,
       });
       page = "edit";

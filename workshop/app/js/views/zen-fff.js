@@ -133,6 +133,7 @@ export async function renderFffStage(p, ticket, ctx) {
 
   let units = getUnits(p.units || ctx.db?.units);
   let viewer = null;
+  const initRenderMode = state.renderMode === "studio" ? "studio" : "technical";
   if (!state.fffView || state.fffView.project !== p.name) {
     state.fffView = {
       project: p.name,
@@ -142,7 +143,8 @@ export async function renderFffStage(p, ticket, ctx) {
       cutAxis: -1,
       cutPercent: 50,
       explodePercent: 0,
-      activeCam: getSetting("viewer.default_camera", "iso"),
+      renderMode: initRenderMode,
+      activeCam: getSetting("viewer.default_camera", initRenderMode === "studio" ? "hero" : "iso"),
     };
   }
   const fffView = state.fffView;
@@ -153,8 +155,10 @@ export async function renderFffStage(p, ticket, ctx) {
   let cutAxis = fffView.cutAxis;
   let cutPercent = fffView.cutPercent;
   let explodePercent = fffView.explodePercent;
+  let renderMode = fffView.renderMode === "studio" ? "studio" : "technical";
   let activeCam = fffView.activeCam;
   const syncFffView = () => {
+    state.renderMode = renderMode;
     Object.assign(fffView, {
       showProps,
       showHardware,
@@ -162,6 +166,7 @@ export async function renderFffStage(p, ticket, ctx) {
       cutAxis,
       cutPercent,
       explodePercent,
+      renderMode,
       activeCam,
     });
   };
@@ -229,6 +234,8 @@ export async function renderFffStage(p, ticket, ctx) {
       motionHost: $("#zenFffMotion", screen),
       units,
       zen: true,
+      renderMode,
+      appearance: fffData?.appearance || state.spec?.appearance || null,
       preserveDrawingBuffer: true,
       onMeasure: (m) => {
         lastMeasurement = m || null;
@@ -236,16 +243,22 @@ export async function renderFffStage(p, ticket, ctx) {
       },
     });
     if (viewer) {
-      viewer.act("edges", Boolean(getSetting("viewer.show_edges", true)));
+      if (renderMode !== "studio") {
+        viewer.act("edges", Boolean(getSetting("viewer.show_edges", true)));
+      }
       viewer.act(
         "keepouts",
         showProps && Boolean(getSetting("viewer.show_keepouts", true)),
       );
       viewer.act("hardware", showHardware);
-      viewer.act("measure", measureActive);
+      if (renderMode !== "studio") {
+        viewer.act("measure", measureActive);
+      }
       if (cutAxis >= 0) viewer.act("cut", { axis: cutAxis, percent: cutPercent });
       if (explodePercent > 0) viewer.act("explode", explodePercent);
-      if (activeCam && activeCam !== "iso") viewer.act(activeCam);
+      const defaultCam = renderMode === "studio" ? "hero" : "iso";
+      const targetCam = renderMode !== "studio" && activeCam === "hero" ? "iso" : activeCam;
+      if (targetCam && targetCam !== defaultCam) viewer.act(targetCam);
     }
   };
 
@@ -273,6 +286,10 @@ export async function renderFffStage(p, ticket, ctx) {
       const role = String(b?.role || "").toLowerCase();
       return role === "keepout" || role === "prop" || role === "tote" || role === "props";
     });
+    const hasHardwareMeshes = (Array.isArray(baseMeshes) ? baseMeshes : []).some(
+      (m) => m?.role === "hardware",
+    );
+    const isStudio = renderMode === "studio";
     const curFinish = activeFinish();
     const overallBadge = fffBadgeInfo(
       fffData?.overall_ok === false ? "check" : "pass",
@@ -284,7 +301,12 @@ export async function renderFffStage(p, ticket, ctx) {
         <section class="zenFffViewerCol">
           <div class="zenStageCard">
             <div class="zenFffToolbar" role="toolbar" aria-label="3D inspection controls">
+              <div class="zenToolGroup" role="group" aria-label="Render mode">
+                <button type="button" id="zenFffRenderTech" aria-pressed="${!isStudio}">Technical</button>
+                <button type="button" id="zenFffRenderStudio" aria-pressed="${isStudio}">Studio</button>
+              </div>
               <div class="zenToolGroup" role="group" aria-label="Camera views">
+                <button type="button" data-fff-cam="hero" aria-pressed="${activeCam === "hero"}"${isStudio ? "" : " hidden"}>Hero</button>
                 ${["Iso", "Top", "Front", "Right"]
                   .map(
                     (cam) =>
@@ -298,10 +320,11 @@ export async function renderFffStage(p, ticket, ctx) {
                     ? `<button type="button" id="zenFffPropsBtn" aria-pressed="${showProps}">Props</button>`
                     : ""
                 }
-                ${hasCarts && baseMeshes.some((m) => m.role === "hardware")
+                ${hasHardwareMeshes
                   ? `<button type="button" id="zenFffHardwareBtn" aria-pressed="${showHardware}">Hardware</button>`
                   : ""}
-                <button type="button" id="zenFffMeasureBtn" aria-pressed="${measureActive}">${icon("ruler")}<span>Measure</span></button>
+                <button type="button" id="zenFffMeasureBtn" aria-pressed="${measureActive}"${isStudio ? " disabled" : ""}>${icon("ruler")}<span>Measure</span></button>
+                <button type="button" id="zenFffExportPng"${isStudio ? "" : " hidden"}>PNG 1080p</button>
               </div>
             </div>
 
@@ -386,6 +409,42 @@ export async function renderFffStage(p, ticket, ctx) {
     mountViewer();
     renderMeasureBanner();
 
+    click("#zenFffRenderTech", () => {
+      if (renderMode === "technical") return;
+      renderMode = "technical";
+      if (activeCam === "hero") activeCam = "iso";
+      syncFffView();
+      paintFff();
+    }, screen);
+
+    click("#zenFffRenderStudio", () => {
+      if (renderMode === "studio") return;
+      renderMode = "studio";
+      if (measureActive) {
+        measureActive = false;
+        lastMeasurement = null;
+      }
+      if (activeCam === "iso") activeCam = "hero";
+      syncFffView();
+      paintFff();
+    }, screen);
+
+    click("#zenFffExportPng", async () => {
+      if (!viewer?.renderStill) return;
+      try {
+        const res = await viewer.renderStill({ width: 1920, height: 1080, mime: "image/png" });
+        const link = document.createElement("a");
+        link.href = res.dataUrl;
+        link.download = `${p?.name || "concept"}-studio-1080p.png`;
+        document.body.append(link);
+        link.click();
+        link.remove();
+        toast(`Exported 1920×1080 PNG (${Math.round(res.renderMs)} ms).`);
+      } catch (err) {
+        toast(err.message || "Could not export PNG.");
+      }
+    }, screen);
+
     all("[data-fff-cam]", screen).forEach((b) => {
       b.onclick = () => {
         activeCam = b.dataset.fffCam;
@@ -403,6 +462,7 @@ export async function renderFffStage(p, ticket, ctx) {
     click(
       "#zenFffMeasureBtn",
       () => {
+        if (renderMode === "studio") return;
         measureActive = !measureActive;
         syncFffView();
         $("#zenFffMeasureBtn", screen)?.setAttribute("aria-pressed", String(measureActive));
@@ -494,7 +554,7 @@ export async function renderFffStage(p, ticket, ctx) {
               action: "promote",
               spec: promptRes?.spec || state.spec || { finish: finishLabel },
               name: p.name,
-              ...(state.concepts.length ? { concepts: state.concepts } : {}),
+              units,
             },
             null,
             { abortKey: "zen:promote" },
@@ -550,7 +610,7 @@ export async function renderFffStage(p, ticket, ctx) {
       setProps(Boolean(getSetting("designer.show_props", true)));
     }
     if (viewer && changedKeys.some((k) => k.startsWith("viewer."))) {
-      if (changedKeys.includes("viewer.show_edges")) {
+      if (changedKeys.includes("viewer.show_edges") && renderMode !== "studio") {
         viewer.act("edges", Boolean(getSetting("viewer.show_edges", true)));
       }
       if (changedKeys.includes("viewer.show_keepouts")) {
@@ -563,7 +623,9 @@ export async function renderFffStage(p, ticket, ctx) {
         setHardware(Boolean(getSetting("viewer.show_hardware", true)));
       }
       if (changedKeys.includes("viewer.default_camera")) {
-        activeCam = getSetting("viewer.default_camera", "iso");
+        const nextCam = getSetting("viewer.default_camera", renderMode === "studio" ? "hero" : "iso");
+        activeCam = renderMode !== "studio" && nextCam === "hero" ? "iso" : nextCam;
+        syncFffView();
         all("[data-fff-cam]", screen).forEach((x) =>
           x.setAttribute("aria-pressed", String(x.dataset.fffCam === activeCam)),
         );
