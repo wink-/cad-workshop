@@ -130,7 +130,7 @@ export async function renderRevisions(p, ticket, ctx) {
             btn("restore", "Restore as new", null, "primary")
         : "",
     ) +
-    `<div id="comparison">${earlier.length ? "Comparing verified revisions…" : note("One saved revision. Edit a parameter and save to compare builds.")}</div>
+    `<div id="restoreError" role="alert" hidden></div><div id="comparison">${earlier.length ? "Comparing verified revisions…" : note("One saved revision. Edit a parameter and save to compare builds.")}</div>
   <section class="panel pad"><h2>Build history</h2>${table(
     ["Revision", "Build ID"],
     [...p.revisions].reverse().map((v, i) => [p.revisions.length - i, v]),
@@ -138,7 +138,15 @@ export async function renderRevisions(p, ticket, ctx) {
   if (!earlier.length) return;
   let baseline,
     n = 0;
+  const clearRestoreError = () => {
+    const el = $("#restoreError");
+    if (el) {
+      el.hidden = true;
+      el.innerHTML = "";
+    }
+  };
   async function compare() {
+    clearRestoreError();
     const base = $("#base").value,
       i = ++n;
     $("#restore").disabled = true;
@@ -176,7 +184,19 @@ export async function renderRevisions(p, ticket, ctx) {
       ))
     )
       return;
-    await api("restore", { base, baseline }, p);
+    clearRestoreError();
+    try {
+      await api("restore", { base, baseline }, p);
+    } catch (err) {
+      const msg = err?.message || "Could not restore revision.";
+      const el = $("#restoreError");
+      if (el) {
+        el.innerHTML = note(msg);
+        el.hidden = false;
+      }
+      toast(msg);
+      return;
+    }
     await refresh();
     toast("Restored as a new revision.");
   });
@@ -418,9 +438,9 @@ export async function renderWork(p, ticket, which, ctx) {
     if (host) {
       host.innerHTML =
         `<h2>Recent manufacturing jobs (${jobs.length})</h2>` +
-        table(
-          ["Job", "Process", "Summary", "Warnings", "Downloads"],
-          jobs.map((j) => {
+        `<div class="scroll"><table><thead><tr>${["Job", "Process", "Summary", "Warnings", "Downloads"].map((c) => `<th>${esc(c)}</th>`).join("")}</tr></thead><tbody>` +
+        jobs
+          .map((j) => {
             const links = [];
             if (j.has_archive) {
               links.push(
@@ -437,15 +457,11 @@ export async function renderWork(p, ticket, which, ctx) {
                 `<button type="button" class="copyBtn" data-mfg-dl="${esc(j.folder)}" data-mfg-file="preview.svg">preview.svg</button>`,
               );
             }
-            return [
-              j.folder,
-              j.process,
-              j.summary,
-              j.warnings_count ? String(j.warnings_count) : "0",
-              links.join(" ") || "—",
-            ];
-          }),
-        );
+            const warns = j.warnings_count ? String(j.warnings_count) : "0";
+            return `<tr><td>${esc(j.folder ?? "—")}</td><td>${esc(j.process ?? "—")}</td><td>${esc(j.summary ?? "—")}</td><td>${esc(warns)}</td><td>${links.join(" ") || "—"}</td></tr>`;
+          })
+          .join("") +
+        `</tbody></table></div>`;
       all("[data-mfg-dl]", host).forEach((b) => {
         b.onclick = async () => {
           const folder = b.dataset.mfgDl;

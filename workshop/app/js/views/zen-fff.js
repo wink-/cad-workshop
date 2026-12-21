@@ -6,6 +6,7 @@ import { showMesh } from "../shared.js";
 import { $, all, btn, click, esc, fmtDims, fmtLen, getUnits, icon, label, shortRev, toast } from "../ui.js";
 import {
   applySwatchColors,
+  cloneSpec,
   DEFAULT_FINISHES,
   DOMAIN_LABELS,
   getPromotedHandOff,
@@ -548,6 +549,7 @@ export async function renderFffStage(p, ticket, ctx) {
           );
           if (ticket !== getGeneration()) return;
           if (promptRes?.spec) state.spec = promptRes.spec;
+          if (promptRes?.preview_metrics) state.previewMetrics = promptRes.preview_metrics;
           const promoted = await api(
             "designer",
             {
@@ -564,7 +566,28 @@ export async function renderFffStage(p, ticket, ctx) {
             p = promoted.project;
             setCurrentProject(promoted.project, { refreshNav: false });
           }
-          if (promoted?.mesh) baseMeshes = promoted.mesh;
+          if (Array.isArray(promoted?.mesh) && promoted.mesh.length) {
+            baseMeshes = promoted.mesh;
+            state.previewMeshes = promoted.mesh;
+            state.originalProjectMeshes = promoted.mesh;
+          } else if (promoted?.mesh) {
+            baseMeshes = promoted.mesh;
+          }
+          if (state.spec) {
+            state.originalProjectSpec = cloneSpec(state.spec);
+          }
+          const activeConcept = state.concepts.find((c) => c?.id === state.activeConceptId);
+          if (activeConcept && activeConcept.mode !== "photoreal") {
+            if (state.spec) activeConcept.spec = cloneSpec(state.spec);
+            if (Array.isArray(promoted?.mesh) && promoted.mesh.length) {
+              activeConcept.preview_meshes = promoted.mesh;
+            }
+            if (promptRes?.preview_metrics) {
+              activeConcept.preview_metrics = promptRes.preview_metrics;
+            }
+            activeConcept.image_data_url = "";
+            state.pendingThumbConceptId = activeConcept.id;
+          }
           if (promoted?.fff) fffData = promoted.fff;
           toast(`Finish updated to ${finishLabel}.`);
         } catch (err) {

@@ -242,7 +242,7 @@ class StudioBrowserSmokeTests(TestCase):
         if not browser:
             self.skipTest("No local Chrome or Edge browser installed")
 
-        with TemporaryDirectory(prefix="cad-cdp-smoke-") as tmp:
+        with TemporaryDirectory(prefix="cad-cdp-smoke-", ignore_cleanup_errors=True) as tmp:
             root = Path(tmp).resolve()
             home = root / "workspace"
             profile_dir = root / "browser-profile"

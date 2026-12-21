@@ -343,8 +343,8 @@ def _open_cdp_session(
     url = f"http://{server.host}/#{session.secret}"
     cdp.send("Page.navigate", {"url": url})
     cdp.wait_for(
-        "Boolean(document.querySelector('#nav button'))",
-        timeout=20.0,
+        "Boolean(document.querySelector('#nav button') || document.querySelector('#zenMotion'))",
+        timeout=45.0,
         desc="Studio navigation rail",
     )
     cdp.drain(0.35)
@@ -363,6 +363,10 @@ def _close_cdp_session(server, proc, cdp) -> None:
                     proc.wait(timeout=5)
                 except subprocess.TimeoutExpired:
                     proc.kill()
+                    try:
+                        proc.wait(timeout=3)
+                    except subprocess.TimeoutExpired:
+                        pass
             if proc.stderr is not None:
                 proc.stderr.close()
         if server is not None:
@@ -416,7 +420,7 @@ def capture_project_still(
     out_path = Path(out_png)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     builder = setup_projects or (lambda pdir: _default_build_project(pdir, project_kind, project_name))
-    with TemporaryDirectory(prefix="cad-studio-cap-") as tmp:
+    with TemporaryDirectory(prefix="cad-studio-cap-", ignore_cleanup_errors=True) as tmp:
         root = Path(tmp).resolve()
         home = root / "workspace"
         profile = root / "profile"
@@ -550,7 +554,7 @@ def capture_folding_table(
         raise RuntimeError("No local Chrome or Edge browser installed.")
     dest = Path(out_dir)
     dest.mkdir(parents=True, exist_ok=True)
-    with TemporaryDirectory(prefix="cad-folding-cap-") as tmp:
+    with TemporaryDirectory(prefix="cad-folding-cap-", ignore_cleanup_errors=True) as tmp:
         root = Path(tmp).resolve()
         home = root / "workspace"
         profile = root / "profile"
