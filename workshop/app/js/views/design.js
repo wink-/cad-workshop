@@ -26,6 +26,7 @@ import {
   closeDialog,
   copyText,
   details,
+  download,
   entries,
   esc,
   facts,
@@ -179,7 +180,13 @@ function bindViewerHint(host) {
 
 function viewToolsHtml(units) {
   return `<div class="tools" role="toolbar" focusgroup="toolbar wrap" aria-label="3D viewport controls" aria-controls="object">
+    <div class="toolGroup" role="group" aria-label="Render mode">
+      <button type="button" id="modeTechnical" aria-pressed="true" title="Technical WebGL 1.0 CAD viewport">Technical</button>
+      <button type="button" id="modeStudio" aria-pressed="false" title="Three.js PBR Studio render">Studio render</button>
+    </div>
+    <span class="toolSep" role="separator" aria-orientation="vertical"></span>
     <div class="toolGroup" role="group" aria-label="Camera views">
+      <button type="button" id="hero" hidden>Hero</button>
       ${["Iso", "Top", "Front", "Right"].map((k) => btn(k.toLowerCase(), k)).join("")}
     </div>
     <span class="toolSep" role="separator" aria-orientation="vertical"></span>
@@ -193,6 +200,10 @@ function viewToolsHtml(units) {
     <span class="toolSep" role="separator" aria-orientation="vertical"></span>
     <div class="toolGroup" role="group" aria-label="Zoom">
       ${tiny("out", "Zoom out", "minus")}${tiny("in", "Zoom in", "plus")}
+    </div>
+    <span class="toolSep" id="studioExportSep" role="separator" aria-orientation="vertical" hidden></span>
+    <div class="toolGroup" id="studioExportGroup" role="group" aria-label="Studio export" hidden>
+      <button type="button" id="exportStudioPng" title="Export 1920×1080 offline PNG still">Export PNG</button>
     </div>
   </div>`;
 }
@@ -246,13 +257,14 @@ function formatMeasurement(m, units) {
   return parts.join(" · ") || "Measured";
 }
 
-function bindViewerControls({ getViewer, onUnitsChange }) {
+function bindViewerControls({ getViewer, onUnitsChange, onRenderMode, onExportPng }) {
   const toolbar = $(".tools");
   setupToolbarRoving(toolbar);
 
   let measureActive = false;
   let lastMeasurement = null;
   let selectedPart = null;
+  let renderMode = "technical";
 
   const actSafe = (key, val) => {
     const v = getViewer();
@@ -260,6 +272,16 @@ function bindViewerControls({ getViewer, onUnitsChange }) {
       return v.act(key, val);
     }
     return undefined;
+  };
+
+  const syncModeUi = () => {
+    const isStudio = renderMode === "studio";
+    $("#modeTechnical")?.setAttribute("aria-pressed", String(!isStudio));
+    $("#modeStudio")?.setAttribute("aria-pressed", String(isStudio));
+    if ($("#hero")) $("#hero").hidden = !isStudio;
+    if ($("#studioExportSep")) $("#studioExportSep").hidden = !isStudio;
+    if ($("#studioExportGroup")) $("#studioExportGroup").hidden = !isStudio;
+    if ($("#measure")) $("#measure").disabled = isStudio;
   };
 
   const syncPressedStates = () => {
@@ -294,6 +316,7 @@ function bindViewerControls({ getViewer, onUnitsChange }) {
       $("#explodePercent").value = String(state.explode);
       if ($("#explodeReadout")) $("#explodeReadout").textContent = `${state.explode}%`;
     }
+    syncModeUi();
   };
 
   const renderSelectBanner = () => {
@@ -341,9 +364,25 @@ function bindViewerControls({ getViewer, onUnitsChange }) {
     }
   };
 
-  for (const key of ["iso", "top", "front", "right", "in", "out"]) {
+  for (const key of ["hero", "iso", "top", "front", "right", "in", "out"]) {
     click("#" + key, () => actSafe(key));
   }
+
+  const setRenderMode = (next) => {
+    const mode = next === "studio" ? "studio" : "technical";
+    if (mode === renderMode) return;
+    renderMode = mode;
+    if (mode === "studio" && measureActive) {
+      measureActive = false;
+      lastMeasurement = null;
+      renderMeasureBanner();
+    }
+    syncModeUi();
+    onRenderMode?.(mode);
+  };
+  click("#modeTechnical", () => setRenderMode("technical"));
+  click("#modeStudio", () => setRenderMode("studio"));
+  click("#exportStudioPng", () => onExportPng?.());
 
   for (const toggleId of ["edges", "keepouts", "hardware"]) {
     click("#" + toggleId, () => {
@@ -356,6 +395,7 @@ function bindViewerControls({ getViewer, onUnitsChange }) {
   }
 
   click("#measure", () => {
+    if (renderMode === "studio") return;
     measureActive = !measureActive;
     actSafe("measure", measureActive);
     $("#measure")?.setAttribute("aria-pressed", String(measureActive));
@@ -442,9 +482,17 @@ function bindViewerControls({ getViewer, onUnitsChange }) {
     if (exp > 0) v.act("explode", exp);
     for (const toggleId of ["edges", "keepouts", "hardware"]) {
       const el = $("#" + toggleId);
-      if (el) v.act(toggleId, el.getAttribute("aria-pressed") === "true");
+      if (el) {
+        if (renderMode === "studio" && toggleId === "edges") {
+          // Keep Studio render clean by default while still honoring explicit user toggles.
+          el.setAttribute("aria-pressed", String(Boolean(v.getState?.()?.edges)));
+        } else {
+          v.act(toggleId, el.getAttribute("aria-pressed") === "true");
+        }
+      }
     }
-    if (measureActive) v.act("measure", true);
+    if (measureActive && renderMode !== "studio") v.act("measure", true);
+    syncModeUi();
   };
 
   return {
@@ -458,6 +506,8 @@ function bindViewerControls({ getViewer, onUnitsChange }) {
         renderMeasureBanner();
       },
     },
+    getRenderMode: () => renderMode,
+    setRenderMode,
     applyCurrentControlsToViewer,
     clearMeasureAndSelection,
   };
@@ -851,6 +901,16 @@ export async function renderAssemblyDesign(p, ticket, ctx) {
   const controls = bindViewerControls({
     getViewer: () => viewer,
     onUnitsChange: (u) => updateSizeCaption(u),
+    onRenderMode: () => display(viewMode),
+    onExportPng: async () => {
+      if (!viewer?.renderStill) {
+        toast("Switch to Studio render to export PNG.");
+        return;
+      }
+      const res = await viewer.renderStill({ width: 1920, height: 1080, mime: "image/png" });
+      download(`${p.name}-assembly-studio-1080p.png`, res.blob);
+      toast(`Exported ${res.width}×${res.height} PNG (${Math.round(res.renderMs)} ms).`);
+    },
   });
   bindViewerHint($("#object"));
 
@@ -880,7 +940,7 @@ export async function renderAssemblyDesign(p, ticket, ctx) {
       "assembly",
       true,
       views,
-      controls.viewerOpts,
+      { ...controls.viewerOpts, renderMode: controls.getRenderMode() },
     );
     controls.applyCurrentControlsToViewer();
     modes.forEach((m, i) =>
@@ -998,7 +1058,20 @@ export async function renderDesign(p, ticket, ctx) {
     seq = 0,
     preview,
     previewResp = null,
-    framing = false;
+    framing = false,
+    lastModels = null,
+    lastDrawing = null;
+
+  const exportStudioPng = async (width = 1920, height = 1080) => {
+    if (!viewer?.renderStill) {
+      toast("Switch to Studio render to export PNG.");
+      return null;
+    }
+    const res = await viewer.renderStill({ width, height, mime: "image/png" });
+    download(`${p.name}-studio-${height}p.png`, res.blob);
+    toast(`Exported ${res.width}×${res.height} PNG (${Math.round(res.renderMs)} ms).`);
+    return res;
+  };
 
   const controls = !plan
     ? bindViewerControls({
@@ -1010,12 +1083,18 @@ export async function renderDesign(p, ticket, ctx) {
               : size(p, u);
           }
         },
+        onRenderMode: () => {
+          if (lastModels || lastDrawing) display(lastModels, lastDrawing);
+        },
+        onExportPng: () => exportStudioPng(1920, 1080),
       })
     : null;
   if (!plan) bindViewerHint($("#object"));
 
   function display(models, drawing) {
     if (ticket !== getGeneration()) return;
+    lastModels = models;
+    lastDrawing = drawing;
     viewer?.dispose();
     if (viewer) removeView(viewer);
     const el = $("#object");
@@ -1031,9 +1110,62 @@ export async function renderDesign(p, ticket, ctx) {
       p.kind,
       true,
       views,
-      { ...controls?.viewerOpts, motionHost: $("#designMotion") },
+      {
+        ...controls?.viewerOpts,
+        motionHost: $("#designMotion"),
+        renderMode: controls?.getRenderMode() || "technical",
+      },
     );
     controls?.applyCurrentControlsToViewer();
+  }
+
+  if (!plan && controls) {
+    const prevDesignCapture = window.__cadStudioCapture || null;
+    const designCapture = {
+      scope: "design",
+      getState: () => ({
+        mode: controls.getRenderMode(),
+        project: p.name,
+        kind: p.kind,
+        viewer: viewer?.getState?.() || null,
+      }),
+      setMode: async (next) => {
+        controls.setRenderMode(next);
+        return viewer?.getState?.() || null;
+      },
+      setCamera: (preset) => {
+        viewer?.act?.(preset);
+        return viewer?.getState?.() || null;
+      },
+      renderStill: async ({ width = 1920, height = 1080, mime = "image/png", cameraPreset = null } = {}) => {
+        if (viewer?.renderStill) {
+          const res = await viewer.renderStill({ width, height, mime, cameraPreset });
+          return {
+            dataUrl: res.dataUrl,
+            width: res.width,
+            height: res.height,
+            renderMs: res.renderMs,
+            mode: controls.getRenderMode(),
+          };
+        }
+        const cEl = $("#object canvas");
+        return {
+          dataUrl: viewer?.snapshot?.(mime) || "",
+          width: cEl?.width || 0,
+          height: cEl?.height || 0,
+          renderMs: 0,
+          mode: controls.getRenderMode(),
+        };
+      },
+    };
+    window.__cadStudioCapture = designCapture;
+    views.push({
+      dispose() {
+        if (window.__cadStudioCapture === designCapture) {
+          window.__cadStudioCapture = prevDesignCapture;
+        }
+      },
+    });
   }
 
   async function original(n) {

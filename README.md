@@ -27,9 +27,9 @@ Ask your agent (Antigravity, Codex, Claude Code, or any shell-capable agent):
 The agent follows this four-step workflow (using `main` until versioned releases are tagged):
 
 1. **Clone `main` & install core CAD**: `git clone --branch main https://github.com/wink-/cad-workshop.git && cd cad-workshop`, then run `bash setup/install.sh` (or `.\setup\install.ps1` on Windows PowerShell).
-2. **Plan station-appropriate tools**: run `./cad setup --json` (add `--goal print|bim|render|electronics|draft` if known) to inspect OS, RAM, free disk, headless/desktop mode, GPU, and package managers.
+2. **Plan station-appropriate tools**: run `./cad setup --json` (add `--goal print|bim|electronics|draft` if known) to inspect OS, RAM, free disk, headless/desktop mode, GPU, and package managers.
 3. **Apply with a 30-second cancel window**: run `./cad setup --apply` to initialize the personal workspace, preview the recommended optional desktop installs, and give the user **30 seconds to cancel** (`n` or `Ctrl+C`) before auto-continuing (`--skip-apps` skips desktop installs; `--yes` skips the wait).
-4. **Verify & connect the agent**: run any listed post-checks (`./cad doctor`, `./cad bim-check`, `./cad hardware-probe --save`), connect the matching plugin or MCP config (`agy plugin install .`, `claude plugin marketplace add .`, `codex plugin marketplace add .`, or `./cad mcp --studio --config`), and offer `./cad start`.
+4. **Verify & connect the agent**: run any listed post-checks (`./cad doctor`, `./cad bim-check`, plus `./cad hardware-probe --save` if you explicitly installed `--profile render`), connect the matching plugin or MCP config (`agy plugin install .`, `claude plugin marketplace add .`, `codex plugin marketplace add .`, or `./cad mcp --studio --config`), and offer `./cad start`.
 
 ## Interface 1 · Tell your AI agent
 
@@ -44,9 +44,9 @@ Open this repository in Antigravity, OpenAI Codex, Claude Code, or any MCP-compa
 Run `./cad start` (or `./cad stop` / `./cad restart` to manage the background workspace server, and `./cad start --demo` for disposable sample designs) to start the zero-Node loopback browser Studio (`workshop/app/js/`):
 
 - **[Zen Visual Designer](docs/app.md#zen-visual-designer)** takes a design through four stages, from **Design** to **Form · Fit · Function**, **Instructions** and **Build**. Describe a build, attach a PDF, or paste up to 12 views of one object (12 MiB combined). Pick a primary view, calibrate it against a known length and verify measured and estimated dimensions before saving. Choose **Offline only** for local intake.
-- **[Motion & live drafts](docs/zen-motion.md)** lets you try a folding planer table, edit a linkage and inspect clearance across its travel. Attach video frames or timestamped captions and review proposed measurements. An agent can work on the same draft with `./cad mcp --studio --allow-designer --config`. Saving a new project requires local approval.
+- **[Motion & live drafts](docs/zen-motion.md)** lets you try a folding planer table, edit a linkage and inspect clearance across its travel (`0.5×`/`1×`/`2×` playback, plus offline Studio render `1920×1080` PNG and WebM export). Attach video frames or timestamped captions and review proposed measurements. An agent can work on the same draft with `./cad mcp --studio --allow-designer --config`. Saving a new project requires local approval.
 - **Advanced Studio** opens the engineering views. Use **Collapse sidebar** beside the page name to keep just the navigation icons. Hover or focus an icon to see its label.
-- **Unified WebGL 3D & Drawing Inspection**: inspect solid assemblies in the shared WebGL 1.0 viewport (with automatic 2D CPU fallback, GPU part picking, cutaway section planes, explode spread, keep-outs/hardware toggles, and 3D click-to-measure), plus 2D DXFs, scaled PDF sheets, revision diffs, material takeoffs, and manufacturing packages.
+- **Unified WebGL 3D & Drawing Inspection**: inspect solid assemblies in the shared WebGL 1.0 technical viewport (with automatic 2D CPU fallback, GPU part picking, cutaway section planes, explode spread, keep-outs/hardware toggles, and 3D click-to-measure), toggle **Studio render** ([docs/app.md](docs/app.md#technical-vs-studio-render-mode)) backed by vendored offline Three.js `0.174.0` PBR rendering (wood grain, studio lighting, soft shadows, and `1920×1080` PNG stills without Blender), plus 2D DXFs, scaled PDF sheets, revision diffs, material takeoffs, and manufacturing packages.
 - **Integrated Shop Packet Tab**: inspect inline `review.svg`, sortable/filterable Cut List, Panels, Hardware, and Keep-outs tables, Imperial (`1/16"`) / Metric (`mm`) toggling, persistent shop checklists, print views, and allowlisted HTML downloads directly inside Studio (alongside standalone `./cad view NAME`).
 - **Fast Geometry-Only Previews**: live parameter edits use geometry-only builds and a content-addressed sub-part/revision cache under `.cad/cache/` for snappy interactive feedback, while **Save revision** always runs the full deterministic build and SHA-256 verification. Non-blocking `station-profile` probing keeps Projects thumbnails and 3D views responsive on startup.
 - **[Settings](docs/app.md#workspace-settings--live-sync)** is available from Zen and the Advanced Studio sidebar. Use **Workspace** for units, design defaults, woodworking, printing and viewer preferences. Use **Subscriptions** to load Codex and OpenCode models, **Model roles** to choose models for chat, enclosure edits, blueprint reading and image generation, and **API keys** to manage provider credentials. For vision, choose an image-capable model. Direct Gemini supports `gemini-helium`. OpenCode uses the selected provider's billing settings.
@@ -61,7 +61,7 @@ CAD Workshop runs Core Python CAD everywhere and adapts cleanly when optional de
 | **Core CAD** | `build123d`, Open CASCADE, `ezdxf`, `lib3mf`, `ifcopenshell`, `shapely`, `reportlab`, `.glb` | — | `./cad doctor` |
 | **BIM & Architecture** | Core DXF, scaled PDFs, STEP, IFC4 export & schedules | FreeCAD 26.3 NativeIFC round trip | `./cad apps bim --install` |
 | **Engineering Simulation** | Analytical screening (deflection, flow, 2D wall heat, 3D `solid_thermal`, `circuit` MNA) | FreeCAD + CalculiX (`DC3D10` FEA) / Gmsh / ngspice | `./cad apps bim --install` |
-| **Rendering** | Interactive WebGL 3D & cutaway viewer | Stock Blender (Cycles CPU/GPU & EEVEE Vulkan) | `./cad apps render --install` |
+| **Rendering** | Technical WebGL + offline Three.js PBR Studio render (1080p PNG & motion WebM) | Stock Blender Cycles (optional path-traced hero plugin) | `./cad apps render --install` |
 | **Manufacturing & Slicing** | Verified STEP, 3MF, STL, DXF, router templates & ZIP packages | PrusaSlicer handoff | `./cad apps print --install` |
 | **Enclosure Editing** | STL mesh inspection & multi-part 3MF validation | Isolated OpenSCAD runtime (`scad_runtime`) | [Compiler setup](docs/scad-runtime.md) |
 | **Electronics & PCB** | `.kicad_pcb` parser, enclosure generator, IPC-2221 trace sizing & MNA circuit solver | KiCad CLI & ngspice cross-check | `./cad apps electronics --install` |
@@ -295,7 +295,7 @@ The base installation does not change desktop software. The following commands p
 | `workstation` | Git, FreeCAD 26.3 and Codex CLI |
 | `print` | PrusaSlicer |
 | `draft` | LibreCAD |
-| `render` | Blender |
+| `render` | Blender (optional path-traced Cycles plugin; opt-in via `--profile render`) |
 
 Combine profiles with `./cad apps workstation print draft --install`. Restart the terminal after native installs. FreeCAD uses the verified 26.3 release. Other desktop packages use system package managers. Their versions are separate from the locked Python engine. [Platform requirements, updates and rollback](docs/deployment.md) cover details.
 

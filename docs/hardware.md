@@ -1,5 +1,7 @@
 # Hardware-aware rendering
 
+Built-in offline Three.js **Studio render** ([Technical vs. Studio render mode](app.md#technical-vs-studio-render-mode)) covers previews, `1920×1080` stills, and folding-table WebM clips on every station without Blender or hardware probes. This page applies only when opting into the optional stock Blender Cycles plugin (`./cad setup --profile render` or `./cad apps render --install`) for path-traced hero renders and GPU qualification.
+
 The [machine capability store](capabilities.md) uses these checks to advise agents. A saved probe updates private measurements. New stock device campaigns record their replayed summary automatically. Their files remain outside the checkout. Use `cad machine recommend render` before starting work.
 
 Use the same stock Blender installation for the CPU control, accelerator tests and project renders. Only the renderer changes. Editable masters, design validation, printer settings and simulation results remain independent.

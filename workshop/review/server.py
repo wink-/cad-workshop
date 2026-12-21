@@ -332,10 +332,12 @@ def _station_fallback():
                 "rendering",
                 "Rendering",
                 "ready"
-                if (blender_ok and (caps.get("verified") or caps.get("vulkan_verified")))
-                else ("check" if blender_ok else "optional"),
-                "Stock Blender" if blender_ok else "Interactive 3D web preview",
-                "Cycles and preview rendering.",
+                if (not blender_ok or caps.get("verified") or caps.get("vulkan_verified"))
+                else "check",
+                "Stock Blender" if blender_ok else "Built-in Three.js Studio render & WebGL preview",
+                "Cycles and preview rendering."
+                if blender_ok
+                else "Offline Three.js PBR Studio render (1080p PNG, motion WebM) and WebGL technical preview; optional Blender Cycles plugin for path-traced hero renders.",
                 "./cad hardware-probe --save" if blender_ok else "./cad start",
                 None if blender_ok else "./cad apps render --install",
             ),

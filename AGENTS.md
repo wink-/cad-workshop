@@ -6,7 +6,7 @@ Run `cad workspace show` to identify the active [personal workspace](docs/worksp
 
 Read [the start skill](.agents/skills/workshop-start/SKILL.md) first, then inspect this computer's verified capabilities before selecting workflows or optional tools:
 
-- `./cad status --json` (or `.\cad.cmd status --json` on Windows) — passive station capability profile (core CAD, optional FreeCAD/Blender/PrusaSlicer/KiCad/ngspice, AI options).
+- `./cad status --json` (or `.\cad.cmd status --json` on Windows) — passive station capability profile (core CAD & built-in Three.js Studio render, optional FreeCAD/Blender/PrusaSlicer/KiCad/ngspice, AI options).
 - `./cad setup [--json] [--apply]` — hardware- and goal-aware station onboarding planner and applier (recommends appropriate optional desktop tools, initializes a separate personal workspace, and provides a 30-second auto-continue cancel countdown before installing desktop apps). When a user asks you to install or set up `wink-/cad-workshop` on a new computer, clone `main`, run `setup/install.sh` (or `.\setup\install.ps1`), inspect `./cad setup --json`, run `./cad setup --apply` (keeping the 30-second cancel countdown unless explicitly told `--yes` or `--skip-apps`), run any listed post-checks, and wire up the matching agent plugin/MCP integration. During ordinary CAD tasks, never install desktop apps unless asked.
 - `./cad start` (or `./cad start --demo` for disposable trials; `--restart` / `--background` supported) — open the local Web Studio with 3D/drawing viewers, OpenSCAD enclosure editing, and built-in BYO-key / Ollama / offline AI assistant.
 - `./cad stop [--json]` / `./cad restart [--background] [--no-open]` — cleanly stop or restart the personal Web Studio server for the active workspace without leaving orphaned child processes or storing session secrets on disk.
@@ -68,7 +68,7 @@ Use the [queue guide](docs/jobs.md) for scheduled builds, studies and renders. R
 
 Inspect `cad hardware-info` and [station checks](docs/hardware.md) before a native render. Use `cad hardware-probe` on synthetic inputs. Add `--save` only for an intended station change. For stock CPU versus GPU comparisons use `cad lab devices` and replay with `cad lab devices-report`. Keep evidence outside the checkout. Never interpret a device list or CPU fallback as a successful accelerator trial.
 
-Use the [lab skill](.agents/skills/workshop-lab/SKILL.md) for release monitoring, isolated renderer comparisons and GPU trials. Keep unreviewed tools away from personal files. Run Baku only through the pinned synthetic lab. Use stock Blender for project renders. Preserve unsuccessful trials, verify actual device usage and keep technical measurements separate from adoption decisions.
+Use the [lab skill](.agents/skills/workshop-lab/SKILL.md) for release monitoring, isolated renderer comparisons and GPU trials. Keep unreviewed tools away from personal files. Run Baku only through the pinned synthetic lab. Built-in offline Three.js Studio render handles common previews, stills, and motion without Blender; use stock Blender only for optional path-traced Cycles hero renders (`--profile render` / `./cad apps render --install`). Preserve unsuccessful trials, verify actual device usage and keep technical measurements separate from adoption decisions.
 
 ## Design workflow
 

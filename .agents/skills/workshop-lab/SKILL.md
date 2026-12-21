@@ -5,7 +5,7 @@ description: Discover hardware and releases, verify stock Blender devices, run i
 
 # Workshop lab
 
-Read [the lab guide](../../../docs/lab.md) and the [tool review skill](../workshop-tool-review/SKILL.md). For a GPU Orb use the [runbook](../../../docs/orb.md). Work in a fresh checkout. Keep logs, downloaded binaries, trial files and credentials local.
+Read [the lab guide](../../../docs/lab.md) and the [tool review skill](../workshop-tool-review/SKILL.md). For a GPU Orb use the [runbook](../../../docs/orb.md). Standard previews, `1920×1080` stills, and folding-table motion WebM use built-in offline Three.js Studio render ([the app guide](../../../docs/app.md#technical-vs-studio-render-mode)), while stock Blender is an opt-in path-traced Cycles plugin (`--profile render` / `./cad apps render --install`). Work in a fresh checkout. Keep logs, downloaded binaries, trial files and credentials local.
 
 ## Stock devices
 

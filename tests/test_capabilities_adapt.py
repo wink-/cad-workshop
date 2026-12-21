@@ -296,8 +296,8 @@ class CapabilitiesAdaptTests(TestCase):
         self.assertEqual(
             by_id["simulation"]["mode"], "Core analytical screening"
         )
-        self.assertEqual(by_id["rendering"]["status"], "optional")
-        self.assertEqual(by_id["rendering"]["mode"], "Interactive 3D web preview")
+        self.assertEqual(by_id["rendering"]["status"], "ready")
+        self.assertIn("Three.js", by_id["rendering"]["mode"])
         self.assertEqual(
             by_id["rendering"]["optional_install"], "./cad apps render --install"
         )

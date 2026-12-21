@@ -462,6 +462,14 @@ body.zen-mode #screen:has(.zenDesignMode) {
   background: var(--zen-surface-soft, #f0ede6);
   color: var(--zen-ink, #1d2421);
 }
+.zenCanvasCamBar button[aria-pressed="true"] {
+  background: var(--zen-accent-soft, #e7f0ee);
+  color: var(--zen-accent, #1e5f56);
+  font-weight: 600;
+}
+.zenCanvasCamBar button[hidden] {
+  display: none;
+}
 
 .zenConceptStripWrap {
   padding: 10px 18px 12px;

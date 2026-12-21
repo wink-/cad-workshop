@@ -1,6 +1,7 @@
 import { api } from "../api.js";
 import { confirmAction, download, esc, readFileAsDataUrl } from "../ui.js";
 import { view } from "../../viewer.js";
+import { createStudioView, swapCanvas } from "../studio-render.js";
 
 // A display mesh stays in its rest frame. All degrees of freedom are evaluated
 // in Python, so preview, CAD export and the collision study share one solver.
@@ -36,6 +37,8 @@ function meshOf(part) {
   return {
     id: part.id,
     label: part.id,
+    group: part.group || "",
+    kind: part.kind || "box",
     role: part.role || "model",
     joint: part.joint,
     color,
@@ -44,6 +47,28 @@ function meshOf(part) {
     rest: points,
     points: points.map((p) => p.slice()),
   };
+}
+
+function computeSweptBounds(parts, frames, samples = 17) {
+  if (!parts?.length || !frames) return null;
+  const min = [Infinity, Infinity, Infinity];
+  const max = [-Infinity, -Infinity, -Infinity];
+  const work = parts.map(meshOf);
+  const count = Math.max(2, samples);
+  for (let s = 0; s < count; s++) {
+    const u = s / (count - 1);
+    place(work, frames, u, []);
+    for (const mesh of work) {
+      for (const p of mesh.points) {
+        for (let k = 0; k < 3; k++) {
+          if (p[k] < min[k]) min[k] = p[k];
+          if (p[k] > max[k]) max[k] = p[k];
+        }
+      }
+    }
+  }
+  if (!Number.isFinite(min[0])) return null;
+  return { min, max };
 }
 
 // Bore centres on the rails are drawn as markers, never as additional
@@ -481,14 +506,29 @@ export function openMotion(current, onAdopt) {
     <div class="zmLayout">
       <div class="zmStage">
         <div class="zmBar"><span id="zmLive">Connecting…</span>
-          <span><button data-cam="iso">Iso</button><button data-cam="front">Side</button><button data-cam="top">Top</button></span>
+          <span class="zmModeGroup" role="group" aria-label="Render mode">
+            <button type="button" id="zmTech" aria-pressed="true">Technical</button>
+            <button type="button" id="zmStudio" aria-pressed="false">Studio render</button>
+          </span>
+          <span>
+            <button type="button" data-cam="hero" id="zmHero" hidden>Hero</button>
+            <button type="button" data-cam="iso">Iso</button>
+            <button type="button" data-cam="front">Side</button>
+            <button type="button" data-cam="top">Top</button>
+          </span>
+          <span class="zmExportGroup" id="zmExports" hidden>
+            <button type="button" id="zmExportPng" title="Export 1920×1080 offline PNG still">Export PNG</button>
+            <button type="button" id="zmExportWebm" title="Export folding/unfolding WebM video">Export WebM</button>
+          </span>
         </div>
         <div class="zmCanvas"><canvas aria-label="Live assembly viewport" tabindex="0"></canvas>
           <div id="zmEmpty">Start with a concept or open a draft from your agent.</div></div>
-        <div id="zmSlide"><button id="zmPlay">Play</button><button id="zmStart">Start</button>
+        <div id="zmSlide"><button type="button" id="zmPlay">Play</button><button type="button" id="zmStart">Start</button>
           <div class="zmTrack"><input aria-label="Motion position" type="range" id="zmTime" max="1000" value="500">
           <svg id="zmMarks" viewBox="0 0 1000 5" preserveAspectRatio="none" aria-hidden="true"></svg></div>
-          <button id="zmEnd">End</button><output id="zmPct"></output></div>
+          <button type="button" id="zmEnd">End</button>
+          <select id="zmSpeed" aria-label="Playback speed"><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option></select>
+          <output id="zmPct"></output></div>
         <div class="zmBar zmFoot"><span id="zmCounts"></span><button id="zmFollow" aria-pressed="true">Follow agent</button></div>
       </div>
       <section class="zmPanel"><nav><button data-page="edit">Design</button><button data-page="source">Intake</button><button data-page="check">Study</button><button data-page="build">Build</button></nav>
@@ -499,16 +539,19 @@ export function openMotion(current, onAdopt) {
   dialog.showModal();
   const $ = (id) => dialog.querySelector("#zm" + id),
     panel = $("Panel");
-  const canvas = dialog.querySelector("canvas");
+  let canvas = dialog.querySelector("canvas");
   let draft = null,
     preview = null,
     viewer = null,
     meshes = [],
     page = "edit",
     u = 0.5,
+    renderMode = "technical",
+    speed = 1,
     study = null,
     proof = null,
-    playing = 0;
+    playing = 0,
+    recording = false;
   let follow = true,
     dirty = false,
     busy = false,
@@ -518,6 +561,8 @@ export function openMotion(current, onAdopt) {
     closed = false;
   let clipTime = 0,
     clipName = "";
+  const FIXED_DT = 1 / 60;
+  const SWEEP_SECONDS = 4.5;
   const call = (action, fields = {}) =>
     api("zen-draft", { action, ...fields }, null, { cache: false });
   const target = () => ({ name: draft.name, digest: draft.digest });
@@ -527,6 +572,14 @@ export function openMotion(current, onAdopt) {
   };
   const at = (id, fn) => {
     if ($(id)) $(id).onclick = () => task(fn);
+  };
+  const syncModeUi = () => {
+    const isStudio = renderMode === "studio";
+    $("Tech").setAttribute("aria-pressed", String(!isStudio));
+    $("Studio").setAttribute("aria-pressed", String(isStudio));
+    $("Hero").hidden = !isStudio;
+    $("Exports").hidden = !isStudio || !preview;
+    $("ExportWebm").hidden = !isStudio || !preview?.frames;
   };
   const stop = () => {
     cancelAnimationFrame(playing);
@@ -545,19 +598,29 @@ export function openMotion(current, onAdopt) {
     viewer?.updatePose();
   }
   function play() {
+    if (recording) return;
     if (playing) return stop();
-    const begin = performance.now(),
-      start = u,
-      dir = start >= 0.999 ? -1 : 1;
+    let last = performance.now();
+    let acc = 0;
+    const dir = u >= 0.999 ? -1 : 1;
     $("Play").textContent = "Pause";
     function step(time) {
-      frame(start + (dir * (time - begin)) / 4500);
+      const dt = Math.min(0.05, Math.max(0, (time - last) / 1000));
+      last = time;
+      acc += dt;
+      let advanced = false;
+      while (acc >= FIXED_DT) {
+        acc -= FIXED_DT;
+        u = Math.max(0, Math.min(1, u + (dir * FIXED_DT * speed) / SWEEP_SECONDS));
+        advanced = true;
+      }
+      if (advanced) frame(u);
       if ((dir > 0 && u >= 1) || (dir < 0 && u <= 0)) stop();
       else playing = requestAnimationFrame(step);
     }
     playing = requestAnimationFrame(step);
   }
-  function draw() {
+  function draw(preservePose = false) {
     stop();
     viewer?.dispose();
     viewer = null;
@@ -566,30 +629,50 @@ export function openMotion(current, onAdopt) {
     $("Empty").hidden = !!preview;
     canvas.hidden = !preview;
     $("Counts").textContent = "";
-    $("Marks").replaceChildren();
+    if (!preservePose) $("Marks").replaceChildren();
+    syncModeUi();
     if (!preview) return;
-    u = draft.position;
+    if (!preservePose) u = draft.position;
+    canvas = swapCanvas(canvas);
+    canvas.hidden = false;
     meshes = moving ? displayParts(preview.assembly.parts) : preview.meshes;
     if (moving) place(meshes, preview.frames, u, study?.intervals || []);
-    viewer = view(canvas, meshes, "wood", true, {
-      zen: true,
-      fitMotion: moving,
-      onSelect(selection) {
-        const part = draft.assembly?.parts.find((b) => b.id === selection?.id);
-        if (!part) {
-          $("Counts").textContent = selection?.label || counts;
-          return;
-        }
-        const driver = draft.assembly.joints.find((j) => j.id === part.joint);
-        $("Counts").textContent =
-          part.id +
-          " · " +
-          (driver?.type || "fixed") +
-          " · " +
-          part.size.map((n) => Number(n.toFixed(2))).join(" × ") +
-          " mm";
-      },
-    });
+    const onSelect = (selection) => {
+      const part = draft.assembly?.parts.find((b) => b.id === selection?.id);
+      if (!part) {
+        $("Counts").textContent = selection?.label || counts;
+        return;
+      }
+      const driver = draft.assembly.joints.find((j) => j.id === part.joint);
+      $("Counts").textContent =
+        part.id +
+        " · " +
+        (driver?.type || "fixed") +
+        " · " +
+        part.size.map((n) => Number(n.toFixed(2))).join(" × ") +
+        " mm";
+    };
+    const swept = moving ? computeSweptBounds(preview.assembly.parts, preview.frames, 17) : null;
+    if (renderMode === "studio") {
+      try {
+        viewer = createStudioView(canvas, meshes, "wood", true, {
+          fitMotion: moving,
+          motionBounds: swept,
+          defaultCamera: "hero",
+          appearance: draft.spec?.appearance || null,
+          onSelect,
+        });
+      } catch (err) {
+        notice("Studio WebGL 2 unavailable; falling back to Technical view.", true);
+        renderMode = "technical";
+        syncModeUi();
+        canvas = swapCanvas(canvas);
+        canvas.hidden = false;
+        viewer = view(canvas, meshes, "wood", true, { zen: true, fitMotion: moving, onSelect });
+      }
+    } else {
+      viewer = view(canvas, meshes, "wood", true, { zen: true, fitMotion: moving, onSelect });
+    }
     const counts = moving
       ? `${draft.assembly.parts.length} bodies · ${draft.assembly.joints.length} joints · ${draft.assembly.constraints?.length || 0} loop checks`
       : `${meshes.length} concept meshes`;
@@ -598,6 +681,52 @@ export function openMotion(current, onAdopt) {
       $("Start").textContent = draft.kind === "folding" ? "Tower" : "Start";
       $("End").textContent = draft.kind === "folding" ? "Table" : "End";
       frame(u);
+    }
+    syncModeUi();
+  }
+  async function setMode(next) {
+    const mode = next === "studio" ? "studio" : "technical";
+    if (mode === renderMode) return;
+    renderMode = mode;
+    draw(true);
+  }
+  async function exportPng(width = 1920, height = 1080) {
+    if (!viewer?.renderStill) throw new Error("Switch to Studio render to export PNG.");
+    const res = await viewer.renderStill({ width, height, mime: "image/png" });
+    download(`${draft?.name || "motion"}-studio-${height}p.png`, res.blob);
+    notice(`Exported ${res.width}×${res.height} PNG (${Math.round(res.renderMs)} ms).`);
+    return res;
+  }
+  async function exportWebm({ frames = 48, fps = 24, width = 1280, height = 720, pingPong = true } = {}) {
+    if (!viewer?.recordMotionWebm) throw new Error("Switch to Studio render to export WebM.");
+    if (!preview?.frames) throw new Error("Open a motion draft to export video.");
+    stop();
+    const prevU = u;
+    recording = true;
+    $("Play").disabled = true;
+    $("ExportPng").disabled = true;
+    $("ExportWebm").disabled = true;
+    $("Time").disabled = true;
+    try {
+      const res = await viewer.recordMotionWebm({
+        applyPose: (p) => frame(p),
+        frames,
+        fps,
+        width,
+        height,
+        pingPong,
+        onProgress: (cur, tot) => notice(`Recording WebM frame ${cur} / ${tot}…`),
+      });
+      download(`${draft?.name || "motion"}-folding.webm`, res.blob);
+      notice(`Exported ${res.width}×${res.height} WebM (${res.frames} frames, ${(res.elapsedMs / 1000).toFixed(1)} s).`);
+      return res;
+    } finally {
+      recording = false;
+      $("Play").disabled = false;
+      $("ExportPng").disabled = false;
+      $("ExportWebm").disabled = false;
+      $("Time").disabled = false;
+      frame(prevU);
     }
   }
   function resetMedia() {
@@ -795,6 +924,13 @@ export function openMotion(current, onAdopt) {
     };
   for (const b of dialog.querySelectorAll("[data-cam]"))
     b.onclick = () => viewer?.act(b.dataset.cam);
+  $("Tech").onclick = () => setMode("technical");
+  $("Studio").onclick = () => setMode("studio");
+  $("Speed").onchange = () => {
+    speed = Math.max(0.25, Math.min(4, Number($("Speed").value) || 1));
+  };
+  $("ExportPng").onclick = () => task(() => exportPng(1920, 1080));
+  $("ExportWebm").onclick = () => task(() => exportWebm({ frames: 48, fps: 24, width: 1280, height: 720, pingPong: true }));
   panel.oninput = (e) => {
     if (
       page === "edit" ||
@@ -862,12 +998,96 @@ export function openMotion(current, onAdopt) {
   dialog.onkeydown = (e) => {
     e.stopPropagation();
   };
+  const prevCapture = window.__cadStudioCapture || null;
+  window.__cadStudioCapture = {
+    scope: "motion",
+    getState: () => ({
+      mode: renderMode,
+      u,
+      speed,
+      draft: draft ? { name: draft.name, kind: draft.kind, digest: draft.digest } : null,
+      studyPassed: study ? Boolean(study.passed) : null,
+      conflictCount: study ? study.interval_count : null,
+      viewer: viewer?.getState?.() || null,
+    }),
+    setMode: async (next) => {
+      await setMode(next);
+      return viewer?.getState?.() || null;
+    },
+    setCamera: (preset) => {
+      viewer?.act?.(preset);
+      return viewer?.getState?.() || null;
+    },
+    setPose: (pos) => {
+      stop();
+      frame(Number(pos));
+      return { u, viewer: viewer?.getState?.() || null };
+    },
+    runStudy: async (samples = 901) => {
+      if (!draft?.assembly) throw new Error("No assembly draft open.");
+      const result = await call("study", { ...target(), samples: Number(samples) || 901 });
+      study = result.study;
+      $("Marks").innerHTML = study.intervals
+        .map(
+          (e) =>
+            `<rect x="${e.start * 1000}" y="0" width="${Math.max(3, (e.end - e.start) * 1000)}" height="5" rx="2" fill="#c74428"/>`,
+        )
+        .join("");
+      stop();
+      frame(u);
+      if (page === "check") render();
+      return study;
+    },
+    renderStill: async ({ width = 1920, height = 1080, mime = "image/png", cameraPreset = null } = {}) => {
+      if (viewer?.renderStill) {
+        const res = await viewer.renderStill({ width, height, mime, cameraPreset });
+        return { dataUrl: res.dataUrl, width: res.width, height: res.height, renderMs: res.renderMs, mode: renderMode };
+      }
+      const dataUrl = viewer?.snapshot?.(mime) || "";
+      return { dataUrl, width: canvas.width, height: canvas.height, renderMs: 0, mode: renderMode };
+    },
+    recordWebm: async (opts = {}) => {
+      if (!viewer?.recordMotionWebm) throw new Error("Switch to Studio render to record WebM.");
+      stop();
+      const prevU = u;
+      try {
+        const res = await viewer.recordMotionWebm({
+          applyPose: (pos) => frame(pos),
+          frames: opts.frames ?? 48,
+          fps: opts.fps ?? 24,
+          width: opts.width ?? 1280,
+          height: opts.height ?? 720,
+          pingPong: opts.pingPong ?? true,
+        });
+        const buf = new Uint8Array(await res.blob.arrayBuffer());
+        let bin = "";
+        for (let i = 0; i < buf.length; i += 0x8000) {
+          bin += String.fromCharCode(...buf.subarray(i, i + 0x8000));
+        }
+        return {
+          base64: btoa(bin),
+          mimeType: res.mimeType,
+          bytes: buf.length,
+          frames: res.frames,
+          fps: res.fps,
+          width: res.width,
+          height: res.height,
+          elapsedMs: res.elapsedMs,
+        };
+      } finally {
+        frame(prevU);
+      }
+    },
+  };
   dialog.onclose = () => {
     closed = true;
     clearTimeout(timer);
     stop();
     resetMedia();
     viewer?.dispose();
+    if (window.__cadStudioCapture?.scope === "motion") {
+      window.__cadStudioCapture = prevCapture;
+    }
     window.removeEventListener("zen-draft-change", signal);
     dialog.remove();
   };

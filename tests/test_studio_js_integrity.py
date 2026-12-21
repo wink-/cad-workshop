@@ -20,14 +20,14 @@ _IMPORT_FROM = re.compile(
     re.MULTILINE,
 )
 _EXPORT_FROM = re.compile(
-    r"""(?:^|[\s;])export\s+(?:(\*)|\{([^}]*)\})\s*from\s*['"](\.[^'"]+)['"]""",
+    r"""(?:^|[\s;}])export\s*(?:(\*)|\{([^}]*)\})\s*from\s*['"](\.[^'"]+)['"]""",
     re.MULTILINE,
 )
 _EXPORT_DECL = re.compile(
-    r"""(?:^|[\s;])export\s+(?:default\s+)?(?:async\s+)?(?:function\*?|const|let|var|class)\s+([\w$]+)""",
+    r"""(?:^|[\s;}])export\s+(?:default\s+)?(?:async\s+)?(?:function\*?|const|let|var|class)\s+([\w$]+)""",
     re.MULTILINE,
 )
-_EXPORT_LIST = re.compile(r"""(?:^|[\s;])export\s*\{([^}]*)\}(?!\s*from)""", re.MULTILINE)
+_EXPORT_LIST = re.compile(r"""(?:^|[\s;}])export\s*\{([^}]*)\}(?!\s*from)""", re.MULTILINE)
 _SHARED_IMPORT_MODULES = (
     "js/ui.js",
     "js/engines.js",
@@ -204,8 +204,11 @@ class StudioJsIntegrityTests(TestCase):
                 shared_helpers[name] = mod
 
         missing = []
+        vendor_root = (APP_ROOT / "vendor").resolve()
         for path in sorted(APP_ROOT.rglob("*.js")):
             resolved = path.resolve()
+            if vendor_root in resolved.parents:
+                continue
             raw = path.read_text(encoding="utf-8")
             text = _strip_comments(raw)
             code_only = _strip_comments_and_strings(raw)

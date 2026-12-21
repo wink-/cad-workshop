@@ -164,30 +164,37 @@ class OnboardingTests(TestCase):
     def _by_profile(self, plan: dict) -> dict[str, dict]:
         return {entry["profile"]: entry for entry in plan["profiles"]}
 
-    def test_high_spec_gpu_desktop_recommends_bim_and_render(self):
+    def test_high_spec_gpu_desktop_recommends_bim_only_and_demotes_render(self):
         plan = self._build_plan_with(
             gpus=[{"model": "Discrete GPU", "vram_mib": 16384}],
         )
         by_p = self._by_profile(plan)
         self.assertEqual(plan["branch"], "main")
-        self.assertEqual(plan["recommended_profiles"], ["bim", "render"])
+        self.assertEqual(plan["recommended_profiles"], ["bim"])
         self.assertNotIn("workstation", by_p)
+        self.assertNotIn("render", by_p)
         self.assertEqual(by_p["print"]["status"], "optional")
         self.assertEqual(by_p["draft"]["status"], "optional")
         self.assertEqual(by_p["electronics"]["status"], "optional")
         self.assertIn("./cad bim-check", plan["post_checks"])
-        self.assertIn("./cad hardware-probe --save", plan["post_checks"])
+        self.assertNotIn("./cad hardware-probe --save", plan["post_checks"])
 
         encoded = json.dumps(plan, indent=2)
         privacy.verify_text(encoded.encode("utf-8"))
         self.assertNotIn("should-never-leak", encoded)
 
-    def test_cpu_only_modest_workstation_marks_render_optional(self):
-        plan = self._build_plan_with(ram_total_mib=8192, gpus=[])
-        by_p = self._by_profile(plan)
-        self.assertEqual(plan["recommended_profiles"], ["bim"])
-        self.assertEqual(by_p["render"]["status"], "optional")
-        self.assertIn("WebGL", by_p["render"]["reason"])
+    def test_explicit_profile_render_opt_in_and_goal_all_excludes_render(self):
+        plan_all = self._build_plan_with(goals=("all",))
+        self.assertEqual(
+            plan_all["recommended_profiles"], ["bim", "print", "draft", "electronics"]
+        )
+        self.assertNotIn("render", self._by_profile(plan_all))
+
+        plan_opt = self._build_plan_with(profiles_override=("render",))
+        by_p = self._by_profile(plan_opt)
+        self.assertEqual(by_p["render"]["status"], "recommended")
+        self.assertEqual(plan_opt["recommended_profiles"], ["render"])
+        self.assertIn("./cad hardware-probe --save", plan_opt["post_checks"])
 
     def test_goals_promote_electronics_and_print(self):
         plan = self._build_plan_with(goals=("electronics", "print"))
@@ -202,7 +209,7 @@ class OnboardingTests(TestCase):
         by_p = self._by_profile(plan)
         self.assertTrue(plan["station"]["headless"])
         self.assertEqual(by_p["bim"]["status"], "recommended")
-        for gui_profile in ("render", "print", "draft", "electronics"):
+        for gui_profile in ("print", "draft", "electronics"):
             self.assertEqual(by_p[gui_profile]["status"], "skip")
             self.assertIn("Headless", by_p[gui_profile]["reason"])
 
@@ -210,7 +217,7 @@ class OnboardingTests(TestCase):
         plan = self._build_plan_with(disk_free_mib=1500)
         by_p = self._by_profile(plan)
         self.assertEqual(by_p["bim"]["status"], "skip")
-        self.assertEqual(by_p["render"]["status"], "skip")
+        self.assertNotIn("render", by_p)
         self.assertEqual(by_p["electronics"]["status"], "skip")
         self.assertEqual(by_p["print"]["status"], "skip")
         self.assertEqual(by_p["draft"]["status"], "optional")
@@ -220,7 +227,7 @@ class OnboardingTests(TestCase):
         plan = self._build_plan_with(pkg_ready=False, pkg_primary=None)
         by_p = self._by_profile(plan)
         self.assertEqual(by_p["bim"]["status"], "recommended")
-        for pm_profile in ("render", "print", "draft", "electronics"):
+        for pm_profile in ("print", "draft", "electronics"):
             self.assertEqual(by_p[pm_profile]["status"], "skip")
             self.assertIn("package manager", by_p[pm_profile]["reason"].lower())
 
