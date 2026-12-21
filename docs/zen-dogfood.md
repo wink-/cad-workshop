@@ -95,6 +95,23 @@ In sandboxed agent browsers, however, clicking `<a download>` buttons for `data:
 5. **Screenshot:** Motion dialog in **Studio render** showing top camera row and bottom playback bar.
 6. Scrub slider (`250 → 500`), verify **Play / Pause** at `1×` and `2×`, run **Study → Check travel** (`Travel clear`, `901` positions), run **Build → Prepare CAD** (`STEP · start/middle/end` pass), do **not** click save, and close the dialog cleanly. Skip clicking `Export PNG` / `Export WebM`; verify those artifacts via `studio_capture.py`.
 
+## Extended checks
+
+### Extended Check A — Multi-domain Stage 1 text chat & live AI cancellation
+Run in personal mode (for live AI engines such as `Codex` or `Gemini`) plus an `Offline` spot-check, switching back to **New concept** before each prompt and keeping **0** download clicks:
+1. **Live streaming & Stop cancellation:** Submit a long follow-up edit, click **Stop** (`#zenStopBtn`) while streaming, and confirm it cancels cleanly (`Stopped.`) without locking the composer.
+2. **Mechanical Part (`part`):** `"Design an M6 steel mounting plate 100mm wide by 60mm tall and 6mm thick with 4 corner holes"` → verify **Mechanical Part** badge (no wood refusal, no wood finish chip), promote to a disposable name, confirm Stage 2 shows **0** wood swatches, Stage 3 has **0** CSP errors, and Stage 4 Shop Packet renders cleanly.
+3. **Custom 3D (`custom`):** `"Custom 3D electronics enclosure box 120mm wide by 80mm deep by 45mm tall with 3mm walls"` → verify **Custom 3D** badge and hollow tray geometry, promote, and verify Stages 2–4 (**0** wood swatches, **0** CSP errors).
+4. **Floor Plan (`plan`):** `"Draft a 14 ft by 12 ft workshop studio floor plan with one 36 inch entry door and two windows"` → verify **Floor Plan** badge and 3D wall preview (not a birch plywood box), promote, and verify Stage 3 architectural SVG (`D1`, `W1`, `W2`, **0** CSP errors) and Stage 4 Shop Packet.
+5. **Offline spot-check:** Switch `#zenEnginePill` to **Offline** on **New concept** and re-submit the M6 plate prompt; verify HTTP `200 OK` (not a wood-bounds `400`).
+
+### Extended Check B — Conflict-path Motion & Advanced Studio engineering loop
+1. **Conflict-path Motion:** In a disposable **Folding planer table** draft, raise `Tool Height` from `16` to `22`, click **Update preview**, and run **Study → Check travel**. Confirm `1 conflict interval` (`deck3 / planer · interference`), click the interval to jump inside the overlap window, and verify red conflict highlighting renders in both **Technical** and **Studio render** modes. Close without saving.
+2. **Advanced Studio loop (`--demo` `mounting-plate`):**
+   - Record a requirement (`metric.width_mm = 88`), run **Find correction** → **Calculate preview** (`1 / 1 requirements met`), reset, edit `Width mm` (`80 → 88`), save revision, and spot-check **Studio render**.
+   - Open **History**, compare Revision 2 vs 3, and click **Restore as new** on Revision 2 → verify the HTTP `400` requirement guard surfaces visibly in `#restoreError` (and toast) rather than failing silently.
+   - Open **Drawings** (verify `Review.svg` zoom controls), **Engineering** (run structural screening + verify assumptions), and **Manufacturing** (prepare & verify an FDM package, then confirm **Recent manufacturing jobs** renders clickable `package.zip` buttons rather than escaped `<button>` HTML — do **not** click the download button during hands-off runs).
+
 ## Reporting rubric
 
 Summarize the run with:
