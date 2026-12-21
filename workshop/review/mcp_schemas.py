@@ -165,8 +165,8 @@ TEMPLATE_INFO = {
     },
     "wood": {
         "description": "Framed furniture, shop benches, cabinetry and two-piece joinery with cut plans and 1:1 drilling templates.",
-        "default_units": "mm",
-        "units": ["mm"],
+        "default_units": "in",
+        "units": ["in", "mm"],
         "skill": "fabrication",
     },
     "plan": {

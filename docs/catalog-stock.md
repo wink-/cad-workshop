@@ -17,7 +17,9 @@ From the workshop root, try these lookups to compare both 18 mm birch sheet form
 | `spf-2x4-10ft` | 3048 × 88.9 × 38.1 | Spruce, pine or fir framing stock |
 | `spf-2x6-14ft` | 4267.2 × 139.7 × 38.1 | Example rafter section |
 | `spf-2x8-16ft` | 4876.8 × 184.15 × 38.1 | Example header or joist section |
-| `maple-60x20-8ft` | 2438.4 × 60 × 20 | Milled blank for the dowel sample |
+| `maple-60x20-8ft` | 2438.4 × 60 × 20 | Milled blank for the metric dowel sample |
+| `maple-2p5x0p75-8ft` | 2438.4 × 63.5 × 19.05 | Milled blank for the inch dowel starter |
+| `maple-2p25x1-8ft` | 2438.4 × 57.15 × 25.4 | Milled blank for the inch mortise-tenon starter |
 | `birch-ply-18-4x8` | 2438.4 × 1219.2 × 18 | Directional cabinet or workbench panel |
 | `birch-ply-18-2440` | 2440 × 1220 × 18 | Metric bookcase panel |
 | `maple-ply-12-4x8` | 2438.4 × 1219.2 × 12 | Directional drawer material |
@@ -32,7 +34,7 @@ For a sheet with `grain = true`, face grain runs along `length_mm`. Plain hardbo
 ## Reconcile a project
 
 1. Build and validate the design. Run `./cad cut NAME`, `./cad cut NAME --check` and `./cad catalog plan NAME` with the actual project name.
-2. Compare the stock IDs and quantities against `stock.csv`. Wood projects match material tags, exact stock dimensions and required grain direction. For the [reference workbench](../examples/wood/workbench.toml), the standard cutting example uses three `spf-2x4-10ft` and four `spf-2x4-14ft` boards plus seven `birch-ply-18-4x8`, one `hardboard-6-4x8` and one `maple-ply-12-4x8` sheet.
+2. Compare the stock IDs and quantities against `stock.csv`. Wood projects match material tags, exact stock dimensions and required grain direction. For a new inch workbench, the cutting defaults use five `spf-2x4-10ft` and three `spf-2x4-12ft` boards (versus three `spf-2x4-10ft` and four `spf-2x4-14ft` boards for the metric reference [examples/wood/workbench.toml](../examples/wood/workbench.toml)), plus seven `birch-ply-18-4x8`, one `hardboard-6-4x8` and one `maple-ply-12-4x8` sheet.
 3. Compare fittings against `hardware.csv` and check each attachment in `operations.csv` or the cabinet drilling schedule. The workbench lists 24 case screws, eight top screws, eight shelf pins, four handles, four hinges and four individual slide sides. Convert counts to the supplier's sale units separately.
 4. Resolve unmatched or ambiguous entries with measurements. Keep case restraints, adhesives, installation anchors and supplies outside the example schedules on a separate checklist. See [wood stock planning](wood-cutting.md) for prices and [cabinet and building stock planning](cutting.md) for framing allowances.
 
@@ -46,6 +48,7 @@ For a sheet with `grain = true`, face grain runs along `length_mm`. Plain hardbo
 | `shelf-pin` | 5 mm bore, 10 mm deep, 3 mm seat offset | Pin length, seat geometry and rated load |
 | `case-screw`, `top-screw` | 4.5 or 5 mm clearance, 3 mm pilot in the wood examples | Thread, actual length, head seat and engagement |
 | `dowel-8x40-mm` | 8 × 40 mm pin, sample bores 8.1 mm diameter and 21 mm deep | Dry fit, glue space and actual drilled depth |
+| `dowel-5-16x1p5-in` | 5/16 × 1-1/2 in pin (`7.9375 × 38.1 mm`), sample bores 8.0645 mm diameter and 20.6375 mm deep | Dry fit, glue space and actual drilled depth |
 | `folding-bracket-16`, `-20`, `-24` | 406.4, 508, or 609.6 mm locking folding arm, nominal bracket width and folded projection | Verify actual manufacturer hole patterns, fastener type, wall backing, and load rating before drilling |
 | `caster-swivel-lock-3in`, `-4in` | 76.2 / 101.6 mm polyurethane wheel, 101.6 / 127 mm mounted height, 95 × 67 mm nominal plate | Mount on flat face-grain backing blocks; verify actual manufacturer hole patterns and swivel clearance before drilling |
 

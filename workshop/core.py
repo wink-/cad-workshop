@@ -255,9 +255,9 @@ def new_project(
             "--from-plan copies an existing plan into a building with its original units"
         )
     if units is not None and (
-        kind not in ("plan", "building") or units not in ("mm", "in")
+        kind not in ("plan", "building", "wood") or units not in ("mm", "in")
     ):
-        raise ValueError("--units is for plans and buildings in mm or in")
+        raise ValueError("--units is for plans, buildings and wood in mm or in")
     if kind == "part":
         from .parts.design import starter
 
@@ -274,7 +274,7 @@ def new_project(
             else:
                 params = workflow(kind).starter(name)
         elif kind == "wood":
-            params = workflow(kind).starter(name, family or "workbench")
+            params = workflow(kind).starter(name, family or "workbench", units or "in")
         elif kind in ("custom", "cabinet", "profile"):
             params = workflow(kind).starter(name)
         elif kind == "plan":

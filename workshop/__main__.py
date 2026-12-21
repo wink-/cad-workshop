@@ -582,7 +582,9 @@ def _register_command(sub, cmd: str) -> None:
             help="woodworking design family (furniture/cabinetry, or joinery specimens: dado, rabbet, dowel, mortise-tenon)",
         )
         new.add_argument(
-            "--units", choices=("in", "mm"), help="plan or building units (default in)"
+            "--units",
+            choices=("in", "mm"),
+            help="plan, building or wood units (default in)",
         )
         new.add_argument(
             "--from-plan", help="copy a local plan into a new building project"
@@ -808,7 +810,7 @@ def main():
     elif args.command == "new":
         core = _load("core")
         if (
-            args.kind in ("plan", "building")
+            args.kind in ("plan", "building", "wood")
             and not args.from_plan
             and args.units is None
         ):

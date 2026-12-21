@@ -287,7 +287,7 @@ export async function newProject(ctx) {
     $("#options").innerHTML = (
       {
         part: `<label>Part${select("part", db.parts, "plate")}</label><label>Fastener${select("fastener", db.hardware, "M4")}</label>`,
-        wood: `<label>Family${select("family", db.families, "workbench")}</label>`,
+        wood: `<label>Family${select("family", db.families, "workbench")}</label><label>Units${select("units", ["in", "mm"], db.units)}</label>`,
         building: "units",
         plan: "units",
       }[$("#template").value] || ""

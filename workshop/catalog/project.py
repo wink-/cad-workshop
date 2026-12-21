@@ -128,9 +128,18 @@ def _stock(rec, items, warnings):
         )
 
 
-def _wood_dimensions(rec, kind, fittings, hw, length):
+def _wood_dimensions(rec, kind, fittings, hw, length, data=None):
     """Resolve variable interfaces from the design and the checked machining table."""
-    data = rec.data
+    if data is None:
+        data = rec.data
+        if rec.kind == "wood":
+            from ..wood import params
+
+            data = params.normalize(data)
+    elif rec.kind == "wood" and data is rec.data:
+        from ..wood import params
+
+        data = params.normalize(data)
     if rec.kind == "cabinet":
         cfg = data["drilling"]
         if kind == "case-screw":
@@ -189,11 +198,13 @@ def _wood_dimensions(rec, kind, fittings, hw, length):
 
 def _fittings(rec, items, warnings):
     fittings = rec.table("hardware.csv")
+    norm = None
     if rec.kind == "wood":
         from ..wood import params
         from ..wood.furniture import FITTINGS
 
-        hw = FITTINGS | params.normalize(rec.data).get("hardware", {})
+        norm = params.normalize(rec.data)
+        hw = FITTINGS | norm.get("hardware", {})
         counts = Counter((row["kind"], row.get("length_mm")) for row in fittings)
     else:
         hw = {}
@@ -206,7 +217,7 @@ def _fittings(rec, items, warnings):
                     f"Specify {row['item']} separately ({row['quantity']} {row['unit']} in hardware.csv)."
                 )
     for (kind, length), quantity in sorted(counts.items()):
-        dimensions = _wood_dimensions(rec, kind, fittings, hw, length)
+        dimensions = _wood_dimensions(rec, kind, fittings, hw, length, data=norm)
         if not dimensions:
             warnings.append(
                 f"Omitted {quantity} {kind} fittings with unverified dimensions."

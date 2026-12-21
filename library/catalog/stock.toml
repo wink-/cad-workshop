@@ -222,6 +222,24 @@ dimensions = { length_mm = 2438.4, width_mm = 54, thickness_mm = 24 }
 source = "Section from examples/joinery/mortise-tenon.toml, shortest length in examples/cutting/wood.toml."
 notes = "Assumes material already milled to section. Measure after acclimation and allow extra stock for dressing."
 
+[[items]]
+id = "maple-2p5x0p75-8ft"
+name = "Maple plank blank, 2-1/2 x 3/4 in, 8 ft"
+category = "lumber"
+tags = ["maple", "plank", "joinery"]
+dimensions = { length_mm = 2438.4, width_mm = 63.5, thickness_mm = 19.05 }
+source = "Section from the inch dowel starter in workshop/wood/joints.py, shortest length in examples/cutting/wood.toml."
+notes = "Assumes material already milled to section. Measure after acclimation and allow extra stock for dressing."
+
+[[items]]
+id = "maple-2p25x1-8ft"
+name = "Maple stile/rail blank, 2-1/4 x 1 in, 8 ft"
+category = "lumber"
+tags = ["maple", "stile", "rail", "joinery"]
+dimensions = { length_mm = 2438.4, width_mm = 57.15, thickness_mm = 25.4 }
+source = "Section from the inch mortise-tenon starter in workshop/wood/joints.py, shortest length in examples/cutting/wood.toml."
+notes = "Assumes material already milled to section. Measure after acclimation and allow extra stock for dressing."
+
 # The two sheet footprints are distinct. Grain refers to the long direction.
 
 [[items]]
@@ -408,6 +426,15 @@ tags = ["dowel-8x40-mm", "dowel", "joinery"]
 dimensions = { diameter_mm = 8, length_mm = 40, bore_diameter_mm = 8.1, bore_depth_mm = 21 }
 source = "examples/joinery/dowel.toml and workshop/wood/joints.py."
 notes = "The sample adds 0.1 mm on bore diameter and 1 mm at each end. Test the fit with the actual dowel and adhesive."
+
+[[items]]
+id = "dowel-5-16x1p5-in"
+name = "Wood dowel, 5/16 x 1-1/2 in"
+category = "cabinet"
+tags = ["dowel-7p9375x38p1-mm", "dowel", "joinery"]
+dimensions = { diameter_mm = 7.9375, length_mm = 38.1, bore_diameter_mm = 8.0645, bore_depth_mm = 20.6375 }
+source = "Inch dowel starter in workshop/wood/joints.py."
+notes = "The sample adds 0.005 in on bore diameter and 1/16 in at each end. Test the fit with the actual dowel and adhesive."
 
 # Manufacturer family references. Never substitute for a generic drilling pattern by name alone.
 

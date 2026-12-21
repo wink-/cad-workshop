@@ -104,7 +104,7 @@ class FastPreviewTests(TestCase):
 
     def test_parity_wood(self):
         _, _, fast, _, _ = self._assert_full_build_parity(
-            "wood", {"width_mm": "3700"}, check_mesh_ids=False
+            "wood", {"width_in": "146"}, check_mesh_ids=False
         )
         self.assertTrue(fast["mesh"])
 

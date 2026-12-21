@@ -101,7 +101,12 @@ def chat(info, request, model):
         ):
             return guides[k]["guide"].split("\n\n")[1] + " " + guides[k]["description"]
     for key, value in {**info["metrics"], **info["parameters"]}.items():
-        term = key.split(".")[-1].removesuffix("_mm").replace("_", " ")
+        term = (
+            key.split(".")[-1]
+            .removesuffix("_mm")
+            .removesuffix("_in")
+            .replace("_", " ")
+        )
         if len(term) >= 3 and term in query.replace("_", " "):
             return f"{key} = {value} on {info['revision']}."
     return "I can look up project measurements, checks, revision history and enabled skills. Ask “What are the dimensions?” or type “help” for more."
@@ -116,16 +121,23 @@ def proposal(info, query):
     if not match:
         return None
     key = match[1].strip().replace(" ", "_")
+    params = info["parameters"]
+    exact = [k for k in params if k.lower() == key]
+    if len(exact) == 1:
+        return {exact[0]: match[2]}
     matches = [
         k
-        for k in info["parameters"]
+        for k in params
         if key
         in (
             k.lower(),
             k.split(".")[-1].lower(),
-            k.split(".")[-1].lower().removesuffix("_mm"),
+            k.split(".")[-1].lower().removesuffix("_mm").removesuffix("_in"),
         )
     ]
+    top = [k for k in matches if "." not in k]
+    if len(top) == 1:
+        matches = top
     require(len(matches) == 1, "Use an exact parameter name from the dimensions list.")
     return {matches[0]: match[2]}
 

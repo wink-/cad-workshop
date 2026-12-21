@@ -21,7 +21,7 @@ Read [the start skill](.agents/skills/workshop-start/SKILL.md) first, then inspe
 | KiCad PCB inspection, enclosures, IPC-2221 traces & circuits | `custom` / `cad electronics` | [workshop-electronics](.agents/skills/workshop-electronics/SKILL.md) |
 | Traced 2D outlines extruded to 3D + DXF | `profile` | [workshop-fabrication](.agents/skills/workshop-fabrication/SKILL.md), [workshop-capture](.agents/skills/workshop-capture/SKILL.md) |
 | Adjustable sheet-goods cabinets and shelving | `cabinet` | [workshop-fabrication](.agents/skills/workshop-fabrication/SKILL.md) |
-| Furniture, shop benches and wood joinery | `wood` (`--family`) | [workshop-fabrication](.agents/skills/workshop-fabrication/SKILL.md) |
+| Furniture, shop benches and wood joinery | `wood` (`--family`, `--units in\|mm`) | [workshop-fabrication](.agents/skills/workshop-fabrication/SKILL.md) |
 | Orthogonal 2D floor plans and scaled PDFs | `plan` (`--units in\|mm`) | [workshop-plans](.agents/skills/workshop-plans/SKILL.md) |
 | Single-storey sheds and framed buildings | `building` (`--from-plan`) | [workshop-buildings](.agents/skills/workshop-buildings/SKILL.md) |
 | Multi-storey buildings, sites, utilities and IFC4 BIM | `architecture` | [workshop-buildings](.agents/skills/workshop-buildings/SKILL.md) |

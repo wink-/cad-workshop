@@ -15,7 +15,7 @@ Use `./cad catalog plan NAME` to see which catalog quantities can be traced to a
 
 Use a new name for a new project. For an existing build start with validation. Confirm measured sizes in `design.toml` and the available stock, blade width and trim in `src/cutting.toml`. Rebuild after design edits. Run `cad cut` again after a new build or a change to the stock settings.
 
-The [example workbench](wood.md) has 60 wood pieces. Its checked layout uses seven boards and nine sheets. The 52 fittings include four individual slide sides. Compare each line with the reasons and the project schedules before using any estimate. See [wood stock and cabinet fittings](catalog-stock.md) for all example quantities.
+The [example workbench](wood.md) has 60 wood pieces. Its checked layout uses eight boards and nine sheets. The 52 fittings include four individual slide sides. Compare each line with the reasons and the project schedules before using any estimate. See [wood stock and cabinet fittings](catalog-stock.md) for all example quantities.
 
 Use `--currency USD` to select a quote currency and `--as-of YYYY-MM-DD` to exclude later quotes. The date applies only to prices. Inventory balances remain current. For example, four slide sides minus one side already on hand leaves three to source. At a sample price of USD 17.50 for two sides, the estimate requires two packs for USD 35.00 with one spare side. Check the supplier’s actual selling unit.
 

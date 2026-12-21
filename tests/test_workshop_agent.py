@@ -194,6 +194,8 @@ class WorkshopAgentOptionsAndCatalogTests(TestCase):
         self.assertEqual(meta["templates"]["plan"]["default_units"], "in")
         self.assertEqual(meta["templates"]["building"]["default_units"], "in")
         self.assertEqual(meta["templates"]["architecture"]["default_units"], "mm")
+        self.assertEqual(meta["templates"]["wood"]["default_units"], "in")
+        self.assertEqual(meta["templates"]["wood"]["units"], ["in", "mm"])
 
 
 class WorkshopAgentContextAndPrepareTests(TestCase):
@@ -651,6 +653,16 @@ class WorkshopAgentParseAndOfflineTests(TestCase):
                     self.assertEqual(cp[k], v)
                 created = core.new_project(base=self.session.projects, **cp)
                 self.assertTrue((created / "design.toml").is_file())
+
+        metric_desk = agent.offline_reply("create a metric desk", None)["create_project"]
+        self.assertEqual(metric_desk["kind"], "wood")
+        self.assertEqual(metric_desk["family"], "desk")
+        self.assertEqual(metric_desk["units"], "mm")
+
+        inch_desk = agent.offline_reply("create a desk", None)["create_project"]
+        self.assertEqual(inch_desk["kind"], "wood")
+        self.assertEqual(inch_desk["family"], "desk")
+        self.assertEqual(inch_desk["units"], "in")
 
         help_res = agent.offline_reply("help", None)
         self.assertIn("build a garage workbench", help_res["reply"])

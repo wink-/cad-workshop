@@ -93,8 +93,8 @@ _TEMPLATE_INFO = {
     ),
     "wood": (
         "Woodworking furniture and joinery assemblies with panel/cut lists, hardware, and 1:1 templates.",
-        "mm",
-        ["mm"],
+        "in",
+        ["in", "mm"],
     ),
     "plan": (
         "Orthogonal 2D architectural floor plan with walls, openings, rooms, DXF, and scaled PDF.",
@@ -1089,6 +1089,9 @@ def _validate_create_project(raw_spec):
         family = raw_spec.get("family")
         if isinstance(family, str) and family in wood.FAMILIES:
             clean["family"] = family
+        units = raw_spec.get("units")
+        if units in ("in", "mm"):
+            clean["units"] = units
     return clean
 
 
@@ -1179,27 +1182,33 @@ def _convert_unit(val, unit, project_units):
     return val
 
 
+def _param_names(key):
+    tail = key.split(".")[-1].lower()
+    return {key.lower(), tail, tail.removesuffix("_mm").removesuffix("_in")}
+
+
 def _resolve_param(raw_name, project_info):
     params = project_info.get("parameters") or {}
     key = re.sub(r"\s+", "_", raw_name.strip().lower())
-    matches = [
-        k
-        for k in params
-        if key
-        in (
-            k.lower(),
-            k.split(".")[-1].lower(),
-            k.split(".")[-1].lower().removesuffix("_mm"),
-        )
-    ]
+    exact = [k for k in params if k.lower() == key]
+    if len(exact) == 1:
+        return exact[0]
+    matches = [k for k in params if key in _param_names(k)]
+    top = [k for k in matches if "." not in k]
+    if len(top) == 1:
+        return top[0]
     if len(matches) == 1:
         return matches[0]
     if not matches and key == "thickness":
         height_matches = [
             k
             for k in params
-            if k.split(".")[-1].lower().removesuffix("_mm") == "height"
+            if k.split(".")[-1].lower().removesuffix("_mm").removesuffix("_in")
+            == "height"
         ]
+        top_height = [k for k in height_matches if "." not in k]
+        if len(top_height) == 1:
+            return top_height[0]
         if len(height_matches) == 1:
             return height_matches[0]
     raise ValueError("Use an exact parameter name from the dimensions list.")
@@ -1574,7 +1583,12 @@ def _starter_from_message(message):
                 name = "garage-workbench"
             else:
                 name = family_match
-            spec = {"kind": "wood", "name": name, "family": family_match}
+            spec = {
+                "kind": "wood",
+                "name": name,
+                "family": family_match,
+                "units": units,
+            }
         elif detected_part or detected_hw:
             part = detected_part or "spacer"
             fastener = detected_hw or "M4"

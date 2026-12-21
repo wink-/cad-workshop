@@ -120,7 +120,9 @@ class PacketValidationTests(TestCase):
         self.assertFalse(list((p / "out").glob("view-*")))
 
     def test_failed_rebuild_preserves_design_and_all_published_files(self):
-        p = self.project("bench")
+        p = core.new_project(
+            "wood", "packet-bench", base=self.root, family="bench", units="mm"
+        )
         master = p / "design.toml"
         text = master.read_text(encoding="utf8").replace("width_mm = 1371.6", 'width_mm = "=w"')
         master.write_text(text + "\n[params]\nw = 1371.6\n", encoding="utf8")
