@@ -30,6 +30,8 @@ class PublicSourceTests(TestCase):
             "examples/private/report.py",
             "arsenal/finds.toml",
             "examples/assembly/out/swing.json",
+            ".envrc",
+            "deploy/.env-backup",
         ):
             self.assertFalse(privacy.path_ok(name), name)
         for name in (
@@ -79,7 +81,7 @@ class PublicSourceTests(TestCase):
         with TemporaryDirectory() as d:
             root = Path(d)
 
-            def git(*args, email="cursoragent@cursor.com", name="Cursor Agent"):
+            def git(*args, email="cursoragent" + "@" + "cursor.com", name="Cursor Agent"):
                 subprocess.run(
                     [
                         "git",

@@ -77,10 +77,7 @@ def path_ok(path: str) -> bool:
         return False
     if any(part in BLOCKED_DIRS for part in parts):
         return False
-    if any(
-        part == ".env" or (part.startswith(".env.") and part != ".env.example")
-        for part in parts
-    ):
+    if any(part.startswith(".env") and part != ".env.example" for part in parts):
         return False
     suffix = p.suffix.lower()
     if suffix in BLOCKED_SUFFIXES or suffix.startswith((".sqlite", ".db-")):
