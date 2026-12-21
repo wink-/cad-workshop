@@ -27,9 +27,9 @@ Ask your agent (Antigravity, Codex, Claude Code, or any shell-capable agent):
 The agent follows this four-step workflow (using `main` until versioned releases are tagged):
 
 1. **Clone `main` & install core CAD**: `git clone --branch main https://github.com/wink-/cad-workshop.git && cd cad-workshop`, then run `bash setup/install.sh` (or `.\setup\install.ps1` on Windows PowerShell).
-2. **Plan station-appropriate tools**: run `./cad setup --json` (add `--goal print|bim|render|electronics|draft` if known) to inspect OS, RAM, free disk, headless/desktop mode, GPU, and package managers.
+2. **Plan station-appropriate tools**: run `./cad setup --json` (add `--goal print|bim|electronics|draft` if known) to inspect OS, RAM, free disk, headless/desktop mode, GPU, and package managers.
 3. **Apply with a 30-second cancel window**: run `./cad setup --apply` to initialize the personal workspace, preview the recommended optional desktop installs, and give the user **30 seconds to cancel** (`n` or `Ctrl+C`) before auto-continuing (`--skip-apps` skips desktop installs; `--yes` skips the wait).
-4. **Verify & connect the agent**: run any listed post-checks (`./cad doctor`, `./cad bim-check`, `./cad hardware-probe --save`), connect the matching plugin or MCP config (`agy plugin install .`, `claude plugin marketplace add .`, `codex plugin marketplace add .`, or `./cad mcp --studio --config`), and offer `./cad start`.
+4. **Verify & connect the agent**: run any listed post-checks (`./cad doctor`, `./cad bim-check`, plus `./cad hardware-probe --save` if you explicitly installed `--profile render`), connect the matching plugin or MCP config (`agy plugin install .`, `claude plugin marketplace add .`, `codex plugin marketplace add .`, or `./cad mcp --studio --config`), and offer `./cad start`.
 
 ## Interface 1 · Tell your AI agent
 
@@ -61,7 +61,7 @@ CAD Workshop runs Core Python CAD everywhere and adapts cleanly when optional de
 | **Core CAD** | `build123d`, Open CASCADE, `ezdxf`, `lib3mf`, `ifcopenshell`, `shapely`, `reportlab`, `.glb` | — | `./cad doctor` |
 | **BIM & Architecture** | Core DXF, scaled PDFs, STEP, IFC4 export & schedules | FreeCAD 26.3 NativeIFC round trip | `./cad apps bim --install` |
 | **Engineering Simulation** | Analytical screening (deflection, flow, 2D wall heat, 3D `solid_thermal`, `circuit` MNA) | FreeCAD + CalculiX (`DC3D10` FEA) / Gmsh / ngspice | `./cad apps bim --install` |
-| **Rendering** | Interactive WebGL 3D & cutaway viewer | Stock Blender (Cycles CPU/GPU & EEVEE Vulkan) | `./cad apps render --install` |
+| **Rendering** | Technical WebGL + offline Three.js PBR Studio render (1080p PNG & motion WebM) | Stock Blender Cycles (optional path-traced hero plugin) | `./cad apps render --install` |
 | **Manufacturing & Slicing** | Verified STEP, 3MF, STL, DXF, router templates & ZIP packages | PrusaSlicer handoff | `./cad apps print --install` |
 | **Enclosure Editing** | STL mesh inspection & multi-part 3MF validation | Isolated OpenSCAD runtime (`scad_runtime`) | [Compiler setup](docs/scad-runtime.md) |
 | **Electronics & PCB** | `.kicad_pcb` parser, enclosure generator, IPC-2221 trace sizing & MNA circuit solver | KiCad CLI & ngspice cross-check | `./cad apps electronics --install` |
@@ -295,7 +295,7 @@ The base installation does not change desktop software. The following commands p
 | `workstation` | Git, FreeCAD 26.3 and Codex CLI |
 | `print` | PrusaSlicer |
 | `draft` | LibreCAD |
-| `render` | Blender |
+| `render` | Blender (optional path-traced Cycles plugin; opt-in via `--profile render`) |
 
 Combine profiles with `./cad apps workstation print draft --install`. Restart the terminal after native installs. FreeCAD uses the verified 26.3 release. Other desktop packages use system package managers. Their versions are separate from the locked Python engine. [Platform requirements, updates and rollback](docs/deployment.md) cover details.
 

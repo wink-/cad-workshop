@@ -28,16 +28,16 @@ GOALS = (
     "bim",
     "architecture",
     "simulation",
-    "render",
     "electronics",
     "draft",
     "all",
 )
 
-# Deliberately excludes `workstation` from default auto-recommendations so
-# Codex CLI is not forced onto users running Antigravity, Claude Code, etc.
-# Explicit `--profile workstation` still works.
-RECOMMENDABLE_PROFILES = ("bim", "render", "print", "draft", "electronics")
+# Deliberately excludes `workstation` (Codex CLI) and `render` (Blender) from
+# default auto-recommendations. Built-in offline Three.js Studio render covers
+# previews, 1920×1080 stills, and motion WebM without desktop installs; explicit
+# `--profile workstation` and `--profile render` still work.
+RECOMMENDABLE_PROFILES = ("bim", "print", "draft", "electronics")
 
 
 @dataclass(frozen=True)
@@ -65,12 +65,12 @@ PROFILE_SPECS: dict[str, ProfileSpec] = {
     ),
     "render": ProfileSpec(
         name="render",
-        title="Blender (Cycles / EEVEE Rendering)",
+        title="Blender (Optional Path-Traced Cycles Plugin)",
         download_mib=400,
         min_free_disk_mib=6144,
         needs_pkg_manager=True,
         needs_gui=True,
-        goal_triggers=("render", "all"),
+        goal_triggers=(),
         post_checks=("./cad hardware-probe --save",),
     ),
     "print": ProfileSpec(
@@ -262,18 +262,6 @@ def _sanitize_profile_entry(entry: dict) -> dict:
     }
 
 
-def _has_strong_gpu(gpus: list[dict], os_name: str, arch: str, ram_total_mib: int | None) -> tuple[bool, str | None]:
-    best_vram = max(
-        (g["vram_mib"] for g in gpus if isinstance(g, dict) and type(g.get("vram_mib")) is int),
-        default=None,
-    )
-    if best_vram is not None and best_vram >= 4096:
-        return True, f"Discrete GPU detected ({best_vram} MiB VRAM) for Cycles rendering."
-    if os_name == "Darwin" and arch == "arm64" and (ram_total_mib or 0) >= 16384:
-        return True, f"Apple Silicon station ({ram_total_mib / 1024:.0f} GiB unified memory) suited to Blender."
-    return False, None
-
-
 def _evaluate_profile(
     profile_name: str,
     *,
@@ -409,17 +397,6 @@ def _evaluate_profile(
         else:
             status = "optional"
             reason = f"Modest RAM ({ram_total_mib} MiB); core DXF/PDF/IFC4 runs without FreeCAD."
-    elif profile_name == "render":
-        strong_gpu, gpu_reason = _has_strong_gpu(gpus, system, arch, ram_total_mib)
-        if matched_goals:
-            status = "recommended"
-            reason = f"Requested by goal ({', '.join(matched_goals)})."
-        elif strong_gpu:
-            status = "recommended"
-            reason = gpu_reason or "Capable GPU detected for Blender rendering."
-        else:
-            status = "optional"
-            reason = "CPU-only or modest-memory station; built-in WebGL 3D preview already works."
     elif matched_goals:
         status = "recommended"
         reason = f"Requested by goal ({', '.join(matched_goals)})."

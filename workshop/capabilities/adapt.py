@@ -501,7 +501,7 @@ def profile(*, demo=False):
                 "id": "rendering",
                 "title": "Rendering",
                 "status": "check",
-                "mode": "Interactive 3D web preview (Blender unverified)",
+                "mode": "Built-in Three.js Studio render (Blender unverified)",
                 "summary": render_summary,
                 "command": "./cad hardware-probe --save",
                 "optional_install": None,
@@ -512,9 +512,9 @@ def profile(*, demo=False):
             {
                 "id": "rendering",
                 "title": "Rendering",
-                "status": "optional",
-                "mode": "Interactive 3D web preview",
-                "summary": "Interactive 3D web preview and SVG/PDF drawings work without Blender; Cycles studio rendering is optional.",
+                "status": "ready",
+                "mode": "Built-in Three.js Studio render & WebGL preview",
+                "summary": "Built-in offline Three.js PBR Studio render (1920×1080 PNG, motion WebM) and WebGL technical preview work without Blender; optional Blender Cycles plugin remains available for path-traced hero renders.",
                 "command": "./cad app",
                 "optional_install": "./cad apps render --install",
             }

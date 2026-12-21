@@ -96,10 +96,10 @@ export function fallbackStationProfile(db) {
       {
         id: "rendering",
         title: "Rendering",
-        status: "optional",
-        mode: "Interactive 3D web preview",
+        status: "ready",
+        mode: "Built-in Three.js Studio render & WebGL preview",
         summary:
-          "Interactive 3D web preview and SVG/PDF drawings work without Blender.",
+          "Built-in offline Three.js PBR Studio render and WebGL technical preview work without Blender.",
         command: "./cad app",
         optional_install: "./cad apps render --install",
       },
