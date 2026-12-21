@@ -1,6 +1,7 @@
 // Engineering, Drawings, History/Revisions, Materials, Manufacturing, Skills, and Settings views.
 
 import { api } from "../api.js";
+import { paramUnit } from "./design.js";
 import {
   bindExports,
   bindValidation,
@@ -357,6 +358,25 @@ function assemblyInspection(result, project) {
     <p>Run ${command} to refresh all studies. Contact between samples can be missed.</p>`;
 }
 
+function formatSavedMetrics(metrics, sourceUnits) {
+  if (!metrics || typeof metrics !== "object") return metrics;
+  const out = {};
+  for (const [k, v] of entries(metrics)) {
+    const lower = k.toLowerCase();
+    if (
+      (lower.startsWith("parameters.") || lower.startsWith("estimate.")) &&
+      typeof v === "number" &&
+      Number.isFinite(v)
+    ) {
+      const u = paramUnit(k, sourceUnits);
+      out[k] = u ? `${v} ${u}` : v;
+    } else {
+      out[k] = v;
+    }
+  }
+  return out;
+}
+
 export async function renderWork(p, ticket, which, ctx) {
   const { screen, db, go, getGeneration, getCurrent } = ctx;
   const eng = which === "engineering",
@@ -369,12 +389,13 @@ export async function renderWork(p, ticket, which, ctx) {
         : "Prepare and check local files. No machine controls.",
       eng ? btn("validate", "Validate", "check", "primary") : "",
     ) +
-    `<div id="adaptBanner"></div><div id="validation"></div>${eng ? `<section class="panel pad"><h2>Saved measurements</h2>${warnings(p.findings)}${facts(p.metrics)}${details("Assumptions", p.assumptions)}</section>` : ""}
+    `<div id="adaptBanner"></div><div id="validation"></div>${eng ? `<section class="panel pad"><h2>Saved measurements</h2>${warnings(p.findings)}${facts(formatSavedMetrics(p.metrics, p.units))}${details("Assumptions", p.assumptions)}</section>` : ""}
  ${eng ? `<section class="panel pad"><div class="row"><h2>Independent design review</h2><div class="grow"></div>${btn("inspectReview", "Inspect review", "search")}</div>
  <p>Read saved observations and check provider readiness. Cloud execution is disabled. Verify findings against the CAD measurements before changing the design.</p>
  <div id="independentReview" role="status"></div></section>` : ""}
  ${eng ? '<section class="panel pad" id="assemblyInspection" hidden></section>' : ""}
  <section class="panel pad" id="jobs">Loading workflows…</section>
+ ${!eng ? '<section class="panel pad" id="mfgHistory" hidden></section>' : ""}
  ${!eng ? `<section class="panel pad"><h2>Saved exports</h2>${downloads(p)}</section>` : ""}`;
   renderAdaptBanner(area, db, go);
   bindValidation(p, getCurrent);
@@ -390,8 +411,56 @@ export async function renderWork(p, ticket, which, ctx) {
       if (ticket === getGeneration()) panel.innerHTML = note(error.message);
     }
   });
-  const { keys, assembly } = await api("options", { area }, p);
+  const { keys, assembly, jobs } = await api("options", { area }, p);
   if (ticket !== getGeneration()) return;
+  if (!eng && Array.isArray(jobs) && jobs.length) {
+    const host = $("#mfgHistory");
+    if (host) {
+      host.innerHTML =
+        `<h2>Recent manufacturing jobs (${jobs.length})</h2>` +
+        table(
+          ["Job", "Process", "Summary", "Warnings", "Downloads"],
+          jobs.map((j) => {
+            const links = [];
+            if (j.has_archive) {
+              links.push(
+                `<button type="button" class="copyBtn" data-mfg-dl="${esc(j.folder)}" data-mfg-file="package.zip">package.zip</button>`,
+              );
+            }
+            if (j.has_platter_3mf) {
+              links.push(
+                `<button type="button" class="copyBtn" data-mfg-dl="${esc(j.folder)}" data-mfg-file="platter.3mf">platter.3mf</button>`,
+              );
+            }
+            if (j.is_platter) {
+              links.push(
+                `<button type="button" class="copyBtn" data-mfg-dl="${esc(j.folder)}" data-mfg-file="preview.svg">preview.svg</button>`,
+              );
+            }
+            return [
+              j.folder,
+              j.process,
+              j.summary,
+              j.warnings_count ? String(j.warnings_count) : "0",
+              links.join(" ") || "—",
+            ];
+          }),
+        );
+      all("[data-mfg-dl]", host).forEach((b) => {
+        b.onclick = async () => {
+          const folder = b.dataset.mfgDl;
+          const file = b.dataset.mfgFile;
+          try {
+            const blob = await api("mfg-artifact", { folder, file }, p);
+            download(`${p.name}-${folder}-${file}`, blob);
+          } catch (err) {
+            toast(err.message || "Could not download manufacturing artifact.");
+          }
+        };
+      });
+      host.hidden = false;
+    }
+  }
   if (eng && assembly) {
     $("#assemblyInspection").innerHTML = assemblyInspection(assembly, p.name);
     $("#assemblyInspection").hidden = false;

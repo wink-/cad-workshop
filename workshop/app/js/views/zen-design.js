@@ -446,6 +446,7 @@ export async function renderDesignStage(p, ticket, ctx) {
           </form>
 
           <div class="zenStageFooter">
+            ${!p?.name ? `<input id="zenProjectName" type="text" class="zenProjectNameInput" maxlength="64" placeholder="Project name (optional)" aria-label="Optional project name" value="${esc(state.customName || "")}">` : ""}
             <button type="button" id="zenPromoteBtn" class="zenPrimaryCta" ${!canPromote || state.busy ? "disabled" : ""}>Form · Fit · Function →</button>
           </div>
         </section>
@@ -458,6 +459,12 @@ export async function renderDesignStage(p, ticket, ctx) {
     if (restoredInput) {
       if (draftText && !restoredInput.value) restoredInput.value = draftText;
       if (hadInputFocus) restoredInput.focus();
+    }
+    const nameInput = $("#zenProjectName", screen);
+    if (nameInput) {
+      nameInput.oninput = () => {
+        state.customName = nameInput.value;
+      };
     }
 
     const threadEl = $("#zenThread", screen);
@@ -1206,7 +1213,17 @@ export async function renderDesignStage(p, ticket, ctx) {
                 ? { intake_id: state.intakeMeta.intake_id,
                     ...(state.intakeMeta.intake_ids?.length ? {intake_ids: state.intakeMeta.intake_ids} : {}) }
                 : {}),
-              ...(p?.name ? { name: p.name } : {}),
+              ...(p?.name
+                ? { name: p.name }
+                : (() => {
+                    const slug = String(state.customName || "")
+                      .trim()
+                      .toLowerCase()
+                      .replace(/[^a-z0-9]+/g, "-")
+                      .replace(/^-+|-+$/g, "")
+                      .slice(0, 64);
+                    return slug ? { name: slug } : {};
+                  })()),
               ...(conceptsForPromote.length ? { concepts: conceptsForPromote } : {}),
             },
             null,

@@ -935,3 +935,10 @@ class ZenDesignerStudioApiTests(TestCase):
                 self.assertEqual(concepts, [])
                 rebuilt = designer.spec_from_project(folder)
                 self.assertEqual(rebuilt["family"], "workbench")
+
+    def test_human_title_formatting(self):
+        from workshop.intelligence._designer.review import _human_title
+
+        self.assertEqual(_human_title("tote-shelf-3x3-27gal"), "Tote Shelf 3×3 27-gal")
+        self.assertEqual(_human_title("3d-fc-01-cord-hook"), "3D Fc 01 Cord Hook")
+        self.assertEqual(_human_title("backyard-adu-2x4"), "Backyard ADU 2×4")

@@ -309,6 +309,19 @@ height = 26
         self.assertTrue(manufacturing.project_run(p1, "fdm", pack=True)["ok"])
         self.assertTrue(platter.pack([p1, p2], spacing_mm=8.0, archive=True)["ok"])
         self.assertTrue(manufacturing.project_run(p1, "fdm", check=True, pack=True)["ok"])
+
+        from workshop.app import services
+
+        jobs = services.recent_manufacturing(p1)
+        self.assertEqual(len(jobs), 2)
+        self.assertTrue(any(j["is_platter"] and j["has_platter_3mf"] for j in jobs))
+        platter_job = next(j for j in jobs if j["is_platter"])
+        raw_3mf = services.manufacturing_artifact(p1, platter_job["folder"], "platter.3mf")
+        self.assertGreater(len(raw_3mf), 100)
+        with self.assertRaises(ValueError):
+            services.manufacturing_artifact(p1, "../escape", "platter.3mf")
+        with self.assertRaises(ValueError):
+            services.manufacturing_artifact(p1, platter_job["folder"], "secret.toml")
         self.assertTrue((platter_out / "platter.3mf").exists())
         self.assertTrue((platter_out / "package.zip").exists())
 

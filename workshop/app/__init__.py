@@ -745,7 +745,15 @@ class Session:
                 summary = native_assembly.latest(rec)
                 if summary:
                     options["assembly"] = summary
+            elif q["area"] == "manufacturing":
+                options["jobs"] = services.recent_manufacturing(folder)
             return options
+        if op == "mfg-artifact":
+            require(
+                q.keys() <= ({"op", "folder", "file"} | AGENT_IDENTITY),
+                "Unexpected manufacturing artifact options.",
+            )
+            return services.manufacturing_artifact(folder, q.get("folder"), q.get("file"))
         if op == "process":
             action = q.get("action")
             if action in ("init", "run"):

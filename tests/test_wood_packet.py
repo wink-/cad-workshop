@@ -571,3 +571,30 @@ class PacketParamsAndShopPacketTests(TestCase):
         self.assertIn('data-mm-val="140"', html)
         self.assertIn("toggle latches", html)
         self.assertIn("<strong>Slides &amp; hinges:</strong>", html)
+
+    def test_missing_cutting_html_returns_friendly_404(self):
+        from workshop import packet
+
+        bundle = {
+            "project": "demo-rack",
+            "revision": "wood-1",
+            "allowed_files": {},
+        }
+        sent = []
+
+        class Dummy:
+            path = "/cutting.html"
+            headers = {"Host": "127.0.0.1:8771"}
+            server = type("S", (), {"bundle": bundle, "folder": None, "revision": None, "host": "127.0.0.1:8771"})()
+
+            def _bundle(self):
+                return bundle
+
+            def _send(self, status, body, ctype="text/plain"):
+                sent.append((status, body, ctype))
+
+        packet._Handler._serve_checked(Dummy(), "/cutting.html", bundle)
+        self.assertEqual(len(sent), 1)
+        self.assertEqual(sent[0][0], 404)
+        self.assertIn("text/html", sent[0][2])
+        self.assertIn("cad cut demo-rack", sent[0][1])

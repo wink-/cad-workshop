@@ -988,6 +988,17 @@ body.zen-mode #screen:has(.zenDesignMode) {
   padding-top: 14px;
   border-top: 1px solid var(--zen-border-subtle, #eeebe3);
 }
+.zenProjectNameInput {
+  flex: 1 1 160px;
+  max-width: 240px;
+  min-height: 38px;
+  padding: 6px 10px;
+  border: 1px solid var(--zen-border, #d8d3c8);
+  border-radius: 8px;
+  background: #ffffff;
+  color: inherit;
+  font-size: 13px;
+}
 .zenPrimaryCta {
   background: var(--zen-accent, #1e5f56);
   border-color: var(--zen-accent, #1e5f56);

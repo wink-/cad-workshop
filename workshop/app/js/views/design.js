@@ -1051,9 +1051,20 @@ export async function renderDesign(p, ticket, ctx) {
   }
 
   click("#frame", async () => {
+    const frameBtn = $("#frame");
     framing = !framing;
-    $("#frame").textContent = framing ? "Show shell" : "Show framing";
-    await original(++seq);
+    if (frameBtn) {
+      frameBtn.disabled = true;
+      frameBtn.textContent = framing ? "Loading framing…" : "Loading shell…";
+    }
+    try {
+      await original(++seq);
+    } finally {
+      if (frameBtn) {
+        frameBtn.disabled = false;
+        frameBtn.textContent = framing ? "Show shell" : "Show framing";
+      }
+    }
   });
 
   const inputs = all(".fields input");

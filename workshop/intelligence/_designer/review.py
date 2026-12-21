@@ -1009,7 +1009,7 @@ def _guide_wood(
     return {
         "name": folder.name,
         "revision": rec.directory.name,
-        "title": f"{folder.name.replace('-', ' ').title()} · Build Guide",
+        "title": f"{_human_title(folder.name)} · Build Guide",
         "units": units,
         "summary": summary,
         "prep": {
@@ -1034,6 +1034,29 @@ _GUIDE_BY_KIND: dict[str, Callable[..., dict]] = {
 }
 
 
+_UPPER_TOKENS = {"3d", "cnc", "fdm", "pcb", "adu", "cad", "led", "usb", "bim", "ifc", "pla", "petg", "abs", "m2", "m3", "m4", "m5", "m6", "m8", "m10", "m12"}
+
+
+def _human_title(slug: str) -> str:
+    words = []
+    for raw in slug.replace("_", "-").split("-"):
+        tok = raw.strip()
+        if not tok:
+            continue
+        low = tok.lower()
+        if low in _UPPER_TOKENS:
+            words.append(low.upper())
+        elif re.fullmatch(r"\d+x\d+", low):
+            words.append(low.replace("x", "×"))
+        elif m := re.fullmatch(r"(\d+)(gal|qt|oz|lb|lbs|ft)", low):
+            words.append(f"{m.group(1)}-{m.group(2)}")
+        elif re.fullmatch(r"\d+(mm|cm|in)", low):
+            words.append(low)
+        else:
+            words.append(tok.capitalize())
+    return " ".join(words)
+
+
 def build_guide(folder: Path, rec, data: dict) -> dict:
     """Build a structured, print-ready instruction guide from a built revision."""
     saved_spec, _ = load_concepts(folder)
@@ -1054,7 +1077,7 @@ def build_guide(folder: Path, rec, data: dict) -> dict:
     return {
         "name": folder.name,
         "revision": rec.directory.name,
-        "title": f"{folder.name.replace('-', ' ').title()} · Build Guide",
+        "title": f"{_human_title(folder.name)} · Build Guide",
         "units": units,
         "summary": rec.report.get("status", "Verified CAD build"),
         "prep": {"stock": [], "finish": [], "hardware": [], "tools": []},

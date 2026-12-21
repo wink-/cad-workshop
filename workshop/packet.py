@@ -1626,6 +1626,19 @@ class _Handler(BaseHTTPRequestHandler):
             )
         name = path.lstrip("/")
         if "/" in name or name not in bundle["allowed_files"]:
+            if name in ("cutting.html", "labels.html"):
+                proj_name = escape(str(bundle.get("project") or "PROJECT"))
+                msg = (
+                    f'<!doctype html><html lang="en"><meta charset="utf-8">'
+                    f'<title>{escape(name)} not generated</title>'
+                    f'<body style="font:15px/1.5 system-ui;max-width:640px;margin:48px auto;padding:0 20px;color:#0f172a">'
+                    f'<h1>Cut plan sheets not generated yet</h1>'
+                    f'<p><code>{escape(name)}</code> is created after a valid cut plan exists for <strong>{proj_name}</strong>.</p>'
+                    f'<p>Run <code>cad cut {proj_name}</code> in your terminal (or click <strong>Materials → Generate cut plan</strong> in Web Studio), then refresh this page.</p>'
+                    f'<p><a href="/">← Back to Shop Packet</a></p>'
+                    f'</body></html>'
+                )
+                return self._send(404, msg, "text/html; charset=utf-8")
             return self._send(404, "Not found")
         src = bundle["allowed_files"][name]
         mime = MIME_TYPES.get(src.suffix.lower(), "application/octet-stream")
