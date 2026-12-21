@@ -398,17 +398,28 @@ def _handle_designer(session, q, projects_mod):
         proj_info = None
         spec = designer.default_spec()
         concepts = []
+        preview_meshes = []
         if q.get("name"):
             folder = projects_mod.folder_at(session.projects, q["name"])
             proj_info = projects_mod.describe(folder)
             spec = designer.spec_from_project(folder)
             _, concepts = designer.load_concepts(folder)
+            if proj_info.get("kind") == "plan":
+                try:
+                    plan_data = (
+                        records.read(folder).data
+                        if proj_info.get("digest")
+                        else core.read_toml(folder / "design.toml")
+                    )
+                    preview_meshes = designer.plan_preview_meshes(plan_data)
+                except (ValueError, OSError):
+                    preview_meshes = []
         providers = designer.provider_status(demo=session.demo)
         remote_ready = any(row.get("remote") and row.get("ready") for row in providers)
         engines_list = agent.options(
             demo=session.demo, default_ollama=session.model
         ).get("engines", [])
-        return {
+        payload = {
             "providers": providers,
             "engines": engines_list,
             "domains": list(designer.SUPPORTED_DOMAINS),
@@ -420,6 +431,9 @@ def _handle_designer(session, q, projects_mod):
             "finishes": dict(designer.FINISH_PRESETS),
             "props": dict(designer.PROP_PRESETS),
         }
+        if preview_meshes:
+            payload["preview_meshes"] = preview_meshes
+        return payload
 
     if action == "intake":
         require(
@@ -650,7 +664,11 @@ def _handle_designer(session, q, projects_mod):
             projects_mod.build(folder, session.config)
             info = projects_mod.describe(folder)
             rec = records.read(folder)
-            mesh = projects_mod.mesh(rec)
+            mesh = (
+                designer.plan_preview_meshes(rec.data)
+                if rec.kind == "plan"
+                else projects_mod.mesh(rec)
+            )
             fff = designer.evaluate_fff(folder, rec, rec.data)
 
         session._publish_event(
@@ -677,5 +695,8 @@ def _handle_designer(session, q, projects_mod):
     if q.get("digest"):
         require(q["digest"] == rec.digest, "Refresh this project first.")
     if action == "fff":
-        return designer.evaluate_fff(folder, rec, rec.data)
+        res = designer.evaluate_fff(folder, rec, rec.data)
+        if rec.kind == "plan":
+            res["preview_meshes"] = designer.plan_preview_meshes(rec.data)
+        return res
     return designer.build_guide(folder, rec, rec.data)

@@ -379,6 +379,165 @@ def scaffold_project(
     return folder
 
 
+def plan_preview_meshes(data: dict) -> list[dict]:
+    """Build extruded 3D wall, floor slab, door leaf, and window glazing meshes for a plan."""
+    from ...app import cache as app_cache
+    from ...plans import model as plans_model
+
+    plan = plans_model.parse(data)
+    wall_h = float(plans_model.ASSUMED_WALL_HEIGHT_MM)
+    meshes: list[dict] = []
+
+    bx0, by0, bx1, by1 = plan.bounds
+    floor_t = 25.0
+    if bx1 - bx0 > 1e-3 and by1 - by0 > 1e-3:
+        meshes.append(
+            app_cache.analytical_box_mesh(
+                (bx1 - bx0, by1 - by0, floor_t),
+                (bx0, by0, -floor_t),
+                id="floor-slab",
+                detail=f"floor / slab · {bx1 - bx0:.0f} × {by1 - by0:.0f} × {floor_t:.0f} mm",
+                role="floor",
+            )
+        )
+
+    openings_by_wall: dict[str, list] = {}
+    for o in plan.openings:
+        openings_by_wall.setdefault(o.wall.id, []).append(o)
+
+    def _emit_wall_box(w, d0: float, d1: float, z0: float, z1: float, half_t: float, *, mid: str, detail: str, role: str) -> None:
+        p0 = w.at(d0, -half_t)
+        p1 = w.at(d1, half_t)
+        x0, x1 = min(p0[0], p1[0]), max(p0[0], p1[0])
+        y0, y1 = min(p0[1], p1[1]), max(p0[1], p1[1])
+        if x1 - x0 <= 1e-3 or y1 - y0 <= 1e-3 or z1 - z0 <= 1e-3:
+            return
+        meshes.append(
+            app_cache.analytical_box_mesh(
+                (x1 - x0, y1 - y0, z1 - z0),
+                (x0, y0, z0),
+                id=mid,
+                detail=detail,
+                role=role,
+            )
+        )
+
+    for w in plan.walls.values():
+        ht = float(w.thickness) / 2.0
+        wall_ops = sorted(openings_by_wall.get(w.id, []), key=lambda item: float(item.offset))
+        if not wall_ops:
+            x0, y0, x1, y1 = w.footprint.bounds
+            meshes.append(
+                app_cache.analytical_box_mesh(
+                    (max(1.0, x1 - x0), max(1.0, y1 - y0), wall_h),
+                    (x0, y0, 0.0),
+                    id=w.id,
+                    detail=f"{w.id} / wall · {w.axis.length:.0f} × {w.thickness:.0f} × {wall_h:.0f} mm",
+                    role="wall",
+                )
+            )
+            continue
+
+        cursor = -ht
+        end_d = float(w.axis.length) + ht
+        pier_idx = 0
+        for o in wall_ops:
+            o_start = max(cursor, float(o.offset))
+            o_end = min(end_d, float(o.offset + o.width))
+            if o_start - cursor > 1.0:
+                pier_idx += 1
+                _emit_wall_box(
+                    w,
+                    cursor,
+                    o_start,
+                    0.0,
+                    wall_h,
+                    ht,
+                    mid=f"{w.id}-p{pier_idx}",
+                    detail=f"{w.id} / wall · {o_start - cursor:.0f} × {w.thickness:.0f} × {wall_h:.0f} mm",
+                    role="wall",
+                )
+            if o_end <= o_start + 1e-3:
+                continue
+
+            sill = max(0.0, min(wall_h, float(o.sill)))
+            head = max(sill, min(wall_h, float(o.sill + o.height)))
+            if sill > 1.0:
+                _emit_wall_box(
+                    w,
+                    o_start,
+                    o_end,
+                    0.0,
+                    sill,
+                    ht,
+                    mid=f"{w.id}-{o.id}-sill",
+                    detail=f"{w.id} / {o.id} sill · {o_end - o_start:.0f} × {w.thickness:.0f} × {sill:.0f} mm",
+                    role="wall",
+                )
+            if head < wall_h - 1.0:
+                _emit_wall_box(
+                    w,
+                    o_start,
+                    o_end,
+                    head,
+                    wall_h,
+                    ht,
+                    mid=f"{w.id}-{o.id}-head",
+                    detail=f"{w.id} / {o.id} header · {o_end - o_start:.0f} × {w.thickness:.0f} × {wall_h - head:.0f} mm",
+                    role="wall",
+                )
+
+            if head - sill > 1.0:
+                if o.hinge:
+                    pivot, _closed, tip = o.leaf
+                    leaf_t = min(44.0, max(24.0, float(w.thickness) * 0.35), max(10.0, float(o.width) * 0.25))
+                    along_dir = 1.0 if o.hinge == "start" else -1.0
+                    other = plans_model.move(tip, w.along, along_dir * leaf_t)
+                    lx0, lx1 = min(pivot[0], other[0]), max(pivot[0], other[0])
+                    ly0, ly1 = min(pivot[1], other[1]), max(pivot[1], other[1])
+                    if lx1 - lx0 > 1e-3 and ly1 - ly0 > 1e-3:
+                        meshes.append(
+                            app_cache.analytical_box_mesh(
+                                (lx1 - lx0, ly1 - ly0, head - sill),
+                                (lx0, ly0, sill),
+                                id=f"door-{o.id}",
+                                detail=f"{o.id} / door leaf · {o.width:.0f} × {head - sill:.0f} mm",
+                                role="door",
+                            )
+                        )
+                else:
+                    glaze_ht = min(12.0, float(w.thickness) * 0.15)
+                    _emit_wall_box(
+                        w,
+                        o_start,
+                        o_end,
+                        sill,
+                        head,
+                        glaze_ht,
+                        mid=f"window-{o.id}",
+                        detail=f"{o.id} / window glazing · {o.width:.0f} × {head - sill:.0f} mm",
+                        role="window",
+                    )
+
+            cursor = max(cursor, o_end)
+
+        if end_d - cursor > 1.0:
+            pier_idx += 1
+            _emit_wall_box(
+                w,
+                cursor,
+                end_d,
+                0.0,
+                wall_h,
+                ht,
+                mid=f"{w.id}-p{pier_idx}",
+                detail=f"{w.id} / wall · {end_d - cursor:.0f} × {w.thickness:.0f} × {wall_h:.0f} mm",
+                role="wall",
+            )
+
+    return meshes
+
+
 def preview_spec(spec: dict, cache_dir: Path | None = None) -> dict:
     """Generate fast 3D meshes and metrics for any supported designer domain spec."""
     from ...app import cache as app_cache
@@ -456,25 +615,10 @@ def preview_spec(spec: dict, cache_dir: Path | None = None) -> dict:
         }
 
     if domain == "plan":
-        from ...plans import model as plans_model
-
         toml_preview = compile_for_domain("concept-preview", spec)
         data = tomllib.loads(toml_preview)
         metrics, findings, _, drawing = _preview_plan(None, data)
-        plan = plans_model.parse(data)
-        meshes = []
-        wall_h = 2438.4
-        for w in plan.walls.values():
-            x0, y0, x1, y1 = w.footprint.bounds
-            meshes.append(
-                app_cache.analytical_box_mesh(
-                    (max(1.0, x1 - x0), max(1.0, y1 - y0), wall_h),
-                    (x0, y0, 0.0),
-                    id=w.id,
-                    detail=f"{w.id} / wall · {w.axis.length:.0f} × {w.thickness:.0f} × {wall_h:.0f} mm",
-                    role="gable",
-                )
-            )
+        meshes = plan_preview_meshes(data)
         return {
             "meshes": meshes,
             "metrics": metrics,

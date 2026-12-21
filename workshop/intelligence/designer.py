@@ -8,6 +8,7 @@ from ._designer.compile import (
     compile_for_domain,
     compile_for_wood,
     compile_spec_to_toml,
+    plan_preview_meshes,
     preview_spec,
     scaffold_project,
 )
@@ -80,6 +81,7 @@ __all__ = [
     "compile_spec_to_toml",
     "compile_for_wood",
     "compile_for_domain",
+    "plan_preview_meshes",
     "scaffold_project",
     "preview_spec",
     "generate_photoreal",

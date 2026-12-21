@@ -104,7 +104,7 @@ export async function renderFffStage(p, ticket, ctx) {
   const handOff = getPromotedHandOff(p.name);
 
   let fffData = handOff?.fff || null;
-  let baseMeshes = handOff?.mesh || null;
+  let baseMeshes = Array.isArray(handOff?.mesh) && handOff.mesh.length ? handOff.mesh : null;
 
   try {
     const [fffRes, meshRes] = await Promise.all([
@@ -117,7 +117,12 @@ export async function renderFffStage(p, ticket, ctx) {
     ]);
     if (ticket !== getGeneration()) return;
     fffData = fffRes;
-    baseMeshes = meshRes;
+    baseMeshes =
+      Array.isArray(meshRes) && meshRes.length
+        ? meshRes
+        : Array.isArray(fffRes?.preview_meshes) && fffRes.preview_meshes.length
+          ? fffRes.preview_meshes
+          : meshRes;
   } catch (err) {
     if (isAbortError(err) || ticket !== getGeneration()) return;
     screen.innerHTML = renderMissingProjectCard(

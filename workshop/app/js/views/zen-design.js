@@ -1474,7 +1474,13 @@ export async function renderDesignStage(p, ticket, ctx) {
             state.concepts[state.concepts.length - 1]?.id || null;
         }
         if (Array.isArray(statusRes.preview_meshes) && statusRes.preview_meshes.length) {
-          state.previewMeshes = statusRes.preview_meshes;
+          if (!state.originalProjectMeshes) {
+            state.originalProjectMeshes = statusRes.preview_meshes;
+            state.originalProjectSpec = cloneSpec(state.spec);
+          }
+          if (!state.previewMeshes?.length) {
+            state.previewMeshes = statusRes.preview_meshes;
+          }
         }
         if (
           getSetting("designer.default_start_mode", "3d") === "photoreal" &&

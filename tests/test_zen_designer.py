@@ -1185,3 +1185,78 @@ class ZenDesignerStudioApiTests(TestCase):
         )
         self.assertEqual(designer.spec_domain(blocked), "wood")
         self.assertTrue(any("Cannot switch saved wood project" in msg for msg in b_warn))
+
+    def test_plan_preview_meshes_and_zen_routes(self):
+        from workshop.app import projects as projects_mod
+        from workshop.plans import model as plans_model
+        from workshop.review import records
+
+        r_plan = designer.interpret_prompt(
+            "Draft a 14 ft by 12 ft workshop studio floor plan with one 36 inch entry door and two windows",
+            designer.default_spec("wood"),
+        )
+        sp_plan = r_plan["spec"]
+        toml_text = designer.compile_for_domain("studio-plan", sp_plan)
+        data = tomllib.loads(toml_text)
+
+        meshes = designer.plan_preview_meshes(data)
+        roles = {m.get("role") for m in meshes}
+        self.assertTrue({"wall", "floor", "door", "window"}.issubset(roles))
+        self.assertFalse(any(m.get("role") == "gable" for m in meshes))
+
+        wall_zs = [
+            pt[2]
+            for m in meshes
+            if m.get("role") == "wall"
+            for pt in m.get("points", [])
+        ]
+        self.assertAlmostEqual(max(wall_zs), plans_model.ASSUMED_WALL_HEIGHT_MM, places=2)
+        self.assertAlmostEqual(min(wall_zs), 0.0, places=2)
+
+        floor_zs = [
+            pt[2]
+            for m in meshes
+            if m.get("role") == "floor"
+            for pt in m.get("points", [])
+        ]
+        self.assertAlmostEqual(max(floor_zs), 0.0, places=2)
+        self.assertLess(min(floor_zs), 0.0)
+
+        prev = designer.preview_spec(sp_plan)
+        self.assertEqual({m.get("role") for m in prev["meshes"]}, roles)
+
+        session, server = self._start_server(demo=True)
+        code, prom = self._post(
+            server,
+            session,
+            {
+                "op": "designer",
+                "action": "promote",
+                "name": "studio-plan-zen",
+                "spec": sp_plan,
+                "units": "in",
+            },
+        )
+        self.assertEqual(code, 200, prom)
+        prom_roles = {m.get("role") for m in prom["mesh"]}
+        self.assertTrue({"wall", "floor", "door", "window"}.issubset(prom_roles))
+
+        code, fff = self._post(
+            server,
+            session,
+            {"op": "designer", "action": "fff", "name": "studio-plan-zen"},
+        )
+        self.assertEqual(code, 200, fff)
+        self.assertTrue({"wall", "floor", "door", "window"}.issubset({m.get("role") for m in fff["preview_meshes"]}))
+
+        code, status = self._post(
+            server,
+            session,
+            {"op": "designer", "action": "status", "name": "studio-plan-zen"},
+        )
+        self.assertEqual(code, 200, status)
+        self.assertTrue({"wall", "floor", "door", "window"}.issubset({m.get("role") for m in status["preview_meshes"]}))
+
+        # Preserve Advanced Studio / test_app.py contract: projects.mesh returns [] for plan.
+        folder = session.projects / "studio-plan-zen"
+        self.assertEqual(projects_mod.mesh(records.read(folder)), [])
