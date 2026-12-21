@@ -815,7 +815,11 @@ class WoodStarterUnits(TestCase):
                 cfg["units"] = station_units
                 buf = io.StringIO()
                 with (
-                    patch.object(sys, "argv", ["cad", "new", "wood", name, *extra]),
+                    patch.object(
+                        sys,
+                        "argv",
+                        ["cad", "new", "wood", name, "--family", "workbench", *extra],
+                    ),
                     patch.object(core, "data_root", return_value=root),
                     patch.object(machine, "load", return_value=cfg),
                     redirect_stdout(buf),

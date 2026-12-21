@@ -272,11 +272,27 @@ def validate(folder):
     return revisions.validate(folder, "profile", inputs, report, FILES)
 
 
-def handoff(folder, launch):
-    dest, _ = validate(folder)
-    print((dest / "print.md").read_text(encoding="utf8"))
+def handoff(folder, launch, as_json=False):
+    dest, report = validate(folder)
     path = dest / "print.3mf"
-    print(path)
+    if as_json:
+        print(
+            json.dumps(
+                core.public_cli(
+                    {
+                        "project": folder.name,
+                        "directory": dest,
+                        "file": path,
+                        "profile": report.get("profile"),
+                        "opened": bool(launch),
+                    }
+                ),
+                indent=2,
+            )
+        )
+    else:
+        print((dest / "print.md").read_text(encoding="utf8"))
+        print(core.public_path(path))
     if launch:
         tool = os.environ.get("CAD_SLICER") or apps.locate("prusaslicer")
         require(

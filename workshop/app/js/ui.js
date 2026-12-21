@@ -103,7 +103,10 @@ export function fmtLen(mm, units = getUnits(), opts = {}) {
     const frac = `${rem / g}/${denom / g}`;
     text = whole > 0 ? `${neg}${whole}-${frac}` : `${neg}${frac}`;
   }
-  if (!exact) text = `~${text}`;
+  if (!exact) {
+    const decimal = absIn.toFixed(3).replace(/0+$/, "").replace(/\.$/, "");
+    text = `${neg}${decimal}`;
+  }
   return opts.bare ? text : `${text}"`;
 }
 

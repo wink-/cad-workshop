@@ -161,8 +161,11 @@ def snapshot(name, stage, previews, root):
         previews[name] = rec.files["review.svg"]
         row["revision"] = rec.directory.name
         row["metrics"] = info["metrics"]
+        blocking_findings = [
+            item for item in info["findings"] if item.get("code") != "CONCEPT_ONLY"
+        ]
         row["warnings"].extend(
-            f"{e['location']} · {e['action']}" for e in info["findings"]
+            f"{e['location']} · {e['action']}" for e in blocking_findings
         )
         dirs = list((folder / "out").iterdir())
         for group in EXTRAS:

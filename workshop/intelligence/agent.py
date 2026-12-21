@@ -331,7 +331,7 @@ def templates_catalog():
             entry["defaults"] = {"part": "spacer", "fastener": "M4"}
         elif kind == "wood":
             entry["families"] = families
-            entry["defaults"] = {"family": "workbench"}
+            entry["families_required"] = True
         templates[kind] = entry
     return {
         "kinds": list(core.TEMPLATES),
@@ -1089,6 +1089,8 @@ def _validate_create_project(raw_spec):
         family = raw_spec.get("family")
         if isinstance(family, str) and family in wood.FAMILIES:
             clean["family"] = family
+        else:
+            return None
         units = raw_spec.get("units")
         if units in ("in", "mm"):
             clean["units"] = units

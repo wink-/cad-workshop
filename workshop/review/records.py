@@ -141,6 +141,88 @@ def read(folder, revision=None):
     return Record(folder, dest, data, report, files, sha(raw))
 
 
+FURNITURE_FAMILIES = (
+    "workbench",
+    "bench",
+    "desk",
+    "table",
+    "shelves",
+    "kitchen",
+    "garage",
+    "workshop",
+)
+WOOD_CONCEPT = (
+    "Concept. Check measured stock, hardware patterns, joints, tip restraint and load capacity."
+)
+CABINET_CONCEPT = "Concept only. Check hardware, loading, bracing and wall restraint."
+BUILDING_CONCEPT = "Concept only. Stock, structure and site conditions require review."
+
+
+def shop_findings(kind, data, status, hardware_count=None, operations=None):
+    """Advisory findings that a checked concept revision still needs before building."""
+    warnings = []
+    status = str(status or "")
+    concept = status.lower().startswith("concept")
+    if kind == "architecture" and concept:
+        warnings.append(
+            finding(
+                "CONCEPT_ONLY",
+                "architecture",
+                status,
+                "Confirm dimensions, site, loads, and permits with qualified reviewers.",
+            )
+        )
+    elif kind == "wood":
+        if concept:
+            warnings.append(
+                finding(
+                    "CONCEPT_ONLY",
+                    (data or {}).get("family", "wood"),
+                    status,
+                    "Record measured stock, joints, hardware, and load checks before treating this revision as ready to build.",
+                )
+            )
+        family = (data or {}).get("family")
+        if family in FURNITURE_FAMILIES:
+            if not hardware_count:
+                warnings.append(
+                    finding(
+                        "MISSING_HARDWARE",
+                        family,
+                        "This furniture revision lists no hardware.",
+                        "Add the frame fasteners, or record why the joints need none.",
+                    )
+                )
+            if not operations:
+                warnings.append(
+                    finding(
+                        "NO_MACHINING",
+                        family,
+                        "This furniture revision lists no drilling or routing operations.",
+                        "Add the joint and fastener operations before cutting.",
+                    )
+                )
+    elif kind == "cabinet" and concept:
+        warnings.append(
+            finding(
+                "CONCEPT_ONLY",
+                "cabinet",
+                status,
+                "Check hardware, loading, bracing, and wall restraint before building.",
+            )
+        )
+    elif kind == "building" and concept:
+        warnings.append(
+            finding(
+                "CONCEPT_ONLY",
+                "building",
+                status,
+                "Confirm stock, structure, and site conditions before construction.",
+            )
+        )
+    return warnings
+
+
 def finding(code, location, evidence, action, severity="warning"):
     return {
         "code": code,
@@ -195,6 +277,7 @@ def describe(r):
             "scope": rep["status"],
             "coordination": rep["warnings"],
         }
+        warnings.extend(shop_findings("architecture", d, rep.get("status")))
         if rep["site"]:
             metrics["setback_status"] = rep["site"]["status"]
             metrics["coverage_percent"] = rep["site"]["coverage_percent"]
@@ -240,6 +323,15 @@ def describe(r):
             "geometry": "Stock and operation coordinates in mm. Verify local face orientations.",
             "unresolved": rep["status"],
         }
+        warnings.extend(
+            shop_findings(
+                "wood",
+                d,
+                rep.get("status"),
+                rep.get("hardware_count"),
+                rep.get("operations"),
+            )
+        )
         mobility = rep.get("mobility")
         if isinstance(mobility, dict):
             tip = mobility.get("static_tipping_screening", {})
@@ -298,6 +390,7 @@ def describe(r):
             "geometry": "Panel sizes in mm. Compare matching panel IDs.",
             "unresolved": "Verify stock, grain, joinery, support and anti-tip anchorage.",
         }
+        warnings.extend(shop_findings("cabinet", d, rep.get("status")))
     elif r.kind == "profile":
         metrics = {key: rep[key] for key in ("profile", "envelope_mm", "volume_mm3")}
         metrics.update(
@@ -438,6 +531,7 @@ def describe(r):
             result["assumptions"]["structure"] = (
                 "Concept quantities only. Verify loads, connections and actual stock."
             )
+            warnings.extend(shop_findings("building", d, rep.get("status")))
     result["metrics"] = metrics
     return result
 

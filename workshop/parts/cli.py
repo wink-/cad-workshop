@@ -26,14 +26,13 @@ def register(sub, new=None):
     ):
         p = sub.add_parser(command, help=desc)
         p.add_argument("name", help="project under projects/")
+        p.add_argument("--json", action="store_true")
         if command == "print":
             p.add_argument(
                 "--open",
                 action="store_true",
                 help="open in local slicer without printing",
             )
-        else:
-            p.add_argument("--json", action="store_true")
         if command == "measure":
             p.add_argument(
                 "--measured",
@@ -84,11 +83,12 @@ def run(args):
                 )
         return
 
+    from .. import core
     from . import workflow
 
     folder = workflow.project(args.name)
     if args.command == "print":
-        workflow.handoff(folder, args.open)
+        workflow.handoff(folder, args.open, as_json=args.json)
         return
     if args.command == "measure":
         result = workflow.measure(folder, args.measured)
@@ -117,7 +117,7 @@ def run(args):
     else:
         path, report, *_ = workflow.validate(folder)
     if args.json:
-        print(json.dumps({"directory": str(path), **report}, indent=2))
+        print(json.dumps(core.public_cli({"directory": path, **report}), indent=2))
     else:
         print(
             f"Verified STEP, 3MF and STL for {folder.name}. Profile: {report['profile']}"
@@ -129,4 +129,4 @@ def run(args):
             print(
                 "Example printer settings. Verify on the actual machine before printing."
             )
-        print(path)
+        print(core.public_path(path))

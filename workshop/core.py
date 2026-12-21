@@ -222,6 +222,31 @@ def data_root():
     return home(ROOT)
 
 
+def public_path(path):
+    """Return a workspace-relative path when the file lives in the active workspace."""
+    raw = Path(path)
+    try:
+        return raw.resolve().relative_to(data_root().resolve()).as_posix()
+    except (OSError, ValueError, RuntimeError):
+        # Paths outside the workspace stay openable. A bare filename would drop the file.
+        return str(raw) if raw.is_absolute() else raw.as_posix()
+
+
+def public_cli(value):
+    """Rewrite local absolute paths in CLI reports before they are printed."""
+    path_keys = {"file", "directory", "archive", "path", "output"}
+    if isinstance(value, dict):
+        return {
+            key: public_path(item)
+            if key in path_keys and isinstance(item, (str, Path))
+            else public_cli(item)
+            for key, item in value.items()
+        }
+    if isinstance(value, list):
+        return [public_cli(item) for item in value]
+    return value
+
+
 def project(name):
     valid_name(name)
     folder = data_root() / "projects" / name
@@ -293,6 +318,23 @@ def new_project(
     path = base / name
     path.mkdir()  # Exclusive, including on case-insensitive filesystems.
     shutil.copyfile(ROOT / "templates" / f"{kind}.md", path / "brief.md")
+    chosen = family
+    if kind == "wood" and not chosen:
+        chosen = "workbench"
+    notes = [
+        "",
+        "## Starter assumptions",
+        "",
+        f"- Template: {kind}" + (f" / {chosen}" if chosen else ""),
+        "- Dimensions in design.toml are template defaults until they are measured.",
+        "- Replace this checklist with the actual request, stock, and constraints.",
+        "",
+    ]
+    brief = path / "brief.md"
+    brief.write_text(
+        brief.read_text(encoding="utf8").rstrip() + "\n" + "\n".join(notes),
+        encoding="utf8",
+    )
     (path / "design.toml").write_text(params, encoding="utf8")
     for folder in ("src", "references"):
         (path / folder).mkdir()

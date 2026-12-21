@@ -299,7 +299,7 @@ def _preview_cabinet(data, cache_dir):
             if k.endswith("_mm") and isinstance(v, (int, float))
         }
     )
-    return metrics, [], meshes, None
+    return metrics, records.shop_findings("cabinet", data, records.CABINET_CONCEPT), meshes, None
 
 
 def _preview_wood(data, cache_dir):
@@ -459,7 +459,13 @@ def _preview_wood(data, cache_dir):
         "height_mm": d["height_mm"],
         "net_wood_mm3": net_wood_mm3,
     }
-    findings = []
+    findings = records.shop_findings(
+        "wood",
+        d,
+        records.WOOD_CONCEPT,
+        len(job.hardware),
+        len(job.operations),
+    )
     mobility = wood._mobility_report(job, d, net_wood_mm3)
     if isinstance(mobility, dict):
         tip = mobility.get("static_tipping_screening", {})
@@ -560,6 +566,7 @@ def _preview_building(before, data):
     meshes = [{"id": p.id, **viewer.mesh(p, b.spec)} for p in b.shell]
     access_info = access.routes(b.plan)
     findings = _access_findings(access_info)
+    findings.extend(records.shop_findings("building", data, records.BUILDING_CONCEPT))
     metrics = _plan_metrics(b.plan, access_info)
     metrics.update(
         roof_area_m2=round(b.roof_area / 1e6, 6),

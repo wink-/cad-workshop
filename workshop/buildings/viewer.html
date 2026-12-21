@@ -126,7 +126,7 @@ function fmtIn(mm,withQuote=false){
   let text;
   if(rem===0){text=`${neg}${whole}`;}
   else{const g=gcd(rem,16),f=`${rem/g}/${16/g}`;text=whole>0?`${neg}${whole}-${f}`:`${neg}${f}`;}
-  if(!exact)text=`~${text}`;
+  if(!exact)text=`${inches<0?"-":""}${absIn.toFixed(3).replace(/0+$/,"").replace(/\.$/,"")}`;
   return withQuote?`${text}"`:text;
 }
 function fmtDims(s){

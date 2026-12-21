@@ -13,6 +13,7 @@ from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from .. import core
 from ..apps import ROOT
 from ..parts.catalog import require
 from ..review import records
@@ -760,7 +761,7 @@ def run(args):
         )
         dest, report = build(folder, kerf_mm=args.kerf_mm, trim_mm=args.trim_mm)
     if args.json:
-        print(json.dumps({"directory": str(dest), **report}, indent=2))
+        print(json.dumps(core.public_cli({"directory": dest, **report}), indent=2))
     elif report["format"] == "mixed":
         print(
             f"{report['pieces']} pieces from {report['boards']['stock_count']} boards and {report['sheets']['stock_count']} sheets, plus {report['hardware_count']} hardware items."
@@ -769,7 +770,7 @@ def run(args):
             f"Estimated total {report['currency']} {report['estimated_cost']:.2f}.",
             report["assumptions"],
         )
-        print(dest / "cutting.html")
+        print(core.public_path(dest / "cutting.html"))
     else:
         print(
             f"{report['pieces']} pieces from {report['stock_count']} {report['format']}s at {report['utilization_percent']:.1f}% utilization."
@@ -778,5 +779,5 @@ def run(args):
             f"Estimated stock cost {report['currency']} {report['estimated_cost']:.2f}.",
             report["assumptions"],
         )
-        print(dest / "cutting.html")
+        print(core.public_path(dest / "cutting.html"))
     return 0

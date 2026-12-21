@@ -134,7 +134,7 @@ _UNIT_HELPERS_JS = r"""
       const frac = `${rem / g}/${16 / g}`;
       text = whole > 0 ? `${neg}${whole}-${frac}` : `${neg}${frac}`;
     }
-    if (!exact) text = `~${text}`;
+    if (!exact) text = `${neg}${absIn.toFixed(3).replace(/0+$/, "").replace(/\.$/, "")}`;
     return withQuote ? `${text}"` : text;
   }
   function fmtHint(mm) {
