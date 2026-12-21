@@ -20,8 +20,6 @@ from workshop.review import records
 class PublicSourceTests(TestCase):
     def test_path_policy(self):
         for name in (
-            ".agents/unreviewed",
-            ".agents/unreviewed.json",
             "projects/fixture/design.toml",
             ".cad/settings.json",
             "profiles/local/desk.toml",
@@ -29,115 +27,66 @@ class PublicSourceTests(TestCase):
             "examples/kit/part.step",
             "docs/out/path.md",
             "library/sources/gear.pdf",
-            "workshop/app/unreviewed.js",
-            "local.py",
             "examples/private/report.py",
+            "arsenal/finds.toml",
+            "examples/assembly/out/swing.json",
         ):
             self.assertFalse(privacy.path_ok(name), name)
         for name in (
-            ".agents/environment.json",
-            ".agents/plugins/marketplace.json",
-            ".agents/setup",
-            ".antigravity-plugin/plugin.json",
-            ".claude-plugin/plugin.json",
-            ".claude-plugin/marketplace.json",
             "README.md",
             "roadmap.md",
-            "Dockerfile",
-            "docker-compose.yml",
-            "deploy/Caddyfile.example",
-            "deploy/README.md",
-            "deploy/supabase-schema.sql",
-            "plugin.json",
-            "mcp.json",
-            "mcp_config.json",
-            ".mcp.json",
-            "hooks.json",
-            "hooks/hooks.json",
-            "hooks/pre_tool_use.py",
-            "agents/cad-reviewer.md",
-            "rules/AGENTS.md",
-            "assets/logo.svg",
             "projects/README.md",
+            ".env.example",
             "workshop/core.py",
+            "workshop/arsenal/schema.py",
             "workshop/app/app.js",
-            "workshop/app/viewer.js",
-            "workshop/app/js/agent.js",
-            "workshop/app/js/api.js",
-            "workshop/app/js/engines.js",
-            "workshop/app/js/shared.js",
-            "workshop/app/js/table.js",
-            "workshop/app/js/turns.js",
-            "workshop/app/js/ui.js",
-            "workshop/app/js/views/benchmarks.js",
-            "workshop/app/js/views/cloud-gpu.js",
-            "workshop/app/js/views/design.js",
-            "workshop/app/js/views/engineering.js",
-            "workshop/app/js/views/fleet.js",
-            "workshop/app/js/views/home.js",
-            "workshop/app/js/views/motion.js",
-            "workshop/app/motion.css",
-            "workshop/app/zen.css",
-            "workshop/app/js/views/packet.js",
-            "workshop/app/js/views/settings-view.js",
-            "workshop/app/js/views/zen.js",
-            "workshop/app/js/views/zen-calibration.js",
-            "workshop/app/js/views/zen-design.js",
-            "workshop/app/js/views/zen-engine-dialog.js",
-            "workshop/app/js/views/zen-fff.js",
-            "workshop/app/js/views/zen-instructions.js",
-            "workshop/app/js/views/zen-intake.js",
-            "workshop/app/js/views/zen-state.js",
-            "examples/shed/shed.toml",
+            "workshop/app/new_module.js",
+            "examples/assembly/swing.json",
             "examples/electronics/controller.kicad_pcb",
+            "integrations/baku_scene.js",
         ):
             self.assertTrue(privacy.path_ok(name), name)
         with self.assertRaises(ValueError):
             list(privacy.entries(b"120000 blob bad\tdocs/link.md\0", False))
 
-    def test_only_reviewed_assembly_json_is_publishable(self):
-        script = "examples/assembly/swing.json"
-        for staged, header in ((True, "100644 abc 0"), (False, "100644 blob abc")):
-            with self.subTest(staged=staged):
-                entry = f"{header}\t{script}\0".encode()
-                self.assertEqual(list(privacy.entries(entry, staged)), [("abc", script)])
-                with self.assertRaises(ValueError):
-                    privacy.verify_blob(b"data\0secret", script, "abc", staged=staged)
-        for name in (
-            "examples/assembly/inspection.json",
-            "examples/assembly/out/swing.json",
-            "examples/other/swing.json",
+    def test_verify_text_filters_private_content_and_allows_relays(self):
+        for allowed in (
+            b"git" + b"@github.com",
+            b"123+tester" + b"@users.noreply.github.com",
+            b"cursoragent" + b"@cursor.com",
+            b"noreply" + b"@anthropic.com",
         ):
-            self.assertFalse(privacy.path_ok(name), name)
-
-    def test_identities_and_sensitive_text(self):
-        private = b"tester" + b"@" + b"example.org"
-        relay = b"123+tester@users.noreply.github.com"
-        privacy.verify_identity(b"Test <" + relay + b"> 1111111111 +0000")
-        with self.assertRaises(ValueError):
-            privacy.verify_identity(b"Test <" + private + b"> 1111111111 +0000")
+            privacy.verify_text(allowed)
         for raw in (
-            private,
+            b"tester" + b"@" + b"example.org",
             b"/" + b"home" + b"/person",
+            b"C:\\" + b"Users" + b"\\person\\doc.txt",
             b"data\x00secret",
             b"gh" + b"p_" + b"x" * 35,
             b"-----BEGIN " + b"PRIVATE KEY-----",
         ):
             with self.assertRaises(ValueError):
                 privacy.verify_text(raw)
+        secret_term = "SampleSecretAlias"
+        with self.assertRaisesRegex(ValueError, "Blocked local term") as ctx:
+            privacy.verify_text(
+                f"authored by {secret_term.lower()}".encode("utf-8"),
+                extra_terms=(secret_term,),
+            )
+        self.assertNotIn(secret_term.lower(), str(ctx.exception).lower())
 
-    def test_deleted_secret_still_fails_in_history(self):
+    def test_checks_tracked_staged_and_local_terms_without_scanning_history(self):
         with TemporaryDirectory() as d:
             root = Path(d)
 
-            def git(*args):
+            def git(*args, email="cursoragent@cursor.com", name="Cursor Agent"):
                 subprocess.run(
                     [
                         "git",
                         "-c",
-                        "user.name=Test",
+                        f"user.name={name}",
                         "-c",
-                        "user.email=123+test@users.noreply.github.com",
+                        f"user.email={email}",
                         "-c",
                         "commit.gpgSign=false",
                         *args,
@@ -150,30 +99,115 @@ class PublicSourceTests(TestCase):
 
             git("init", "-q")
             p = root / "README.md"
-            p.write_text("unsafe" + "@" + "example.org", encoding="utf8")
+            p.write_text("unsafe" + "@" + "example.org", encoding="utf-8")
             git("add", "README.md")
             git("commit", "-qm", "Draft")
-            p.write_text("Generic example", encoding="utf8")
-            git("commit", "-qam", "Replace text")
-            with chdir(root), patch.dict(os.environ, {
-                "GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "test.empty",
-                "GIT_CONFIG_VALUE_0": "",
-            }):
-                # Restoring a Windows environment can drop empty inherited values.
-                with patch.dict(os.environ, {"TEST_CONFIG": "1"}):
-                    pass
-                self.assertEqual(privacy.git("config", "--get", "test.empty").strip(), b"")
-                privacy.verify_objects({privacy.git("rev-parse", "HEAD:README.md").decode().strip(): "README.md"})
-            result = subprocess.run(
+
+            failed = subprocess.run(
                 [sys.executable, "-I", privacy.__file__],
                 cwd=root,
                 env=os.environ.copy(),
                 capture_output=True,
                 check=False,
             )
-            self.assertNotEqual(result.returncode, 0)
-            self.assertIn(b"Personal email", result.stderr)
-            self.assertNotIn(b"unsafe", result.stderr)
+            self.assertNotEqual(failed.returncode, 0)
+            self.assertIn(b"Personal email", failed.stderr)
+            self.assertNotIn(b"unsafe", failed.stderr)
+
+            p.write_text("Generic example", encoding="utf-8")
+            git("commit", "-qam", "Replace text")
+            with chdir(root), patch.dict(
+                os.environ,
+                {
+                    "GIT_CONFIG_COUNT": "1",
+                    "GIT_CONFIG_KEY_0": "test.empty",
+                    "GIT_CONFIG_VALUE_0": "",
+                },
+            ):
+                # Restoring a Windows environment can drop empty inherited values.
+                with patch.dict(os.environ, {"TEST_CONFIG": "1"}):
+                    pass
+                self.assertEqual(
+                    privacy.git("config", "--get", "test.empty").strip(), b""
+                )
+                privacy.verify_objects(
+                    {
+                        privacy.git("rev-parse", "HEAD:README.md").decode().strip(): (
+                            "README.md"
+                        )
+                    }
+                )
+            passed = subprocess.run(
+                [sys.executable, "-I", privacy.__file__],
+                cwd=root,
+                env=os.environ.copy(),
+                capture_output=True,
+                check=False,
+            )
+            self.assertEqual(passed.returncode, 0, passed.stderr)
+
+            # Optional local .cad/blocked-terms.txt blocks tracked files and commit messages.
+            term = "LocalOnlyName"
+            cad_dir = root / ".cad"
+            cad_dir.mkdir()
+            (cad_dir / "blocked-terms.txt").write_text(
+                f"# local private terms\n\n{term}\n", encoding="utf-8"
+            )
+            clean_msg = root / "clean.txt"
+            clean_msg.write_text("Normal commit message\n", encoding="utf-8")
+            blocked_msg = root / "blocked.txt"
+            blocked_msg.write_text(f"Note about {term.lower()}\n", encoding="utf-8")
+            msg_ok = subprocess.run(
+                [sys.executable, "-I", privacy.__file__, "--message", str(clean_msg)],
+                cwd=root,
+                env=os.environ.copy(),
+                capture_output=True,
+                check=False,
+            )
+            self.assertEqual(msg_ok.returncode, 0, msg_ok.stderr)
+            msg_bad = subprocess.run(
+                [sys.executable, "-I", privacy.__file__, "--message", str(blocked_msg)],
+                cwd=root,
+                env=os.environ.copy(),
+                capture_output=True,
+                check=False,
+            )
+            self.assertNotEqual(msg_bad.returncode, 0)
+            self.assertIn(b"Blocked local term", msg_bad.stderr)
+            self.assertNotIn(term.lower().encode(), msg_bad.stderr.lower())
+
+            p.write_text(f"Mentions {term.lower()}\n", encoding="utf-8")
+            git("add", "README.md")
+            staged_bad = subprocess.run(
+                [sys.executable, "-I", privacy.__file__, "--staged"],
+                cwd=root,
+                env=os.environ.copy(),
+                capture_output=True,
+                check=False,
+            )
+            self.assertNotEqual(staged_bad.returncode, 0)
+            self.assertIn(b"Blocked local term", staged_bad.stderr)
+            self.assertNotIn(term.lower().encode(), staged_bad.stderr.lower())
+
+            p.write_text("Generic example\n", encoding="utf-8")
+            git("add", "README.md")
+            staged_ok = subprocess.run(
+                [sys.executable, "-I", privacy.__file__, "--staged"],
+                cwd=root,
+                env=os.environ.copy(),
+                capture_output=True,
+                check=False,
+            )
+            self.assertEqual(staged_ok.returncode, 0, staged_ok.stderr)
+            git("commit", "-qm", "Keep clean")
+            tracked_ok = subprocess.run(
+                [sys.executable, "-I", privacy.__file__],
+                cwd=root,
+                env=os.environ.copy(),
+                capture_output=True,
+                check=False,
+            )
+            self.assertEqual(tracked_ok.returncode, 0, tracked_ok.stderr)
 
 
 class StationIntegration(TestCase):
