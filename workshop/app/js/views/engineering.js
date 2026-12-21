@@ -232,21 +232,35 @@ export async function renderMaterials(p, ticket, ctx) {
   bindSmartTable($("#inventory"));
 
   click("#cut", async () => {
-    const cutData = await api("cut", {}, p);
-    if (ticket === getGeneration()) $("#budget").innerHTML = facts(cutData);
+    const budget = $("#budget");
+    if (budget) budget.textContent = "Generating cut plan…";
+    try {
+      const cutData = await api("cut", {}, p);
+      if (ticket === getGeneration()) $("#budget").innerHTML = facts(cutData);
+    } catch (err) {
+      if (ticket === getGeneration())
+        $("#budget").innerHTML = note(err.message || "Could not generate cut plan.");
+    }
   });
   click("#estimate", async () => {
-    const r = await api("estimate", { currency: $("#currency").value }, p);
-    if (ticket !== getGeneration()) return;
-    $("#budget").innerHTML =
-      table(
-        ["Item", "Required", "Available", "Short"],
-        r.lines.map((l) => [l.id, l.quantity, l.available, l.shortage]),
-      ) +
-      `<h3>Priced subtotal · ${esc(r.currency)} ${esc(r.subtotal)}</h3>` +
-      (r.unpriced?.length ? note("Unpriced: " + r.unpriced.join(", ")) : "") +
-      warnings(r.warnings) +
-      details("Allocations and purchases", r);
+    const budget = $("#budget");
+    if (budget) budget.textContent = "Estimating quantities…";
+    try {
+      const r = await api("estimate", { currency: $("#currency").value }, p);
+      if (ticket !== getGeneration()) return;
+      $("#budget").innerHTML =
+        table(
+          ["Item", "Required", "Available", "Short"],
+          r.lines.map((l) => [l.id, l.quantity, l.available, l.shortage]),
+        ) +
+        `<h3>Priced subtotal · ${esc(r.currency)} ${esc(r.subtotal)}</h3>` +
+        (r.unpriced?.length ? note("Unpriced: " + r.unpriced.join(", ")) : "") +
+        warnings(r.warnings) +
+        details("Allocations and purchases", r);
+    } catch (err) {
+      if (ticket === getGeneration())
+        $("#budget").innerHTML = note(err.message || "Could not estimate quantities.");
+    }
   });
 }
 

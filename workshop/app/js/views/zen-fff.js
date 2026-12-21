@@ -133,14 +133,38 @@ export async function renderFffStage(p, ticket, ctx) {
 
   let units = getUnits(p.units || ctx.db?.units);
   let viewer = null;
-  let showProps = Boolean(getSetting("designer.show_props", true));
-  let showHardware = Boolean(getSetting("viewer.show_hardware", true));
-  let measureActive = false;
+  if (!state.fffView || state.fffView.project !== p.name) {
+    state.fffView = {
+      project: p.name,
+      showProps: Boolean(getSetting("designer.show_props", true)),
+      showHardware: Boolean(getSetting("viewer.show_hardware", true)),
+      measureActive: false,
+      cutAxis: -1,
+      cutPercent: 50,
+      explodePercent: 0,
+      activeCam: getSetting("viewer.default_camera", "iso"),
+    };
+  }
+  const fffView = state.fffView;
+  let showProps = fffView.showProps;
+  let showHardware = fffView.showHardware;
+  let measureActive = fffView.measureActive;
   let lastMeasurement = null;
-  let cutAxis = -1;
-  let cutPercent = 50;
-  let explodePercent = 0;
-  let activeCam = getSetting("viewer.default_camera", "iso");
+  let cutAxis = fffView.cutAxis;
+  let cutPercent = fffView.cutPercent;
+  let explodePercent = fffView.explodePercent;
+  let activeCam = fffView.activeCam;
+  const syncFffView = () => {
+    Object.assign(fffView, {
+      showProps,
+      showHardware,
+      measureActive,
+      cutAxis,
+      cutPercent,
+      explodePercent,
+      activeCam,
+    });
+  };
   let swatchBusy = false;
 
   const finishes = state.finishes || DEFAULT_FINISHES;
@@ -365,6 +389,7 @@ export async function renderFffStage(p, ticket, ctx) {
     all("[data-fff-cam]", screen).forEach((b) => {
       b.onclick = () => {
         activeCam = b.dataset.fffCam;
+        syncFffView();
         all("[data-fff-cam]", screen).forEach((x) =>
           x.setAttribute("aria-pressed", String(x === b)),
         );
@@ -379,6 +404,7 @@ export async function renderFffStage(p, ticket, ctx) {
       "#zenFffMeasureBtn",
       () => {
         measureActive = !measureActive;
+        syncFffView();
         $("#zenFffMeasureBtn", screen)?.setAttribute("aria-pressed", String(measureActive));
         if (!measureActive) {
           lastMeasurement = null;
@@ -395,6 +421,7 @@ export async function renderFffStage(p, ticket, ctx) {
       () => {
         lastMeasurement = null;
         measureActive = false;
+        syncFffView();
         $("#zenFffMeasureBtn", screen)?.setAttribute("aria-pressed", "false");
         viewer?.act?.("measure-clear");
         viewer?.act?.("measure", false);
@@ -409,6 +436,7 @@ export async function renderFffStage(p, ticket, ctx) {
     const applyCut = () => {
       cutAxis = Number(cutAxisEl?.value ?? -1);
       cutPercent = Number(cutPctEl?.value ?? 50);
+      syncFffView();
       if (cutPctEl) cutPctEl.disabled = cutAxis < 0;
       if (cutReadoutEl) {
         cutReadoutEl.textContent =
@@ -424,6 +452,7 @@ export async function renderFffStage(p, ticket, ctx) {
     if (explodeEl) {
       explodeEl.oninput = () => {
         explodePercent = Number(explodeEl.value);
+        syncFffView();
         if (explodeReadoutEl) explodeReadoutEl.textContent = `${explodePercent}%`;
         viewer?.act?.("explode", explodePercent);
       };
@@ -503,6 +532,7 @@ export async function renderFffStage(p, ticket, ctx) {
   };
   function setProps(visible) {
     showProps = visible;
+    syncFffView();
     $("#zenFffPropsBtn", screen)?.setAttribute("aria-pressed", String(showProps));
     if (baseMeshes?.[0]?.cartLayouts) {
       viewer?.act("keepouts", showProps && Boolean(getSetting("viewer.show_keepouts", true)));
@@ -510,6 +540,7 @@ export async function renderFffStage(p, ticket, ctx) {
   }
   function setHardware(visible) {
     showHardware = visible;
+    syncFffView();
     $("#zenFffHardwareBtn", screen)?.setAttribute("aria-pressed", String(showHardware));
     viewer?.act("hardware", showHardware);
   }

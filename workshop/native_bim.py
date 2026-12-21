@@ -26,6 +26,13 @@ def register(sub):
 
 
 def roundtrip(executable, project, stage):
+    design_file = project / "design.toml"
+    spec = core.read_toml(design_file) if design_file.is_file() else {}
+    kind = spec.get("kind")
+    if kind and kind != "architecture":
+        raise ValueError(
+            f"bim-check requires an architecture project ({project.name} is {kind}); use cad ifc for {kind} IFC export."
+        )
     folder, report = architecture.validate(project)
     local = stage / "revision"
     local.mkdir(parents=True)

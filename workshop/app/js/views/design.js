@@ -58,7 +58,47 @@ const DESIGN_CHIPS = [
 
 const VIEWER_HINT_KEY = "cad_viewer_hint_seen";
 const VIEWER_HINT_TEXT =
-  "Drag orbit · Shift-drag pan · Scroll/pinch zoom · Double-click reset · Click part to inspect";
+  "Drag orbit · Shift-drag pan · Scroll zoom · Click part";
+
+export function paramUnit(key, sourceUnits = "") {
+  const full = String(key || "").toLowerCase();
+  const leaf = full.split(".").pop() || "";
+  if (leaf === "density_g_cm3") return "g/cm³";
+  if (leaf === "deposited_fraction") return "";
+  if (leaf.endsWith("_percent")) return "%";
+  if (leaf === "price_per_kg") return "/kg";
+  if (leaf === "flow_mm3_s") return "mm³/s";
+  if (leaf === "setup_min") return "min";
+  if (leaf === "machine_per_hour") return "/hr";
+  if (
+    [
+      "scale",
+      "pitch",
+      "section_x",
+      "section_y",
+      "shelves",
+      "bays",
+      "rows",
+      "cols",
+      "columns",
+      "tiers",
+      "doors",
+      "drawers",
+      "wall_lines",
+      "min_layers",
+      "copies",
+    ].includes(leaf) ||
+    leaf.endsWith("_count") ||
+    leaf.endsWith("_ratio") ||
+    leaf.endsWith("_factor")
+  ) {
+    return "";
+  }
+  if (leaf.endsWith("_mm")) return "mm";
+  if (leaf.endsWith("_in")) return "in";
+  if (leaf.endsWith("_deg") || leaf.endsWith("_angle")) return "°";
+  return sourceUnits || "";
+}
 
 const _MIXED_RE = /^([+-]?)(\d+)(?:\s+|-)\s*(\d+)\s*\/\s*(\d+)(?:\s*("|in|mm))?$/i;
 const _FRAC_RE = /^([+-]?)\s*(\d+)\s*\/\s*(\d+)(?:\s*("|in|mm))?$/i;
@@ -930,7 +970,8 @@ export async function renderDesign(p, ticket, ctx) {
          .filter((x) => x !== "dimensions" && x !== "parameters")
          .join(" · ");
        const dispName = label(shortName);
-       return `<div class="paramRow" data-param-search="${esc((shortName + " " + k).toLowerCase())}"><label title="${esc(k)}" for="dim${i}">${dispName}</label><div class="paramInputWrap"><input id="dim${i}" type="text" inputmode="decimal" value="${esc(v)}" data-key="${esc(k)}" autocomplete="off" spellcheck="false"><span class="paramUnit">${esc(p.units)}</span><button type="button" class="paramReset" data-reset-key="${esc(k)}" title="Reset to saved value" aria-label="Reset ${esc(dispName)} to saved value" hidden>↺</button></div></div>`;
+       const u = paramUnit(k, p.units);
+       return `<div class="paramRow" data-param-search="${esc((shortName + " " + k).toLowerCase())}"><label title="${esc(k)}" for="dim${i}">${dispName}</label><div class="paramInputWrap"><input id="dim${i}" type="text" inputmode="decimal" value="${esc(v)}" data-key="${esc(k)}" autocomplete="off" spellcheck="false">${u ? `<span class="paramUnit">${esc(u)}</span>` : ""}<button type="button" class="paramReset" data-reset-key="${esc(k)}" title="Reset to saved value" aria-label="Reset ${esc(dispName)} to saved value" hidden>↺</button></div></div>`;
      })
      .join("") || "<p>No simple numeric fields in this design.</p>"
  }</div>
@@ -1513,9 +1554,13 @@ export async function renderDesign(p, ticket, ctx) {
     $("#revert").disabled = true;
     $("#question").disabled = true;
     try {
+      setDirty(false);
       await api("save", { changes: changes(), preview }, p);
       await refresh(p.name, "design", true);
       toast("Revision saved and validated.");
+    } catch (err) {
+      setDirty(true);
+      throw err;
     } finally {
       inputs.forEach((i) => (i.disabled = false));
       if (ticket === getGeneration()) {

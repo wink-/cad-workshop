@@ -1,7 +1,7 @@
 // Zen Designer Stages 3 & 4: Step-by-step Instructions & Build shop packet views.
 
 import { api, isAbortError } from "../api.js";
-import { $, btn, click, download, esc, getUnits, icon, label, safeInlineSvg, shortRev, svgURL, toast } from "../ui.js";
+import { $, btn, click, download, esc, formatReviewSvgUnits, getUnits, icon, label, safeInlineSvg, shortRev, svgURL, toast } from "../ui.js";
 import { renderPacket } from "./packet.js";
 import { formatFffValue } from "./zen-fff.js";
 import { DOMAIN_LABELS, renderMissingProjectCard } from "./zen-state.js";
@@ -164,7 +164,7 @@ export async function renderInstructionsStage(p, ticket, ctx) {
                 <h2 id="zenOverviewHeading">Orthographic Overview</h2>
                 <button type="button" id="zenManualSvgDl" class="noPrint">${icon("download")}<span>Download SVG</span></button>
               </div>
-              <div class="zenManualSvgWrap"><img class="zenManualSvgImg" src="${svgURL(inlineSvg)}" alt="Orthographic overview drawing"></div>
+              <div class="zenManualSvgWrap"><img class="zenManualSvgImg" src="${svgURL(formatReviewSvgUnits(inlineSvg, instrUnits))}" alt="Orthographic overview drawing"></div>
             </section>`
           : ""
       }

@@ -75,12 +75,23 @@ class WoodQaFixesTests(TestCase):
         self.assertEqual(cutting.validate(proj), (cut_dest, cut_report))
         self.assertGreater(cut_report["pieces"], 0)
 
-        # Boundary check: w <= 2400 keeps the single "case-back" identifier.
+        # Boundary check: w <= 2400 and h <= 1200 keeps the single "case-back" identifier.
         narrow = dict(data)
         narrow["width_mm"] = 2400.0
+        narrow["height_mm"] = 1000.0
         narrow_job = wood.parse(narrow)
         narrow_backs = [p for p in narrow_job.pieces if p.role == "back"]
         self.assertEqual([p.id for p in narrow_backs], ["case-back"])
+
+        # Tall+wide cabinet (e.g. 3x3 tote shelf 1836 x 1323 mm) splits back to fit 4x8 sheets.
+        tall_wide = dict(data)
+        tall_wide["width_mm"] = 1836.0
+        tall_wide["height_mm"] = 1323.0
+        tw_job = wood.parse(tall_wide)
+        tw_backs = [p for p in tw_job.pieces if p.role == "back"]
+        self.assertEqual([p.id for p in tw_backs], ["case-back-01", "case-back-02"])
+        self.assertAlmostEqual(tw_backs[0].size[0], 918.0)
+        self.assertAlmostEqual(tw_backs[0].size[2], 1323.0 - data["case"]["plinth_mm"])
 
     def _workbench_toml(self, name: str, *, casters_count: int, bays: str) -> str:
         return (

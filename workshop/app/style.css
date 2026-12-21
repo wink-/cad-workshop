@@ -1125,6 +1125,7 @@ canvas {
   position: absolute;
   bottom: 13px;
   right: 14px;
+  z-index: 3;
   font-size: 12px;
   pointer-events: none;
   color: #4d6068;
@@ -2650,6 +2651,10 @@ dialog.cloudPreviewDialog {
   white-space: nowrap;
   overflow-wrap: normal;
 }
+.smartTable td {
+  word-break: normal;
+  overflow-wrap: normal;
+}
 .smartTable th:has(> button.sortBtn) {
   padding: 0;
 }
@@ -3454,6 +3459,10 @@ div.codeCopyRow > pre {
   left: 12px;
   bottom: 10px;
   z-index: 2;
+  max-width: calc(100% - 280px);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   padding: 4px 9px;
   border-radius: 7px;
   background: rgba(255, 255, 255, 0.86);

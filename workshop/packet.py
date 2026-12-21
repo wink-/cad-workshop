@@ -813,7 +813,7 @@ def _render_measurements_drawer(csrf_token, editable_params):
     return (
         f'<section id="measurements-drawer" class="drawer" hidden data-csrf="{escape(csrf_token)}">'
         '<div class="drawer-inner">'
-        f'<div class="drawer-head"><h2>Measurements &amp; Stock Preset ({escape(units)})</h2>'
+        f'<div class="drawer-head"><h2>Measurements &amp; Stock Preset (<span data-unit-label>{escape(units)}</span>)</h2>'
         '<span style="font-size:12px;color:var(--muted)">Enter decimals or fractions (e.g. 13-3/16, 23/32)</span></div>'
         f'{warn_html}<div class="drawer-grid">{grid_inner}</div>{derived_html}'
         '<div class="drawer-actions"><button type="button" id="rebuild-btn" class="btn-primary">Save &amp; Rebuild</button>'

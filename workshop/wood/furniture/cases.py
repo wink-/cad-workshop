@@ -273,7 +273,8 @@ def cabinet(b, name, style, origin, size):
                 b.drill(panel, ref + "-clear", outward, uv, 4.5, t, "through")
                 b.drill(shelf, hand + "-" + edge, outward, (u, t / 2), 3, 25)
                 b.fitting(panel, ref + "-screw", "case-screw", outward, uv)
-    if w <= 2400:
+    max_w = 1200 if h > 1200 else 2400
+    if w <= max_w:
         b.sheet(
             name + "-back",
             "back",
@@ -284,7 +285,7 @@ def cabinet(b, name, style, origin, size):
             grain="none",
         )
     else:
-        n_backs = math.ceil(w / 2400)
+        n_backs = math.ceil(w / max_w)
         panel_w = w / n_backs
         for i in range(1, n_backs + 1):
             b.sheet(

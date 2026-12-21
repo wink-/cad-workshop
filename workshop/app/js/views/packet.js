@@ -3,7 +3,7 @@
 // persistent per-revision shop checklist, print, and CSP-safe HTML exports.
 
 import { api, isAbortError } from "../api.js";
-import { parseDimensionInput } from "./design.js";
+import { paramUnit, parseDimensionInput } from "./design.js";
 import {
   bindSmartTable,
   renderSmartTable,
@@ -20,6 +20,7 @@ import {
   entries,
   esc,
   fmtLen,
+  formatReviewSvgUnits,
   getUnits,
   icon,
   label,
@@ -118,7 +119,8 @@ function renderRecalDrawer(editableFields, units) {
         .filter((x) => x !== "dimensions" && x !== "parameters")
         .join(" · ");
       const dispName = label(shortName);
-      return `<div class="paramRow"><label title="${esc(k)}" for="recal${i}">${dispName}</label><div class="paramInputWrap"><input id="recal${i}" type="text" inputmode="decimal" value="${esc(v)}" data-recal-key="${esc(k)}" autocomplete="off" spellcheck="false"><span class="paramUnit">${esc(unitLabel)}</span></div></div>`;
+      const u = paramUnit(k, unitLabel);
+      return `<div class="paramRow"><label title="${esc(k)}" for="recal${i}">${dispName}</label><div class="paramInputWrap"><input id="recal${i}" type="text" inputmode="decimal" value="${esc(v)}" data-recal-key="${esc(k)}" autocomplete="off" spellcheck="false">${u ? `<span class="paramUnit">${esc(u)}</span>` : ""}</div></div>`;
     })
     .join("");
   return `<details id="packetRecalDrawer" class="recalDrawer noPrint">
@@ -444,7 +446,7 @@ export async function renderPacket(p, ticket, ctx) {
         inlineSvg
           ? `<section class="panel pad packetSection">
               <div class="row"><h2>Orthographic Review</h2><div class="grow"></div>${btn("packetSvgDl", "Download SVG", "download")}</div>
-              <div class="packetSvgWrap"><img class="packetSvgImg" src="${svgURL(inlineSvg)}" alt="Orthographic review drawing"></div>
+              <div class="packetSvgWrap"><img class="packetSvgImg" src="${svgURL(formatReviewSvgUnits(inlineSvg, currentUnits))}" alt="Orthographic review drawing"></div>
             </section>`
           : ""
       }
@@ -612,6 +614,10 @@ export async function renderPacket(p, ticket, ctx) {
           : "Units: Metric (mm)";
     }
     updateSmartTableUnits(rootEl, currentUnits);
+    if (inlineSvg) {
+      const imgEl = $(".packetSvgImg", rootEl);
+      if (imgEl) imgEl.src = svgURL(formatReviewSvgUnits(inlineSvg, currentUnits));
+    }
     const paramsHost = $("#packetParamsSection", rootEl);
     if (paramsHost && data.params) {
       paramsHost.outerHTML = renderParamsSection(data.params, currentUnits);

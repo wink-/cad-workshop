@@ -1,6 +1,7 @@
 """Prepare fabrication deliverables from a validated, unchanged CAD revision."""
 
 import json
+import re
 import shutil
 import tomllib
 from datetime import UTC, datetime
@@ -236,7 +237,11 @@ def project_run(folder, key, *, init=False, check=False, pack=False):
     )
     prefix = "mfg-" + key + "-"
     if check:
-        dest = max(base.glob(prefix + "*Z"), default=None)
+        stamp_re = re.compile(re.escape(prefix) + r"\d{8}-\d{6}-\d{6}Z\Z")
+        dest = max(
+            (p for p in base.glob(prefix + "*Z") if stamp_re.fullmatch(p.name)),
+            default=None,
+        )
         require(dest is not None, "Run manufacturing first")
         result = validate(folder, key, settings, dest, pack)
     else:

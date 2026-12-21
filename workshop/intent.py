@@ -92,7 +92,7 @@ def assess(values, rules):
     """A bounded weighted sum allows clearances without evaluating expressions."""
     require(
         isinstance(rules, dict) and 1 <= len(rules) <= 512,
-        "Supply 1 to 512 requirements.",
+        "Supply 1 to 512 requirements (e.g. --target metric.height_mm=10 or --lock source.dimensions.outside_mm).",
     )
     checks = []
     for key, rule in rules.items():

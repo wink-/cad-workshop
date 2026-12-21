@@ -201,3 +201,10 @@ class FreeCADTests(TestCase):
             product.Shape = SimpleNamespace(isNull=lambda: True)
             with self.assertRaisesRegex(ValueError, "solid"):
                 bim.audit_freecad(self.root, doc, model)
+
+    def test_bim_check_rejects_non_architecture_project(self):
+        proj = self.root / "sample-bldg"
+        proj.mkdir()
+        (proj / "design.toml").write_text('name = "sample-bldg"\nkind = "building"\n', encoding="utf8")
+        with self.assertRaisesRegex(ValueError, r"requires an architecture project.*building"):
+            native_bim.roundtrip(self.root / "unused", proj, self.root)

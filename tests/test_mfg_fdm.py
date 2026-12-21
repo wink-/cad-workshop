@@ -301,6 +301,14 @@ height = 26
         svg = (platter_out / "preview.svg").read_text(encoding="utf8")
         self.assertIn("#2", svg)
         self.assertIn("pin-b", svg)
+
+        # Ensure mfg-fdm-platter-* written inside p1/out/ never breaks single-job --check.
+        from workshop import manufacturing
+
+        self.assertTrue(manufacturing.project_run(p1, "fdm", init=True)["ok"])
+        self.assertTrue(manufacturing.project_run(p1, "fdm", pack=True)["ok"])
+        self.assertTrue(platter.pack([p1, p2], spacing_mm=8.0, archive=True)["ok"])
+        self.assertTrue(manufacturing.project_run(p1, "fdm", check=True, pack=True)["ok"])
         self.assertTrue((platter_out / "platter.3mf").exists())
         self.assertTrue((platter_out / "package.zip").exists())
 

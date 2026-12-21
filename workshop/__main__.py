@@ -968,7 +968,7 @@ def main():
                     for value in (args.profile, args.scale, args.paper)
                 ):
                     parser.error(
-                        "Set project options in design.toml for this project kind"
+                        'Set project options (e.g. profile = "...") in design.toml for this project kind'
                     )
                 dest, report = engine.build(folder)
             elif args.command == "validate":
