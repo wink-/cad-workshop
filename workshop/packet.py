@@ -608,28 +608,33 @@ def _check_once(key, check, *args):
     """Remember successful computations only. Never cache file contents or errors."""
     digest = _fingerprint(key)
     with _verified_lock:
-        if digest in _verified:
-            return
-    check(*args)
+        for token, result in _verified:
+            if digest == token:
+                return result
+    result = check(*args)
     with _verified_lock:
-        _verified.append(digest)
+        _verified.append((digest, result))
+    return result
 
 
 def _wood_cutting(rec, dest):
     """Replay on changed inputs. Even on a hit verify every published artifact."""
     dest = records.regular(dest, True)
     report, cfg = cut_engine.plan_inputs(rec, dest)
-    _check_once(
-        ("cut", rec.folder.name, rec.identity(), dest.name, report, cfg),
-        cut_engine.verify_plan, rec, dest, report, cfg,
-    )
+
+    def replay():
+        passes = []
+        cut_engine.verify_plan(rec, dest, report, cfg, passes=passes)
+        return tuple(passes)
+
+    passes = _check_once(("cut", rec.folder.name, rec.identity(), dest.name, report, cfg), replay)
     files = {}
     for name in cut_engine.WOOD_FILES:
         path = records.regular(dest / name)
         require(records.sha(path.read_bytes()) == report["sha256"][name],
                 f"Cutting file changed: {name}")
         files[name] = path
-    return {"directory": dest, "report": report, "files": files}
+    return {"directory": dest, "report": report, "files": files, "passes": passes}
 
 
 def _latest_cutting(folder, rec):
@@ -957,6 +962,12 @@ def _build_guide(bundle, *, paper=False):
         include_pdf=not paper,
     )
     info["cutId"] = cut["directory"].name if cut else ""
+    if cut and not paper:
+        by_stock = {b["stock"]: b for b in info["boards"]}
+        for stock, uid, axis, x, y, w, h in cut["passes"]:
+            by_stock[stock].setdefault("passes", []).append(
+                dict(id=uid, axis=axis, x=x, y=y, w=w, h=h)
+            )
     return info
 
 
@@ -968,6 +979,10 @@ def _guide_assets(bundle, *, paper=False):
     css = (app / "build-along.css").read_text(encoding="utf8")
     viewer = "" if paper else (app / "viewer.js").read_text(encoding="utf8")
     js = (app / "js" / "build-along.js").read_text(encoding="utf8")
+    # Offline packets have no module server. Inline the same process player.
+    motion = (app / "js" / "shop-motion.js").read_text(encoding="utf8")
+    js, count = re.subn(r'^import [^;]+ from "\./shop-motion\.js";', lambda _: motion, js, flags=re.M)
+    require(count == 1, "Missing Build Along motion module")
     raw = json.dumps(data, separators=(",", ":"), allow_nan=False).replace("<", "\\u003c")
     args = 'null,{print:true,units:units()}' if paper else 'view,{units:units()}'
     mount = (

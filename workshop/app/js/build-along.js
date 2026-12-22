@@ -1,3 +1,5 @@
+import { approach, cutPasses, drillOps, processPlayer } from "./shop-motion.js";
+
 // Shared by Studio and the self-contained local shop packet. Never contact a model here.
 // shop.csv already includes trim and inter-piece kerf, in the placed orientation.
 // Keep both the tape and the drawing in this coordinate system, even for rotated panels.
@@ -452,8 +454,24 @@ export function mountGuide(root, data, view, options = {}) {
        <button type="button" data-pose="stage">By step</button>
        <button type="button" data-stations aria-pressed="false">Fitting locations</button>
        <button type="button" data-reset>Reset view</button></div>
-       <div class="ga-row"><select data-jump aria-label="Build stages"></select><button type="button" data-pose="mark">Mark stock</button><button data-drawing type="button">Show drawing</button></div>
+       <div class="ga-row"><select data-jump aria-label="Build stages"></select><button data-drawing type="button">Show drawing</button></div>
+       <div class="ga-row ga-process-bar" role="group" aria-label="Process playback">
+        <button type="button" data-pose="mark">Mark stock</button>
+        <button type="button" data-motion="cut">Cut blank</button>
+        <button type="button" data-motion="drill">Drill</button>
+        <button type="button" data-motion="fit">Fit piece</button>
+       </div>
+       <div data-process-view hidden></div>
        <canvas aria-label="3D assembly. Select a piece or use the piece menu." tabindex="0"></canvas>
+       <section data-process-controls hidden>
+         <div class="ga-row"><select data-pass aria-label="Pass or location"></select><strong data-motion-title></strong></div>
+         <div class="ga-transport" data-motion-transport>
+           <button type="button" data-motion-play>Play motion</button>
+           <input type="range" data-motion-time min="0" max="1000" aria-label="Motion progress">
+           <output data-motion-status></output>
+         </div>
+         <small data-motion-note></small>
+       </section>
        <div data-drawing-host hidden></div>
        <section data-mark-view hidden>
          <strong data-mark-title></strong><small data-mark-origin></small>
@@ -465,7 +483,7 @@ export function mountGuide(root, data, view, options = {}) {
        </section>
        <small data-orbit-hint>Drag to orbit · Scroll to zoom · Select a piece to inspect it</small>
        <div data-operation-info hidden aria-live="polite"></div>
-       <div class="ga-transport"><button type="button" data-prev>Previous</button><button type="button" data-play>Play</button>
+       <div class="ga-transport"><button type="button" data-prev>Previous</button><button type="button" data-play>Play steps</button>
        <input type="range" data-scrub min="0" max="${2 * n - 1}" aria-label="Build step"><button type="button" data-next>Next</button></div>
        <div class="ga-progress" aria-live="polite"></div>
        <div class="ga-ask"><h3>Ask about <span data-subject></span></h3><div data-controls></div>
@@ -534,20 +552,48 @@ export function mountGuide(root, data, view, options = {}) {
   let drawing = false;
   const reduce = globalThis.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
   const marking = markingGuide($("[data-mark-view]"), { dim, esc, index, label, reduce });
+  let motion = null;
+  const player = processPlayer(root, {
+    dim,
+    face,
+    details,
+    drawFit,
+    select: (i, run) => startMotion(motion.mode, i, run),
+  });
   function redrawStock() {
     const part = parts[step % n],
       slot = positions.get(part.id),
       host = $("[data-drawing-host]"),
       layout = stockLayout(slot, part);
+    const drills = drillOps(part);
+    const drill = $('[data-motion="drill"]'),
+      cutButton = $('[data-motion="cut"]');
+    cutButton.disabled = !cutPasses(layout).length;
+    cutButton.title = cutButton.disabled
+      ? "No scheduled kerf strip for this blank"
+      : "Replay the planned splits for this blank";
+    drill.disabled = !drills.length;
+    drill.textContent =
+      !drills.length || drills.every((d) => !d.jig)
+        ? "Drill"
+        : drills.every((d) => d.jig)
+          ? "Locate jig"
+          : "Drill / jig";
+    drill.title = drill.disabled ? "No round operations for this piece" : "Follow the face schedule";
+    all("[data-motion]").forEach((el) =>
+      el.setAttribute("aria-pressed", String(el.dataset.motion === motion?.mode)),
+    );
     $('[data-pose="mark"]').disabled = !layout;
     if (pose === "mark" && !layout) pose = "stage";
     const measuring = pose === "mark";
     marking.show(measuring ? layout : null, drawing, units, data.kerf, part);
     $("[data-drawing]").disabled = !slot;
     drawing = drawing && !!slot;
-    canvas.hidden = drawing || measuring;
+    canvas.hidden = drawing || measuring || !!(motion && motion.mode !== "fit");
     $("[data-orbit-hint]").hidden = canvas.hidden;
-    $("[data-reset]").disabled = drawing;
+    $("[data-reset]").disabled = drawing || (canvas.hidden && !measuring);
+    $("[data-process-view]").hidden = drawing || !motion || motion.mode === "fit";
+    $("[data-process-controls]").hidden = drawing || !motion;
     host.hidden = !drawing || measuring;
     $("[data-drawing]").textContent = drawing ? "Hide drawing" : "Show drawing";
     if (host.hidden) {
@@ -573,13 +619,14 @@ export function mountGuide(root, data, view, options = {}) {
   let page = 0;
   function stop() {
     marking.pause();
+    player.pause();
     clearTimeout(locationTimer);
     locationTimer = 0;
     const next = $("[data-run-locations]");
     if (next) next.textContent = "Play locations";
     clearTimeout(playTimer);
     playTimer = 0;
-    $("[data-play]").textContent = "Play";
+    $("[data-play]").textContent = "Play steps";
   }
   function showPage(i) {
     if (i !== 0) stop();
@@ -589,7 +636,16 @@ export function mountGuide(root, data, view, options = {}) {
       el.setAttribute("aria-pressed", String(Number(el.dataset.page) === i)),
     );
   }
-  function renderScene(animate) {
+  function drawFit(delta, remaining) {
+    for (let i = 0; i < bodies.length; i++)
+      if (statuses[i] === step % n && bodies[i] !== pointer) {
+        bodies[i].points = remaining
+          ? paths[i].map((v) => v.map((x, j) => x + delta[j] * remaining))
+          : paths[i];
+      }
+    viewer.updatePose();
+  }
+  function renderScene(animate, delta) {
     cancelAnimationFrame(frame);
     const k = step % n;
     const single = pose === "piece" || (pose === "stage" && step < n);
@@ -601,6 +657,9 @@ export function mountGuide(root, data, view, options = {}) {
       else if (m.fitting && active && showStations) m.cartExcluded = true;
       m.cartTint = active ? (m.fitting ? [0.99, 0.53, 0.17] : [0.21, 0.72, 0.65]) : null;
       m.points = paths[i];
+      // Frame both ends of the move. The viewer draws and picks only m.points.
+      m.fitPoints =
+        active && delta ? paths[i].concat(paths[i].map((v) => v.map((x, j) => x + delta[j]))) : null;
     });
     if (!viewer) return;
     viewer.act("measure-clear");
@@ -614,19 +673,10 @@ export function mountGuide(root, data, view, options = {}) {
       viewer.act(camera);
     }
     const started = performance.now();
-    const slide = animate && !reduce && pose === "stage" && step >= n;
-    const selected = parts[k];
-    const span = Math.max(...selected.size);
-    const delta = selected.role.includes("drawer") ? [0, -span * 0.38, 0] : [0, 0, span * 0.32];
+    const slide = animate && !reduce && delta;
     function draw(time) {
       const remaining = slide ? Math.max(0, 1 - (time - started) / 740) ** 3 : 0;
-      for (let i = 0; i < bodies.length; i++)
-        if (statuses[i] === k) {
-          bodies[i].points = remaining
-            ? paths[i].map((v) => v.map((x, j) => x + delta[j] * remaining))
-            : paths[i];
-        }
-      viewer.updatePose();
+      drawFit(delta, remaining);
       if (remaining) frame = requestAnimationFrame(draw);
     }
     draw(started);
@@ -744,6 +794,7 @@ export function mountGuide(root, data, view, options = {}) {
     const p = current();
     if (!p.ops[i]) return;
     stop();
+    motion = null;
     drawing = showStations = false;
     step %= n;
     pose = "piece";
@@ -790,7 +841,7 @@ export function mountGuide(root, data, view, options = {}) {
     const machine = details(p);
     const op = p.ops[operation],
       info = $("[data-operation-info]");
-    info.hidden = !op;
+    info.hidden = !op || !!motion;
     info.textContent = op
       ? `${operation + 1} / ${p.ops.length} · ${op.id} · ${machine[operation]}. Amber marks the ${op.size.length === 1 ? "reference center" : "center of the outlined area"}. ${op.kind === "pocket-hole" ? "Verify jig angle and stop collar on scrap. " : ""}Layout only. Confirm setup and sequence.`
       : "";
@@ -832,15 +883,35 @@ export function mountGuide(root, data, view, options = {}) {
       }`;
     progress();
     thread();
-    if (pose === "mark") cancelAnimationFrame(frame);
-    else renderScene(animate);
+    const delta = pose === "stage" && fittingStep ? approach(parts, step % n) : null;
+    if (pose === "mark" || (motion && motion.mode !== "fit")) cancelAnimationFrame(frame);
+    else renderScene(animate, delta);
+    player.show(motion, p, stockLayout(positions.get(p.id), p), delta);
+    if (drawing) redrawStock();
   }
-  function go(i, mode = "stage", animate = true, keep = false) {
+  function startMotion(mode, choice, run = !reduce) {
+    const k = step % n;
+    const entries = drillOps(current());
+    const index =
+      choice ??
+      (mode === "drill"
+        ? Math.max(
+            0,
+            entries.findIndex((d) => d.i === operation),
+          )
+        : 0);
+    drawing = showStations = false;
+    go(k + (mode === "fit" ? n : 0), "stage", false, false, { mode, index });
+    if (run) player.play();
+  }
+  function go(i, mode = "stage", animate = true, keep = false, nextMotion = null) {
     if (!keep) stop();
     if (operation >= 0) {
       operation = -1;
       viewer.act("iso");
     }
+    motion = nextMotion;
+    if (motion?.mode === "drill") operation = drillOps(parts[i % n])[motion.index].i;
     if (step % n !== i % n) input.value = "";
     step = Math.max(0, Math.min(2 * n - 1, i));
     if (pose === "mark" && (mode !== "mark" || step >= n)) drawing = false;
@@ -989,6 +1060,11 @@ export function mountGuide(root, data, view, options = {}) {
     const button = e.target.closest("button");
     if (!button || !root.contains(button)) return;
     const d = button.dataset;
+    if ("motion" in d) {
+      if (motion?.mode === d.motion) go(step, "stage", false);
+      else startMotion(d.motion);
+      return;
+    }
     if ("blanks" in d) toggleBlanks();
     if ("runLocations" in d) {
       if (locationTimer) stop();
@@ -1027,7 +1103,7 @@ export function mountGuide(root, data, view, options = {}) {
       if (playTimer) stop();
       else {
         go(step === 2 * n - 1 ? 0 : step, "stage");
-        button.textContent = "Pause";
+        button.textContent = "Pause steps";
         play();
       }
     }
@@ -1097,7 +1173,14 @@ export function mountGuide(root, data, view, options = {}) {
   const visibility = new IntersectionObserver((entries) => {
     if (
       entries.some(
-        (e) => !e.isIntersecting && e.target === (pose === "mark" ? $("[data-mark-view]") : canvas),
+        (e) =>
+          !e.isIntersecting &&
+          e.target ===
+            (pose === "mark"
+              ? $("[data-mark-view]")
+              : motion && motion.mode !== "fit"
+                ? $("[data-process-view]")
+                : canvas),
       ) &&
       !drawing
     )
@@ -1105,6 +1188,7 @@ export function mountGuide(root, data, view, options = {}) {
   });
   visibility.observe(canvas);
   visibility.observe($("[data-mark-view]"));
+  visibility.observe($("[data-process-view]"));
   if (index.has(options.selected)) step = index.get(options.selected);
   refreshLists();
   showPage(0);

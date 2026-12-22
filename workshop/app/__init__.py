@@ -184,6 +184,7 @@ STATIC = {
     "/js/views/home.js": ("js/views/home.js", "text/javascript"),
     "/js/views/packet.js": ("js/views/packet.js", "text/javascript"),
     "/js/build-along.js": ("js/build-along.js", "text/javascript"),
+    "/js/shop-motion.js": ("js/shop-motion.js", "text/javascript"),
     "/js/inspection.js": ("js/inspection.js", "text/javascript"),
     "/inspection.css": ("inspection.css", "text/css"),
     "/build-along.css": ("build-along.css", "text/css"),

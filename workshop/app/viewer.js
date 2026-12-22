@@ -38,6 +38,7 @@ return[out,cut.length>=2?[cut[0],cut[1]]:null];
 
 export function view(canvas, bodies, kind, interactive = false, opts = {}) {
 const list=isA(bodies)?bodies:[],opt=opts||{},zen=!!opt.zen;
+const fm=opt.fitMotion,fp=(s,p=s.points)=>s.cartExcluded?[]:fm&&s.fitPoints||p;
 const clr=()=>{sel=selB=0;mPair=null;emitS();emitM();};
 let gl=null;try{gl=canvas?.getContext?.("webgl",{antialias:true,alpha:true,preserveDrawingBuffer:!!opt.preserveDrawingBuffer})||null;}catch(_){}
 const ctx=gl?null:canvas?.getContext?.("2d")||null;
@@ -166,9 +167,9 @@ if(!gl||canvas.isConnected===false)return;const d=dims();if(!d)return;
 const{w,h,ratio}=d;if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;}lW=w;lH=h;
 const yaw=-a,sy=sin(yaw),cy=cos(yaw),st=sin(b),ct=cos(b);
 let sz=min(w,h)*(interactive?.78:.82)*scale/(1+eP*.0038);
-if(opt.fitMotion){
+if(fm){
 let rx=1,ry=1;
-for(const m of list)if(!m.cartExcluded)for(const p of m.points){
+for(const m of list)for(const p of fp(m)){
 const x=p[0]-c0[0],y=p[1]-c0[1],z=p[2]-c0[2];
 rx=max(rx,abs(cy*x+sy*y));ry=max(ry,abs(-sy*st*x+cy*st*y+ct*z));
 }
@@ -207,7 +208,7 @@ const img=ctx.createImageData(w,h),px=img.data,zb=new Float32Array(w*h).fill(-I)
 const ca=cos(a),sa=sin(a),cb=cos(b),sb=sin(b),rot=([x,y,z])=>[ca*x-sa*y,-cb*z-sb*(sa*x+ca*y),sb*z-cb*(sa*x+ca*y)];
 const sp=eP/100,lim=cutPos(),wld=list.map(s=>{const sh=shift(s);return(s?.points||[]).map(p=>[p[0]+sp*sh[0],p[1]+sp*sh[1],p[2]+sp*sh[2]]);});
 let x0=I,x1=-I,y0=I,y1=-I;
-for(const pts of wld)for(const p of pts){const[rx,ry]=rot(sub(p,c0));x0=min(x0,rx);x1=max(x1,rx);y0=min(y0,ry);y1=max(y1,ry);}
+for(const[i,l]of wld.entries())for(const p of fm?fp(list[i],l):l){const[x,y]=rot(sub(p,c0));x0=min(x0,x);x1=max(x1,x);y0=min(y0,y);y1=max(y1,y);}
 const dxS=x1-x0,dyS=y1-y0,fit=ptN&&isF(dxS+dyS)?(dxS<1e-6&&dyS<1e-6?1:min(w/max(1e-6,dxS),h/max(1e-6,dyS))*(interactive?.76:.78))*scale/(1+eP*.0038):1;
 const cx=isF(x0+x1)?(x0+x1)/2:0,cy=isF(y0+y1)?(y0+y1)/2:0;
 const scr=wp=>{const[rx,ry,rz]=rot(sub(wp,c0));return[(rx-cx)*fit+w/2+offset[0]*ratio,(ry-cy)*fit+h/2+offset[1]*ratio,rz*fit];},cSegs=[];
@@ -315,10 +316,10 @@ rebuild();draw();
 return{
 updatePose(){
 low.fill(I);high.fill(-I);
-for(const s of list)if(!s.cartExcluded)for(const p of s.points)for(let j=0;j<3;j++){low[j]=min(low[j],p[j]);high[j]=max(high[j],p[j]);}
+for(const s of list)for(const p of fp(s))for(let j=0;j<3;j++){low[j]=min(low[j],p[j]);high[j]=max(high[j],p[j]);}
 for(let j=0;j<3;j++){bm[j]=[low[j],high[j]];c0[j]=(low[j]+high[j])/2;}
 r0=1;
-for(const s of list)if(!s.cartExcluded)for(const p of s.points)r0=max(r0,hypot(...sub(p,c0)));
+for(const s of list)for(const p of fp(s))r0=max(r0,hypot(...sub(p,c0)));
 rebuild();if(mPair)emitM();caf(frame);draw();
 },
 dispose(){pointers.clear();pinch=null;resize?.disconnect();caf(frame);if(canvas)for(const k of"contextmenu dblclick pointerdown pointermove pointerup pointercancel lostpointercapture wheel keydown".split(" "))canvas["on"+k]=null;if(gl){gl.deleteBuffer?.(buf);gl.deleteProgram?.(prog);}},

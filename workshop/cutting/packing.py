@@ -77,6 +77,8 @@ class Stock:
     layouts: list = field(default_factory=list)  # (ID, finished rectangle, rotated)
     offcuts: list = field(default_factory=list)
     cuts: list = field(default_factory=list)  # swept kerf rectangles
+    # Aligned with cuts. A placement can consume zero, one or two strips.
+    cut_owners: list = field(default_factory=list, compare=False, repr=False)
 
     @property
     def used(self):
@@ -92,6 +94,7 @@ def _board(row, size, trim, kerf):
         loss = min(kerf, size - trim - x)
         if loss:
             stock.cuts.append(Rect(x, 0, loss, 1))
+            stock.cut_owners.append((p.id, "Y"))
             x += loss
     if x < size - trim:
         stock.offcuts.append(Rect(x, 0, size - trim - x, 1))
@@ -309,6 +312,7 @@ def _sheets_single(pieces, size, trim, kerf, rotate, *, search=False):
             free, cuts = split(box, w, h, kerf, vertical)
             s.offcuts.extend(free)
             s.cuts.extend(cuts)
+            s.cut_owners.extend((p.id, "Y" if c.x == box.x + w else "X") for c in cuts)
             s.layouts.append((p.id, Rect(box.x, box.y, w, h), r))
         return plan
 

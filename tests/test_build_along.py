@@ -81,6 +81,67 @@ for (const [face,camera,at] of [
 """
         subprocess.run(["node", "--input-type=module", "-e", script, url], check=True)
 
+    @skipUnless(shutil.which("node"), "requires Node for process geometry")
+    def test_process_geometry_and_blocked_approaches(self):
+        url = (core.ROOT / "workshop/app/js/shop-motion.js").as_uri()
+        script = """
+import assert from "node:assert/strict";
+const {cutPasses, drillOps, drillTravel, approach} = await import(process.argv[1]);
+const box = (x,y,z)=>({role:"rail", origin:[x,y,z],size:[10,10,10]});
+const part = box(0,0,0);
+assert.deepEqual(approach([box(0,0,-10),part],1), [0,0,3.8]);
+const ends = [box(0,0,10),box(0,0,-10)];
+assert.deepEqual(approach([...ends,part],2), [0,-3.8,0]);
+const surround = [...ends,box(-10,0,0),box(10,0,0),box(0,-10,0),box(0,10,0)];
+assert.equal(approach([...surround,part],6),null);
+const bore = {face:"x+",kind:"pilot",depth:6,size:[3]};
+const ops=drillOps({...part,ops:[bore,{...bore,kind:"pocket-hole"},
+ { ...bore,size:[1,3] },{ ...bore,depth:11 }]});
+assert.equal(ops.length,2);
+assert.equal(drillTravel(ops[1],.5),null);
+assert.deepEqual(drillTravel(ops[0],.7),{tip:6,bored:6});
+assert.equal(drillTravel(ops[0],0).bored,0);
+assert.ok(drillTravel(ops[0],1).tip<0);
+assert.equal(drillTravel(ops[0],1).bored,6);
+const strip={id:"B",axis:"Y",x:50,y:0,w:2,h:null};
+const layout={board:{passes:[strip]},width:90,depth:20,target:{cut:{id:"B"}}};
+assert.equal(cutPasses(layout)[0].h,20);
+assert.equal(cutPasses(null).length,0);
+strip.x=89;
+assert.equal(cutPasses(layout).length,0);
+const split={id:"S",axis:"X",x:20,y:13,w:70,h:2};
+layout.sheet=true;
+layout.board.passes=[split,{...strip,x:50,h:13}];
+assert.deepEqual(cutPasses(layout),[{...strip,i:1,x:50,h:13}]);
+"""
+        subprocess.run(["node", "--input-type=module", "-e", script, url], check=True)
+
+    def test_passes_reconcile_with_verified_kerf_and_ignore_unrecorded_cuts(self):
+        project = core.new_project("wood", "mixed", base=self.home, family="workbench")
+        wood.build(project)
+        cutting.build(project, kerf_mm=2.75)
+        guide = packet._build_guide(packet.collect(project))
+        warm = packet._build_guide(packet.collect(project))
+        self.assertEqual(guide["boards"], warm["boards"])
+        self.assertEqual({b["unit"] for b in guide["boards"]}, {"m", "m2"})
+        for board in guide["boards"]:
+            pieces = {cut["id"]: cut for cut in board["cuts"]}
+            loss = 0
+            for strip in board.get("passes", []):
+                cut = pieces[strip["id"]]
+                axis = "x" if strip["axis"] == "Y" else "y"
+                self.assertAlmostEqual(strip[axis], float(cut[axis + "_mm"]) + float(cut[axis + "_span_mm"]))
+                self.assertLessEqual(strip["w" if axis == "x" else "h"], 2.75)
+                if board["unit"] == "m":
+                    self.assertIsNone(strip["h"])
+                    loss += strip["w"] / 1000
+                else:
+                    loss += strip["w"] * strip["h"] / 1e6
+            self.assertAlmostEqual(loss, float(board["kerf"]))
+        cutting.build(project, kerf_mm=0)
+        bare = packet._build_guide(packet.collect(project))
+        self.assertFalse(any(b.get("passes") for b in bare["boards"]))
+
     def test_drawing_and_unit_changes_retain_mark_in_studio(self):
         from workshop.app import studio_capture as capture
 
@@ -120,6 +181,31 @@ for (const [face,camera,at] of [
           g('[data-drawing]').click();
           return !!g('[data-pencil]') && !!g('[data-mark-edge="1"][aria-pressed="true"]')
             && !g('[data-check]').checked;
+        })()"""))
+        self.assertTrue(client.evaluate("""(() => {
+          const g = s => document.querySelector('#packetGuide ' + s);
+          const seek = value => {
+            const range = g('[data-motion-time]');
+            range.value = value;
+            range.dispatchEvent(new Event('input'));
+          };
+          g('[data-motion="cut"]').click();
+          seek(500);
+          const half = Number(g('[data-kerf]').getAttribute('width'));
+          seek(1000);
+          if (!half || Number(g('[data-kerf]').getAttribute('width')) !== 2*half) return false;
+          g('[data-motion="drill"]').click();
+          seek(700);
+          const bit = g('[data-bit]').getAttribute('transform');
+          const depth = Number(g('[data-bore]').getAttribute('height'));
+          seek(1000);
+          if (!depth || Number(g('[data-bore]').getAttribute('height')) !== depth ||
+              g('[data-bit]').getAttribute('transform') === bit) return false;
+          g('[data-motion="fit"]').click();
+          seek(1000);
+          return g('[data-motion-status]').textContent === "In position"
+            && !g('[data-check]').checked && g('[data-process-view]').hidden
+            && !g("canvas").hidden && g('[data-stage="1"]').getAttribute('aria-pressed')==='true';
         })()"""))
         self.assertFalse(client.exceptions)
 

@@ -464,16 +464,11 @@
     margin-left: 0;
   }
   .ga-view {
-    display: contents;
-  }
-  .ga-info {
-    grid-row: 6;
+    display: flex;
+    flex-direction: column;
   }
   .ga-layout {
     gap: 4px;
-  }
-  .ga-ask {
-    grid-row: 7;
   }
 }
 @container (max-width:430px) {
@@ -560,4 +555,37 @@
     padding: 0;
     min-height: 0;
   }
+}
+.build-along .ga-process-bar {
+  padding: 7px 0;
+}
+.build-along [data-process-view],
+.build-along [data-process-controls] {
+  color: #173f3b;
+  background: #f3f8f6;
+  border: 1px solid #c3d9d2;
+  border-radius: 9px;
+}
+.build-along [data-process-controls] {
+  padding: 10px;
+  font-size: 14px;
+}
+.build-along [data-motion-transport] {
+  margin: 9px 0;
+}
+.build-along [data-motion-status] {
+  font-variant-numeric: tabular-nums;
+  min-width: 9em;
+  text-align: right;
+}
+.build-along [data-pass] {
+  min-width: 0;
+  max-width: 100%;
+}
+.build-along .ga-motion-scene {
+  display: block;
+  width: 100%;
+  font-size: 18px;
+  font-weight: 600;
+  fill: #193f39;
 }
