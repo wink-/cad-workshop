@@ -32,7 +32,9 @@ header{position:sticky;top:0;z-index:20;background:var(--ink);color:#fff;border-
 .plate-meta{text-align:right;font-size:12px;color:var(--muted)}
 .plate-meta strong{display:block;color:var(--teal);font-size:15px}
 .plate-grid{display:grid;grid-template-columns:minmax(0,1.45fr) minmax(300px,1fr);gap:16px;padding:16px}
-@media (max-width:960px){.plate-grid{grid-template-columns:1fr}}
+@media screen and (max-width:960px){.plate-grid{grid-template-columns:1fr}}
+.diagram-col{display:flex;flex-direction:column;gap:12px;min-width:0}
+.diagram-col h3{margin:0 0 6px;font-size:12px;text-transform:uppercase;letter-spacing:.08em;color:var(--teal)}
 .diagram-box{background:var(--pale);border:1px solid var(--rule);border-radius:8px;padding:8px;display:flex;flex-direction:column;gap:6px}
 .diagram-box svg{width:100%;height:auto;display:block}
 .diagram-note{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:11.5px;color:var(--muted);padding:0 4px}
@@ -67,7 +69,8 @@ tr.part-row.done td:not(.chk-cell){opacity:.65}
 .callout-joinery{background:#f8fbfa;border:1px solid var(--rule);border-left:4px solid var(--amber);border-radius:7px;padding:10px 12px}
 .callout-joinery h3{color:var(--amber);margin:0 0 6px}
 .callout-joinery ul{margin:0;padding-left:18px;font-size:12.5px;display:flex;flex-direction:column;gap:4px}
-@media print{header,.nav,.chk-col,.chk-cell,.step-chk,.part-chk,.progress-pill{display:none}.plate{break-inside:avoid;box-shadow:none}}
+@page{margin:0.45in}
+@media print{header,.nav,.chk-col,.chk-cell,.step-chk,.part-chk,.progress-pill{display:none}.interactive-hint{display:none}html,body{background:#fff;-webkit-print-color-adjust:exact;print-color-adjust:exact;font-size:11.5px;line-height:1.38}.wrap{padding:0;max-width:none}.plate{break-before:page;page-break-before:always;break-inside:avoid;page-break-inside:avoid;box-shadow:none;margin:0 0 10px}.plate:first-child{break-before:auto;page-break-before:auto}.plate-head{padding:8px 12px}.plate-head h2{font-size:15px}.plate-sub,.plate-meta{font-size:10.5px}.plate-meta strong{font-size:12.5px}.plate-grid{grid-template-columns:minmax(0,1.08fr) minmax(0,1fr);gap:10px;padding:10px 12px}.diagram-col{gap:8px}.diagram-box{padding:6px}.diagram-box svg{max-height:4.1in;width:100%;height:auto}.diagram-note{font-size:9.5px}.side{gap:7px}.side h3,.diagram-col h3{font-size:10px;margin:0 0 3px;break-after:avoid}table{font-size:10px}th{font-size:9.5px;padding:3px 4px}td{padding:3px 4px}.mono{font-size:9.8px}.badge{background:#fff !important;color:var(--ink) !important;border:1.5px solid var(--ink);min-width:19px;height:19px;font-size:9.5px}.steps-list{gap:5px}.steps-list li{padding:5px 7px;font-size:10.5px}.chips{gap:4px}.chip{padding:2px 6px;font-size:10px}.callout-joinery{padding:6px 9px;break-inside:avoid}.callout-joinery ul{font-size:10px;gap:2px;padding-left:15px}.locator{padding:6px;break-inside:avoid}.locator svg{max-height:1.45in;width:auto;margin:0 auto}.banner{margin:0 12px 10px;padding:7px 10px;font-size:10.5px;break-inside:avoid}}
 """
 
 _JS = r"""
@@ -472,8 +475,8 @@ def _diagram_svg(job, data, plate, labels):
                 )
             out.append(
                 f'<g class="part-group" data-part="{escape(key)}">{leader}'
-                f'<circle cx="{bx:.2f}" cy="{by:.2f}" r="11.5" fill="{instructions.INK}" stroke="#fff" stroke-width="1.6"/>'
-                f'<text x="{bx:.2f}" y="{by + 4:.2f}" text-anchor="middle" fill="#fff" font-size="11" font-weight="700" font-family="system-ui,sans-serif">{escape(labels[key])}</text></g>'
+                f'<circle cx="{bx:.2f}" cy="{by:.2f}" r="13.5" fill="#ffffff" stroke="{instructions.INK}" stroke-width="2.2"/>'
+                f'<text x="{bx:.2f}" y="{by + 4.5:.2f}" text-anchor="middle" fill="{instructions.INK}" font-size="13" font-weight="700" font-family="system-ui,sans-serif">{escape(labels[key])}</text></g>'
             )
         hidden = set(pieces_by_id) - set(anchors) - {p.id for p in context}
     else:
@@ -523,7 +526,7 @@ def _joinery_callout(job, plate, ops, fittings):
     round_counts = Counter(
         (o.kind, o.face.upper(), o.size[0], o.depth)
         for o in ops
-        if len(o.size) == 1
+        if len(o.size) == 1 and o.kind != "pocket-hole"
     )
     for (kind, face, diam, depth), qty in sorted(round_counts.items()):
         items.append(
@@ -543,15 +546,18 @@ def _joinery_callout(job, plate, ops, fittings):
             f'<span data-mm-val="{depth:g}">{depth:g} mm</span> deep'
         )
 
-    pocket_counts = Counter(
-        (o.face.upper(), o.depth)
-        for o in ops
-        if o.kind == "pocket-hole"
-    )
-    for (face, depth), qty in sorted(pocket_counts.items()):
+    pocket_by_depth = defaultdict(list)
+    for o in ops:
+        if o.kind == "pocket-hole":
+            pocket_by_depth[o.depth].append(o.face.upper())
+    for depth, faces in sorted(pocket_by_depth.items()):
+        face_counts = Counter(faces)
+        face_summary = ", ".join(
+            f"{qty} on {escape(face)}" for face, qty in sorted(face_counts.items())
+        )
         items.append(
-            f'<strong>Pocket holes:</strong> {qty} × Ø <span data-mm-val="9.525">9.525 mm</span> '
-            f'jig bores on {escape(face)} (<span data-mm-val="{depth:g}">{depth:g} mm</span> entry depth); '
+            f'<strong>Pocket holes:</strong> {len(faces)} × Ø <span data-mm-val="9.525">9.525 mm</span> '
+            f'jig bores ({face_summary}; <span data-mm-val="{depth:g}">{depth:g} mm</span> entry depth) — '
             "clamp flush and drive matching pocket screws into the mating piece."
         )
 
@@ -570,11 +576,17 @@ def _joinery_callout(job, plate, ops, fittings):
 
     roles = {p.role for p in plate.pieces}
     keys = {p.id for p in plate.pieces}
-
-    if roles & {"riser-post", "wing-apron", "leg"}:
+    has_heavy_frame = bool(roles & {"riser-post", "wing-apron"}) or any(
+        p.role == "leg" and min(p.size) >= 30.0 for p in plate.pieces
+    )
+    if has_heavy_frame:
         items.append(
             "<strong>Frame joints:</strong> Fasten rail/post junctions with structural 2×4 face/pocket screws "
             'or 5/16" × 3" lag/carriage bolts; check flush-square alignment across diagonals before tightening.'
+        )
+    elif "leg" in roles:
+        items.append(
+            "<strong>Leg assembly:</strong> Face-laminate or join leg blanks flat with cauls, check squareness across diagonals, and sand seams flush before finishing."
         )
 
     if "caster-block" in roles:
@@ -636,15 +648,18 @@ def _joinery_callout(job, plate, ops, fittings):
                 "for vertical shear alignment when using toggle latches."
             )
 
-    if roles & {"drawer-front", "drawer-side", "door"}:
+    has_slide_or_hinge = bool(roles & {"drawer-side", "door"}) or any(
+        "slide" in f.kind or "hinge" in f.kind for f in fittings
+    ) or any(o.kind in ("hinge-cup", "slide-pilot") for o in ops)
+    if has_slide_or_hinge:
         items.append(
             '<strong>Slides &amp; hinges:</strong> Pre-drill <span data-mm-val="2.5">2.5 mm</span> (~3/32") '
             "pilots for slide/hinge plates, then clamp overlay reveals before driving screws."
         )
-
-    if fittings:
-        f_summary = ", ".join(_fitting_labels(fittings))
-        items.append(f"<strong>Hardware on plate:</strong> {f_summary}.")
+    elif "drawer-front" in roles:
+        items.append(
+            "<strong>Drawer front &amp; pull:</strong> Confirm pull hole spacing on scrap, shim even reveals around the opening, and fasten from inside the drawer box."
+        )
 
     if not items:
         return ""
@@ -658,15 +673,16 @@ def _render_plate(job, data, plate, labels, page, total):
     fittings = [o for o in job.hardware if o.piece in keys]
     subtitle = instructions._summary(len(keys), len(ops), len(fittings))
     svg, hidden = _diagram_svg(job, data, plate, labels)
-    legend = (
-        "Amber marks visible bores (small dots enlarged)."
-        if any(len(o.size) == 1 for o in ops)
-        else "Hover or tap a badge or row to highlight parts."
+    has_bores = any(len(o.size) == 1 for o in ops)
+    legend_html = (
+        "<span>Amber marks visible bores (small dots enlarged).</span>"
+        if has_bores
+        else '<span class="interactive-hint">Hover or tap a badge or row to highlight parts.</span>'
     )
     if hidden:
-        legend = "Hidden in projection / " + ", ".join(
-            labels[k] for k in sorted(hidden)
-        )
+        legend_html = "<span>Hidden in projection / " + escape(
+            ", ".join(labels[k] for k in sorted(hidden))
+        ) + "</span>"
     rows = []
     for p in plate.pieces:
         s_vec = ",".join(f"{v:g}" for v in p.size)
@@ -700,6 +716,7 @@ def _render_plate(job, data, plate, labels, page, total):
     joinery_box = _joinery_callout(job, plate, ops, fittings)
     if joinery_box:
         extra_sections.append(joinery_box)
+    locator_html = ""
     if data["family"] in joints.FAMILIES:
         op_rows = []
         for op in ops[:6]:
@@ -713,19 +730,12 @@ def _render_plate(job, data, plate, labels, page, total):
             f"<div><h3>Joint machining</h3><div class='table-wrap'><table><thead><tr><th>Operation</th><th class='num'>Face / UV / Size / Depth</th></tr></thead><tbody>{''.join(op_rows)}</tbody></table></div></div>"
         )
     else:
-        if ops:
-            counts = Counter((o.face, o.kind, o.depth) for o in ops)
-            chips = "".join(
-                f'<span class="chip">{qty} × {escape(kind)} ({escape(face.upper())}, <span data-mm-val="{depth:g}">{depth:g} mm</span>)</span>'
-                for (face, kind, depth), qty in sorted(counts.items())
-            )
-            extra_sections.append(f'<div><h3>Machining</h3><div class="chips">{chips}</div></div>')
         if fittings:
             f_chips = "".join(
                 f'<span class="chip">{label}</span>' for label in _fitting_labels(fittings)
             )
             extra_sections.append(f'<div><h3>Fittings</h3><div class="chips">{f_chips}</div></div>')
-        extra_sections.append(
+        locator_html = (
             f'<div class="locator"><h3>Front Elevation / XZ (Active in teal)</h3>{_locator_svg(job, keys)}</div>'
         )
     step_label = f"Step {instructions._id(plate.step)}" if plate.step else "Dry Fit"
@@ -736,7 +746,7 @@ def _render_plate(job, data, plate, labels, page, total):
         f'<section class="plate" id="plate-{page}">'
         f'<div class="plate-head"><div><h2>{escape(plate.title)}</h2><div class="plate-sub">{escape(subtitle)}</div></div>'
         f'<div class="plate-meta"><span>ASSEMBLY {instructions._id(page)} / {instructions._id(total)}</span><strong data-mm-size="{size_attr}">{escape(instructions._size(data))}</strong></div></div>'
-        f'<div class="plate-grid"><div class="diagram-box">{svg}<div class="diagram-note"><span>{escape(legend)}</span>{ctx_note}</div></div>'
+        f'<div class="plate-grid"><div class="diagram-col"><div class="diagram-box">{svg}<div class="diagram-note">{legend_html}{ctx_note}</div></div>{locator_html}</div>'
         f'<div class="side"><div><h3>Part positions (<span data-unit-label>mm</span>) <span class="progress-pill plate-progress" data-plate-id="plate-{page}">0 / {len(plate.pieces)} placed</span></h3>'
         f'<div class="table-wrap"><table><thead><tr><th class="chk-col" aria-label="Placed">✓</th><th>#</th><th>ID / Material</th><th class="num">Size / Corner XYZ</th></tr></thead><tbody>{"".join(rows)}</tbody></table></div></div>'
         f'{"".join(extra_sections)}</div></div>'
@@ -771,9 +781,9 @@ def render(job, data):
         f'<section class="plate" id="plate-1">'
         f'<div class="plate-head"><div><h2>{escape(title)}</h2><div class="plate-sub">{escape(instructions._totals(job))}</div></div>'
         f'<div class="plate-meta"><span>ASSEMBLY 01 / {instructions._id(total)}</span><strong data-mm-size="{size_attr}">{escape(instructions._size(data))}</strong></div></div>'
-        f'<div class="plate-grid"><div class="diagram-box">{cover_svg}'
-        f'<div class="diagram-note"><span>Match IDs to panels.csv or cut-list.csv. Refer to operations.csv and hardware.csv for exact locations.</span><span>Not to scale · <span data-unit-label>mm</span></span></div></div>'
-        f'<div class="side"><div><h3>Assembly sequence <span class="progress-pill" id="steps-progress">0 / {len(job.steps)} done</span></h3><ol class="steps-list">{step_items}</ol></div>{locator_html}</div></div>'
+        f'<div class="plate-grid"><div class="diagram-col"><div class="diagram-box">{cover_svg}'
+        f'<div class="diagram-note"><span>Match IDs to panels.csv or cut-list.csv. Refer to operations.csv and hardware.csv for exact locations.</span><span>Not to scale · <span data-unit-label>mm</span></span></div></div>{locator_html}</div>'
+        f'<div class="side"><div><h3>Assembly sequence <span class="progress-pill" id="steps-progress">0 / {len(job.steps)} done</span></h3><ol class="steps-list">{step_items}</ol></div></div></div>'
         f'<div class="banner warn"><strong>Before use</strong><span>Verify fit and movement on a dry assembly. Confirm connections, bracing, anchorage and load capacity with a qualified person. The drawings show part locations and do not certify structural performance.</span></div>'
         f"</section>"
     )

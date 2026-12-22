@@ -139,6 +139,40 @@ class Plate:
     context: list
 
 
+EXPLICIT_ROLE_ORDER = {
+    "caster-block": (1, 0),
+    "plinth": (1, 1),
+    "base-frame": (1, 2),
+    "leg": (1, 3),
+    "apron": (1, 4),
+    "rail": (1, 5),
+    "stretcher": (1, 6),
+    "brace": (1, 7),
+    "support": (1, 8),
+    "riser-post": (1, 9),
+    "wing-apron": (1, 10),
+    "case-side": (2, 0),
+    "side": (2, 1),
+    "divider": (2, 2),
+    "case-back": (2, 3),
+    "back": (2, 4),
+    "cleat": (2, 5),
+    "shelf": (2, 6),
+    "top": (3, 0),
+    "drawer-box": (4, 0),
+    "drawer-side": (4, 1),
+    "drawer-end": (4, 2),
+    "drawer-bottom": (4, 3),
+    "drawer-front": (4, 4),
+    "door": (4, 5),
+}
+
+
+def explicit_stage_for(role: str) -> tuple[int, int]:
+    """Return (stage, suborder) for explicit-frame roles in logical build sequence."""
+    return EXPLICIT_ROLE_ORDER.get(role, (5, 0))
+
+
 def _groups(job, data):
     """Use the same stage sequence as the furniture generator, within each stage by bay."""
     if data["family"] in joints.FAMILIES:
@@ -154,53 +188,55 @@ def _groups(job, data):
     cases = defaultdict(list)
     for p in job.pieces:
         if p.id in wing_ids or p.role in ("wing", "wing-cleat"):
-            key = (8, "Folding wings")
+            key = (8, 0, "Folding wings")
         elif data.get("frame") == "explicit":
+            stage, sub = explicit_stage_for(p.role)
             if p.role == "drawer-box":
                 prefix = re.sub(r"-(bottom|left|right|fb-front|fb-back)$", "", p.id)
-                key = (7, f"{prefix} box")
+                key = (stage, sub, f"{prefix} box")
             else:
-                key = (7, p.role)
+                key = (stage, sub, p.role)
         elif p.id in extra_ids or p.role in ("custom-board", "custom-panel"):
-            key = (7, "Custom fixtures")
+            key = (7, 0, "Custom fixtures")
         elif p.role == "caster-block":
-            key = (1, "Caster backing blocks")
+            key = (1, 0, "Caster backing blocks")
         elif p.role in ("rail", "leg", "support"):
-            key = (1, "Front frame" if p.id.endswith("front") else "Rear frame")
+            key = (1, 1, "Front frame" if p.id.endswith("front") else "Rear frame")
         elif p.role == "brace":
-            key = (1, "Transverse rails")
+            key = (1, 2, "Transverse rails")
         elif p.role == "plinth":
-            key = (1, "Recessed plinth")
+            key = (1, 3, "Recessed plinth")
         elif p.role == "top":
-            key = (6, "Replaceable top")
+            key = (6, 0, "Replaceable top")
         else:
             case = p.id[:6] if p.id.startswith("bay-") else "case"
             label = case.replace("-", " ").capitalize()
             if p.role.startswith("drawer-"):
                 drawer = p.id.rsplit("-", 1)[0].replace("-", " ").capitalize()
-                key = (3, drawer)
+                key = (3, 0, drawer)
             elif p.role == "door":
-                key = (4, label + " doors")
+                key = (4, 0, label + " doors")
             elif p.role == "shelf":
-                key = (5, label + " shelves")
+                key = (5, 0, label + " shelves")
             else:
-                key = (2, label + " panels")
+                key = (2, 0, label + " panels")
                 cases[case].append(p)
         groups[key].append(p)
     stages = sorted({k[0] for k in groups})
     plates = []
-    for stage, title in sorted(groups):
-        pieces = groups[(stage, title)]
+    for stage, sub, title in sorted(groups):
+        pieces = groups[(stage, sub, title)]
         context = []
         if title in ("Transverse rails", "Replaceable top"):
             context = [p for p in job.pieces if p.role == "rail"]
-        elif stage in (4, 5):
+        elif stage in (4, 5) and data.get("frame") != "explicit":
             key = pieces[0].id[:6] if pieces[0].id.startswith("bay-") else "case"
             context = cases[key]
+        step_num = min(stages.index(stage) + 2, len(job.steps))
         for start in range(0, len(pieces), 9):
             section = pieces[start : start + 9]
             name = title + (f"  /  {start // 9 + 1}" if len(pieces) > 9 else "")
-            plates.append(Plate(name, stages.index(stage) + 2, section, context))
+            plates.append(Plate(name, step_num, section, context))
     return plates
 
 
@@ -274,20 +310,21 @@ def _cut(block, op):
     """Subtract a rectangular machining operation as up to six smaller blocks."""
     lo, hi = block
     a, b = op
+    eps = 1e-6
     left = [max(v, w) for v, w in zip(lo, a)]
     right = [min(v, w) for v, w in zip(hi, b)]
-    if any(v >= w for v, w in zip(left, right)):
+    if any(v >= w - eps for v, w in zip(left, right)):
         return [block]
     pieces = []
     lo = list(lo)
     hi = list(hi)
     for axis in range(3):
-        if lo[axis] < left[axis]:
+        if lo[axis] < left[axis] - eps:
             edge = hi.copy()
             edge[axis] = left[axis]
             pieces.append((tuple(lo), tuple(edge)))
             lo[axis] = left[axis]
-        if hi[axis] > right[axis]:
+        if hi[axis] > right[axis] + eps:
             edge = lo.copy()
             edge[axis] = right[axis]
             pieces.append((tuple(edge), tuple(hi)))

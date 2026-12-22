@@ -56,6 +56,33 @@ _CUT_JS = r"""
   function fmtHint(mm) {
     return `${mm} mm (${(mm / 25.4).toFixed(3)}")`;
   }
+  const GROUP_MM_RE = /^(.*?\S)\s+(\d+(?:\.\d+)?)(?:\s+x\s+(\d+(?:\.\d+)?))?\s+mm$/;
+  const OFFCUT_MM_RE = /^Offcut\s+(\d+(?:\.\d+)?)(?:\s*×\s*(\d+(?:\.\d+)?))?\s+mm$/;
+  const NOMINAL_SECTIONS = {
+    '3/4" × 1-1/2"': '1×2', '3/4" × 2-1/2"': '1×3', '3/4" × 3-1/2"': '1×4',
+    '3/4" × 5-1/2"': '1×6', '3/4" × 7-1/4"': '1×8', '3/4" × 9-1/4"': '1×10', '3/4" × 11-1/4"': '1×12',
+    '1-1/2" × 1-1/2"': '2×2', '1-1/2" × 2-1/2"': '2×3', '1-1/2" × 3-1/2"': '2×4',
+    '1-1/2" × 5-1/2"': '2×6', '1-1/2" × 7-1/4"': '2×8', '1-1/2" × 9-1/4"': '2×10', '1-1/2" × 11-1/4"': '2×12',
+    '3-1/2" × 3-1/2"': '4×4',
+  };
+  function fmtGroupIn(text) {
+    const m = GROUP_MM_RE.exec(text.trim());
+    if (!m) return null;
+    if (m[3]) {
+      const a = fmtIn(Number(m[2]), true);
+      const b = fmtIn(Number(m[3]), true);
+      const dims = `${a} × ${b}`;
+      const nom = NOMINAL_SECTIONS[dims];
+      return nom ? `${m[1]} ${nom} (${dims})` : `${m[1]} ${dims}`;
+    }
+    return `${m[1]} ${fmtIn(Number(m[2]), true)}`;
+  }
+  function fmtOffcutIn(text) {
+    const m = OFFCUT_MM_RE.exec(text.trim());
+    if (!m) return null;
+    const dims = m[2] ? `${fmtIn(Number(m[1]), true)} × ${fmtIn(Number(m[2]), true)}` : fmtIn(Number(m[1]), true);
+    return `Offcut ${dims}`;
+  }
 
   let currentUnits = 'in';
   try {
@@ -138,6 +165,28 @@ _CUT_JS = r"""
       } else {
         el.textContent = el.dataset.origText;
         el.title = '';
+      }
+    });
+    document.querySelectorAll('[data-mm-group]').forEach(el => {
+      if (!el.dataset.origText) el.dataset.origText = el.textContent;
+      if (imp) {
+        const converted = fmtGroupIn(el.dataset.mmGroup);
+        if (converted) {
+          el.textContent = converted;
+          el.title = el.dataset.origText;
+        }
+      } else {
+        el.textContent = el.dataset.origText;
+        el.title = '';
+      }
+    });
+    document.querySelectorAll('svg title').forEach(el => {
+      if (!el.dataset.origText) el.dataset.origText = el.textContent;
+      if (imp) {
+        const converted = fmtOffcutIn(el.dataset.origText);
+        if (converted) el.textContent = converted;
+      } else {
+        el.textContent = el.dataset.origText;
       }
     });
   }
@@ -266,7 +315,7 @@ def render(name, report, stocks, rows, items):
         size = dim(w) + (f" × {dim(h)}" if sheet else "")
         size_attr = dim(w) + (f",{dim(h)}" if sheet else "")
         bits.append(
-            f'<tr><td>{escape(group)}</td><td><span data-mm-size="{size_attr}">{size}</span></td><td>{qty}</td><td>{cost:.2f}</td><td>{cost * qty:.2f}</td></tr>'
+            f'<tr><td><span data-mm-group="{escape(group, quote=True)}">{escape(group)}</span></td><td><span data-mm-size="{size_attr}">{size}</span></td><td>{qty}</td><td>{cost:.2f}</td><td>{cost * qty:.2f}</td></tr>'
         )
     bits.append("</tbody></table></section>")
     bits.extend(_diagrams(report, stocks, rows, items))
@@ -284,7 +333,7 @@ def _diagrams(report, stocks, rows, items):
         anchor = f' id="{label}"' if report["format"] == "mixed" else ""
         bits.extend(
             [
-                f"<section{anchor}><h2>{label} &nbsp; {escape(stock.group)}</h2>",
+                f'<section{anchor}><h2>{label} &nbsp; <span data-mm-group="{escape(stock.group, quote=True)}">{escape(stock.group)}</span></h2>',
                 f'<small><span data-mm-size="{size_attr}" data-mm-unit="in">{size} mm</span> &nbsp; · &nbsp; {code} {row["cost"]:.2f}</small>',
                 _diagram(stock, label, sheet),
                 "<table><thead><tr><th>Done</th><th>Slot</th><th>Piece</th>",
@@ -330,7 +379,7 @@ def labels(name, report, stocks, rows, items):
     body{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,77mm),1fr));gap:6px}
     article{overflow-wrap:anywhere;break-inside:avoid;min-height:40mm;border:1px dashed #67888c;
     padding:3mm;font-size:10pt;background:#fff}article strong{font-size:14pt}article span{float:right;font-weight:bold}
-    article span[data-mm-size],article span[data-mm-val]{float:none;font-weight:inherit}
+    article span[data-mm-size],article span[data-mm-val],article span[data-mm-group]{float:none;font-weight:inherit}
     @media print{body{grid-template-columns:repeat(2,1fr)}}
     </style>""",
         _toolbar("Print labels", report.get("revision", "")),
@@ -364,7 +413,7 @@ def labels(name, report, stocks, rows, items):
             chk_id = escape(f"{row['stock']}:{i}:{uid}", quote=True)
             bits.append(
                 f'<article><span><input type="checkbox" class="cut-chk" data-cut-id="{chk_id}" aria-label="Mark {escape(uid, quote=True)} done"> {row["stock"]} / {i}</span><strong>{escape(uid)}</strong><br>'
-                f"{escape(s.group)}<br>{spec}<br>{detail}<br>"
+                f'<span data-mm-group="{escape(s.group, quote=True)}">{escape(s.group)}</span><br>{spec}<br>{detail}<br>'
                 f"<small>{escape(name)} · {report['source_sha256'][:12]}</small></article>"
             )
     return "\n".join(bits) + f"<script>{_CUT_JS}</script></body></html>"
@@ -420,8 +469,13 @@ def render_mixed(name, report, stocks, rows, items, shopping):
             caption += " · " + " ".join(
                 f'<a href="#{stock}">{stock}</a>' for stock in row["ids"].split()
             )
+        group_html = (
+            f'<span data-mm-group="{escape(row["group"], quote=True)}">{escape(row["group"])}</span>'
+            if row["category"] != "hardware"
+            else escape(row["group"])
+        )
         bits.append(
-            f"<tr><td>{escape(row['group'])}<br><small>{caption}</small></td>"
+            f"<tr><td>{group_html}<br><small>{caption}</small></td>"
             f"<td>{size_cell}</td><td>{row['quantity']}</td><td>{displayed}</td><td>{row['cost']:.2f}</td></tr>"
         )
     bits.append(f"""</tbody></table></section><section><h2>Material balance</h2>
@@ -430,7 +484,8 @@ def render_mixed(name, report, stocks, rows, items, shopping):
         part = report[key]
         if part["pieces"]:
             m_attr = "data-m2-val" if key == "sheets" else "data-m-val"
-            bits.append(f"""<p><b>{key.title()} · {part["pieces"]} pieces · {part["utilization_percent"]:.2f}% utilization</b><br>
+            piece_word = "piece" if part["pieces"] == 1 else "pieces"
+            bits.append(f"""<p><b>{key.title()} · {part["pieces"]} {piece_word} · {part["utilization_percent"]:.2f}% utilization</b><br>
             <span {m_attr}="{part["gross"]:.6f}">{part["gross"]:.3f} {unit}</span> purchased · <span {m_attr}="{part["used"]:.6f}">{part["used"]:.3f} {unit}</span> used · <span {m_attr}="{part["trim_loss"]:.6f}">{part["trim_loss"]:.3f} {unit}</span> trim ·
             <span {m_attr}="{part["kerf_loss"]:.6f}">{part["kerf_loss"]:.3f} {unit}</span> kerf · <span {m_attr}="{part["offcuts"]:.6f}">{part["offcuts"]:.3f} {unit}</span> offcuts</p>""")
     note = "Use the original left edge for X. "

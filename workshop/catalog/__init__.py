@@ -1,11 +1,13 @@
 """Reference library, local stock and cost planning."""
 
 import json
+import math
 from collections import Counter
 from datetime import UTC, date, datetime
+from fractions import Fraction
 from pathlib import Path
 
-from .. import core
+from .. import core, settings
 from ..parts.catalog import require
 from . import ledger, records
 from .planner import plan
@@ -24,6 +26,14 @@ def register(sub):
         p.add_argument("--json", action="store_true", help="machine-readable output")
         return p
 
+    def add_units(p):
+        p.add_argument(
+            "--units",
+            choices=("in", "mm"),
+            default=None,
+            help="display units for text output (defaults to station display_units)",
+        )
+
     p = cmd("search", "find text, supplier codes, dimensions and properties")
     p.add_argument("query", nargs="?", default="")
     p.add_argument("--category", choices=records.CATEGORIES)
@@ -32,12 +42,14 @@ def register(sub):
         action="append",
         default=[],
         metavar="FILTER",
-        help="numeric comparison, e.g. 'bore_mm>=8'",
+        help="numeric comparison, e.g. 'bore_mm>=8', 'width_in=3-1/2', 'length_ft>=6'",
     )
     p.add_argument(
         "--available", action="store_true", help="require a positive lot balance"
     )
-    cmd("show", "item, suppliers, stock and dated offers", "id")
+    add_units(p)
+    p = cmd("show", "item, suppliers, stock and dated offers", "id")
+    add_units(p)
     cmd("check", "verify the reference data and private ledger")
     cmd("add", "import a TOML collection into this station only", "path")
     p = cmd("inventory", "current lots and their locations")
@@ -45,6 +57,7 @@ def register(sub):
     p.add_argument(
         "--all", action="store_true", help="include exhausted lots and movement history"
     )
+    add_units(p)
     p = cmd("receive", "add a newly identified lot or measured offcut", "id", "lot")
     p.add_argument("--location", required=True)
     p.add_argument("--quantity", type=int, default=1)
@@ -57,6 +70,14 @@ def register(sub):
         )
         p.add_argument(
             "--width-mm", type=float, help="usable width in mm for sheet offcuts"
+        )
+        p.add_argument(
+            "--length-in",
+            help="usable length in inches, e.g. 36 or 36-1/2 (converted at 25.4 mm/in)",
+        )
+        p.add_argument(
+            "--width-in",
+            help="usable width in inches for sheet offcuts, e.g. 24 or 18-1/2",
         )
 
     sizes(p)
@@ -84,6 +105,7 @@ def register(sub):
         price.add_argument(
             "--as-of", help="include quotes up to this date, using today's stock"
         )
+        add_units(price)
     cmd("report", "create a private offline HTML catalog and CSV files")
     cmd("backup", "save a private, portable inventory snapshot and its SHA-256")
     p = cmd("restore", "restore a trusted snapshot to an empty ledger", "path")
@@ -91,9 +113,28 @@ def register(sub):
 
 
 def sizes(a):
-    return {
-        k: getattr(a, k) for k in ("length_mm", "width_mm") if getattr(a, k) is not None
-    }
+    out = {}
+    for axis in ("length", "width"):
+        mm_val = getattr(a, f"{axis}_mm", None)
+        in_raw = getattr(a, f"{axis}_in", None)
+        require(
+            not (mm_val is not None and in_raw is not None),
+            f"Specify either --{axis}-mm or --{axis}-in, not both",
+        )
+        if mm_val is not None:
+            out[f"{axis}_mm"] = mm_val
+        elif in_raw is not None:
+            inches = (
+                records.parse_positive_number(in_raw, f"--{axis}-in")
+                if isinstance(in_raw, str)
+                else float(in_raw)
+            )
+            require(
+                math.isfinite(inches) and inches > 0,
+                f"Invalid --{axis}-in",
+            )
+            out[f"{axis}_mm"] = round(inches * records.INCH_MM, 6)
+    return out
 
 
 def changes(a):
@@ -187,7 +228,8 @@ def execute(a, root):
             f.write(data)
         return {"file": str(path), "sha256": sha, "events": len(state.events)}
     if op == "report":
-        return {**summary(state), **report.write(root, state)}
+        unit = settings.load(root).get("units.display_units", "mm")
+        return {**summary(state), **report.write(root, state, default_unit=unit)}
     lots = state.in_stock()
     if op == "search":
         have = {lot["id"] for lot in lots}
@@ -267,21 +309,137 @@ def execute(a, root):
     }
 
 
+def _format_inches(mm_value: float) -> str:
+    inches = mm_value / records.INCH_MM
+    frac = Fraction(inches).limit_denominator(32)
+    if math.isclose(float(frac), inches, abs_tol=1e-4, rel_tol=0):
+        whole, rem = divmod(frac.numerator, frac.denominator)
+        if rem == 0:
+            return f"{whole} in"
+        if whole == 0:
+            return f"{rem}/{frac.denominator} in"
+        return f"{whole}-{rem}/{frac.denominator} in"
+    return f"{inches:.4f}".rstrip("0").rstrip(".") + " in"
+
+
+def _format_length(mm_value: float, unit: str) -> str:
+    if unit == "in":
+        return _format_inches(mm_value)
+    return f"{mm_value:g} mm"
+
+
+def _stock_summary(item: dict, unit: str) -> str:
+    dims = item.get("dimensions", {})
+    if item.get("category") in records.STOCK and {
+        "length_mm",
+        "width_mm",
+        "thickness_mm",
+    } <= dims.keys():
+        parts = [
+            _format_length(dims["length_mm"], unit),
+            _format_length(dims["width_mm"], unit),
+            _format_length(dims["thickness_mm"], unit),
+        ]
+        # Strip repeated trailing unit for compact "L × W × T unit" display
+        suffix = f" {unit}"
+        compact = [p.removesuffix(suffix) for p in parts]
+        return f"{' × '.join(compact)} {unit}"
+    return ""
+
+
+def _resolve_display_unit(a, root) -> str:
+    explicit = getattr(a, "units", None)
+    if explicit in ("in", "mm"):
+        return explicit
+    try:
+        configured = settings.load(root).get("units.display_units", "mm")
+        return configured if configured in ("in", "mm") else "mm"
+    except Exception:
+        return "mm"
+
+
 def run(a):
-    result = execute(a, core.ROOT if a.command == "example" else core.data_root())
+    root = core.ROOT if a.command == "example" else core.data_root()
+    result = execute(a, root)
     op = getattr(a, "operation", None)
+    unit = _resolve_display_unit(a, root)
     if a.json:
         print(json.dumps({"ok": True, **result}, indent=2))
     elif op == "search":
         for i in result["items"]:
-            print(f"{i['id']:<30} {i['category']:<12} {i['name']}")
+            dims = _stock_summary(i, unit)
+            suffix = f"  [{dims}]" if dims else ""
+            print(f"{i['id']:<30} {i['category']:<12} {i['name']}{suffix}")
         print(f"{result['count']} matches")
+    elif op == "show":
+        item = result["item"]
+        print(f"{item['id']}  ({item['category']})")
+        print(f"  Name:   {item['name']}")
+        if item.get("supplier") or item.get("part_number"):
+            print(
+                f"  Part:   {item.get('supplier', '')} {item.get('part_number', '')}".rstrip()
+            )
+        if item.get("tags"):
+            print(f"  Tags:   {', '.join(item['tags'])}")
+        if "grain" in item:
+            print(f"  Grain:  {'along length' if item['grain'] else 'none'}")
+        if item.get("dimensions"):
+            print(f"  Dimensions ({unit}):")
+            for k, v in item["dimensions"].items():
+                label = k[:-3] if k.endswith("_mm") else k
+                if unit == "in" and k.endswith("_mm"):
+                    print(f"    {label:<18} {_format_inches(v)}  ({v:g} mm)")
+                else:
+                    print(f"    {label:<18} {v:g} mm")
+        if item.get("properties"):
+            print("  Properties:")
+            for k, v in item["properties"].items():
+                print(f"    {k:<18} {v:g}")
+        print(f"  Source: {item['source']}")
+        print(f"  Notes:  {item['notes']}")
+        if result["lots"]:
+            print("  On hand:")
+            for lot in result["lots"]:
+                size = ""
+                if lot.get("offcut"):
+                    parts = [_format_length(lot["length_mm"], unit)]
+                    if lot.get("width_mm"):
+                        parts.append(_format_length(lot["width_mm"], unit))
+                    size = f"  (offcut {' × '.join(parts)})"
+                print(
+                    f"    {lot['lot']}  ×{lot['quantity']}  @ {lot['location']}{size}"
+                )
+        if result["prices"]:
+            print("  Quotes:")
+            for p in result["prices"]:
+                print(
+                    f"    {p['date']}  {p['supplier']} {p['part_number']}  {p['price']} {p['currency']} / {p['pack']}"
+                )
+    elif op == "inventory":
+        if not result["lots"]:
+            print("No matching stock lots.")
+        for lot in result["lots"]:
+            size = ""
+            if lot.get("offcut"):
+                parts = [_format_length(lot["length_mm"], unit)]
+                if lot.get("width_mm"):
+                    parts.append(_format_length(lot["width_mm"], unit))
+                size = f"  offcut {' × '.join(parts)}"
+            print(
+                f"{lot['lot']:<18} {lot['id']:<28} ×{lot['quantity']:<4} {lot['location']}{size}"
+            )
     elif op in ("estimate", "plan"):
         if "project" in result:
             print(result["project"], result["revision"])
         for row in result["lines"]:
+            blank = ""
+            if unit == "in" and row.get("length_mm"):
+                dims = [_format_inches(row["length_mm"])]
+                if row.get("width_mm"):
+                    dims.append(_format_inches(row["width_mm"]))
+                blank = f"  [{' × '.join(dims)}]"
             print(
-                f"{row['id']}  need {row['quantity']}  from stock {row['available']}  short {row['shortage']}"
+                f"{row['id']}  need {row['quantity']}  from stock {row['available']}  short {row['shortage']}{blank}"
             )
             print("  " + row["reason"])
             for allocation in row["allocations"]:

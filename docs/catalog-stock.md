@@ -6,6 +6,8 @@ From the workshop root, try these lookups to compare both 18 mm birch sheet form
 
 ```sh
 ./cad catalog search birch-ply --category sheet --where "thickness_mm=18"
+./cad catalog search birch-ply --category sheet --where "thickness_in=23/32"
+./cad catalog search pine --category lumber --where "width_in=7-1/4" --where "length_ft>=6"
 ./cad catalog search spf --category lumber --where "width_mm=88.9" --where "length_mm>=3048"
 ./cad catalog search 71B3550
 ```
@@ -14,18 +16,25 @@ From the workshop root, try these lookups to compare both 18 mm birch sheet form
 
 | Example ID | Length × width × thickness | Use |
 | --- | --- | --- |
-| `spf-2x4-10ft` | 3048 × 88.9 × 38.1 | Spruce, pine or fir framing stock |
+| `spf-2x4-10ft` | 3048 × 88.9 × 38.1 (10 ft × 3-1/2 × 1-1/2 in) | Spruce, pine or fir framing stock (`2x2`, `2x3`, `2x4`, `2x6`, `2x8`, `2x10`, `2x12`, `4x4`) |
 | `spf-2x6-14ft` | 4267.2 × 139.7 × 38.1 | Example rafter section |
 | `spf-2x8-16ft` | 4876.8 × 184.15 × 38.1 | Example header or joist section |
+| `pine-1x4-6ft` | 1828.8 × 88.9 × 19.05 (6 ft × 3-1/2 × 3/4 in) | US S4S `1x` finish board (`1x2`–`1x12` in `4–12 ft` for `pine`, `poplar`, `oak`, `maple`, `walnut`) |
+| `pine-1x8-6ft` | 1828.8 × 184.15 × 19.05 (6 ft × 7-1/4 × 3/4 in) | US S4S `1x8` case panel or shelf board |
+| `oak-1x6-8ft` | 2438.4 × 139.7 × 19.05 (8 ft × 5-1/2 × 3/4 in) | US S4S hardwood finish board |
 | `maple-60x20-8ft` | 2438.4 × 60 × 20 | Milled blank for the metric dowel sample |
-| `maple-2p5x0p75-8ft` | 2438.4 × 63.5 × 19.05 | Milled blank for the inch dowel starter |
+| `maple-2p5x0p75-8ft` | 2438.4 × 63.5 × 19.05 | Milled blank for the inch dowel starter (also covers `maple` `1x3` × `8 ft`) |
 | `maple-2p25x1-8ft` | 2438.4 × 57.15 × 25.4 | Milled blank for the inch mortise-tenon starter |
-| `birch-ply-18-4x8` | 2438.4 × 1219.2 × 18 | Directional cabinet or workbench panel |
+| `birch-ply-18-4x8` | 2438.4 × 1219.2 × 18 | Directional metric cabinet or workbench panel |
+| `birch-ply-23-32in-4x8` | 2438.4 × 1219.2 × 18.25625 (96 × 48 × 23/32 in) | US big-box actual-thickness sheet (`3/4`, `23/32`, `1/2`, `15/32`, `1/4`, `7/32` in in `4x8`, `2x4`, `2x2` ft) |
 | `birch-ply-18-2440` | 2440 × 1220 × 18 | Metric bookcase panel |
 | `maple-ply-12-4x8` | 2438.4 × 1219.2 × 12 | Directional drawer material |
-| `hardboard-6-2440` | 2440 × 1220 × 6 | Plain backing sheet |
+| `hardboard-6-2440` | 2440 × 1220 × 6 | Plain metric backing sheet |
+| `hardboard-1-4in-2x2` | 609.6 × 609.6 × 6.35 (24 × 24 × 1/4 in) | Imperial drawer bottom / handy panel (`1/4` and `1/8` in across `4x8`, `2x4`, `2x2` ft) |
 
-The SPF series uses nominal trade names and dressed cross sections. A 2x4 has a modeled section of 1½ × 3½ inches. Lengths run from 8 to 20 ft in 2 ft increments, using exactly 25.4 mm per inch. The building examples use the `timber` tag to find these sections. Confirm species, grade, moisture, straightness, span, connections and local requirements separately. A stud sold for an 8 ft wall may be shorter than an 8 ft board.
+The SPF series uses nominal trade names and dressed cross sections (`2x2`, `2x3`, `2x4`, `2x6`, `2x8`, `2x10`, `2x12`, and `4x4`). A 2x4 has a modeled section of 1½ × 3½ inches. Lengths run from 4 to 20 ft (depending on section), using exactly 25.4 mm per inch. The building examples use the `timber` tag to find these sections. Confirm species, grade, moisture, straightness, span, connections and local requirements separately. A stud sold for an 8 ft wall may be shorter than an 8 ft board.
+
+The US `1x` S4S finish board series covers `1x2` (`1-1/2"`), `1x3` (`2-1/2"`), `1x4` (`3-1/2"`), `1x6` (`5-1/2"`), `1x8` (`7-1/4"`), `1x10` (`9-1/4"`), and `1x12` (`11-1/4"`) at `3/4"` (`19.05 mm`) actual dressed thickness in `4`, `6`, `8`, `10`, and `12 ft` lengths across `pine`, `poplar`, `oak`, `maple`, and `walnut`. Finish boards omit the `timber` tag so building framing matches stay unambiguous. Imperial sheet entries cover nominal (`3/4"`, `1/2"`, `1/4"`, `1/8"`) and US big-box actual (`23/32"`, `15/32"`, `7/32"`) thicknesses across full `4 × 8 ft` sheets and `2 × 4 ft` / `2 × 2 ft` handy panels for `birch-ply`, `maple-ply`, `plywood`, `mdf`, and `hardboard`.
 
 The [woodworking settings](../examples/cutting/wood.toml) use 4 × 8 ft sheets. The [cabinet settings](../examples/cutting/cutting.toml) use 2440 × 1220 mm sheets. The metric format adds 1.6 mm of length and 0.8 mm of width. Compare the entire sheet size and the measured thickness. A matching name alone cannot establish that a panel layout will fit.
 

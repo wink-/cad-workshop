@@ -292,6 +292,33 @@ def get(items, key):
     raise ValueError(message)
 
 
+INCH_MM = 25.4
+FOOT_MM = 304.8
+_FILTER_TOL = 1e-6
+
+
+def parse_positive_number(raw: str, label: str = "number") -> float:
+    """Parse a positive decimal, fraction (3/4), or mixed fraction (3-1/2)."""
+    text_val = raw.strip()
+    m = re.fullmatch(
+        r"(?:(\d+)-(\d+)/(\d+)|(\d+)/(\d+)|(\d+(?:\.\d+)?|\.\d+))",
+        text_val,
+    )
+    require(m is not None, f"Invalid {label}: {raw!r}")
+    if m.group(1) is not None:
+        whole, num, den = int(m.group(1)), int(m.group(2)), int(m.group(3))
+        require(den > 0, f"Invalid {label}: {raw!r}")
+        value = whole + num / den
+    elif m.group(4) is not None:
+        num, den = int(m.group(4)), int(m.group(5))
+        require(den > 0, f"Invalid {label}: {raw!r}")
+        value = num / den
+    else:
+        value = float(m.group(6))
+    require(math.isfinite(value) and value >= 0, f"Invalid {label}: {raw!r}")
+    return value
+
+
 def search(items, query="", category=None, limits=()):
     require(category is None or category in CATEGORIES, "Unknown catalog category")
     require(isinstance(query, str) and len(query) <= 500, "Invalid search text")
@@ -299,13 +326,38 @@ def search(items, query="", category=None, limits=()):
     filters = []
     for expression in limits:
         m = re.fullmatch(
-            r"([a-z][a-z0-9_]*)\s*(>=|<=|=|<|>)\s*(\d+(?:\.\d+)?|\.\d+)",
+            r"([a-z][a-z0-9_]*)\s*(>=|<=|=|<|>)\s*(\d+-\d+/\d+|\d+/\d+|\d+(?:\.\d+)?|\.\d+)",
             expression.strip(),
         )
-        require(m is not None, "Use a numeric filter such as 'bore_mm>=8'")
-        name, op, value = m.groups()
-        require(math.isfinite(float(value)), "Filter must be finite")
-        filters.append((name, OPS[op], float(value)))
+        require(
+            m is not None,
+            "Use a numeric filter such as 'bore_mm>=8', 'width_in=3-1/2' or 'length_ft>=6'",
+        )
+        name, op_str, raw_value = m.groups()
+        value = parse_positive_number(raw_value, "filter value")
+        converted = False
+        if name.endswith("_in"):
+            name = name[:-3] + "_mm"
+            value *= INCH_MM
+            converted = True
+        elif name.endswith("_ft"):
+            name = name[:-3] + "_mm"
+            value *= FOOT_MM
+            converted = True
+        filters.append((name, op_str, value, converted))
+
+    def _compare(actual, op_str, target, converted):
+        if not converted:
+            return OPS[op_str](actual, target)
+        if op_str == "=":
+            return math.isclose(actual, target, abs_tol=_FILTER_TOL, rel_tol=0)
+        if op_str == "<=":
+            return actual <= target + _FILTER_TOL
+        if op_str == ">=":
+            return actual >= target - _FILTER_TOL
+        if op_str == "<":
+            return actual < target - _FILTER_TOL
+        return actual > target + _FILTER_TOL
 
     def matches(item):
         if category and item["category"] != category:
@@ -329,7 +381,8 @@ def search(items, query="", category=None, limits=()):
         ).casefold()
         values = item["dimensions"] | item["properties"]
         return all(term in haystack for term in terms) and all(
-            k in values and op(values[k], v) for k, op, v in filters
+            k in values and _compare(values[k], op_str, v, converted)
+            for k, op_str, v, converted in filters
         )
 
     return sorted(

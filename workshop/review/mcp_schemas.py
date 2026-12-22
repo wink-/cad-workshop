@@ -197,7 +197,7 @@ CATALOG_TOOLS = {
             "category": _string(48, "Category from a search result."),
             "filter": _string(
                 96,
-                "One dimension or property comparison using <, <=, =, >= or >, e.g. width_mm>=10.",
+                "One dimension or property comparison using <, <=, =, >= or >, e.g. width_mm>=10, width_in=3-1/2, or length_ft>=6.",
             ),
             "offset": {"type": "integer", "minimum": 0, "maximum": 50_000},
         },

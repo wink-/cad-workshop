@@ -150,6 +150,32 @@ class CatalogProtocol(TestCase):
             item_res = unpack(srv.call("get_catalog_item", {"id": expected_id}))
             self.assertIn("hole pattern", item_res["notes"].lower())
 
+    def test_imperial_board_and_sheet_catalog_filters_via_mcp(self):
+        srv = server.Server(studio=True)
+        res = unpack(
+            srv.call(
+                "search_catalog",
+                {
+                    "query": "pine",
+                    "category": "lumber",
+                    "filter": "width_in=7-1/4",
+                },
+            )
+        )
+        ids = {row["id"] for row in res["items"]}
+        self.assertIn("pine-1x8-6ft", ids)
+        sheets = unpack(
+            srv.call(
+                "search_catalog",
+                {
+                    "query": "birch-ply",
+                    "category": "sheet",
+                    "filter": "thickness_in=23/32",
+                },
+            )
+        )
+        self.assertIn("birch-ply-23-32in-4x8", {row["id"] for row in sheets["items"]})
+
 
 class BuiltinOnly(TestCase):
     def setUp(self):

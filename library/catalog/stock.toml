@@ -533,3 +533,2491 @@ dimensions = { wheel_diameter_mm = 101.6, wheel_width_mm = 31.75, mounted_height
 properties = { nominal_load_rating_kg = 136 }
 source = "Nominal 4 in wheel / 5 in mounted height (101.6 / 127.0 mm at 25.4 mm/in) total-lock polyurethane swivel caster reference."
 notes = "Nominal top-plate footprint and swivel radius only; mount on flat face-grain backing blocks. Verify actual manufacturer hole patterns and slotted centers before drilling."
+
+# Additional US imperial SPF framing lumber (4/6 ft lengths and 2x2, 2x3, 2x10, 2x12, 4x4).
+
+[[items]]
+id = "spf-2x4-4ft"
+name = "SPF 2x4 framing board (1-1/2 x 3-1/2 in), 4 ft"
+category = "lumber"
+tags = ["spf", "timber", "2x4", "framing", "imperial"]
+dimensions = { length_mm = 1219.2, width_mm = 88.9, thickness_mm = 38.1 }
+source = "NIST PS 20 American Softwood Lumber Standard dressed sizes at 25.4 mm/in."
+notes = "Check the dressed section, grade, moisture, end trim and straightness. Verify structural spans and loads separately."
+
+[[items]]
+id = "spf-2x4-6ft"
+name = "SPF 2x4 framing board (1-1/2 x 3-1/2 in), 6 ft"
+category = "lumber"
+tags = ["spf", "timber", "2x4", "framing", "imperial"]
+dimensions = { length_mm = 1828.8, width_mm = 88.9, thickness_mm = 38.1 }
+source = "NIST PS 20 American Softwood Lumber Standard dressed sizes at 25.4 mm/in."
+notes = "Check the dressed section, grade, moisture, end trim and straightness. Verify structural spans and loads separately."
+
+[[items]]
+id = "spf-2x6-4ft"
+name = "SPF 2x6 framing board (1-1/2 x 5-1/2 in), 4 ft"
+category = "lumber"
+tags = ["spf", "timber", "2x6", "framing", "imperial"]
+dimensions = { length_mm = 1219.2, width_mm = 139.7, thickness_mm = 38.1 }
+source = "NIST PS 20 American Softwood Lumber Standard dressed sizes at 25.4 mm/in."
+notes = "Check the dressed section, grade, moisture, end trim and straightness. Verify structural spans and loads separately."
+
+[[items]]
+id = "spf-2x6-6ft"
+name = "SPF 2x6 framing board (1-1/2 x 5-1/2 in), 6 ft"
+category = "lumber"
+tags = ["spf", "timber", "2x6", "framing", "imperial"]
+dimensions = { length_mm = 1828.8, width_mm = 139.7, thickness_mm = 38.1 }
+source = "NIST PS 20 American Softwood Lumber Standard dressed sizes at 25.4 mm/in."
+notes = "Check the dressed section, grade, moisture, end trim and straightness. Verify structural spans and loads separately."
+
+[[items]]
+id = "spf-2x8-4ft"
+name = "SPF 2x8 framing board (1-1/2 x 7-1/4 in), 4 ft"
+category = "lumber"
+tags = ["spf", "timber", "2x8", "framing", "imperial"]
+dimensions = { length_mm = 1219.2, width_mm = 184.15, thickness_mm = 38.1 }
+source = "NIST PS 20 American Softwood Lumber Standard dressed sizes at 25.4 mm/in."
+notes = "Check the dressed section, grade, moisture, end trim and straightness. Verify structural spans and loads separately."
+
+[[items]]
+id = "spf-2x8-6ft"
+name = "SPF 2x8 framing board (1-1/2 x 7-1/4 in), 6 ft"
+category = "lumber"
+tags = ["spf", "timber", "2x8", "framing", "imperial"]
+dimensions = { length_mm = 1828.8, width_mm = 184.15, thickness_mm = 38.1 }
+source = "NIST PS 20 American Softwood Lumber Standard dressed sizes at 25.4 mm/in."
+notes = "Check the dressed section, grade, moisture, end trim and straightness. Verify structural spans and loads separately."
+
+[[items]]
+id = "spf-2x2-4ft"
+name = "SPF 2x2 framing board (1-1/2 x 1-1/2 in), 4 ft"
+category = "lumber"
+tags = ["spf", "timber", "2x2", "framing", "imperial"]
+dimensions = { length_mm = 1219.2, width_mm = 38.1, thickness_mm = 38.1 }
+source = "NIST PS 20 American Softwood Lumber Standard dressed sizes at 25.4 mm/in."
+notes = "Check the dressed section, grade, moisture, end trim and straightness. Verify structural spans and loads separately."
+
+[[items]]
+id = "spf-2x2-6ft"
+name = "SPF 2x2 framing board (1-1/2 x 1-1/2 in), 6 ft"
+category = "lumber"
+tags = ["spf", "timber", "2x2", "framing", "imperial"]
+dimensions = { length_mm = 1828.8, width_mm = 38.1, thickness_mm = 38.1 }
+source = "NIST PS 20 American Softwood Lumber Standard dressed sizes at 25.4 mm/in."
+notes = "Check the dressed section, grade, moisture, end trim and straightness. Verify structural spans and loads separately."
+
+[[items]]
+id = "spf-2x2-8ft"
+name = "SPF 2x2 framing board (1-1/2 x 1-1/2 in), 8 ft"
+category = "lumber"
+tags = ["spf", "timber", "2x2", "framing", "imperial"]
+dimensions = { length_mm = 2438.4, width_mm = 38.1, thickness_mm = 38.1 }
+source = "NIST PS 20 American Softwood Lumber Standard dressed sizes at 25.4 mm/in."
+notes = "Check the dressed section, grade, moisture, end trim and straightness. Verify structural spans and loads separately."
+
+[[items]]
+id = "spf-2x3-4ft"
+name = "SPF 2x3 framing board (1-1/2 x 2-1/2 in), 4 ft"
+category = "lumber"
+tags = ["spf", "timber", "2x3", "framing", "imperial"]
+dimensions = { length_mm = 1219.2, width_mm = 63.5, thickness_mm = 38.1 }
+source = "NIST PS 20 American Softwood Lumber Standard dressed sizes at 25.4 mm/in."
+notes = "Check the dressed section, grade, moisture, end trim and straightness. Verify structural spans and loads separately."
+
+[[items]]
+id = "spf-2x3-6ft"
+name = "SPF 2x3 framing board (1-1/2 x 2-1/2 in), 6 ft"
+category = "lumber"
+tags = ["spf", "timber", "2x3", "framing", "imperial"]
+dimensions = { length_mm = 1828.8, width_mm = 63.5, thickness_mm = 38.1 }
+source = "NIST PS 20 American Softwood Lumber Standard dressed sizes at 25.4 mm/in."
+notes = "Check the dressed section, grade, moisture, end trim and straightness. Verify structural spans and loads separately."
+
+[[items]]
+id = "spf-2x3-8ft"
+name = "SPF 2x3 framing board (1-1/2 x 2-1/2 in), 8 ft"
+category = "lumber"
+tags = ["spf", "timber", "2x3", "framing", "imperial"]
+dimensions = { length_mm = 2438.4, width_mm = 63.5, thickness_mm = 38.1 }
+source = "NIST PS 20 American Softwood Lumber Standard dressed sizes at 25.4 mm/in."
+notes = "Check the dressed section, grade, moisture, end trim and straightness. Verify structural spans and loads separately."
+
+[[items]]
+id = "spf-2x10-8ft"
+name = "SPF 2x10 framing board (1-1/2 x 9-1/4 in), 8 ft"
+category = "lumber"
+tags = ["spf", "timber", "2x10", "framing", "imperial"]
+dimensions = { length_mm = 2438.4, width_mm = 234.95, thickness_mm = 38.1 }
+source = "NIST PS 20 American Softwood Lumber Standard dressed sizes at 25.4 mm/in."
+notes = "Check the dressed section, grade, moisture, end trim and straightness. Verify structural spans and loads separately."
+
+[[items]]
+id = "spf-2x10-10ft"
+name = "SPF 2x10 framing board (1-1/2 x 9-1/4 in), 10 ft"
+category = "lumber"
+tags = ["spf", "timber", "2x10", "framing", "imperial"]
+dimensions = { length_mm = 3048, width_mm = 234.95, thickness_mm = 38.1 }
+source = "NIST PS 20 American Softwood Lumber Standard dressed sizes at 25.4 mm/in."
+notes = "Check the dressed section, grade, moisture, end trim and straightness. Verify structural spans and loads separately."
+
+[[items]]
+id = "spf-2x10-12ft"
+name = "SPF 2x10 framing board (1-1/2 x 9-1/4 in), 12 ft"
+category = "lumber"
+tags = ["spf", "timber", "2x10", "framing", "imperial"]
+dimensions = { length_mm = 3657.6, width_mm = 234.95, thickness_mm = 38.1 }
+source = "NIST PS 20 American Softwood Lumber Standard dressed sizes at 25.4 mm/in."
+notes = "Check the dressed section, grade, moisture, end trim and straightness. Verify structural spans and loads separately."
+
+[[items]]
+id = "spf-2x10-14ft"
+name = "SPF 2x10 framing board (1-1/2 x 9-1/4 in), 14 ft"
+category = "lumber"
+tags = ["spf", "timber", "2x10", "framing", "imperial"]
+dimensions = { length_mm = 4267.2, width_mm = 234.95, thickness_mm = 38.1 }
+source = "NIST PS 20 American Softwood Lumber Standard dressed sizes at 25.4 mm/in."
+notes = "Check the dressed section, grade, moisture, end trim and straightness. Verify structural spans and loads separately."
+
+[[items]]
+id = "spf-2x10-16ft"
+name = "SPF 2x10 framing board (1-1/2 x 9-1/4 in), 16 ft"
+category = "lumber"
+tags = ["spf", "timber", "2x10", "framing", "imperial"]
+dimensions = { length_mm = 4876.8, width_mm = 234.95, thickness_mm = 38.1 }
+source = "NIST PS 20 American Softwood Lumber Standard dressed sizes at 25.4 mm/in."
+notes = "Check the dressed section, grade, moisture, end trim and straightness. Verify structural spans and loads separately."
+
+[[items]]
+id = "spf-2x12-8ft"
+name = "SPF 2x12 framing board (1-1/2 x 11-1/4 in), 8 ft"
+category = "lumber"
+tags = ["spf", "timber", "2x12", "framing", "imperial"]
+dimensions = { length_mm = 2438.4, width_mm = 285.75, thickness_mm = 38.1 }
+source = "NIST PS 20 American Softwood Lumber Standard dressed sizes at 25.4 mm/in."
+notes = "Check the dressed section, grade, moisture, end trim and straightness. Verify structural spans and loads separately."
+
+[[items]]
+id = "spf-2x12-10ft"
+name = "SPF 2x12 framing board (1-1/2 x 11-1/4 in), 10 ft"
+category = "lumber"
+tags = ["spf", "timber", "2x12", "framing", "imperial"]
+dimensions = { length_mm = 3048, width_mm = 285.75, thickness_mm = 38.1 }
+source = "NIST PS 20 American Softwood Lumber Standard dressed sizes at 25.4 mm/in."
+notes = "Check the dressed section, grade, moisture, end trim and straightness. Verify structural spans and loads separately."
+
+[[items]]
+id = "spf-2x12-12ft"
+name = "SPF 2x12 framing board (1-1/2 x 11-1/4 in), 12 ft"
+category = "lumber"
+tags = ["spf", "timber", "2x12", "framing", "imperial"]
+dimensions = { length_mm = 3657.6, width_mm = 285.75, thickness_mm = 38.1 }
+source = "NIST PS 20 American Softwood Lumber Standard dressed sizes at 25.4 mm/in."
+notes = "Check the dressed section, grade, moisture, end trim and straightness. Verify structural spans and loads separately."
+
+[[items]]
+id = "spf-2x12-14ft"
+name = "SPF 2x12 framing board (1-1/2 x 11-1/4 in), 14 ft"
+category = "lumber"
+tags = ["spf", "timber", "2x12", "framing", "imperial"]
+dimensions = { length_mm = 4267.2, width_mm = 285.75, thickness_mm = 38.1 }
+source = "NIST PS 20 American Softwood Lumber Standard dressed sizes at 25.4 mm/in."
+notes = "Check the dressed section, grade, moisture, end trim and straightness. Verify structural spans and loads separately."
+
+[[items]]
+id = "spf-2x12-16ft"
+name = "SPF 2x12 framing board (1-1/2 x 11-1/4 in), 16 ft"
+category = "lumber"
+tags = ["spf", "timber", "2x12", "framing", "imperial"]
+dimensions = { length_mm = 4876.8, width_mm = 285.75, thickness_mm = 38.1 }
+source = "NIST PS 20 American Softwood Lumber Standard dressed sizes at 25.4 mm/in."
+notes = "Check the dressed section, grade, moisture, end trim and straightness. Verify structural spans and loads separately."
+
+[[items]]
+id = "spf-4x4-8ft"
+name = "SPF 4x4 post (3-1/2 x 3-1/2 in), 8 ft"
+category = "lumber"
+tags = ["spf", "timber", "4x4", "framing", "post", "imperial"]
+dimensions = { length_mm = 2438.4, width_mm = 88.9, thickness_mm = 88.9 }
+source = "NIST PS 20 American Softwood Lumber Standard dressed sizes at 25.4 mm/in."
+notes = "Check the dressed section, grade, moisture, end trim and straightness. Verify structural spans and loads separately."
+
+[[items]]
+id = "spf-4x4-10ft"
+name = "SPF 4x4 post (3-1/2 x 3-1/2 in), 10 ft"
+category = "lumber"
+tags = ["spf", "timber", "4x4", "framing", "post", "imperial"]
+dimensions = { length_mm = 3048, width_mm = 88.9, thickness_mm = 88.9 }
+source = "NIST PS 20 American Softwood Lumber Standard dressed sizes at 25.4 mm/in."
+notes = "Check the dressed section, grade, moisture, end trim and straightness. Verify structural spans and loads separately."
+
+[[items]]
+id = "spf-4x4-12ft"
+name = "SPF 4x4 post (3-1/2 x 3-1/2 in), 12 ft"
+category = "lumber"
+tags = ["spf", "timber", "4x4", "framing", "post", "imperial"]
+dimensions = { length_mm = 3657.6, width_mm = 88.9, thickness_mm = 88.9 }
+source = "NIST PS 20 American Softwood Lumber Standard dressed sizes at 25.4 mm/in."
+notes = "Check the dressed section, grade, moisture, end trim and straightness. Verify structural spans and loads separately."
+
+# US 1x S4S finish boards (3/4 in / 19.05 mm actual thickness). Not tagged timber to keep building framing matches unambiguous.
+# Note: maple 1x3 x 8 ft (2-1/2 x 3/4 in) is already represented by maple-2p5x0p75-8ft above.
+
+[[items]]
+id = "pine-1x2-4ft"
+name = "Pine 1x2 S4S board (3/4 x 1-1/2 in), 4 ft"
+category = "lumber"
+tags = ["pine", "1x2", "s4s", "board", "imperial"]
+dimensions = { length_mm = 1219.2, width_mm = 38.1, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "pine-1x2-6ft"
+name = "Pine 1x2 S4S board (3/4 x 1-1/2 in), 6 ft"
+category = "lumber"
+tags = ["pine", "1x2", "s4s", "board", "imperial"]
+dimensions = { length_mm = 1828.8, width_mm = 38.1, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "pine-1x2-8ft"
+name = "Pine 1x2 S4S board (3/4 x 1-1/2 in), 8 ft"
+category = "lumber"
+tags = ["pine", "1x2", "s4s", "board", "imperial"]
+dimensions = { length_mm = 2438.4, width_mm = 38.1, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "pine-1x2-10ft"
+name = "Pine 1x2 S4S board (3/4 x 1-1/2 in), 10 ft"
+category = "lumber"
+tags = ["pine", "1x2", "s4s", "board", "imperial"]
+dimensions = { length_mm = 3048, width_mm = 38.1, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "pine-1x2-12ft"
+name = "Pine 1x2 S4S board (3/4 x 1-1/2 in), 12 ft"
+category = "lumber"
+tags = ["pine", "1x2", "s4s", "board", "imperial"]
+dimensions = { length_mm = 3657.6, width_mm = 38.1, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "pine-1x3-4ft"
+name = "Pine 1x3 S4S board (3/4 x 2-1/2 in), 4 ft"
+category = "lumber"
+tags = ["pine", "1x3", "s4s", "board", "imperial"]
+dimensions = { length_mm = 1219.2, width_mm = 63.5, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "pine-1x3-6ft"
+name = "Pine 1x3 S4S board (3/4 x 2-1/2 in), 6 ft"
+category = "lumber"
+tags = ["pine", "1x3", "s4s", "board", "imperial"]
+dimensions = { length_mm = 1828.8, width_mm = 63.5, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "pine-1x3-8ft"
+name = "Pine 1x3 S4S board (3/4 x 2-1/2 in), 8 ft"
+category = "lumber"
+tags = ["pine", "1x3", "s4s", "board", "imperial"]
+dimensions = { length_mm = 2438.4, width_mm = 63.5, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "pine-1x3-10ft"
+name = "Pine 1x3 S4S board (3/4 x 2-1/2 in), 10 ft"
+category = "lumber"
+tags = ["pine", "1x3", "s4s", "board", "imperial"]
+dimensions = { length_mm = 3048, width_mm = 63.5, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "pine-1x3-12ft"
+name = "Pine 1x3 S4S board (3/4 x 2-1/2 in), 12 ft"
+category = "lumber"
+tags = ["pine", "1x3", "s4s", "board", "imperial"]
+dimensions = { length_mm = 3657.6, width_mm = 63.5, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "pine-1x4-4ft"
+name = "Pine 1x4 S4S board (3/4 x 3-1/2 in), 4 ft"
+category = "lumber"
+tags = ["pine", "1x4", "s4s", "board", "imperial"]
+dimensions = { length_mm = 1219.2, width_mm = 88.9, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "pine-1x4-6ft"
+name = "Pine 1x4 S4S board (3/4 x 3-1/2 in), 6 ft"
+category = "lumber"
+tags = ["pine", "1x4", "s4s", "board", "imperial"]
+dimensions = { length_mm = 1828.8, width_mm = 88.9, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "pine-1x4-8ft"
+name = "Pine 1x4 S4S board (3/4 x 3-1/2 in), 8 ft"
+category = "lumber"
+tags = ["pine", "1x4", "s4s", "board", "imperial"]
+dimensions = { length_mm = 2438.4, width_mm = 88.9, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "pine-1x4-10ft"
+name = "Pine 1x4 S4S board (3/4 x 3-1/2 in), 10 ft"
+category = "lumber"
+tags = ["pine", "1x4", "s4s", "board", "imperial"]
+dimensions = { length_mm = 3048, width_mm = 88.9, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "pine-1x4-12ft"
+name = "Pine 1x4 S4S board (3/4 x 3-1/2 in), 12 ft"
+category = "lumber"
+tags = ["pine", "1x4", "s4s", "board", "imperial"]
+dimensions = { length_mm = 3657.6, width_mm = 88.9, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "pine-1x6-4ft"
+name = "Pine 1x6 S4S board (3/4 x 5-1/2 in), 4 ft"
+category = "lumber"
+tags = ["pine", "1x6", "s4s", "board", "imperial"]
+dimensions = { length_mm = 1219.2, width_mm = 139.7, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "pine-1x6-6ft"
+name = "Pine 1x6 S4S board (3/4 x 5-1/2 in), 6 ft"
+category = "lumber"
+tags = ["pine", "1x6", "s4s", "board", "imperial"]
+dimensions = { length_mm = 1828.8, width_mm = 139.7, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "pine-1x6-8ft"
+name = "Pine 1x6 S4S board (3/4 x 5-1/2 in), 8 ft"
+category = "lumber"
+tags = ["pine", "1x6", "s4s", "board", "imperial"]
+dimensions = { length_mm = 2438.4, width_mm = 139.7, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "pine-1x6-10ft"
+name = "Pine 1x6 S4S board (3/4 x 5-1/2 in), 10 ft"
+category = "lumber"
+tags = ["pine", "1x6", "s4s", "board", "imperial"]
+dimensions = { length_mm = 3048, width_mm = 139.7, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "pine-1x6-12ft"
+name = "Pine 1x6 S4S board (3/4 x 5-1/2 in), 12 ft"
+category = "lumber"
+tags = ["pine", "1x6", "s4s", "board", "imperial"]
+dimensions = { length_mm = 3657.6, width_mm = 139.7, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "pine-1x8-4ft"
+name = "Pine 1x8 S4S board (3/4 x 7-1/4 in), 4 ft"
+category = "lumber"
+tags = ["pine", "1x8", "s4s", "board", "imperial"]
+dimensions = { length_mm = 1219.2, width_mm = 184.15, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "pine-1x8-6ft"
+name = "Pine 1x8 S4S board (3/4 x 7-1/4 in), 6 ft"
+category = "lumber"
+tags = ["pine", "1x8", "s4s", "board", "imperial"]
+dimensions = { length_mm = 1828.8, width_mm = 184.15, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "pine-1x8-8ft"
+name = "Pine 1x8 S4S board (3/4 x 7-1/4 in), 8 ft"
+category = "lumber"
+tags = ["pine", "1x8", "s4s", "board", "imperial"]
+dimensions = { length_mm = 2438.4, width_mm = 184.15, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "pine-1x8-10ft"
+name = "Pine 1x8 S4S board (3/4 x 7-1/4 in), 10 ft"
+category = "lumber"
+tags = ["pine", "1x8", "s4s", "board", "imperial"]
+dimensions = { length_mm = 3048, width_mm = 184.15, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "pine-1x8-12ft"
+name = "Pine 1x8 S4S board (3/4 x 7-1/4 in), 12 ft"
+category = "lumber"
+tags = ["pine", "1x8", "s4s", "board", "imperial"]
+dimensions = { length_mm = 3657.6, width_mm = 184.15, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "pine-1x10-4ft"
+name = "Pine 1x10 S4S board (3/4 x 9-1/4 in), 4 ft"
+category = "lumber"
+tags = ["pine", "1x10", "s4s", "board", "imperial"]
+dimensions = { length_mm = 1219.2, width_mm = 234.95, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "pine-1x10-6ft"
+name = "Pine 1x10 S4S board (3/4 x 9-1/4 in), 6 ft"
+category = "lumber"
+tags = ["pine", "1x10", "s4s", "board", "imperial"]
+dimensions = { length_mm = 1828.8, width_mm = 234.95, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "pine-1x10-8ft"
+name = "Pine 1x10 S4S board (3/4 x 9-1/4 in), 8 ft"
+category = "lumber"
+tags = ["pine", "1x10", "s4s", "board", "imperial"]
+dimensions = { length_mm = 2438.4, width_mm = 234.95, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "pine-1x10-10ft"
+name = "Pine 1x10 S4S board (3/4 x 9-1/4 in), 10 ft"
+category = "lumber"
+tags = ["pine", "1x10", "s4s", "board", "imperial"]
+dimensions = { length_mm = 3048, width_mm = 234.95, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "pine-1x10-12ft"
+name = "Pine 1x10 S4S board (3/4 x 9-1/4 in), 12 ft"
+category = "lumber"
+tags = ["pine", "1x10", "s4s", "board", "imperial"]
+dimensions = { length_mm = 3657.6, width_mm = 234.95, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "pine-1x12-4ft"
+name = "Pine 1x12 S4S board (3/4 x 11-1/4 in), 4 ft"
+category = "lumber"
+tags = ["pine", "1x12", "s4s", "board", "imperial"]
+dimensions = { length_mm = 1219.2, width_mm = 285.75, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "pine-1x12-6ft"
+name = "Pine 1x12 S4S board (3/4 x 11-1/4 in), 6 ft"
+category = "lumber"
+tags = ["pine", "1x12", "s4s", "board", "imperial"]
+dimensions = { length_mm = 1828.8, width_mm = 285.75, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "pine-1x12-8ft"
+name = "Pine 1x12 S4S board (3/4 x 11-1/4 in), 8 ft"
+category = "lumber"
+tags = ["pine", "1x12", "s4s", "board", "imperial"]
+dimensions = { length_mm = 2438.4, width_mm = 285.75, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "pine-1x12-10ft"
+name = "Pine 1x12 S4S board (3/4 x 11-1/4 in), 10 ft"
+category = "lumber"
+tags = ["pine", "1x12", "s4s", "board", "imperial"]
+dimensions = { length_mm = 3048, width_mm = 285.75, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "pine-1x12-12ft"
+name = "Pine 1x12 S4S board (3/4 x 11-1/4 in), 12 ft"
+category = "lumber"
+tags = ["pine", "1x12", "s4s", "board", "imperial"]
+dimensions = { length_mm = 3657.6, width_mm = 285.75, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "poplar-1x2-4ft"
+name = "Poplar 1x2 S4S board (3/4 x 1-1/2 in), 4 ft"
+category = "lumber"
+tags = ["poplar", "1x2", "s4s", "board", "hardwood", "imperial"]
+dimensions = { length_mm = 1219.2, width_mm = 38.1, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "poplar-1x2-6ft"
+name = "Poplar 1x2 S4S board (3/4 x 1-1/2 in), 6 ft"
+category = "lumber"
+tags = ["poplar", "1x2", "s4s", "board", "hardwood", "imperial"]
+dimensions = { length_mm = 1828.8, width_mm = 38.1, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "poplar-1x2-8ft"
+name = "Poplar 1x2 S4S board (3/4 x 1-1/2 in), 8 ft"
+category = "lumber"
+tags = ["poplar", "1x2", "s4s", "board", "hardwood", "imperial"]
+dimensions = { length_mm = 2438.4, width_mm = 38.1, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "poplar-1x2-10ft"
+name = "Poplar 1x2 S4S board (3/4 x 1-1/2 in), 10 ft"
+category = "lumber"
+tags = ["poplar", "1x2", "s4s", "board", "hardwood", "imperial"]
+dimensions = { length_mm = 3048, width_mm = 38.1, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "poplar-1x2-12ft"
+name = "Poplar 1x2 S4S board (3/4 x 1-1/2 in), 12 ft"
+category = "lumber"
+tags = ["poplar", "1x2", "s4s", "board", "hardwood", "imperial"]
+dimensions = { length_mm = 3657.6, width_mm = 38.1, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "poplar-1x3-4ft"
+name = "Poplar 1x3 S4S board (3/4 x 2-1/2 in), 4 ft"
+category = "lumber"
+tags = ["poplar", "1x3", "s4s", "board", "hardwood", "imperial"]
+dimensions = { length_mm = 1219.2, width_mm = 63.5, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "poplar-1x3-6ft"
+name = "Poplar 1x3 S4S board (3/4 x 2-1/2 in), 6 ft"
+category = "lumber"
+tags = ["poplar", "1x3", "s4s", "board", "hardwood", "imperial"]
+dimensions = { length_mm = 1828.8, width_mm = 63.5, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "poplar-1x3-8ft"
+name = "Poplar 1x3 S4S board (3/4 x 2-1/2 in), 8 ft"
+category = "lumber"
+tags = ["poplar", "1x3", "s4s", "board", "hardwood", "imperial"]
+dimensions = { length_mm = 2438.4, width_mm = 63.5, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "poplar-1x3-10ft"
+name = "Poplar 1x3 S4S board (3/4 x 2-1/2 in), 10 ft"
+category = "lumber"
+tags = ["poplar", "1x3", "s4s", "board", "hardwood", "imperial"]
+dimensions = { length_mm = 3048, width_mm = 63.5, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "poplar-1x3-12ft"
+name = "Poplar 1x3 S4S board (3/4 x 2-1/2 in), 12 ft"
+category = "lumber"
+tags = ["poplar", "1x3", "s4s", "board", "hardwood", "imperial"]
+dimensions = { length_mm = 3657.6, width_mm = 63.5, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "poplar-1x4-4ft"
+name = "Poplar 1x4 S4S board (3/4 x 3-1/2 in), 4 ft"
+category = "lumber"
+tags = ["poplar", "1x4", "s4s", "board", "hardwood", "imperial"]
+dimensions = { length_mm = 1219.2, width_mm = 88.9, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "poplar-1x4-6ft"
+name = "Poplar 1x4 S4S board (3/4 x 3-1/2 in), 6 ft"
+category = "lumber"
+tags = ["poplar", "1x4", "s4s", "board", "hardwood", "imperial"]
+dimensions = { length_mm = 1828.8, width_mm = 88.9, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "poplar-1x4-8ft"
+name = "Poplar 1x4 S4S board (3/4 x 3-1/2 in), 8 ft"
+category = "lumber"
+tags = ["poplar", "1x4", "s4s", "board", "hardwood", "imperial"]
+dimensions = { length_mm = 2438.4, width_mm = 88.9, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "poplar-1x4-10ft"
+name = "Poplar 1x4 S4S board (3/4 x 3-1/2 in), 10 ft"
+category = "lumber"
+tags = ["poplar", "1x4", "s4s", "board", "hardwood", "imperial"]
+dimensions = { length_mm = 3048, width_mm = 88.9, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "poplar-1x4-12ft"
+name = "Poplar 1x4 S4S board (3/4 x 3-1/2 in), 12 ft"
+category = "lumber"
+tags = ["poplar", "1x4", "s4s", "board", "hardwood", "imperial"]
+dimensions = { length_mm = 3657.6, width_mm = 88.9, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "poplar-1x6-4ft"
+name = "Poplar 1x6 S4S board (3/4 x 5-1/2 in), 4 ft"
+category = "lumber"
+tags = ["poplar", "1x6", "s4s", "board", "hardwood", "imperial"]
+dimensions = { length_mm = 1219.2, width_mm = 139.7, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "poplar-1x6-6ft"
+name = "Poplar 1x6 S4S board (3/4 x 5-1/2 in), 6 ft"
+category = "lumber"
+tags = ["poplar", "1x6", "s4s", "board", "hardwood", "imperial"]
+dimensions = { length_mm = 1828.8, width_mm = 139.7, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "poplar-1x6-8ft"
+name = "Poplar 1x6 S4S board (3/4 x 5-1/2 in), 8 ft"
+category = "lumber"
+tags = ["poplar", "1x6", "s4s", "board", "hardwood", "imperial"]
+dimensions = { length_mm = 2438.4, width_mm = 139.7, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "poplar-1x6-10ft"
+name = "Poplar 1x6 S4S board (3/4 x 5-1/2 in), 10 ft"
+category = "lumber"
+tags = ["poplar", "1x6", "s4s", "board", "hardwood", "imperial"]
+dimensions = { length_mm = 3048, width_mm = 139.7, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "poplar-1x6-12ft"
+name = "Poplar 1x6 S4S board (3/4 x 5-1/2 in), 12 ft"
+category = "lumber"
+tags = ["poplar", "1x6", "s4s", "board", "hardwood", "imperial"]
+dimensions = { length_mm = 3657.6, width_mm = 139.7, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "poplar-1x8-4ft"
+name = "Poplar 1x8 S4S board (3/4 x 7-1/4 in), 4 ft"
+category = "lumber"
+tags = ["poplar", "1x8", "s4s", "board", "hardwood", "imperial"]
+dimensions = { length_mm = 1219.2, width_mm = 184.15, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "poplar-1x8-6ft"
+name = "Poplar 1x8 S4S board (3/4 x 7-1/4 in), 6 ft"
+category = "lumber"
+tags = ["poplar", "1x8", "s4s", "board", "hardwood", "imperial"]
+dimensions = { length_mm = 1828.8, width_mm = 184.15, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "poplar-1x8-8ft"
+name = "Poplar 1x8 S4S board (3/4 x 7-1/4 in), 8 ft"
+category = "lumber"
+tags = ["poplar", "1x8", "s4s", "board", "hardwood", "imperial"]
+dimensions = { length_mm = 2438.4, width_mm = 184.15, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "poplar-1x8-10ft"
+name = "Poplar 1x8 S4S board (3/4 x 7-1/4 in), 10 ft"
+category = "lumber"
+tags = ["poplar", "1x8", "s4s", "board", "hardwood", "imperial"]
+dimensions = { length_mm = 3048, width_mm = 184.15, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "poplar-1x8-12ft"
+name = "Poplar 1x8 S4S board (3/4 x 7-1/4 in), 12 ft"
+category = "lumber"
+tags = ["poplar", "1x8", "s4s", "board", "hardwood", "imperial"]
+dimensions = { length_mm = 3657.6, width_mm = 184.15, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "poplar-1x10-4ft"
+name = "Poplar 1x10 S4S board (3/4 x 9-1/4 in), 4 ft"
+category = "lumber"
+tags = ["poplar", "1x10", "s4s", "board", "hardwood", "imperial"]
+dimensions = { length_mm = 1219.2, width_mm = 234.95, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "poplar-1x10-6ft"
+name = "Poplar 1x10 S4S board (3/4 x 9-1/4 in), 6 ft"
+category = "lumber"
+tags = ["poplar", "1x10", "s4s", "board", "hardwood", "imperial"]
+dimensions = { length_mm = 1828.8, width_mm = 234.95, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "poplar-1x10-8ft"
+name = "Poplar 1x10 S4S board (3/4 x 9-1/4 in), 8 ft"
+category = "lumber"
+tags = ["poplar", "1x10", "s4s", "board", "hardwood", "imperial"]
+dimensions = { length_mm = 2438.4, width_mm = 234.95, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "poplar-1x10-10ft"
+name = "Poplar 1x10 S4S board (3/4 x 9-1/4 in), 10 ft"
+category = "lumber"
+tags = ["poplar", "1x10", "s4s", "board", "hardwood", "imperial"]
+dimensions = { length_mm = 3048, width_mm = 234.95, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "poplar-1x10-12ft"
+name = "Poplar 1x10 S4S board (3/4 x 9-1/4 in), 12 ft"
+category = "lumber"
+tags = ["poplar", "1x10", "s4s", "board", "hardwood", "imperial"]
+dimensions = { length_mm = 3657.6, width_mm = 234.95, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "poplar-1x12-4ft"
+name = "Poplar 1x12 S4S board (3/4 x 11-1/4 in), 4 ft"
+category = "lumber"
+tags = ["poplar", "1x12", "s4s", "board", "hardwood", "imperial"]
+dimensions = { length_mm = 1219.2, width_mm = 285.75, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "poplar-1x12-6ft"
+name = "Poplar 1x12 S4S board (3/4 x 11-1/4 in), 6 ft"
+category = "lumber"
+tags = ["poplar", "1x12", "s4s", "board", "hardwood", "imperial"]
+dimensions = { length_mm = 1828.8, width_mm = 285.75, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "poplar-1x12-8ft"
+name = "Poplar 1x12 S4S board (3/4 x 11-1/4 in), 8 ft"
+category = "lumber"
+tags = ["poplar", "1x12", "s4s", "board", "hardwood", "imperial"]
+dimensions = { length_mm = 2438.4, width_mm = 285.75, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "poplar-1x12-10ft"
+name = "Poplar 1x12 S4S board (3/4 x 11-1/4 in), 10 ft"
+category = "lumber"
+tags = ["poplar", "1x12", "s4s", "board", "hardwood", "imperial"]
+dimensions = { length_mm = 3048, width_mm = 285.75, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "poplar-1x12-12ft"
+name = "Poplar 1x12 S4S board (3/4 x 11-1/4 in), 12 ft"
+category = "lumber"
+tags = ["poplar", "1x12", "s4s", "board", "hardwood", "imperial"]
+dimensions = { length_mm = 3657.6, width_mm = 285.75, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "oak-1x2-4ft"
+name = "Oak 1x2 S4S board (3/4 x 1-1/2 in), 4 ft"
+category = "lumber"
+tags = ["oak", "1x2", "s4s", "board", "hardwood", "imperial"]
+dimensions = { length_mm = 1219.2, width_mm = 38.1, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "oak-1x2-6ft"
+name = "Oak 1x2 S4S board (3/4 x 1-1/2 in), 6 ft"
+category = "lumber"
+tags = ["oak", "1x2", "s4s", "board", "hardwood", "imperial"]
+dimensions = { length_mm = 1828.8, width_mm = 38.1, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "oak-1x2-8ft"
+name = "Oak 1x2 S4S board (3/4 x 1-1/2 in), 8 ft"
+category = "lumber"
+tags = ["oak", "1x2", "s4s", "board", "hardwood", "imperial"]
+dimensions = { length_mm = 2438.4, width_mm = 38.1, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "oak-1x2-10ft"
+name = "Oak 1x2 S4S board (3/4 x 1-1/2 in), 10 ft"
+category = "lumber"
+tags = ["oak", "1x2", "s4s", "board", "hardwood", "imperial"]
+dimensions = { length_mm = 3048, width_mm = 38.1, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "oak-1x2-12ft"
+name = "Oak 1x2 S4S board (3/4 x 1-1/2 in), 12 ft"
+category = "lumber"
+tags = ["oak", "1x2", "s4s", "board", "hardwood", "imperial"]
+dimensions = { length_mm = 3657.6, width_mm = 38.1, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "oak-1x3-4ft"
+name = "Oak 1x3 S4S board (3/4 x 2-1/2 in), 4 ft"
+category = "lumber"
+tags = ["oak", "1x3", "s4s", "board", "hardwood", "imperial"]
+dimensions = { length_mm = 1219.2, width_mm = 63.5, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "oak-1x3-6ft"
+name = "Oak 1x3 S4S board (3/4 x 2-1/2 in), 6 ft"
+category = "lumber"
+tags = ["oak", "1x3", "s4s", "board", "hardwood", "imperial"]
+dimensions = { length_mm = 1828.8, width_mm = 63.5, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "oak-1x3-8ft"
+name = "Oak 1x3 S4S board (3/4 x 2-1/2 in), 8 ft"
+category = "lumber"
+tags = ["oak", "1x3", "s4s", "board", "hardwood", "imperial"]
+dimensions = { length_mm = 2438.4, width_mm = 63.5, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "oak-1x3-10ft"
+name = "Oak 1x3 S4S board (3/4 x 2-1/2 in), 10 ft"
+category = "lumber"
+tags = ["oak", "1x3", "s4s", "board", "hardwood", "imperial"]
+dimensions = { length_mm = 3048, width_mm = 63.5, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "oak-1x3-12ft"
+name = "Oak 1x3 S4S board (3/4 x 2-1/2 in), 12 ft"
+category = "lumber"
+tags = ["oak", "1x3", "s4s", "board", "hardwood", "imperial"]
+dimensions = { length_mm = 3657.6, width_mm = 63.5, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "oak-1x4-4ft"
+name = "Oak 1x4 S4S board (3/4 x 3-1/2 in), 4 ft"
+category = "lumber"
+tags = ["oak", "1x4", "s4s", "board", "hardwood", "imperial"]
+dimensions = { length_mm = 1219.2, width_mm = 88.9, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "oak-1x4-6ft"
+name = "Oak 1x4 S4S board (3/4 x 3-1/2 in), 6 ft"
+category = "lumber"
+tags = ["oak", "1x4", "s4s", "board", "hardwood", "imperial"]
+dimensions = { length_mm = 1828.8, width_mm = 88.9, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "oak-1x4-8ft"
+name = "Oak 1x4 S4S board (3/4 x 3-1/2 in), 8 ft"
+category = "lumber"
+tags = ["oak", "1x4", "s4s", "board", "hardwood", "imperial"]
+dimensions = { length_mm = 2438.4, width_mm = 88.9, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "oak-1x4-10ft"
+name = "Oak 1x4 S4S board (3/4 x 3-1/2 in), 10 ft"
+category = "lumber"
+tags = ["oak", "1x4", "s4s", "board", "hardwood", "imperial"]
+dimensions = { length_mm = 3048, width_mm = 88.9, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "oak-1x4-12ft"
+name = "Oak 1x4 S4S board (3/4 x 3-1/2 in), 12 ft"
+category = "lumber"
+tags = ["oak", "1x4", "s4s", "board", "hardwood", "imperial"]
+dimensions = { length_mm = 3657.6, width_mm = 88.9, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "oak-1x6-4ft"
+name = "Oak 1x6 S4S board (3/4 x 5-1/2 in), 4 ft"
+category = "lumber"
+tags = ["oak", "1x6", "s4s", "board", "hardwood", "imperial"]
+dimensions = { length_mm = 1219.2, width_mm = 139.7, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "oak-1x6-6ft"
+name = "Oak 1x6 S4S board (3/4 x 5-1/2 in), 6 ft"
+category = "lumber"
+tags = ["oak", "1x6", "s4s", "board", "hardwood", "imperial"]
+dimensions = { length_mm = 1828.8, width_mm = 139.7, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "oak-1x6-8ft"
+name = "Oak 1x6 S4S board (3/4 x 5-1/2 in), 8 ft"
+category = "lumber"
+tags = ["oak", "1x6", "s4s", "board", "hardwood", "imperial"]
+dimensions = { length_mm = 2438.4, width_mm = 139.7, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "oak-1x6-10ft"
+name = "Oak 1x6 S4S board (3/4 x 5-1/2 in), 10 ft"
+category = "lumber"
+tags = ["oak", "1x6", "s4s", "board", "hardwood", "imperial"]
+dimensions = { length_mm = 3048, width_mm = 139.7, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "oak-1x6-12ft"
+name = "Oak 1x6 S4S board (3/4 x 5-1/2 in), 12 ft"
+category = "lumber"
+tags = ["oak", "1x6", "s4s", "board", "hardwood", "imperial"]
+dimensions = { length_mm = 3657.6, width_mm = 139.7, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "oak-1x8-4ft"
+name = "Oak 1x8 S4S board (3/4 x 7-1/4 in), 4 ft"
+category = "lumber"
+tags = ["oak", "1x8", "s4s", "board", "hardwood", "imperial"]
+dimensions = { length_mm = 1219.2, width_mm = 184.15, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "oak-1x8-6ft"
+name = "Oak 1x8 S4S board (3/4 x 7-1/4 in), 6 ft"
+category = "lumber"
+tags = ["oak", "1x8", "s4s", "board", "hardwood", "imperial"]
+dimensions = { length_mm = 1828.8, width_mm = 184.15, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "oak-1x8-8ft"
+name = "Oak 1x8 S4S board (3/4 x 7-1/4 in), 8 ft"
+category = "lumber"
+tags = ["oak", "1x8", "s4s", "board", "hardwood", "imperial"]
+dimensions = { length_mm = 2438.4, width_mm = 184.15, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "oak-1x8-10ft"
+name = "Oak 1x8 S4S board (3/4 x 7-1/4 in), 10 ft"
+category = "lumber"
+tags = ["oak", "1x8", "s4s", "board", "hardwood", "imperial"]
+dimensions = { length_mm = 3048, width_mm = 184.15, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "oak-1x8-12ft"
+name = "Oak 1x8 S4S board (3/4 x 7-1/4 in), 12 ft"
+category = "lumber"
+tags = ["oak", "1x8", "s4s", "board", "hardwood", "imperial"]
+dimensions = { length_mm = 3657.6, width_mm = 184.15, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "oak-1x10-4ft"
+name = "Oak 1x10 S4S board (3/4 x 9-1/4 in), 4 ft"
+category = "lumber"
+tags = ["oak", "1x10", "s4s", "board", "hardwood", "imperial"]
+dimensions = { length_mm = 1219.2, width_mm = 234.95, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "oak-1x10-6ft"
+name = "Oak 1x10 S4S board (3/4 x 9-1/4 in), 6 ft"
+category = "lumber"
+tags = ["oak", "1x10", "s4s", "board", "hardwood", "imperial"]
+dimensions = { length_mm = 1828.8, width_mm = 234.95, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "oak-1x10-8ft"
+name = "Oak 1x10 S4S board (3/4 x 9-1/4 in), 8 ft"
+category = "lumber"
+tags = ["oak", "1x10", "s4s", "board", "hardwood", "imperial"]
+dimensions = { length_mm = 2438.4, width_mm = 234.95, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "oak-1x10-10ft"
+name = "Oak 1x10 S4S board (3/4 x 9-1/4 in), 10 ft"
+category = "lumber"
+tags = ["oak", "1x10", "s4s", "board", "hardwood", "imperial"]
+dimensions = { length_mm = 3048, width_mm = 234.95, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "oak-1x10-12ft"
+name = "Oak 1x10 S4S board (3/4 x 9-1/4 in), 12 ft"
+category = "lumber"
+tags = ["oak", "1x10", "s4s", "board", "hardwood", "imperial"]
+dimensions = { length_mm = 3657.6, width_mm = 234.95, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "oak-1x12-4ft"
+name = "Oak 1x12 S4S board (3/4 x 11-1/4 in), 4 ft"
+category = "lumber"
+tags = ["oak", "1x12", "s4s", "board", "hardwood", "imperial"]
+dimensions = { length_mm = 1219.2, width_mm = 285.75, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "oak-1x12-6ft"
+name = "Oak 1x12 S4S board (3/4 x 11-1/4 in), 6 ft"
+category = "lumber"
+tags = ["oak", "1x12", "s4s", "board", "hardwood", "imperial"]
+dimensions = { length_mm = 1828.8, width_mm = 285.75, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "oak-1x12-8ft"
+name = "Oak 1x12 S4S board (3/4 x 11-1/4 in), 8 ft"
+category = "lumber"
+tags = ["oak", "1x12", "s4s", "board", "hardwood", "imperial"]
+dimensions = { length_mm = 2438.4, width_mm = 285.75, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "oak-1x12-10ft"
+name = "Oak 1x12 S4S board (3/4 x 11-1/4 in), 10 ft"
+category = "lumber"
+tags = ["oak", "1x12", "s4s", "board", "hardwood", "imperial"]
+dimensions = { length_mm = 3048, width_mm = 285.75, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "oak-1x12-12ft"
+name = "Oak 1x12 S4S board (3/4 x 11-1/4 in), 12 ft"
+category = "lumber"
+tags = ["oak", "1x12", "s4s", "board", "hardwood", "imperial"]
+dimensions = { length_mm = 3657.6, width_mm = 285.75, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "maple-1x2-4ft"
+name = "Maple 1x2 S4S board (3/4 x 1-1/2 in), 4 ft"
+category = "lumber"
+tags = ["maple", "1x2", "s4s", "board", "hardwood", "imperial"]
+dimensions = { length_mm = 1219.2, width_mm = 38.1, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "maple-1x2-6ft"
+name = "Maple 1x2 S4S board (3/4 x 1-1/2 in), 6 ft"
+category = "lumber"
+tags = ["maple", "1x2", "s4s", "board", "hardwood", "imperial"]
+dimensions = { length_mm = 1828.8, width_mm = 38.1, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "maple-1x2-8ft"
+name = "Maple 1x2 S4S board (3/4 x 1-1/2 in), 8 ft"
+category = "lumber"
+tags = ["maple", "1x2", "s4s", "board", "hardwood", "imperial"]
+dimensions = { length_mm = 2438.4, width_mm = 38.1, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "maple-1x2-10ft"
+name = "Maple 1x2 S4S board (3/4 x 1-1/2 in), 10 ft"
+category = "lumber"
+tags = ["maple", "1x2", "s4s", "board", "hardwood", "imperial"]
+dimensions = { length_mm = 3048, width_mm = 38.1, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "maple-1x2-12ft"
+name = "Maple 1x2 S4S board (3/4 x 1-1/2 in), 12 ft"
+category = "lumber"
+tags = ["maple", "1x2", "s4s", "board", "hardwood", "imperial"]
+dimensions = { length_mm = 3657.6, width_mm = 38.1, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "maple-1x3-4ft"
+name = "Maple 1x3 S4S board (3/4 x 2-1/2 in), 4 ft"
+category = "lumber"
+tags = ["maple", "1x3", "s4s", "board", "hardwood", "imperial"]
+dimensions = { length_mm = 1219.2, width_mm = 63.5, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "maple-1x3-6ft"
+name = "Maple 1x3 S4S board (3/4 x 2-1/2 in), 6 ft"
+category = "lumber"
+tags = ["maple", "1x3", "s4s", "board", "hardwood", "imperial"]
+dimensions = { length_mm = 1828.8, width_mm = 63.5, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "maple-1x3-10ft"
+name = "Maple 1x3 S4S board (3/4 x 2-1/2 in), 10 ft"
+category = "lumber"
+tags = ["maple", "1x3", "s4s", "board", "hardwood", "imperial"]
+dimensions = { length_mm = 3048, width_mm = 63.5, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "maple-1x3-12ft"
+name = "Maple 1x3 S4S board (3/4 x 2-1/2 in), 12 ft"
+category = "lumber"
+tags = ["maple", "1x3", "s4s", "board", "hardwood", "imperial"]
+dimensions = { length_mm = 3657.6, width_mm = 63.5, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "maple-1x4-4ft"
+name = "Maple 1x4 S4S board (3/4 x 3-1/2 in), 4 ft"
+category = "lumber"
+tags = ["maple", "1x4", "s4s", "board", "hardwood", "imperial"]
+dimensions = { length_mm = 1219.2, width_mm = 88.9, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "maple-1x4-6ft"
+name = "Maple 1x4 S4S board (3/4 x 3-1/2 in), 6 ft"
+category = "lumber"
+tags = ["maple", "1x4", "s4s", "board", "hardwood", "imperial"]
+dimensions = { length_mm = 1828.8, width_mm = 88.9, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "maple-1x4-8ft"
+name = "Maple 1x4 S4S board (3/4 x 3-1/2 in), 8 ft"
+category = "lumber"
+tags = ["maple", "1x4", "s4s", "board", "hardwood", "imperial"]
+dimensions = { length_mm = 2438.4, width_mm = 88.9, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "maple-1x4-10ft"
+name = "Maple 1x4 S4S board (3/4 x 3-1/2 in), 10 ft"
+category = "lumber"
+tags = ["maple", "1x4", "s4s", "board", "hardwood", "imperial"]
+dimensions = { length_mm = 3048, width_mm = 88.9, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "maple-1x4-12ft"
+name = "Maple 1x4 S4S board (3/4 x 3-1/2 in), 12 ft"
+category = "lumber"
+tags = ["maple", "1x4", "s4s", "board", "hardwood", "imperial"]
+dimensions = { length_mm = 3657.6, width_mm = 88.9, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "maple-1x6-4ft"
+name = "Maple 1x6 S4S board (3/4 x 5-1/2 in), 4 ft"
+category = "lumber"
+tags = ["maple", "1x6", "s4s", "board", "hardwood", "imperial"]
+dimensions = { length_mm = 1219.2, width_mm = 139.7, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "maple-1x6-6ft"
+name = "Maple 1x6 S4S board (3/4 x 5-1/2 in), 6 ft"
+category = "lumber"
+tags = ["maple", "1x6", "s4s", "board", "hardwood", "imperial"]
+dimensions = { length_mm = 1828.8, width_mm = 139.7, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "maple-1x6-8ft"
+name = "Maple 1x6 S4S board (3/4 x 5-1/2 in), 8 ft"
+category = "lumber"
+tags = ["maple", "1x6", "s4s", "board", "hardwood", "imperial"]
+dimensions = { length_mm = 2438.4, width_mm = 139.7, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "maple-1x6-10ft"
+name = "Maple 1x6 S4S board (3/4 x 5-1/2 in), 10 ft"
+category = "lumber"
+tags = ["maple", "1x6", "s4s", "board", "hardwood", "imperial"]
+dimensions = { length_mm = 3048, width_mm = 139.7, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "maple-1x6-12ft"
+name = "Maple 1x6 S4S board (3/4 x 5-1/2 in), 12 ft"
+category = "lumber"
+tags = ["maple", "1x6", "s4s", "board", "hardwood", "imperial"]
+dimensions = { length_mm = 3657.6, width_mm = 139.7, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "maple-1x8-4ft"
+name = "Maple 1x8 S4S board (3/4 x 7-1/4 in), 4 ft"
+category = "lumber"
+tags = ["maple", "1x8", "s4s", "board", "hardwood", "imperial"]
+dimensions = { length_mm = 1219.2, width_mm = 184.15, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "maple-1x8-6ft"
+name = "Maple 1x8 S4S board (3/4 x 7-1/4 in), 6 ft"
+category = "lumber"
+tags = ["maple", "1x8", "s4s", "board", "hardwood", "imperial"]
+dimensions = { length_mm = 1828.8, width_mm = 184.15, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "maple-1x8-8ft"
+name = "Maple 1x8 S4S board (3/4 x 7-1/4 in), 8 ft"
+category = "lumber"
+tags = ["maple", "1x8", "s4s", "board", "hardwood", "imperial"]
+dimensions = { length_mm = 2438.4, width_mm = 184.15, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "maple-1x8-10ft"
+name = "Maple 1x8 S4S board (3/4 x 7-1/4 in), 10 ft"
+category = "lumber"
+tags = ["maple", "1x8", "s4s", "board", "hardwood", "imperial"]
+dimensions = { length_mm = 3048, width_mm = 184.15, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "maple-1x8-12ft"
+name = "Maple 1x8 S4S board (3/4 x 7-1/4 in), 12 ft"
+category = "lumber"
+tags = ["maple", "1x8", "s4s", "board", "hardwood", "imperial"]
+dimensions = { length_mm = 3657.6, width_mm = 184.15, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "maple-1x10-4ft"
+name = "Maple 1x10 S4S board (3/4 x 9-1/4 in), 4 ft"
+category = "lumber"
+tags = ["maple", "1x10", "s4s", "board", "hardwood", "imperial"]
+dimensions = { length_mm = 1219.2, width_mm = 234.95, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "maple-1x10-6ft"
+name = "Maple 1x10 S4S board (3/4 x 9-1/4 in), 6 ft"
+category = "lumber"
+tags = ["maple", "1x10", "s4s", "board", "hardwood", "imperial"]
+dimensions = { length_mm = 1828.8, width_mm = 234.95, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "maple-1x10-8ft"
+name = "Maple 1x10 S4S board (3/4 x 9-1/4 in), 8 ft"
+category = "lumber"
+tags = ["maple", "1x10", "s4s", "board", "hardwood", "imperial"]
+dimensions = { length_mm = 2438.4, width_mm = 234.95, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "maple-1x10-10ft"
+name = "Maple 1x10 S4S board (3/4 x 9-1/4 in), 10 ft"
+category = "lumber"
+tags = ["maple", "1x10", "s4s", "board", "hardwood", "imperial"]
+dimensions = { length_mm = 3048, width_mm = 234.95, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "maple-1x10-12ft"
+name = "Maple 1x10 S4S board (3/4 x 9-1/4 in), 12 ft"
+category = "lumber"
+tags = ["maple", "1x10", "s4s", "board", "hardwood", "imperial"]
+dimensions = { length_mm = 3657.6, width_mm = 234.95, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "maple-1x12-4ft"
+name = "Maple 1x12 S4S board (3/4 x 11-1/4 in), 4 ft"
+category = "lumber"
+tags = ["maple", "1x12", "s4s", "board", "hardwood", "imperial"]
+dimensions = { length_mm = 1219.2, width_mm = 285.75, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "maple-1x12-6ft"
+name = "Maple 1x12 S4S board (3/4 x 11-1/4 in), 6 ft"
+category = "lumber"
+tags = ["maple", "1x12", "s4s", "board", "hardwood", "imperial"]
+dimensions = { length_mm = 1828.8, width_mm = 285.75, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "maple-1x12-8ft"
+name = "Maple 1x12 S4S board (3/4 x 11-1/4 in), 8 ft"
+category = "lumber"
+tags = ["maple", "1x12", "s4s", "board", "hardwood", "imperial"]
+dimensions = { length_mm = 2438.4, width_mm = 285.75, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "maple-1x12-10ft"
+name = "Maple 1x12 S4S board (3/4 x 11-1/4 in), 10 ft"
+category = "lumber"
+tags = ["maple", "1x12", "s4s", "board", "hardwood", "imperial"]
+dimensions = { length_mm = 3048, width_mm = 285.75, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "maple-1x12-12ft"
+name = "Maple 1x12 S4S board (3/4 x 11-1/4 in), 12 ft"
+category = "lumber"
+tags = ["maple", "1x12", "s4s", "board", "hardwood", "imperial"]
+dimensions = { length_mm = 3657.6, width_mm = 285.75, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "walnut-1x2-4ft"
+name = "Walnut 1x2 S4S board (3/4 x 1-1/2 in), 4 ft"
+category = "lumber"
+tags = ["walnut", "1x2", "s4s", "board", "hardwood", "imperial"]
+dimensions = { length_mm = 1219.2, width_mm = 38.1, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "walnut-1x2-6ft"
+name = "Walnut 1x2 S4S board (3/4 x 1-1/2 in), 6 ft"
+category = "lumber"
+tags = ["walnut", "1x2", "s4s", "board", "hardwood", "imperial"]
+dimensions = { length_mm = 1828.8, width_mm = 38.1, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "walnut-1x2-8ft"
+name = "Walnut 1x2 S4S board (3/4 x 1-1/2 in), 8 ft"
+category = "lumber"
+tags = ["walnut", "1x2", "s4s", "board", "hardwood", "imperial"]
+dimensions = { length_mm = 2438.4, width_mm = 38.1, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "walnut-1x2-10ft"
+name = "Walnut 1x2 S4S board (3/4 x 1-1/2 in), 10 ft"
+category = "lumber"
+tags = ["walnut", "1x2", "s4s", "board", "hardwood", "imperial"]
+dimensions = { length_mm = 3048, width_mm = 38.1, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "walnut-1x2-12ft"
+name = "Walnut 1x2 S4S board (3/4 x 1-1/2 in), 12 ft"
+category = "lumber"
+tags = ["walnut", "1x2", "s4s", "board", "hardwood", "imperial"]
+dimensions = { length_mm = 3657.6, width_mm = 38.1, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "walnut-1x3-4ft"
+name = "Walnut 1x3 S4S board (3/4 x 2-1/2 in), 4 ft"
+category = "lumber"
+tags = ["walnut", "1x3", "s4s", "board", "hardwood", "imperial"]
+dimensions = { length_mm = 1219.2, width_mm = 63.5, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "walnut-1x3-6ft"
+name = "Walnut 1x3 S4S board (3/4 x 2-1/2 in), 6 ft"
+category = "lumber"
+tags = ["walnut", "1x3", "s4s", "board", "hardwood", "imperial"]
+dimensions = { length_mm = 1828.8, width_mm = 63.5, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "walnut-1x3-8ft"
+name = "Walnut 1x3 S4S board (3/4 x 2-1/2 in), 8 ft"
+category = "lumber"
+tags = ["walnut", "1x3", "s4s", "board", "hardwood", "imperial"]
+dimensions = { length_mm = 2438.4, width_mm = 63.5, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "walnut-1x3-10ft"
+name = "Walnut 1x3 S4S board (3/4 x 2-1/2 in), 10 ft"
+category = "lumber"
+tags = ["walnut", "1x3", "s4s", "board", "hardwood", "imperial"]
+dimensions = { length_mm = 3048, width_mm = 63.5, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "walnut-1x3-12ft"
+name = "Walnut 1x3 S4S board (3/4 x 2-1/2 in), 12 ft"
+category = "lumber"
+tags = ["walnut", "1x3", "s4s", "board", "hardwood", "imperial"]
+dimensions = { length_mm = 3657.6, width_mm = 63.5, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "walnut-1x4-4ft"
+name = "Walnut 1x4 S4S board (3/4 x 3-1/2 in), 4 ft"
+category = "lumber"
+tags = ["walnut", "1x4", "s4s", "board", "hardwood", "imperial"]
+dimensions = { length_mm = 1219.2, width_mm = 88.9, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "walnut-1x4-6ft"
+name = "Walnut 1x4 S4S board (3/4 x 3-1/2 in), 6 ft"
+category = "lumber"
+tags = ["walnut", "1x4", "s4s", "board", "hardwood", "imperial"]
+dimensions = { length_mm = 1828.8, width_mm = 88.9, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "walnut-1x4-8ft"
+name = "Walnut 1x4 S4S board (3/4 x 3-1/2 in), 8 ft"
+category = "lumber"
+tags = ["walnut", "1x4", "s4s", "board", "hardwood", "imperial"]
+dimensions = { length_mm = 2438.4, width_mm = 88.9, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "walnut-1x4-10ft"
+name = "Walnut 1x4 S4S board (3/4 x 3-1/2 in), 10 ft"
+category = "lumber"
+tags = ["walnut", "1x4", "s4s", "board", "hardwood", "imperial"]
+dimensions = { length_mm = 3048, width_mm = 88.9, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "walnut-1x4-12ft"
+name = "Walnut 1x4 S4S board (3/4 x 3-1/2 in), 12 ft"
+category = "lumber"
+tags = ["walnut", "1x4", "s4s", "board", "hardwood", "imperial"]
+dimensions = { length_mm = 3657.6, width_mm = 88.9, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "walnut-1x6-4ft"
+name = "Walnut 1x6 S4S board (3/4 x 5-1/2 in), 4 ft"
+category = "lumber"
+tags = ["walnut", "1x6", "s4s", "board", "hardwood", "imperial"]
+dimensions = { length_mm = 1219.2, width_mm = 139.7, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "walnut-1x6-6ft"
+name = "Walnut 1x6 S4S board (3/4 x 5-1/2 in), 6 ft"
+category = "lumber"
+tags = ["walnut", "1x6", "s4s", "board", "hardwood", "imperial"]
+dimensions = { length_mm = 1828.8, width_mm = 139.7, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "walnut-1x6-8ft"
+name = "Walnut 1x6 S4S board (3/4 x 5-1/2 in), 8 ft"
+category = "lumber"
+tags = ["walnut", "1x6", "s4s", "board", "hardwood", "imperial"]
+dimensions = { length_mm = 2438.4, width_mm = 139.7, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "walnut-1x6-10ft"
+name = "Walnut 1x6 S4S board (3/4 x 5-1/2 in), 10 ft"
+category = "lumber"
+tags = ["walnut", "1x6", "s4s", "board", "hardwood", "imperial"]
+dimensions = { length_mm = 3048, width_mm = 139.7, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "walnut-1x6-12ft"
+name = "Walnut 1x6 S4S board (3/4 x 5-1/2 in), 12 ft"
+category = "lumber"
+tags = ["walnut", "1x6", "s4s", "board", "hardwood", "imperial"]
+dimensions = { length_mm = 3657.6, width_mm = 139.7, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "walnut-1x8-4ft"
+name = "Walnut 1x8 S4S board (3/4 x 7-1/4 in), 4 ft"
+category = "lumber"
+tags = ["walnut", "1x8", "s4s", "board", "hardwood", "imperial"]
+dimensions = { length_mm = 1219.2, width_mm = 184.15, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "walnut-1x8-6ft"
+name = "Walnut 1x8 S4S board (3/4 x 7-1/4 in), 6 ft"
+category = "lumber"
+tags = ["walnut", "1x8", "s4s", "board", "hardwood", "imperial"]
+dimensions = { length_mm = 1828.8, width_mm = 184.15, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "walnut-1x8-8ft"
+name = "Walnut 1x8 S4S board (3/4 x 7-1/4 in), 8 ft"
+category = "lumber"
+tags = ["walnut", "1x8", "s4s", "board", "hardwood", "imperial"]
+dimensions = { length_mm = 2438.4, width_mm = 184.15, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "walnut-1x8-10ft"
+name = "Walnut 1x8 S4S board (3/4 x 7-1/4 in), 10 ft"
+category = "lumber"
+tags = ["walnut", "1x8", "s4s", "board", "hardwood", "imperial"]
+dimensions = { length_mm = 3048, width_mm = 184.15, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "walnut-1x8-12ft"
+name = "Walnut 1x8 S4S board (3/4 x 7-1/4 in), 12 ft"
+category = "lumber"
+tags = ["walnut", "1x8", "s4s", "board", "hardwood", "imperial"]
+dimensions = { length_mm = 3657.6, width_mm = 184.15, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "walnut-1x10-4ft"
+name = "Walnut 1x10 S4S board (3/4 x 9-1/4 in), 4 ft"
+category = "lumber"
+tags = ["walnut", "1x10", "s4s", "board", "hardwood", "imperial"]
+dimensions = { length_mm = 1219.2, width_mm = 234.95, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "walnut-1x10-6ft"
+name = "Walnut 1x10 S4S board (3/4 x 9-1/4 in), 6 ft"
+category = "lumber"
+tags = ["walnut", "1x10", "s4s", "board", "hardwood", "imperial"]
+dimensions = { length_mm = 1828.8, width_mm = 234.95, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "walnut-1x10-8ft"
+name = "Walnut 1x10 S4S board (3/4 x 9-1/4 in), 8 ft"
+category = "lumber"
+tags = ["walnut", "1x10", "s4s", "board", "hardwood", "imperial"]
+dimensions = { length_mm = 2438.4, width_mm = 234.95, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "walnut-1x10-10ft"
+name = "Walnut 1x10 S4S board (3/4 x 9-1/4 in), 10 ft"
+category = "lumber"
+tags = ["walnut", "1x10", "s4s", "board", "hardwood", "imperial"]
+dimensions = { length_mm = 3048, width_mm = 234.95, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "walnut-1x10-12ft"
+name = "Walnut 1x10 S4S board (3/4 x 9-1/4 in), 12 ft"
+category = "lumber"
+tags = ["walnut", "1x10", "s4s", "board", "hardwood", "imperial"]
+dimensions = { length_mm = 3657.6, width_mm = 234.95, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "walnut-1x12-4ft"
+name = "Walnut 1x12 S4S board (3/4 x 11-1/4 in), 4 ft"
+category = "lumber"
+tags = ["walnut", "1x12", "s4s", "board", "hardwood", "imperial"]
+dimensions = { length_mm = 1219.2, width_mm = 285.75, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "walnut-1x12-6ft"
+name = "Walnut 1x12 S4S board (3/4 x 11-1/4 in), 6 ft"
+category = "lumber"
+tags = ["walnut", "1x12", "s4s", "board", "hardwood", "imperial"]
+dimensions = { length_mm = 1828.8, width_mm = 285.75, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "walnut-1x12-8ft"
+name = "Walnut 1x12 S4S board (3/4 x 11-1/4 in), 8 ft"
+category = "lumber"
+tags = ["walnut", "1x12", "s4s", "board", "hardwood", "imperial"]
+dimensions = { length_mm = 2438.4, width_mm = 285.75, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "walnut-1x12-10ft"
+name = "Walnut 1x12 S4S board (3/4 x 11-1/4 in), 10 ft"
+category = "lumber"
+tags = ["walnut", "1x12", "s4s", "board", "hardwood", "imperial"]
+dimensions = { length_mm = 3048, width_mm = 285.75, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+[[items]]
+id = "walnut-1x12-12ft"
+name = "Walnut 1x12 S4S board (3/4 x 11-1/4 in), 12 ft"
+category = "lumber"
+tags = ["walnut", "1x12", "s4s", "board", "hardwood", "imperial"]
+dimensions = { length_mm = 3657.6, width_mm = 285.75, thickness_mm = 19.05 }
+source = "Standard US 1x S4S finish board dimensions at 25.4 mm/in."
+notes = "Nominal trade size; actual dressed section is 3/4 in thick. Measure width, thickness, cup and end trim before cutting."
+
+# US imperial sheet goods (4x8, 2x4 and 2x2 ft panels in nominal and big-box actual thicknesses).
+
+[[items]]
+id = "birch-ply-3-4in-4x8"
+name = "Birch plywood, 3/4 in, 4 x 8 ft"
+category = "sheet"
+tags = ["birch-ply", "panel", "4x8", "3/4 in", "imperial"]
+grain = true
+dimensions = { length_mm = 2438.4, width_mm = 1219.2, thickness_mm = 19.05 }
+source = "Standard US imperial sheet thickness and panel footprint at 25.4 mm/in."
+notes = "Grain runs along the length. Measure actual thickness with calipers before sizing dados or grooves."
+
+[[items]]
+id = "birch-ply-3-4in-2x4"
+name = "Birch plywood, 3/4 in, 2 x 4 ft"
+category = "sheet"
+tags = ["birch-ply", "panel", "2x4", "3/4 in", "imperial"]
+grain = true
+dimensions = { length_mm = 1219.2, width_mm = 609.6, thickness_mm = 19.05 }
+source = "Standard US imperial sheet thickness and panel footprint at 25.4 mm/in."
+notes = "Grain runs along the length. Measure actual thickness with calipers before sizing dados or grooves."
+
+[[items]]
+id = "birch-ply-3-4in-2x2"
+name = "Birch plywood, 3/4 in, 2 x 2 ft"
+category = "sheet"
+tags = ["birch-ply", "panel", "2x2", "3/4 in", "imperial"]
+grain = true
+dimensions = { length_mm = 609.6, width_mm = 609.6, thickness_mm = 19.05 }
+source = "Standard US imperial sheet thickness and panel footprint at 25.4 mm/in."
+notes = "Grain runs along the length. Measure actual thickness with calipers before sizing dados or grooves."
+
+[[items]]
+id = "birch-ply-23-32in-4x8"
+name = "Birch plywood, 23/32 in, 4 x 8 ft"
+category = "sheet"
+tags = ["birch-ply", "panel", "4x8", "23/32 in", "imperial"]
+grain = true
+dimensions = { length_mm = 2438.4, width_mm = 1219.2, thickness_mm = 18.25625 }
+source = "Standard US imperial sheet thickness and panel footprint at 25.4 mm/in."
+notes = "Grain runs along the length. Measure actual thickness with calipers before sizing dados or grooves."
+
+[[items]]
+id = "birch-ply-23-32in-2x4"
+name = "Birch plywood, 23/32 in, 2 x 4 ft"
+category = "sheet"
+tags = ["birch-ply", "panel", "2x4", "23/32 in", "imperial"]
+grain = true
+dimensions = { length_mm = 1219.2, width_mm = 609.6, thickness_mm = 18.25625 }
+source = "Standard US imperial sheet thickness and panel footprint at 25.4 mm/in."
+notes = "Grain runs along the length. Measure actual thickness with calipers before sizing dados or grooves."
+
+[[items]]
+id = "birch-ply-23-32in-2x2"
+name = "Birch plywood, 23/32 in, 2 x 2 ft"
+category = "sheet"
+tags = ["birch-ply", "panel", "2x2", "23/32 in", "imperial"]
+grain = true
+dimensions = { length_mm = 609.6, width_mm = 609.6, thickness_mm = 18.25625 }
+source = "Standard US imperial sheet thickness and panel footprint at 25.4 mm/in."
+notes = "Grain runs along the length. Measure actual thickness with calipers before sizing dados or grooves."
+
+[[items]]
+id = "birch-ply-1-2in-4x8"
+name = "Birch plywood, 1/2 in, 4 x 8 ft"
+category = "sheet"
+tags = ["birch-ply", "panel", "4x8", "1/2 in", "imperial"]
+grain = true
+dimensions = { length_mm = 2438.4, width_mm = 1219.2, thickness_mm = 12.7 }
+source = "Standard US imperial sheet thickness and panel footprint at 25.4 mm/in."
+notes = "Grain runs along the length. Measure actual thickness with calipers before sizing dados or grooves."
+
+[[items]]
+id = "birch-ply-1-2in-2x4"
+name = "Birch plywood, 1/2 in, 2 x 4 ft"
+category = "sheet"
+tags = ["birch-ply", "panel", "2x4", "1/2 in", "imperial"]
+grain = true
+dimensions = { length_mm = 1219.2, width_mm = 609.6, thickness_mm = 12.7 }
+source = "Standard US imperial sheet thickness and panel footprint at 25.4 mm/in."
+notes = "Grain runs along the length. Measure actual thickness with calipers before sizing dados or grooves."
+
+[[items]]
+id = "birch-ply-1-2in-2x2"
+name = "Birch plywood, 1/2 in, 2 x 2 ft"
+category = "sheet"
+tags = ["birch-ply", "panel", "2x2", "1/2 in", "imperial"]
+grain = true
+dimensions = { length_mm = 609.6, width_mm = 609.6, thickness_mm = 12.7 }
+source = "Standard US imperial sheet thickness and panel footprint at 25.4 mm/in."
+notes = "Grain runs along the length. Measure actual thickness with calipers before sizing dados or grooves."
+
+[[items]]
+id = "birch-ply-15-32in-4x8"
+name = "Birch plywood, 15/32 in, 4 x 8 ft"
+category = "sheet"
+tags = ["birch-ply", "panel", "4x8", "15/32 in", "imperial"]
+grain = true
+dimensions = { length_mm = 2438.4, width_mm = 1219.2, thickness_mm = 11.90625 }
+source = "Standard US imperial sheet thickness and panel footprint at 25.4 mm/in."
+notes = "Grain runs along the length. Measure actual thickness with calipers before sizing dados or grooves."
+
+[[items]]
+id = "birch-ply-15-32in-2x4"
+name = "Birch plywood, 15/32 in, 2 x 4 ft"
+category = "sheet"
+tags = ["birch-ply", "panel", "2x4", "15/32 in", "imperial"]
+grain = true
+dimensions = { length_mm = 1219.2, width_mm = 609.6, thickness_mm = 11.90625 }
+source = "Standard US imperial sheet thickness and panel footprint at 25.4 mm/in."
+notes = "Grain runs along the length. Measure actual thickness with calipers before sizing dados or grooves."
+
+[[items]]
+id = "birch-ply-15-32in-2x2"
+name = "Birch plywood, 15/32 in, 2 x 2 ft"
+category = "sheet"
+tags = ["birch-ply", "panel", "2x2", "15/32 in", "imperial"]
+grain = true
+dimensions = { length_mm = 609.6, width_mm = 609.6, thickness_mm = 11.90625 }
+source = "Standard US imperial sheet thickness and panel footprint at 25.4 mm/in."
+notes = "Grain runs along the length. Measure actual thickness with calipers before sizing dados or grooves."
+
+[[items]]
+id = "birch-ply-1-4in-4x8"
+name = "Birch plywood, 1/4 in, 4 x 8 ft"
+category = "sheet"
+tags = ["birch-ply", "panel", "4x8", "1/4 in", "imperial"]
+grain = true
+dimensions = { length_mm = 2438.4, width_mm = 1219.2, thickness_mm = 6.35 }
+source = "Standard US imperial sheet thickness and panel footprint at 25.4 mm/in."
+notes = "Grain runs along the length. Measure actual thickness with calipers before sizing dados or grooves."
+
+[[items]]
+id = "birch-ply-1-4in-2x4"
+name = "Birch plywood, 1/4 in, 2 x 4 ft"
+category = "sheet"
+tags = ["birch-ply", "panel", "2x4", "1/4 in", "imperial"]
+grain = true
+dimensions = { length_mm = 1219.2, width_mm = 609.6, thickness_mm = 6.35 }
+source = "Standard US imperial sheet thickness and panel footprint at 25.4 mm/in."
+notes = "Grain runs along the length. Measure actual thickness with calipers before sizing dados or grooves."
+
+[[items]]
+id = "birch-ply-1-4in-2x2"
+name = "Birch plywood, 1/4 in, 2 x 2 ft"
+category = "sheet"
+tags = ["birch-ply", "panel", "2x2", "1/4 in", "imperial"]
+grain = true
+dimensions = { length_mm = 609.6, width_mm = 609.6, thickness_mm = 6.35 }
+source = "Standard US imperial sheet thickness and panel footprint at 25.4 mm/in."
+notes = "Grain runs along the length. Measure actual thickness with calipers before sizing dados or grooves."
+
+[[items]]
+id = "birch-ply-7-32in-4x8"
+name = "Birch plywood, 7/32 in, 4 x 8 ft"
+category = "sheet"
+tags = ["birch-ply", "panel", "4x8", "7/32 in", "imperial"]
+grain = true
+dimensions = { length_mm = 2438.4, width_mm = 1219.2, thickness_mm = 5.55625 }
+source = "Standard US imperial sheet thickness and panel footprint at 25.4 mm/in."
+notes = "Grain runs along the length. Measure actual thickness with calipers before sizing dados or grooves."
+
+[[items]]
+id = "birch-ply-7-32in-2x4"
+name = "Birch plywood, 7/32 in, 2 x 4 ft"
+category = "sheet"
+tags = ["birch-ply", "panel", "2x4", "7/32 in", "imperial"]
+grain = true
+dimensions = { length_mm = 1219.2, width_mm = 609.6, thickness_mm = 5.55625 }
+source = "Standard US imperial sheet thickness and panel footprint at 25.4 mm/in."
+notes = "Grain runs along the length. Measure actual thickness with calipers before sizing dados or grooves."
+
+[[items]]
+id = "birch-ply-7-32in-2x2"
+name = "Birch plywood, 7/32 in, 2 x 2 ft"
+category = "sheet"
+tags = ["birch-ply", "panel", "2x2", "7/32 in", "imperial"]
+grain = true
+dimensions = { length_mm = 609.6, width_mm = 609.6, thickness_mm = 5.55625 }
+source = "Standard US imperial sheet thickness and panel footprint at 25.4 mm/in."
+notes = "Grain runs along the length. Measure actual thickness with calipers before sizing dados or grooves."
+
+[[items]]
+id = "maple-ply-3-4in-4x8"
+name = "Maple plywood, 3/4 in, 4 x 8 ft"
+category = "sheet"
+tags = ["maple-ply", "panel", "4x8", "3/4 in", "imperial"]
+grain = true
+dimensions = { length_mm = 2438.4, width_mm = 1219.2, thickness_mm = 19.05 }
+source = "Standard US imperial sheet thickness and panel footprint at 25.4 mm/in."
+notes = "Grain runs along the length. Measure actual thickness with calipers before sizing dados or grooves."
+
+[[items]]
+id = "maple-ply-3-4in-2x4"
+name = "Maple plywood, 3/4 in, 2 x 4 ft"
+category = "sheet"
+tags = ["maple-ply", "panel", "2x4", "3/4 in", "imperial"]
+grain = true
+dimensions = { length_mm = 1219.2, width_mm = 609.6, thickness_mm = 19.05 }
+source = "Standard US imperial sheet thickness and panel footprint at 25.4 mm/in."
+notes = "Grain runs along the length. Measure actual thickness with calipers before sizing dados or grooves."
+
+[[items]]
+id = "maple-ply-3-4in-2x2"
+name = "Maple plywood, 3/4 in, 2 x 2 ft"
+category = "sheet"
+tags = ["maple-ply", "panel", "2x2", "3/4 in", "imperial"]
+grain = true
+dimensions = { length_mm = 609.6, width_mm = 609.6, thickness_mm = 19.05 }
+source = "Standard US imperial sheet thickness and panel footprint at 25.4 mm/in."
+notes = "Grain runs along the length. Measure actual thickness with calipers before sizing dados or grooves."
+
+[[items]]
+id = "maple-ply-23-32in-4x8"
+name = "Maple plywood, 23/32 in, 4 x 8 ft"
+category = "sheet"
+tags = ["maple-ply", "panel", "4x8", "23/32 in", "imperial"]
+grain = true
+dimensions = { length_mm = 2438.4, width_mm = 1219.2, thickness_mm = 18.25625 }
+source = "Standard US imperial sheet thickness and panel footprint at 25.4 mm/in."
+notes = "Grain runs along the length. Measure actual thickness with calipers before sizing dados or grooves."
+
+[[items]]
+id = "maple-ply-23-32in-2x4"
+name = "Maple plywood, 23/32 in, 2 x 4 ft"
+category = "sheet"
+tags = ["maple-ply", "panel", "2x4", "23/32 in", "imperial"]
+grain = true
+dimensions = { length_mm = 1219.2, width_mm = 609.6, thickness_mm = 18.25625 }
+source = "Standard US imperial sheet thickness and panel footprint at 25.4 mm/in."
+notes = "Grain runs along the length. Measure actual thickness with calipers before sizing dados or grooves."
+
+[[items]]
+id = "maple-ply-23-32in-2x2"
+name = "Maple plywood, 23/32 in, 2 x 2 ft"
+category = "sheet"
+tags = ["maple-ply", "panel", "2x2", "23/32 in", "imperial"]
+grain = true
+dimensions = { length_mm = 609.6, width_mm = 609.6, thickness_mm = 18.25625 }
+source = "Standard US imperial sheet thickness and panel footprint at 25.4 mm/in."
+notes = "Grain runs along the length. Measure actual thickness with calipers before sizing dados or grooves."
+
+[[items]]
+id = "maple-ply-1-2in-4x8"
+name = "Maple plywood, 1/2 in, 4 x 8 ft"
+category = "sheet"
+tags = ["maple-ply", "panel", "4x8", "1/2 in", "imperial"]
+grain = true
+dimensions = { length_mm = 2438.4, width_mm = 1219.2, thickness_mm = 12.7 }
+source = "Standard US imperial sheet thickness and panel footprint at 25.4 mm/in."
+notes = "Grain runs along the length. Measure actual thickness with calipers before sizing dados or grooves."
+
+[[items]]
+id = "maple-ply-1-2in-2x4"
+name = "Maple plywood, 1/2 in, 2 x 4 ft"
+category = "sheet"
+tags = ["maple-ply", "panel", "2x4", "1/2 in", "imperial"]
+grain = true
+dimensions = { length_mm = 1219.2, width_mm = 609.6, thickness_mm = 12.7 }
+source = "Standard US imperial sheet thickness and panel footprint at 25.4 mm/in."
+notes = "Grain runs along the length. Measure actual thickness with calipers before sizing dados or grooves."
+
+[[items]]
+id = "maple-ply-1-2in-2x2"
+name = "Maple plywood, 1/2 in, 2 x 2 ft"
+category = "sheet"
+tags = ["maple-ply", "panel", "2x2", "1/2 in", "imperial"]
+grain = true
+dimensions = { length_mm = 609.6, width_mm = 609.6, thickness_mm = 12.7 }
+source = "Standard US imperial sheet thickness and panel footprint at 25.4 mm/in."
+notes = "Grain runs along the length. Measure actual thickness with calipers before sizing dados or grooves."
+
+[[items]]
+id = "maple-ply-15-32in-4x8"
+name = "Maple plywood, 15/32 in, 4 x 8 ft"
+category = "sheet"
+tags = ["maple-ply", "panel", "4x8", "15/32 in", "imperial"]
+grain = true
+dimensions = { length_mm = 2438.4, width_mm = 1219.2, thickness_mm = 11.90625 }
+source = "Standard US imperial sheet thickness and panel footprint at 25.4 mm/in."
+notes = "Grain runs along the length. Measure actual thickness with calipers before sizing dados or grooves."
+
+[[items]]
+id = "maple-ply-15-32in-2x4"
+name = "Maple plywood, 15/32 in, 2 x 4 ft"
+category = "sheet"
+tags = ["maple-ply", "panel", "2x4", "15/32 in", "imperial"]
+grain = true
+dimensions = { length_mm = 1219.2, width_mm = 609.6, thickness_mm = 11.90625 }
+source = "Standard US imperial sheet thickness and panel footprint at 25.4 mm/in."
+notes = "Grain runs along the length. Measure actual thickness with calipers before sizing dados or grooves."
+
+[[items]]
+id = "maple-ply-15-32in-2x2"
+name = "Maple plywood, 15/32 in, 2 x 2 ft"
+category = "sheet"
+tags = ["maple-ply", "panel", "2x2", "15/32 in", "imperial"]
+grain = true
+dimensions = { length_mm = 609.6, width_mm = 609.6, thickness_mm = 11.90625 }
+source = "Standard US imperial sheet thickness and panel footprint at 25.4 mm/in."
+notes = "Grain runs along the length. Measure actual thickness with calipers before sizing dados or grooves."
+
+[[items]]
+id = "maple-ply-1-4in-4x8"
+name = "Maple plywood, 1/4 in, 4 x 8 ft"
+category = "sheet"
+tags = ["maple-ply", "panel", "4x8", "1/4 in", "imperial"]
+grain = true
+dimensions = { length_mm = 2438.4, width_mm = 1219.2, thickness_mm = 6.35 }
+source = "Standard US imperial sheet thickness and panel footprint at 25.4 mm/in."
+notes = "Grain runs along the length. Measure actual thickness with calipers before sizing dados or grooves."
+
+[[items]]
+id = "maple-ply-1-4in-2x4"
+name = "Maple plywood, 1/4 in, 2 x 4 ft"
+category = "sheet"
+tags = ["maple-ply", "panel", "2x4", "1/4 in", "imperial"]
+grain = true
+dimensions = { length_mm = 1219.2, width_mm = 609.6, thickness_mm = 6.35 }
+source = "Standard US imperial sheet thickness and panel footprint at 25.4 mm/in."
+notes = "Grain runs along the length. Measure actual thickness with calipers before sizing dados or grooves."
+
+[[items]]
+id = "maple-ply-1-4in-2x2"
+name = "Maple plywood, 1/4 in, 2 x 2 ft"
+category = "sheet"
+tags = ["maple-ply", "panel", "2x2", "1/4 in", "imperial"]
+grain = true
+dimensions = { length_mm = 609.6, width_mm = 609.6, thickness_mm = 6.35 }
+source = "Standard US imperial sheet thickness and panel footprint at 25.4 mm/in."
+notes = "Grain runs along the length. Measure actual thickness with calipers before sizing dados or grooves."
+
+[[items]]
+id = "maple-ply-7-32in-4x8"
+name = "Maple plywood, 7/32 in, 4 x 8 ft"
+category = "sheet"
+tags = ["maple-ply", "panel", "4x8", "7/32 in", "imperial"]
+grain = true
+dimensions = { length_mm = 2438.4, width_mm = 1219.2, thickness_mm = 5.55625 }
+source = "Standard US imperial sheet thickness and panel footprint at 25.4 mm/in."
+notes = "Grain runs along the length. Measure actual thickness with calipers before sizing dados or grooves."
+
+[[items]]
+id = "maple-ply-7-32in-2x4"
+name = "Maple plywood, 7/32 in, 2 x 4 ft"
+category = "sheet"
+tags = ["maple-ply", "panel", "2x4", "7/32 in", "imperial"]
+grain = true
+dimensions = { length_mm = 1219.2, width_mm = 609.6, thickness_mm = 5.55625 }
+source = "Standard US imperial sheet thickness and panel footprint at 25.4 mm/in."
+notes = "Grain runs along the length. Measure actual thickness with calipers before sizing dados or grooves."
+
+[[items]]
+id = "maple-ply-7-32in-2x2"
+name = "Maple plywood, 7/32 in, 2 x 2 ft"
+category = "sheet"
+tags = ["maple-ply", "panel", "2x2", "7/32 in", "imperial"]
+grain = true
+dimensions = { length_mm = 609.6, width_mm = 609.6, thickness_mm = 5.55625 }
+source = "Standard US imperial sheet thickness and panel footprint at 25.4 mm/in."
+notes = "Grain runs along the length. Measure actual thickness with calipers before sizing dados or grooves."
+
+[[items]]
+id = "plywood-3-4in-4x8"
+name = "Plywood, 3/4 in, 4 x 8 ft"
+category = "sheet"
+tags = ["plywood", "panel", "4x8", "3/4 in", "imperial"]
+grain = true
+dimensions = { length_mm = 2438.4, width_mm = 1219.2, thickness_mm = 19.05 }
+source = "Standard US imperial sheet thickness and panel footprint at 25.4 mm/in."
+notes = "Grain runs along the length. Measure actual thickness with calipers before sizing dados or grooves."
+
+[[items]]
+id = "plywood-3-4in-2x4"
+name = "Plywood, 3/4 in, 2 x 4 ft"
+category = "sheet"
+tags = ["plywood", "panel", "2x4", "3/4 in", "imperial"]
+grain = true
+dimensions = { length_mm = 1219.2, width_mm = 609.6, thickness_mm = 19.05 }
+source = "Standard US imperial sheet thickness and panel footprint at 25.4 mm/in."
+notes = "Grain runs along the length. Measure actual thickness with calipers before sizing dados or grooves."
+
+[[items]]
+id = "plywood-3-4in-2x2"
+name = "Plywood, 3/4 in, 2 x 2 ft"
+category = "sheet"
+tags = ["plywood", "panel", "2x2", "3/4 in", "imperial"]
+grain = true
+dimensions = { length_mm = 609.6, width_mm = 609.6, thickness_mm = 19.05 }
+source = "Standard US imperial sheet thickness and panel footprint at 25.4 mm/in."
+notes = "Grain runs along the length. Measure actual thickness with calipers before sizing dados or grooves."
+
+[[items]]
+id = "plywood-23-32in-4x8"
+name = "Plywood, 23/32 in, 4 x 8 ft"
+category = "sheet"
+tags = ["plywood", "panel", "4x8", "23/32 in", "imperial"]
+grain = true
+dimensions = { length_mm = 2438.4, width_mm = 1219.2, thickness_mm = 18.25625 }
+source = "Standard US imperial sheet thickness and panel footprint at 25.4 mm/in."
+notes = "Grain runs along the length. Measure actual thickness with calipers before sizing dados or grooves."
+
+[[items]]
+id = "plywood-23-32in-2x4"
+name = "Plywood, 23/32 in, 2 x 4 ft"
+category = "sheet"
+tags = ["plywood", "panel", "2x4", "23/32 in", "imperial"]
+grain = true
+dimensions = { length_mm = 1219.2, width_mm = 609.6, thickness_mm = 18.25625 }
+source = "Standard US imperial sheet thickness and panel footprint at 25.4 mm/in."
+notes = "Grain runs along the length. Measure actual thickness with calipers before sizing dados or grooves."
+
+[[items]]
+id = "plywood-23-32in-2x2"
+name = "Plywood, 23/32 in, 2 x 2 ft"
+category = "sheet"
+tags = ["plywood", "panel", "2x2", "23/32 in", "imperial"]
+grain = true
+dimensions = { length_mm = 609.6, width_mm = 609.6, thickness_mm = 18.25625 }
+source = "Standard US imperial sheet thickness and panel footprint at 25.4 mm/in."
+notes = "Grain runs along the length. Measure actual thickness with calipers before sizing dados or grooves."
+
+[[items]]
+id = "plywood-1-2in-4x8"
+name = "Plywood, 1/2 in, 4 x 8 ft"
+category = "sheet"
+tags = ["plywood", "panel", "4x8", "1/2 in", "imperial"]
+grain = true
+dimensions = { length_mm = 2438.4, width_mm = 1219.2, thickness_mm = 12.7 }
+source = "Standard US imperial sheet thickness and panel footprint at 25.4 mm/in."
+notes = "Grain runs along the length. Measure actual thickness with calipers before sizing dados or grooves."
+
+[[items]]
+id = "plywood-1-2in-2x4"
+name = "Plywood, 1/2 in, 2 x 4 ft"
+category = "sheet"
+tags = ["plywood", "panel", "2x4", "1/2 in", "imperial"]
+grain = true
+dimensions = { length_mm = 1219.2, width_mm = 609.6, thickness_mm = 12.7 }
+source = "Standard US imperial sheet thickness and panel footprint at 25.4 mm/in."
+notes = "Grain runs along the length. Measure actual thickness with calipers before sizing dados or grooves."
+
+[[items]]
+id = "plywood-1-2in-2x2"
+name = "Plywood, 1/2 in, 2 x 2 ft"
+category = "sheet"
+tags = ["plywood", "panel", "2x2", "1/2 in", "imperial"]
+grain = true
+dimensions = { length_mm = 609.6, width_mm = 609.6, thickness_mm = 12.7 }
+source = "Standard US imperial sheet thickness and panel footprint at 25.4 mm/in."
+notes = "Grain runs along the length. Measure actual thickness with calipers before sizing dados or grooves."
+
+[[items]]
+id = "plywood-15-32in-4x8"
+name = "Plywood, 15/32 in, 4 x 8 ft"
+category = "sheet"
+tags = ["plywood", "panel", "4x8", "15/32 in", "imperial"]
+grain = true
+dimensions = { length_mm = 2438.4, width_mm = 1219.2, thickness_mm = 11.90625 }
+source = "Standard US imperial sheet thickness and panel footprint at 25.4 mm/in."
+notes = "Grain runs along the length. Measure actual thickness with calipers before sizing dados or grooves."
+
+[[items]]
+id = "plywood-15-32in-2x4"
+name = "Plywood, 15/32 in, 2 x 4 ft"
+category = "sheet"
+tags = ["plywood", "panel", "2x4", "15/32 in", "imperial"]
+grain = true
+dimensions = { length_mm = 1219.2, width_mm = 609.6, thickness_mm = 11.90625 }
+source = "Standard US imperial sheet thickness and panel footprint at 25.4 mm/in."
+notes = "Grain runs along the length. Measure actual thickness with calipers before sizing dados or grooves."
+
+[[items]]
+id = "plywood-15-32in-2x2"
+name = "Plywood, 15/32 in, 2 x 2 ft"
+category = "sheet"
+tags = ["plywood", "panel", "2x2", "15/32 in", "imperial"]
+grain = true
+dimensions = { length_mm = 609.6, width_mm = 609.6, thickness_mm = 11.90625 }
+source = "Standard US imperial sheet thickness and panel footprint at 25.4 mm/in."
+notes = "Grain runs along the length. Measure actual thickness with calipers before sizing dados or grooves."
+
+[[items]]
+id = "plywood-1-4in-4x8"
+name = "Plywood, 1/4 in, 4 x 8 ft"
+category = "sheet"
+tags = ["plywood", "panel", "4x8", "1/4 in", "imperial"]
+grain = true
+dimensions = { length_mm = 2438.4, width_mm = 1219.2, thickness_mm = 6.35 }
+source = "Standard US imperial sheet thickness and panel footprint at 25.4 mm/in."
+notes = "Grain runs along the length. Measure actual thickness with calipers before sizing dados or grooves."
+
+[[items]]
+id = "plywood-1-4in-2x4"
+name = "Plywood, 1/4 in, 2 x 4 ft"
+category = "sheet"
+tags = ["plywood", "panel", "2x4", "1/4 in", "imperial"]
+grain = true
+dimensions = { length_mm = 1219.2, width_mm = 609.6, thickness_mm = 6.35 }
+source = "Standard US imperial sheet thickness and panel footprint at 25.4 mm/in."
+notes = "Grain runs along the length. Measure actual thickness with calipers before sizing dados or grooves."
+
+[[items]]
+id = "plywood-1-4in-2x2"
+name = "Plywood, 1/4 in, 2 x 2 ft"
+category = "sheet"
+tags = ["plywood", "panel", "2x2", "1/4 in", "imperial"]
+grain = true
+dimensions = { length_mm = 609.6, width_mm = 609.6, thickness_mm = 6.35 }
+source = "Standard US imperial sheet thickness and panel footprint at 25.4 mm/in."
+notes = "Grain runs along the length. Measure actual thickness with calipers before sizing dados or grooves."
+
+[[items]]
+id = "plywood-7-32in-4x8"
+name = "Plywood, 7/32 in, 4 x 8 ft"
+category = "sheet"
+tags = ["plywood", "panel", "4x8", "7/32 in", "imperial"]
+grain = true
+dimensions = { length_mm = 2438.4, width_mm = 1219.2, thickness_mm = 5.55625 }
+source = "Standard US imperial sheet thickness and panel footprint at 25.4 mm/in."
+notes = "Grain runs along the length. Measure actual thickness with calipers before sizing dados or grooves."
+
+[[items]]
+id = "plywood-7-32in-2x4"
+name = "Plywood, 7/32 in, 2 x 4 ft"
+category = "sheet"
+tags = ["plywood", "panel", "2x4", "7/32 in", "imperial"]
+grain = true
+dimensions = { length_mm = 1219.2, width_mm = 609.6, thickness_mm = 5.55625 }
+source = "Standard US imperial sheet thickness and panel footprint at 25.4 mm/in."
+notes = "Grain runs along the length. Measure actual thickness with calipers before sizing dados or grooves."
+
+[[items]]
+id = "plywood-7-32in-2x2"
+name = "Plywood, 7/32 in, 2 x 2 ft"
+category = "sheet"
+tags = ["plywood", "panel", "2x2", "7/32 in", "imperial"]
+grain = true
+dimensions = { length_mm = 609.6, width_mm = 609.6, thickness_mm = 5.55625 }
+source = "Standard US imperial sheet thickness and panel footprint at 25.4 mm/in."
+notes = "Grain runs along the length. Measure actual thickness with calipers before sizing dados or grooves."
+
+[[items]]
+id = "mdf-3-4in-4x8"
+name = "Plain MDF, 3/4 in, 4 x 8 ft"
+category = "sheet"
+tags = ["mdf", "panel", "4x8", "3/4 in", "imperial"]
+grain = false
+dimensions = { length_mm = 2438.4, width_mm = 1219.2, thickness_mm = 19.05 }
+source = "Standard US imperial sheet thickness and panel footprint at 25.4 mm/in."
+notes = "Assumes no directional pattern. Measure actual thickness with calipers and confirm panel flatness."
+
+[[items]]
+id = "mdf-3-4in-2x4"
+name = "Plain MDF, 3/4 in, 2 x 4 ft"
+category = "sheet"
+tags = ["mdf", "panel", "2x4", "3/4 in", "imperial"]
+grain = false
+dimensions = { length_mm = 1219.2, width_mm = 609.6, thickness_mm = 19.05 }
+source = "Standard US imperial sheet thickness and panel footprint at 25.4 mm/in."
+notes = "Assumes no directional pattern. Measure actual thickness with calipers and confirm panel flatness."
+
+[[items]]
+id = "mdf-3-4in-2x2"
+name = "Plain MDF, 3/4 in, 2 x 2 ft"
+category = "sheet"
+tags = ["mdf", "panel", "2x2", "3/4 in", "imperial"]
+grain = false
+dimensions = { length_mm = 609.6, width_mm = 609.6, thickness_mm = 19.05 }
+source = "Standard US imperial sheet thickness and panel footprint at 25.4 mm/in."
+notes = "Assumes no directional pattern. Measure actual thickness with calipers and confirm panel flatness."
+
+[[items]]
+id = "mdf-1-2in-4x8"
+name = "Plain MDF, 1/2 in, 4 x 8 ft"
+category = "sheet"
+tags = ["mdf", "panel", "4x8", "1/2 in", "imperial"]
+grain = false
+dimensions = { length_mm = 2438.4, width_mm = 1219.2, thickness_mm = 12.7 }
+source = "Standard US imperial sheet thickness and panel footprint at 25.4 mm/in."
+notes = "Assumes no directional pattern. Measure actual thickness with calipers and confirm panel flatness."
+
+[[items]]
+id = "mdf-1-2in-2x4"
+name = "Plain MDF, 1/2 in, 2 x 4 ft"
+category = "sheet"
+tags = ["mdf", "panel", "2x4", "1/2 in", "imperial"]
+grain = false
+dimensions = { length_mm = 1219.2, width_mm = 609.6, thickness_mm = 12.7 }
+source = "Standard US imperial sheet thickness and panel footprint at 25.4 mm/in."
+notes = "Assumes no directional pattern. Measure actual thickness with calipers and confirm panel flatness."
+
+[[items]]
+id = "mdf-1-2in-2x2"
+name = "Plain MDF, 1/2 in, 2 x 2 ft"
+category = "sheet"
+tags = ["mdf", "panel", "2x2", "1/2 in", "imperial"]
+grain = false
+dimensions = { length_mm = 609.6, width_mm = 609.6, thickness_mm = 12.7 }
+source = "Standard US imperial sheet thickness and panel footprint at 25.4 mm/in."
+notes = "Assumes no directional pattern. Measure actual thickness with calipers and confirm panel flatness."
+
+[[items]]
+id = "mdf-1-4in-4x8"
+name = "Plain MDF, 1/4 in, 4 x 8 ft"
+category = "sheet"
+tags = ["mdf", "panel", "4x8", "1/4 in", "imperial"]
+grain = false
+dimensions = { length_mm = 2438.4, width_mm = 1219.2, thickness_mm = 6.35 }
+source = "Standard US imperial sheet thickness and panel footprint at 25.4 mm/in."
+notes = "Assumes no directional pattern. Measure actual thickness with calipers and confirm panel flatness."
+
+[[items]]
+id = "mdf-1-4in-2x4"
+name = "Plain MDF, 1/4 in, 2 x 4 ft"
+category = "sheet"
+tags = ["mdf", "panel", "2x4", "1/4 in", "imperial"]
+grain = false
+dimensions = { length_mm = 1219.2, width_mm = 609.6, thickness_mm = 6.35 }
+source = "Standard US imperial sheet thickness and panel footprint at 25.4 mm/in."
+notes = "Assumes no directional pattern. Measure actual thickness with calipers and confirm panel flatness."
+
+[[items]]
+id = "mdf-1-4in-2x2"
+name = "Plain MDF, 1/4 in, 2 x 2 ft"
+category = "sheet"
+tags = ["mdf", "panel", "2x2", "1/4 in", "imperial"]
+grain = false
+dimensions = { length_mm = 609.6, width_mm = 609.6, thickness_mm = 6.35 }
+source = "Standard US imperial sheet thickness and panel footprint at 25.4 mm/in."
+notes = "Assumes no directional pattern. Measure actual thickness with calipers and confirm panel flatness."
+
+[[items]]
+id = "hardboard-1-4in-4x8"
+name = "Hardboard, 1/4 in, 4 x 8 ft"
+category = "sheet"
+tags = ["hardboard", "panel", "4x8", "1/4 in", "imperial"]
+grain = false
+dimensions = { length_mm = 2438.4, width_mm = 1219.2, thickness_mm = 6.35 }
+source = "Standard US imperial sheet thickness and panel footprint at 25.4 mm/in."
+notes = "Assumes no directional pattern. Measure actual thickness with calipers and confirm panel flatness."
+
+[[items]]
+id = "hardboard-1-4in-2x4"
+name = "Hardboard, 1/4 in, 2 x 4 ft"
+category = "sheet"
+tags = ["hardboard", "panel", "2x4", "1/4 in", "imperial"]
+grain = false
+dimensions = { length_mm = 1219.2, width_mm = 609.6, thickness_mm = 6.35 }
+source = "Standard US imperial sheet thickness and panel footprint at 25.4 mm/in."
+notes = "Assumes no directional pattern. Measure actual thickness with calipers and confirm panel flatness."
+
+[[items]]
+id = "hardboard-1-4in-2x2"
+name = "Hardboard, 1/4 in, 2 x 2 ft"
+category = "sheet"
+tags = ["hardboard", "panel", "2x2", "1/4 in", "imperial"]
+grain = false
+dimensions = { length_mm = 609.6, width_mm = 609.6, thickness_mm = 6.35 }
+source = "Standard US imperial sheet thickness and panel footprint at 25.4 mm/in."
+notes = "Assumes no directional pattern. Measure actual thickness with calipers and confirm panel flatness."
+
+[[items]]
+id = "hardboard-1-8in-4x8"
+name = "Hardboard, 1/8 in, 4 x 8 ft"
+category = "sheet"
+tags = ["hardboard", "panel", "4x8", "1/8 in", "imperial"]
+grain = false
+dimensions = { length_mm = 2438.4, width_mm = 1219.2, thickness_mm = 3.175 }
+source = "Standard US imperial sheet thickness and panel footprint at 25.4 mm/in."
+notes = "Assumes no directional pattern. Measure actual thickness with calipers and confirm panel flatness."
+
+[[items]]
+id = "hardboard-1-8in-2x4"
+name = "Hardboard, 1/8 in, 2 x 4 ft"
+category = "sheet"
+tags = ["hardboard", "panel", "2x4", "1/8 in", "imperial"]
+grain = false
+dimensions = { length_mm = 1219.2, width_mm = 609.6, thickness_mm = 3.175 }
+source = "Standard US imperial sheet thickness and panel footprint at 25.4 mm/in."
+notes = "Assumes no directional pattern. Measure actual thickness with calipers and confirm panel flatness."
+
+[[items]]
+id = "hardboard-1-8in-2x2"
+name = "Hardboard, 1/8 in, 2 x 2 ft"
+category = "sheet"
+tags = ["hardboard", "panel", "2x2", "1/8 in", "imperial"]
+grain = false
+dimensions = { length_mm = 609.6, width_mm = 609.6, thickness_mm = 3.175 }
+source = "Standard US imperial sheet thickness and panel footprint at 25.4 mm/in."
+notes = "Assumes no directional pattern. Measure actual thickness with calipers and confirm panel flatness."

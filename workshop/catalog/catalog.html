@@ -81,7 +81,7 @@ const el=id=>document.getElementById(id), data=JSON.parse(el('data').textContent
 const items=new Map(data.items.map(i=>[i.id,i])), pinned=new Set();
 const family={bearing:'Bearings',cabinet:'Cabinet hardware',electrical:'Electrical',electronics:'Electronics modules',extrusion:'Aluminum extrusions',fastener:'Fasteners',lumber:'Lumber',material:'Materials',motor:'Motors',plumbing:'Plumbing',servo:'Servos',sheet:'Sheet goods',washer:'Washers'};
 const labels={density_kg_m3:'Density (kg/m³)',young_modulus_gpa:'Elastic modulus (GPa)',specific_heat_j_kg_k:'Heat capacity (J/kg·K)',conductivity_w_m_k:'Conductivity (W/m·K)',expansion_um_m_k:'Expansion (µm/m·K)',bending_modulus_gpa:'Bending modulus (GPa)',nut_af_mm:'Nut across flats',head_od_mm:'Head diameter',washer_od_mm:'Washer diameter',outside_mm:'Outside diameter'};
-let mode='items',unit='mm',selected='bearing-608',filtered=[];
+let mode='items',unit=D.default_unit==='in'?'in':'mm',selected='bearing-608',filtered=[];
 const e=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const human=k=>labels[k]||k.replace(/_mm$/,'').replaceAll('_',' ').replace(/^./,s=>s.toUpperCase());
 const units=n=>Number((unit==='mm'?n:n/25.4).toFixed(unit==='mm'?5:4));

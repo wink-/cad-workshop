@@ -220,3 +220,83 @@ class CatalogProjectTest(unittest.TestCase):
     def test_unsupported_project(self):
         with self.assertRaisesRegex(ValueError, "Catalog plans"):
             self.plan("rooms")
+
+    def test_imperial_1x_pine_and_handy_panel_matching(self):
+        with TemporaryDirectory() as tmp:
+            folder = Path(tmp) / "nightstand"
+            folder.mkdir()
+            (folder / "src").mkdir()
+            (folder / "design.toml").write_text(
+                """
+name = "nightstand"
+kind = "wood"
+family = "table"
+frame = "explicit"
+units = "in"
+currency = "USD"
+width_in = 20.0
+depth_in = 14.5
+height_in = 24.0
+material = "pine"
+thickness_in = 0.75
+
+[[extra_boards]]
+id = "top-a"
+material = "pine"
+origin_in = [0.0, 0.0, 23.25]
+size_in = [20.0, 7.25, 0.75]
+role = "top"
+
+[[extra_boards]]
+id = "top-b"
+material = "pine"
+origin_in = [0.0, 7.25, 23.25]
+size_in = [20.0, 7.25, 0.75]
+role = "top"
+
+[[extra_boards]]
+id = "leg-fl"
+material = "pine"
+origin_in = [1.0, 1.0, 0.0]
+size_in = [0.75, 1.5, 23.25]
+role = "leg"
+
+[[extra_panels]]
+id = "drawer-bottom"
+material = "hardboard"
+origin_in = [2.0, 2.0, 12.0]
+size_in = [14.0, 12.0, 0.25]
+grain = "none"
+role = "drawer-box"
+""".strip()
+                + "\n",
+                encoding="utf8",
+            )
+            (folder / "src/cutting.toml").write_text(
+                """
+kerf_in = 0.125
+trim_in = 0.25
+board_lengths_in = [48, 72, 96]
+sheet_size_in = [96, 48]
+sheet_sizes_in = [[96, 48], [48, 24], [24, 24]]
+rotate = true
+currency = "USD"
+""".strip()
+                + "\n",
+                encoding="utf8",
+            )
+            wood.build(folder)
+            cutting.build(folder)
+            result = demand_for(folder, self.catalog)
+            counts = {line["id"]: line["quantity"] for line in result["lines"]}
+            self.assertEqual(
+                counts,
+                {
+                    "pine-1x2-4ft": 1,
+                    "pine-1x8-4ft": 1,
+                    "hardboard-1-4in-2x2": 1,
+                },
+            )
+            self.assertFalse(
+                any("No exact catalog match" in w for w in result["warnings"])
+            )

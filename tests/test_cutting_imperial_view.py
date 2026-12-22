@@ -61,7 +61,11 @@ class CuttingImperialViewTests(unittest.TestCase):
         # Sheet labels carry data-mm-size with data-mm-unit="in" and preserve literal <article>.
         self.assertEqual(lbl.count("<article>"), report["pieces"])
         self.assertRegex(lbl, r'<span data-mm-size="[0-9.]+,[0-9.]+" data-mm-unit="in">[0-9.]+ × [0-9.]+ mm</span> · grain ')
-        self.assertIn("article span[data-mm-size],article span[data-mm-val]{float:none;font-weight:inherit}", lbl)
+        self.assertIn("article span[data-mm-size],article span[data-mm-val],article span[data-mm-group]{float:none;font-weight:inherit}", lbl)
+        self.assertIn("data-mm-group=", html)
+        self.assertIn("data-mm-group=", lbl)
+        self.assertIn("function fmtGroupIn(", html)
+        self.assertIn("function fmtOffcutIn(", html)
 
     def test_board_render_and_labels_tag_lengths_and_plumb_allowance(self):
         proj = fixtures.copy_built(self.root, "building", "shed")

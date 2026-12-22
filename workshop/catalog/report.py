@@ -94,7 +94,7 @@ def table(path, header, rows):
             writer.writerow([safe(row.get(k, "")) for k in header])
 
 
-def write(root, state, sample=None):
+def write(root, state, sample=None, *, default_unit="mm"):
     now = datetime.now(UTC)
     output = root / "out"
     output.mkdir(parents=True, exist_ok=True)
@@ -106,6 +106,7 @@ def write(root, state, sample=None):
         "prices": sorted(state.prices, key=lambda p: p["date"], reverse=True),
         "personal": sorted(state.personal),
         "example": sample,
+        "default_unit": default_unit if default_unit in ("in", "mm") else "mm",
         "generated": now.isoformat(timespec="seconds"),
     }
     template = Path(__file__).with_name("catalog.html").read_text(encoding="utf8")

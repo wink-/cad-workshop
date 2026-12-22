@@ -15,13 +15,13 @@ Use the workshop root as the working directory. Windows PowerShell users can sub
 ./cad catalog search --category material --where "density_kg_m3<1500"
 ```
 
-Open the example's printed `index.html`. Switch display units, filter records and use **+ Compare** on up to four items. Size filters always use mm. The price and inventory tabs show fictitious examples. The sample plan covers six bearing positions, two 680 mm rails and an 890 × 420 mm panel. It uses two bearings, a 720 mm rail offcut and a 920 × 440 mm panel offcut. The remaining four bearings and one board cost USD 18.85 at the example pack prices. This command never reads or writes the private ledger.
+Open the example's printed `index.html`. Switch display units, filter records and use **+ Compare** on up to four items. Stored catalog dimensions use canonical mm (`25.4 mm/in` exact conversion); CLI `--where` filters accept `*_mm`, `*_in` (including fractions such as `width_in=7-1/4` or `thickness_in=23/32`), and `*_ft` (`length_ft>=6`), while `receive` and `estimate` accept either `--length-mm`/`--width-mm` or `--length-in`/`--width-in`. Pass `--units in` or `--units mm` on `search`, `show`, `inventory`, `estimate`, and `plan` to override the station's `units.display_units` setting for text output. The price and inventory tabs show fictitious examples. The sample plan covers six bearing positions, two 680 mm rails and an 890 × 420 mm panel. It uses two bearings, a 720 mm rail offcut and a 920 × 440 mm panel offcut. The remaining four bearings and one board cost USD 18.85 at the example pack prices. This command never reads or writes the private ledger.
 
 Use `./cad catalog report` for the station's real directory. It writes a new private HTML snapshot, three CSV tables and `catalog.json` in an ignored output directory. Open the HTML locally. Regenerate after a change. The display does not write to inventory. The JSON preserves original values and the CSV tables prefix formula-like text with an apostrophe.
 
 ## Find dimensions and suppliers
 
-The initial library contains 148 references in 13 categories. Each item has an ID, name, category, source, notes, tags and numeric specification tables. Some records include supplier and part number. Check the specific product revision, tolerances and measured fit. A family code alone seldom determines the exact hardware to buy.
+The built-in library spans 13 categories (including metric and US English-unit lumber and sheet stock). Each item has an ID, name, category, source, notes, tags and numeric specification tables. Some records include supplier and part number. Check the specific product revision, tolerances and measured fit. A family code alone seldom determines the exact hardware to buy.
 
 - [Fasteners, bearings and washers](../library/README.md) use the existing generator and assembly CSVs. Keep the original casing and quote shell-sensitive IDs, for example `./cad catalog show "#6-32"`.
 - [Extrusions, plumbing, electrical boxes, motors, servos and electronics](catalog-systems.md) describe nominal interfaces for layout.

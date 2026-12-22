@@ -1963,9 +1963,6 @@ def parse(data: dict) -> Job:
     )
     if data.get("frame") == "explicit":
         styles = []
-        b.job.steps.append(
-            "Dry-fit each frame from the labeled pieces. Check the diagonals, bearing surfaces and joint details before fastening."
-        )
     elif data["family"] in FRAMED:
         frame(b, data)
         b.job.steps.append(
@@ -2013,39 +2010,69 @@ def parse(data: dict) -> Job:
         )
         b.job.cart_motion = _cart_motion(data["cart_motion"], b.job)
     steps = b.job.steps
-    if b.job.cart_motion and b.job.cart_motion["swivel_offsets"]:
-        steps.append(
-            "Caster stations locate plate centers. Check the specified swivel offsets "
-            "and the full brake sweep before drilling."
-        )
-    if any(s in STYLES for s in styles):
-        steps.append(
-            "Fit caps and bases between side panels. Check diagonals before securing the applied backs and fixing the cases to their supports."
-        )
-    if "drawers" in styles:
-        steps.append(
-            "Assemble the drawer boxes on their floors. Align each slide pair and trial-fit the boxes. Attach overlay fronts through the matching pull holes."
-        )
-    if "doors" in styles:
-        steps.append(
-            "Fit hinge cups, mount plates and hang the doors. Set the reveals and check the full swing before installing pulls."
-        )
-    if data["case"]["shelves"] and ("doors" in styles or "shelves" in styles):
-        steps.append(
-            "Install four pins per shelf in the middle holes. Keep all four pins at the same level when adjusting."
-        )
-    if "frame" in data and data["frame"] != "explicit":
-        steps.append(
-            "Check the rail pilots before fastening the replaceable top from above. Set heads flush to suit the chosen fastener."
-        )
-    if data["extra_boards"] or data["extra_panels"] or data["drawer_stacks"]:
-        steps.append(
-            "Fit and secure custom fixture boards and panels. Check alignment and clearances before tightening fasteners."
-        )
-    if data["wings"]:
-        steps.append(
-            "Install folding brackets and hinged wings. Verify level alignment when deployed and full clearance when folded."
-        )
+    if data.get("frame") == "explicit":
+        from .. import instructions as _inst
+
+        wing_ids = {w.piece for w in b.job.wings} | {
+            w.cleat for w in b.job.wings if w.cleat
+        }
+        present_stages = {
+            _inst.explicit_stage_for(p.role)[0]
+            for p in b.job.pieces
+            if p.id not in wing_ids and p.role not in ("wing", "wing-cleat")
+        }
+        explicit_step_text = {
+            1: "Assemble the base, legs, aprons, and rails. Dry-fit each frame and check diagonals and bearing surfaces before fastening.",
+            2: "Fit case sides, backs, cleats, and shelves square to the frame. Verify interior clearances before securing.",
+            3: "Route edge profiles, check overhangs on all sides, and fasten the top using movement-allowing clips or slots.",
+            4: "Assemble drawer boxes, align slide pairs or hinges, and set even reveals before attaching fronts and pulls.",
+            5: "Fit and secure custom fixture boards and panels. Check alignment and clearances before tightening fasteners.",
+        }
+        for st in sorted(present_stages):
+            steps.append(explicit_step_text[st])
+        if data["wings"]:
+            steps.append(
+                "Install folding brackets and hinged wings. Verify level alignment when deployed and full clearance when folded."
+            )
+        if b.job.cart_motion and b.job.cart_motion["swivel_offsets"]:
+            steps.append(
+                "Caster stations locate plate centers. Check the specified swivel offsets "
+                "and the full brake sweep before drilling."
+            )
+    else:
+        if b.job.cart_motion and b.job.cart_motion["swivel_offsets"]:
+            steps.append(
+                "Caster stations locate plate centers. Check the specified swivel offsets "
+                "and the full brake sweep before drilling."
+            )
+        if any(s in STYLES for s in styles):
+            steps.append(
+                "Fit caps and bases between side panels. Check diagonals before securing the applied backs and fixing the cases to their supports."
+            )
+        if "drawers" in styles:
+            steps.append(
+                "Assemble the drawer boxes on their floors. Align each slide pair and trial-fit the boxes. Attach overlay fronts through the matching pull holes."
+            )
+        if "doors" in styles:
+            steps.append(
+                "Fit hinge cups, mount plates and hang the doors. Set the reveals and check the full swing before installing pulls."
+            )
+        if data["case"]["shelves"] and ("doors" in styles or "shelves" in styles):
+            steps.append(
+                "Install four pins per shelf in the middle holes. Keep all four pins at the same level when adjusting."
+            )
+        if "frame" in data and data["frame"] != "explicit":
+            steps.append(
+                "Check the rail pilots before fastening the replaceable top from above. Set heads flush to suit the chosen fastener."
+            )
+        if data["extra_boards"] or data["extra_panels"] or data["drawer_stacks"]:
+            steps.append(
+                "Fit and secure custom fixture boards and panels. Check alignment and clearances before tightening fasteners."
+            )
+        if data["wings"]:
+            steps.append(
+                "Install folding brackets and hinged wings. Verify level alignment when deployed and full clearance when folded."
+            )
     steps.append(
         "Review load capacity, joints, stability and restraints before use. Fit anchorage appropriate to the site."
     )

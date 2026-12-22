@@ -598,3 +598,115 @@ class PacketParamsAndShopPacketTests(TestCase):
         self.assertEqual(sent[0][0], 404)
         self.assertIn("text/html", sent[0][2])
         self.assertIn("cad cut demo-rack", sent[0][1])
+
+    def test_shop_packet_print_polish_explicit_order_and_joinery_accuracy(self):
+        project = self.root / "nightstand-pkt"
+        project.mkdir()
+        (project / "src").mkdir()
+        (project / "brief.md").write_text(
+            "# Nightstand\n\nFlush with the *inner* face of the **legs**.\n",
+            encoding="utf8",
+        )
+        (project / "design.toml").write_text(
+            """
+name = "nightstand-pkt"
+kind = "wood"
+family = "table"
+frame = "explicit"
+units = "in"
+currency = "USD"
+width_in = 20.0
+depth_in = 14.5
+height_in = 24.0
+material = "pine"
+thickness_in = 0.75
+
+[[extra_boards]]
+id = "leg-fl"
+material = "pine"
+origin_in = [1.0, 1.0, 0.0]
+size_in = [0.75, 1.5, 23.25]
+role = "leg"
+
+[[extra_boards]]
+id = "apron-front"
+material = "pine"
+origin_in = [1.75, 1.0, 4.0]
+size_in = [16.5, 0.75, 1.5]
+role = "apron"
+
+[[extra_boards]]
+id = "top-a"
+material = "pine"
+origin_in = [0.0, 0.0, 23.25]
+size_in = [20.0, 7.25, 0.75]
+role = "top"
+
+[[extra_boards]]
+id = "drawer-01-front"
+material = "pine"
+origin_in = [2.0, 1.0, 17.0]
+size_in = [16.0, 0.75, 5.5]
+role = "drawer-front"
+
+[[extra_panels]]
+id = "drawer-01-bottom"
+material = "hardboard"
+origin_in = [2.25, 2.0, 17.25]
+size_in = [15.5, 11.0, 0.25]
+grain = "none"
+role = "drawer-box"
+
+[[pocket_holes]]
+id = "ph-apron-l"
+piece = "apron-front"
+face = "y+"
+edge = "x-"
+setback_in = 1.0
+offsets_in = [0.4, 1.1]
+
+[[extra_hardware]]
+id = "pull-01"
+kind = "handle"
+piece = "drawer-01-front"
+at_in = [10.0, 1.0, 19.75]
+""".strip()
+            + "\n",
+            encoding="utf8",
+        )
+        (project / "src/cutting.toml").write_text(
+            """
+kerf_in = 0.125
+trim_in = 0.25
+board_lengths_in = [48, 72, 96]
+sheet_size_in = [96, 48]
+sheet_sizes_in = [[96, 48], [48, 24], [24, 24]]
+rotate = true
+currency = "USD"
+""".strip()
+            + "\n",
+            encoding="utf8",
+        )
+        wood.build(project)
+        cutting.build(project)
+        packet_dir, _ = packet.write_packet(project)
+        shop_html = (packet_dir / "shop-packet.html").read_text(encoding="utf8")
+
+        # Markdown italic rendered cleanly and no duplicate Shopping List table when What to buy is present.
+        self.assertIn("<em>inner</em>", shop_html)
+        self.assertIn("<h2>What to buy</h2>", shop_html)
+        self.assertNotIn("<h2>Shopping List", shop_html)
+        # Print layout stays 2-column and badges are high-contrast white-fill with dark text.
+        self.assertIn("@media screen and (max-width:960px)", shop_html)
+        self.assertIn('fill="#ffffff" stroke="#173645"', shop_html)
+        # Logical build order: leg before apron before top before drawer-01 box before drawer-front.
+        pos = [shop_html.index(f"<h2>{t}</h2>") for t in ("leg", "apron", "top", "drawer-01 box", "drawer-front")]
+        self.assertEqual(pos, sorted(pos))
+        # Accurate joinery callouts: no bogus 2x4 lag bolts on 1x pine legs or slides on handle-only drawer front.
+        self.assertIn("<strong>Leg assembly:</strong>", shop_html)
+        self.assertNotIn("2×4 face/pocket screws", shop_html)
+        self.assertIn("<strong>Drawer front &amp; pull:</strong>", shop_html)
+        self.assertNotIn("<strong>Slides &amp; hinges:</strong>", shop_html)
+        # Pocket holes are summarized once without redundant generic Drilling line.
+        self.assertIn("<strong>Pocket holes:</strong>", shop_html)
+        self.assertNotIn("<strong>Drilling:</strong>", shop_html)

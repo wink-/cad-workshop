@@ -87,7 +87,7 @@ main{padding:16px;max-width:1420px;width:100%;margin:0 auto;min-width:0}
 .card{background:var(--panel);border:1px solid var(--line);border-radius:9px;padding:12px 14px}
 .card small{display:block;font-size:11px;text-transform:uppercase;letter-spacing:.07em;color:var(--muted);margin-bottom:4px}
 .card strong{font-size:18px;font-variant-numeric:tabular-nums}
-.card span{display:block;font-size:12px;color:var(--muted);margin-top:2px}
+.card > span{display:block;font-size:12px;color:var(--muted);margin-top:2px}
 .split{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(320px,1fr);gap:16px;align-items:start}
 @media (max-width:980px){.split{grid-template-columns:1fr}}
 .box{background:var(--panel);border:1px solid var(--line);border-radius:10px;overflow:hidden;margin-bottom:16px}
@@ -139,6 +139,26 @@ _UNIT_HELPERS_JS = r"""
   }
   function fmtHint(mm) {
     return `${mm} mm (${(mm / 25.4).toFixed(3)}")`;
+  }
+  const GROUP_MM_RE = /^(.*?\S)\s+(\d+(?:\.\d+)?)(?:\s+x\s+(\d+(?:\.\d+)?))?\s+mm$/;
+  const NOMINAL_SECTIONS = {
+    '3/4" × 1-1/2"': '1×2', '3/4" × 2-1/2"': '1×3', '3/4" × 3-1/2"': '1×4',
+    '3/4" × 5-1/2"': '1×6', '3/4" × 7-1/4"': '1×8', '3/4" × 9-1/4"': '1×10', '3/4" × 11-1/4"': '1×12',
+    '1-1/2" × 1-1/2"': '2×2', '1-1/2" × 2-1/2"': '2×3', '1-1/2" × 3-1/2"': '2×4',
+    '1-1/2" × 5-1/2"': '2×6', '1-1/2" × 7-1/4"': '2×8', '1-1/2" × 9-1/4"': '2×10', '1-1/2" × 11-1/4"': '2×12',
+    '3-1/2" × 3-1/2"': '4×4',
+  };
+  function fmtGroupIn(text) {
+    const m = GROUP_MM_RE.exec(text.trim());
+    if (!m) return null;
+    if (m[3]) {
+      const a = fmtIn(Number(m[2]), true);
+      const b = fmtIn(Number(m[3]), true);
+      const dims = `${a} × ${b}`;
+      const nom = NOMINAL_SECTIONS[dims];
+      return nom ? `${m[1]} ${nom} (${dims})` : `${m[1]} ${dims}`;
+    }
+    return `${m[1]} ${fmtIn(Number(m[2]), true)}`;
   }
   function convertDimExpr(text) {
     return text.replace(/-?\d+(?:\.\d+)?(?!°|\d)/g, m => fmtIn(Number(m), true));
@@ -235,7 +255,7 @@ _PACKET_SHARED_JS = _UNIT_HELPERS_JS + r"""
     }
     document.querySelectorAll('[data-col-mm]').forEach(th => {
       const orig = getAttr(th, 'data-col-mm');
-      th.textContent = imp ? orig.replace(/_mm$/, ' (in)') : orig;
+      th.textContent = imp ? orig.replace(/(?:_mm|\s*\(mm\))$/i, ' (in)') : orig;
     });
     document.querySelectorAll('[data-mm-val]').forEach(el => {
       withOrig(el, orig => {
@@ -260,6 +280,14 @@ _PACKET_SHARED_JS = _UNIT_HELPERS_JS + r"""
     document.querySelectorAll('[data-m2-val]').forEach(el => {
       withOrig(el, orig => {
         el.textContent = imp ? `${(Number(getAttr(el, 'data-m2-val')) / 0.09290304).toFixed(2)} ft²` : orig;
+      });
+    });
+    document.querySelectorAll('[data-mm-group]').forEach(el => {
+      withOrig(el, orig => {
+        if (imp) {
+          const converted = fmtGroupIn(getAttr(el, 'data-mm-group'));
+          if (converted) { el.textContent = converted; if ('title' in el) el.title = orig; }
+        } else { el.textContent = orig; if ('title' in el) el.title = ''; }
       });
     });
     if (afterApply) afterApply(imp);
@@ -439,8 +467,18 @@ _PACKET_JS = r"""
 
 
 def _inline_md(escaped_text):
-    text = re.sub(r"`([^`]+)`", r"<code>\1</code>", escaped_text)
+    # Protect inline code spans from emphasis parsing.
+    code_spans = []
+
+    def _stash(match):
+        code_spans.append(f"<code>{match.group(1)}</code>")
+        return f"\x00CODE{len(code_spans) - 1}\x00"
+
+    text = re.sub(r"`([^`]+)`", _stash, escaped_text)
     text = re.sub(r"\*\*([^*]+)\*\*", r"<strong>\1</strong>", text)
+    text = re.sub(r"(?<!\*)\*([^*\s][^*]*?[^*\s]|[^*\s])\*(?!\*)", r"<em>\1</em>", text)
+    for idx, span in enumerate(code_spans):
+        text = text.replace(f"\x00CODE{idx}\x00", span)
     return text
 
 
@@ -629,12 +667,17 @@ def _is_number(val):
         return False
 
 
+_GROUP_MM_RE = re.compile(r"^.*?\S\s+\d+(?:\.\d+)?(?:\s+x\s+\d+(?:\.\d+)?)?\s+mm$")
+
+
 def _csv_table(title, raw_bytes, *, checklist_key=None):
     rows = list(csv.reader(io.StringIO(raw_bytes.decode("utf-8-sig"))))
     if not rows:
         return ""
     header, body = rows[0], rows[1:]
     mm_cols = {i for i, h in enumerate(header) if h.endswith("_mm")}
+    money_cols = {i for i, h in enumerate(header) if h in ("unit_cost", "cost")}
+    ids_cols = {i for i, h in enumerate(header) if h == "ids"}
     chk_th = '<th class="chk-col" aria-label="Done">✓</th>' if checklist_key else ""
     ths = chk_th + "".join(
         f'<th data-col-mm="{escape(h)}">{escape(h)}</th>' if i in mm_cols else f"<th>{escape(h)}</th>"
@@ -654,6 +697,22 @@ def _csv_table(title, raw_bytes, *, checklist_key=None):
             stripped = c.strip()
             if i in mm_cols and _is_number(stripped):
                 cells.append(f'<td data-mm-val="{escape(stripped)}">{escape(c)}</td>')
+            elif _GROUP_MM_RE.match(stripped):
+                cells.append(f'<td data-mm-group="{escape(stripped, quote=True)}">{escape(c)}</td>')
+            elif i in money_cols and _is_number(stripped):
+                val = float(stripped)
+                fmt = f"{val:.2f}" if abs(val - round(val, 2)) < 1e-6 else stripped
+                cells.append(f'<td class="num">{escape(fmt)}</td>')
+            elif i in ids_cols:
+                tokens = stripped.split()
+                if len(tokens) > 6:
+                    preview = ", ".join(tokens[:2]) + f" … ({len(tokens)} total)"
+                    cells.append(
+                        f'<td class="ids-cell"><details><summary>{escape(preview)}</summary>'
+                        f'<span class="mono">{escape(", ".join(tokens))}</span></details></td>'
+                    )
+                else:
+                    cells.append(f'<td class="ids-cell mono">{escape(", ".join(tokens))}</td>')
             else:
                 cells.append(f"<td>{escape(c)}</td>")
         trs.append("<tr>" + "".join(cells) + "</tr>")
@@ -688,22 +747,30 @@ def _overview_parts(bundle):
                 escape(f"{rec.kind} · {metrics.get('family', rec.kind)}"),
             )
         )
+    def _plural(count, singular, plural=None):
+        return f"{count} {singular if count == 1 else (plural or singular + 's')}"
+
     if "pieces" in metrics:
         cards.append(
             (
                 "Wood & Operations",
-                f"<strong>{metrics['pieces']} pieces</strong>",
+                f"<strong>{_plural(metrics['pieces'], 'piece')}</strong>",
                 escape(
-                    f"{metrics.get('panels', 0)} panels · {metrics.get('boards', 0)} boards · {metrics.get('operations', 0)} ops"
+                    f"{_plural(metrics.get('panels', 0), 'panel')} · {_plural(metrics.get('boards', 0), 'board')} · {_plural(metrics.get('operations', 0), 'op')}"
                 ),
             )
         )
     if "hardware_count" in metrics:
+        hw_sub = str(metrics.get("currency", ""))
+        if cutting and isinstance(cutting["report"].get("costs"), dict):
+            hw_cost = cutting["report"]["costs"].get("hardware")
+            if hw_cost is not None:
+                hw_sub = f"{cutting['report'].get('currency', hw_sub)} {float(hw_cost):.2f} est."
         cards.append(
             (
                 "Hardware",
-                f"<strong>{metrics['hardware_count']} items</strong>",
-                escape(str(metrics.get("currency", ""))),
+                f"<strong>{_plural(metrics['hardware_count'], 'item')}</strong>",
+                escape(hw_sub),
             )
         )
     if "finished_elevation_mm" in metrics:
@@ -722,13 +789,13 @@ def _overview_parts(bundle):
             (
                 "Cut Plan Estimate",
                 f"<strong>{escape(cr['currency'])} {cr['estimated_cost']:.2f}</strong>",
-                f"{cr['stock_count']} stock · <span data-mm-val=\"{cr['kerf_mm']:g}\" data-mm-unit=\"in\">{cr['kerf_mm']} mm</span> kerf",
+                f"{cr['stock_count']} stock · <span style='white-space:nowrap'><span data-mm-val=\"{cr['kerf_mm']:g}\" data-mm-unit=\"in\">{cr['kerf_mm']} mm</span> kerf</span>",
             )
         )
     cards.append(
         (
             "Validation & Review",
-            "<strong>0 findings</strong>" if not findings else f"<strong>{len(findings)} findings</strong>",
+            f"<strong>{_plural(len(findings), 'finding')}</strong>",
             escape(rec.directory.name),
         )
     )
@@ -756,7 +823,7 @@ def _overview_parts(bundle):
     brief_box = ""
     if bundle["brief_md"]:
         brief_box = (
-            '<div class="box"><div class="box-head"><h2>Project Brief &amp; Pre-Cut Checks</h2></div>'
+            '<div class="box brief-box"><div class="box-head"><h2>Project Brief &amp; Pre-Cut Checks</h2></div>'
             f'<div class="box-body md">{_render_brief(bundle["brief_md"])}</div></div>'
         )
     return dims_attr, dims_str, cards_html, alerts, svg_box, brief_box
@@ -962,6 +1029,8 @@ def render_index(bundle, *, csrf_token=None, editable_params=None):
 
 
 _SHOP_PACKET_EXTRA_CSS = """
+.ids-cell{max-width:240px;overflow-wrap:anywhere;word-break:break-word;font-size:11.5px}
+.ids-cell details summary{cursor:pointer;color:var(--teal);font-weight:600}
 .cut-sections section{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px;margin-bottom:16px}
 .cut-sections section h2{margin:0 0 6px;font-size:15px;color:var(--teal)}
 .cut-sections svg{display:block;width:100%;height:auto;margin:12px 0}
@@ -972,12 +1041,13 @@ _SHOP_PACKET_EXTRA_CSS = """
 .plate-meta{text-align:right;font-size:12px;color:var(--muted)}
 .plate-meta strong{display:block;color:var(--teal);font-size:15px}
 .plate-grid{display:grid;grid-template-columns:minmax(0,1.45fr) minmax(300px,1fr);gap:16px;padding:16px}
-@media (max-width:960px){.plate-grid{grid-template-columns:1fr}}
+@media screen and (max-width:960px){.plate-grid{grid-template-columns:1fr}}
+.diagram-col{display:flex;flex-direction:column;gap:12px;min-width:0}
 .diagram-box{background:var(--pale);border:1px solid var(--line);border-radius:8px;padding:8px;display:flex;flex-direction:column;gap:6px}
 .diagram-box svg{width:100%;height:auto;display:block}
 .diagram-note{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:11.5px;color:var(--muted);padding:0 4px}
 .side{display:flex;flex-direction:column;gap:12px;min-width:0}
-.side h3{margin:0 0 6px;font-size:12px;text-transform:uppercase;letter-spacing:.08em;color:var(--teal)}
+.side h3,.diagram-col h3{margin:0 0 6px;font-size:12px;text-transform:uppercase;letter-spacing:.08em;color:var(--teal)}
 .badge{display:inline-flex;align-items:center;justify-content:center;min-width:22px;height:22px;padding:0 5px;border-radius:999px;background:var(--ink);color:#fff;font-weight:700;font-size:11px}
 .mono{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:12px}
 .num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
@@ -1000,11 +1070,60 @@ tr.part-row.done td:not(.chk-cell){opacity:.65}
 .callout-joinery h3{color:var(--amber);margin:0 0 6px}
 .callout-joinery ul{margin:0;padding-left:18px;font-size:12.5px;display:flex;flex-direction:column;gap:4px}
 .section-heading{margin:18px 0 10px;font-size:16px;color:var(--ink);border-bottom:2px solid var(--teal);padding-bottom:4px}
+@page{margin:0.45in}
 @media print{
-  body{background:#fff}
-  header,.step-chk,.part-chk,.progress-pill{display:none !important}
-  .box,.cut-sections section,.plate{break-inside:avoid;page-break-inside:avoid;box-shadow:none}
+  html,body{background:#fff;-webkit-print-color-adjust:exact;print-color-adjust:exact;font-size:11.5px;line-height:1.38}
+  main{padding:0;max-width:none}
+  header,.step-chk,.part-chk,.progress-pill,.interactive-hint,.asm-heading{display:none !important}
+  .cards{grid-template-columns:repeat(auto-fit,minmax(125px,1fr));gap:8px;margin-bottom:10px}
+  .card{padding:8px 10px;break-inside:avoid}
+  .card strong{font-size:14.5px}
+  .card span{font-size:10.5px}
+  .alert{padding:8px 10px;margin-bottom:10px;font-size:11.5px;break-inside:avoid}
+  .split{display:block}
+  .box{margin-bottom:10px;box-shadow:none;break-inside:avoid;page-break-inside:avoid}
+  .box.brief-box{break-before:page;page-break-before:always;break-inside:auto;page-break-inside:auto}
+  .box.brief-box .md{font-size:10px;line-height:1.29}
+  .box.brief-box .md h1{font-size:14px;margin:2px 0 4px}
+  .box.brief-box .md h2{font-size:12px;margin:7px 0 3px;break-after:avoid;page-break-after:avoid}
+  .box.brief-box .md h3{font-size:11px;margin:5px 0 2px;break-after:avoid;page-break-after:avoid}
+  .box.brief-box .md p,.box.brief-box .md ul,.box.brief-box .md ol{margin:3px 0}
+  .box.brief-box .md li{margin:1px 0}
+  .box.brief-box .md code{font-size:9.5px}
+  .box-head{padding:7px 11px}
+  .box-body{padding:10px 11px}
+  .section-heading{margin:8px 0 8px;break-after:avoid;page-break-after:avoid}
+  .cut-sections section{padding:10px 12px;margin-bottom:10px;break-inside:avoid;page-break-inside:avoid;box-shadow:none}
+  .cut-sections svg{margin:6px 0;max-height:3.6in}
+  .cut-sections table th,.cut-sections table td{padding:4px 6px;font-size:10.5px}
+  .plate{break-before:page;page-break-before:always;break-inside:avoid;page-break-inside:avoid;box-shadow:none;margin:0 0 10px}
+  .plate-head{padding:8px 12px}
+  .plate-head h2{font-size:15px}
+  .plate-sub,.plate-meta{font-size:10.5px}
+  .plate-meta strong{font-size:12.5px}
+  .plate-grid{grid-template-columns:minmax(0,1.08fr) minmax(0,1fr);gap:10px;padding:10px 12px}
+  .diagram-col{gap:8px}
+  .diagram-box{padding:6px}
+  .diagram-box svg{max-height:4.1in;width:100%;height:auto}
+  .diagram-note{font-size:9.5px}
+  .side{gap:7px}
+  .side h3,.diagram-col h3{font-size:10px;margin:0 0 3px;break-after:avoid}
+  .plate table{font-size:10px}
+  .plate th{font-size:9.5px;padding:3px 4px}
+  .plate td{padding:3px 4px}
+  .plate .mono{font-size:9.8px}
+  .badge{background:#fff !important;color:var(--ink) !important;border:1.5px solid var(--ink);min-width:19px;height:19px;font-size:9.5px}
+  .steps-list{gap:5px}
+  .steps-list li{padding:5px 7px;font-size:10.5px}
+  .chips{gap:4px}
+  .chip{padding:2px 6px;font-size:10px}
+  .callout-joinery{padding:6px 9px;break-inside:avoid}
+  .callout-joinery ul{font-size:10px;gap:2px;padding-left:15px}
+  .locator{padding:6px;break-inside:avoid}
+  .locator svg{max-height:1.45in;width:auto;margin:0 auto}
+  .banner{margin:0 12px 10px;padding:7px 10px;font-size:10.5px;break-inside:avoid}
   .print-break{break-before:page;page-break-before:always}
+  .asm-break{display:none}
 }
 """
 
@@ -1063,22 +1182,24 @@ def render_shop_packet(bundle):
         + (f'<div class="split">{svg_box}{brief_box}</div>' if (svg_box and brief_box) else svg_box + brief_box)
     )
 
-    shopping_html = ""
-    if "shopping.csv" in allowed:
-        shopping_html = _csv_table(
-            "Shopping List", _read_verified(bundle, "shopping.csv"), checklist_key="shopping"
-        )
-
     cutting_html = ""
+    has_cut_buy = False
     if cutting and "cutting.html" in allowed:
         raw_cut = _read_verified(bundle, "cutting.html").decode("utf-8-sig")
         sections = re.findall(r"<section\b[^>]*>.*?</section>", raw_cut, flags=re.DOTALL)
         if sections:
+            has_cut_buy = "What to buy" in sections[0]
             cutting_html = (
                 '<div class="print-break"></div>'
                 '<h2 class="section-heading">Cut Plan Maps &amp; Material Balance</h2>'
                 f'<div class="cut-sections" id="shop-cutting">{"".join(sections)}</div>'
             )
+
+    shopping_html = ""
+    if "shopping.csv" in allowed and not has_cut_buy:
+        shopping_html = _csv_table(
+            "Shopping List", _read_verified(bundle, "shopping.csv"), checklist_key="shopping"
+        )
 
     assembly_html = ""
     if "assembly.html" in allowed:
@@ -1086,8 +1207,8 @@ def render_shop_packet(bundle):
         plates = re.findall(r'<section class="plate"[^>]*>.*?</section>', raw_asm, flags=re.DOTALL)
         if plates:
             assembly_html = (
-                '<div class="print-break"></div>'
-                '<h2 class="section-heading">Assembly Guide Plates</h2>'
+                '<div class="print-break asm-break"></div>'
+                '<h2 class="section-heading asm-heading">Assembly Guide Plates</h2>'
                 f'<div class="asm-plates">{"".join(plates)}</div>'
             )
 

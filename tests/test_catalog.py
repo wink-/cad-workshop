@@ -283,3 +283,152 @@ class Catalog(unittest.TestCase):
         self.assertEqual(found["caster-swivel-lock-4in"]["dimensions"]["mounted_height_mm"], 127)
         self.assertEqual(found["folding-bracket-20"]["dimensions"]["arm_length_mm"], 508)
         self.assertEqual(found["paddle-switch-15a-dual"]["properties"]["rated_current_a"], 15)
+
+    def test_imperial_board_and_sheet_library_entries_and_uniqueness(self):
+        found = records.builtin()
+        # Representative English-unit 1x S4S boards, framing lumber, and imperial sheets
+        expected = {
+            "pine-1x2-4ft": (1219.2, 38.1, 19.05),
+            "pine-1x4-6ft": (1828.8, 88.9, 19.05),
+            "pine-1x8-6ft": (1828.8, 184.15, 19.05),
+            "pine-1x10-4ft": (1219.2, 234.95, 19.05),
+            "poplar-1x6-8ft": (2438.4, 139.7, 19.05),
+            "oak-1x12-12ft": (3657.6, 285.75, 19.05),
+            "walnut-1x8-8ft": (2438.4, 184.15, 19.05),
+            "maple-1x4-8ft": (2438.4, 88.9, 19.05),
+            "spf-2x4-4ft": (1219.2, 88.9, 38.1),
+            "spf-2x10-12ft": (3657.6, 234.95, 38.1),
+            "spf-4x4-8ft": (2438.4, 88.9, 88.9),
+            "birch-ply-23-32in-4x8": (2438.4, 1219.2, 18.25625),
+            "plywood-3-4in-2x4": (1219.2, 609.6, 19.05),
+            "hardboard-1-4in-2x2": (609.6, 609.6, 6.35),
+            "mdf-1-2in-2x4": (1219.2, 609.6, 12.7),
+        }
+        for uid, (length, width, thickness) in expected.items():
+            self.assertIn(uid, found)
+            dims = found[uid]["dimensions"]
+            self.assertEqual(
+                (dims["length_mm"], dims["width_mm"], dims["thickness_mm"]),
+                (length, width, thickness),
+            )
+        # No finish board should collide with maple-2p5x0p75-8ft or claim the framing timber tag
+        self.assertNotIn("maple-1x3-8ft", found)
+        self.assertIn("maple-2p5x0p75-8ft", found)
+        seen_stock = set()
+        seen_timber = set()
+        for uid, item in found.items():
+            if item["category"] not in records.STOCK:
+                continue
+            dims = item["dimensions"]
+            sig = (
+                item["category"],
+                item["tags"][0],
+                dims["length_mm"],
+                dims["width_mm"],
+                dims["thickness_mm"],
+            )
+            self.assertNotIn(sig, seen_stock, f"Duplicate stock signature on {uid}")
+            seen_stock.add(sig)
+            if "timber" in item["tags"]:
+                t_sig = (dims["length_mm"], dims["width_mm"], dims["thickness_mm"])
+                self.assertNotIn(t_sig, seen_timber, f"Duplicate timber signature on {uid}")
+                seen_timber.add(t_sig)
+
+    def test_imperial_search_filters_and_inch_offcut_cli(self):
+        # Fractional, mixed-fraction, decimal inch, and foot filters
+        pine_1x8 = self.run_cmd(
+            "search", "pine", "--category", "lumber", "--where", "width_in=7-1/4", "--where", "thickness_in=3/4"
+        )
+        self.assertEqual(
+            {r["id"] for r in pine_1x8["items"]},
+            {"pine-1x8-4ft", "pine-1x8-6ft", "pine-1x8-8ft", "pine-1x8-10ft", "pine-1x8-12ft"},
+        )
+        long_2x10 = self.run_cmd(
+            "search", "spf", "--category", "lumber", "--where", "width_in=9.25", "--where", "length_ft>=14"
+        )
+        self.assertEqual(
+            {r["id"] for r in long_2x10["items"]},
+            {"spf-2x10-14ft", "spf-2x10-16ft"},
+        )
+        ply_23_32 = self.run_cmd(
+            "search", "birch-ply", "--category", "sheet", "--where", "thickness_in=23/32"
+        )
+        self.assertEqual(
+            {r["id"] for r in ply_23_32["items"]},
+            {"birch-ply-23-32in-2x2", "birch-ply-23-32in-2x4", "birch-ply-23-32in-4x8"},
+        )
+        for bad in ["width_in=3/0", "width_in=-1", "width_in=1-2/0", "length_ft=nan"]:
+            with self.assertRaises(ValueError):
+                self.run_cmd("search", "--where", bad)
+
+        # Inch offcut receipt & estimate, plus mutual-exclusion check
+        with self.assertRaises(ValueError):
+            self.run_cmd(
+                "receive",
+                "pine-1x8-8ft",
+                "offcut-bad",
+                "--location",
+                "Rack",
+                "--length-mm",
+                "900",
+                "--length-in",
+                "36",
+            )
+        self.run_cmd(
+            "receive",
+            "birch-ply-23-32in-4x8",
+            "offcut-in",
+            "--location",
+            "Rack 3",
+            "--length-in",
+            "36-1/2",
+            "--width-in",
+            "24",
+        )
+        lot = self.run_cmd("inventory", "birch-ply-23-32in-4x8")["lots"][0]
+        self.assertEqual(lot["length_mm"], 927.1)
+        self.assertEqual(lot["width_mm"], 609.6)
+        est = self.run_cmd(
+            "estimate",
+            "birch-ply-23-32in-4x8",
+            "--length-in",
+            "36",
+            "--width-in",
+            "23-1/2",
+            "--grain",
+        )
+        self.assertEqual(est["lines"][0]["available"], 1)
+
+    def test_imperial_text_display_formatters(self):
+        from contextlib import redirect_stdout
+        from io import StringIO
+        from unittest.mock import patch
+
+        with patch.object(core, "data_root", return_value=self.root):
+            buf = StringIO()
+            with redirect_stdout(buf):
+                catalog.run(
+                    self.parser.parse_args(
+                        ["catalog", "show", "pine-1x8-6ft", "--units", "in"]
+                    )
+                )
+            text = buf.getvalue()
+            self.assertIn("Dimensions (in):", text)
+            self.assertIn("72 in", text)
+            self.assertIn("7-1/4 in", text)
+            self.assertIn("3/4 in", text)
+
+            buf2 = StringIO()
+            with redirect_stdout(buf2):
+                catalog.run(
+                    self.parser.parse_args(
+                        [
+                            "catalog",
+                            "search",
+                            "pine-1x8-6ft",
+                            "--units",
+                            "in",
+                        ]
+                    )
+                )
+            self.assertIn("[72 × 7-1/4 × 3/4 in]", buf2.getvalue())
