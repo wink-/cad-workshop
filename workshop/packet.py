@@ -141,6 +141,7 @@ _UNIT_HELPERS_JS = r"""
     return `${mm} mm (${(mm / 25.4).toFixed(3)}")`;
   }
   const GROUP_MM_RE = /^(.*?\S)\s+(\d+(?:\.\d+)?)(?:\s+x\s+(\d+(?:\.\d+)?))?\s+mm$/;
+  const OFFCUT_MM_RE = /^Offcut\s+(\d+(?:\.\d+)?)(?:\s*×\s*(\d+(?:\.\d+)?))?\s+mm$/;
   const NOMINAL_SECTIONS = {
     '3/4" × 1-1/2"': '1×2', '3/4" × 2-1/2"': '1×3', '3/4" × 3-1/2"': '1×4',
     '3/4" × 5-1/2"': '1×6', '3/4" × 7-1/4"': '1×8', '3/4" × 9-1/4"': '1×10', '3/4" × 11-1/4"': '1×12',
@@ -159,6 +160,12 @@ _UNIT_HELPERS_JS = r"""
       return nom ? `${m[1]} ${nom} (${dims})` : `${m[1]} ${dims}`;
     }
     return `${m[1]} ${fmtIn(Number(m[2]), true)}`;
+  }
+  function fmtOffcutIn(text) {
+    const m = OFFCUT_MM_RE.exec(text.trim());
+    if (!m) return null;
+    const dims = m[2] ? `${fmtIn(Number(m[1]), true)} × ${fmtIn(Number(m[2]), true)}` : fmtIn(Number(m[1]), true);
+    return `Offcut ${dims}`;
   }
   function convertDimExpr(text) {
     return text.replace(/-?\d+(?:\.\d+)?(?!°|\d)/g, m => fmtIn(Number(m), true));
@@ -288,6 +295,14 @@ _PACKET_SHARED_JS = _UNIT_HELPERS_JS + r"""
           const converted = fmtGroupIn(getAttr(el, 'data-mm-group'));
           if (converted) { el.textContent = converted; if ('title' in el) el.title = orig; }
         } else { el.textContent = orig; if ('title' in el) el.title = ''; }
+      });
+    });
+    document.querySelectorAll('#shop-cutting svg title').forEach(el => {
+      withOrig(el, orig => {
+        if (imp) {
+          const converted = fmtOffcutIn(orig);
+          if (converted) el.textContent = converted;
+        } else { el.textContent = orig; }
       });
     });
     if (afterApply) afterApply(imp);

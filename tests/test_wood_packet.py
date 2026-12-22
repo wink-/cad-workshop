@@ -710,3 +710,5 @@ currency = "USD"
         # Pocket holes are summarized once without redundant generic Drilling line.
         self.assertIn("<strong>Pocket holes:</strong>", shop_html)
         self.assertNotIn("<strong>Drilling:</strong>", shop_html)
+        # Embedded cutting SVG offcut tooltips also convert in Imperial mode.
+        self.assertIn("function fmtOffcutIn(", shop_html)
