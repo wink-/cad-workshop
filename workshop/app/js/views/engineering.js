@@ -228,7 +228,7 @@ export async function renderMaterials(p, ticket, ctx) {
        )
  }
  <section class="panel pad"><div class="row"><h2>Catalog</h2><div class="grow"></div></div>
- <div id="inventory"></div>${details("Inventory lots", data.lots)}${details("Price history", data.prices)}</section>`;
+ <div id="inventory"></div>${details("Inventory lots", data.lots)}${details("Retailer listings", data.listings)}${details("Price history", data.prices)}</section>`;
 
   const rows = data.items.map((x) => [
     x.id,

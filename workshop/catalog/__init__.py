@@ -85,8 +85,6 @@ def register(sub):
     p.add_argument("--quantity", type=int, default=1)
     p.add_argument("--reason", required=True)
     p = cmd("quote", "record a dated pack price", "id")
-    p.add_argument("--bulk-price", help="discounted price per pack")
-    p.add_argument("--bulk-min", type=int, help="minimum number of packs")
     p.add_argument("--price", required=True, help="total price per pack, decimal")
     listing = cmd("listing", "record a product link or availability check", "id")
     for parser in (p, listing):
@@ -170,8 +168,7 @@ def changes(a):
         details = {k: vars(a)[k] for k in ("url", "model", "availability") if vars(a)[k] is not None}
         events = []
         if op == "quote":
-            bulk = {k: vars(a)[k] for k in ("bulk_price", "bulk_min") if vars(a)[k] is not None}
-            events.append(ledger.event(op, **common, price=a.price, pack=a.pack, currency=a.currency, **bulk))
+            events.append(ledger.event(op, **common, price=a.price, pack=a.pack, currency=a.currency))
         if details or op == "listing":
             events.append(ledger.event("listing", **common, **details))
         return events
@@ -217,7 +214,10 @@ def execute(a, root):
     if op in ("receive", "use"):
         return {"balance": state.lots[a.lot], "event": actions[0]}
     if op == "quote":
-        return {"quote": actions[0]["data"]}
+        out = {"quote": actions[0]["data"]}
+        if len(actions) > 1:
+            out["listing"] = state.products()[ledger.product_key(actions[0]["data"])]
+        return out
     if op == "listing":
         return {"listing": state.products()[ledger.product_key(actions[0]["data"])]}
     if op == "backup":
@@ -313,6 +313,8 @@ def execute(a, root):
 
 
 def estimate(state, lines, currency, as_of=None, supplier=None):
+    if supplier is not None:
+        records.text(supplier, "supplier", 120)
     cutoff = as_of or date.today().isoformat()
     products = {
         key: p for key, p in state.products(cutoff).items()
@@ -327,6 +329,13 @@ def estimate(state, lines, currency, as_of=None, supplier=None):
         currency=currency,
         as_of=cutoff,
     )
+    if supplier is not None:
+        result["supplier"] = supplier
+        result["warnings"].append(
+            f"Restricted to supplier {supplier} (no matching listings recorded)."
+            if not products
+            else f"Restricted to supplier {supplier}."
+        )
     for purchase in result["purchases"]:
         product = products[ledger.product_key(purchase)]
         for field in ("availability", "availability_date", "url", "model"):
@@ -437,9 +446,20 @@ def run(a):
                 print(
                     f"    {lot['lot']}  ×{lot['quantity']}  @ {lot['location']}{size}"
                 )
-        for product in result["listings"]:
-            print(f"  {product['supplier']} {product['part_number']}: {product['availability']} "
-                  f"{product.get('availability_date', '')} {product.get('url', '')}")
+        if result["listings"]:
+            print("  Listings:")
+            for product in result["listings"]:
+                detail = "  ".join(
+                    p
+                    for p in (
+                        product.get("model"),
+                        product["availability"],
+                        product.get("availability_date"),
+                        product.get("url"),
+                    )
+                    if p
+                )
+                print(f"    {product['supplier']} {product['part_number']}: {detail}")
         if result["prices"]:
             print("  Quotes:")
             for p in result["prices"]:

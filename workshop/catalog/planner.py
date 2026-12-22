@@ -229,7 +229,7 @@ def _quotes(items, prices, currency, cutoff):
         )
         quoted_days.add((key, day))
         if key not in latest or day > latest[key][2]:
-            latest[key] = vendor, sku, day, pack, price, row
+            latest[key] = vendor, sku, day, pack, price
     by_id = defaultdict(list)
     for (item, _, _), offer in latest.items():
         by_id[item].append(offer)
@@ -238,10 +238,8 @@ def _quotes(items, prices, currency, cutoff):
 
 def _buy(item, shortage, quotes, currency):
     choices = []
-    for vendor, sku, day, pack, price, row in quotes:
+    for vendor, sku, day, pack, price in quotes:
         packs = (shortage + pack - 1) // pack
-        if "bulk_min" in row and packs >= row["bulk_min"]:
-            price = row["bulk_price"]
         quantity = packs * pack
         subtotal = (Decimal(price) * packs).quantize(
             Decimal("0.01"), rounding=ROUND_HALF_UP

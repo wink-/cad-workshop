@@ -37,7 +37,7 @@ def listing(row, *, observation=False):
     if observation:
         rec.fields(row, common, "url model availability")
     else:
-        rec.fields(row, common + " currency pack price", "bulk_price bulk_min")
+        rec.fields(row, common + " currency pack price")
     rec.text(row["supplier"], "supplier", 120)
     rec.text(row["part_number"], "part number", 120)
     iso_date(row["date"])
@@ -69,11 +69,6 @@ def listing(row, *, observation=False):
         and Decimal(price) > 0,
         "Positive pack price required, up to two decimal places",
     )
-    if "bulk_price" in row or "bulk_min" in row:
-        count(row.get("bulk_min"))
-        bulk = rec.text(row.get("bulk_price"), "bulk pack price", 14)
-        require(re.fullmatch(r"(0|[1-9]\d{0,8})(\.\d{1,2})?", bulk, re.ASCII)
-                and 0 < Decimal(bulk) < Decimal(price), "Invalid bulk pack price")
 
 
 def stock(row, item):

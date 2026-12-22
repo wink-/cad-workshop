@@ -72,7 +72,7 @@ original name even if it mentions the first retailer.
 1. Run `./cad catalog backup` before upgrading. `./cad catalog listings --json`
    groups existing quotes by supplier and part number on read. It preserves all
    prices and IDs. Missing links stay blank and availability starts as `unknown`.
-   Older versions cannot replay the new listing or bulk fields once written.
+   Older versions cannot replay the new listing events once written.
 2. Run `./cad catalog plan NAME --json` to get the listings for shortages,
    including unavailable alternatives. Review each public HTTPS product link
    when purchasing. Check the retailer, SKU and pack size. Never save credentials,
@@ -81,7 +81,7 @@ original name even if it mentions the first retailer.
 
 ```sh
 ./cad catalog listing spf-2x4-8ft --supplier North --part-number A8 --url https://example.org/a8 --model KD8
-./cad catalog quote spf-2x4-8ft --supplier North --part-number A8 --price 4.50 --bulk-min 20 --bulk-price 4.10 --availability available
+./cad catalog quote spf-2x4-8ft --supplier North --part-number A8 --price 4.50 --availability available
 ./cad catalog quote spf-2x4-8ft --supplier South --part-number B8 --price 4.25 --url https://example.org/b8
 ./cad catalog listing spf-2x4-8ft --supplier South --part-number B8 --availability unavailable
 ./cad catalog history spf-2x4-8ft --json

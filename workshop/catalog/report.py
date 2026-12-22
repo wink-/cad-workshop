@@ -156,8 +156,7 @@ def write(root, state, sample=None, *, default_unit="mm"):
         )
         table(
             stage / "prices.csv",
-            ["id", "date", "supplier", "part_number", "currency", "price", "pack",
-             "bulk_min", "bulk_price"],
+            ["id", "date", "supplier", "part_number", "currency", "price", "pack"],
             data["prices"],
         )
         table(

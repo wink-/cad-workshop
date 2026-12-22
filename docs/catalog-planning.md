@@ -96,7 +96,3 @@ The JSON `listings` array includes alternatives for each shortage so an agent
 can [recheck the links](catalog.md#compare-retailers-and-refresh-a-project).
 Use `--supplier NAME` to compare one retailer against the mixed estimate.
 Compare subtotals only after checking `unpriced` and project exclusions.
-
-An optional `--bulk-price` replaces the regular pack price if the required
-pack count reaches `--bulk-min`. The planner buys no extra packs to reach
-a discount. Each new quote must include any applicable tier.

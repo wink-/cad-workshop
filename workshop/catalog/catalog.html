@@ -81,7 +81,7 @@ const el=id=>document.getElementById(id), data=JSON.parse(el('data').textContent
 const items=new Map(data.items.map(i=>[i.id,i])), pinned=new Set();
 const family={bearing:'Bearings',cabinet:'Cabinet hardware',electrical:'Electrical',electronics:'Electronics modules',extrusion:'Aluminum extrusions',fastener:'Fasteners',lumber:'Lumber',material:'Materials',motor:'Motors',plumbing:'Plumbing',servo:'Servos',sheet:'Sheet goods',washer:'Washers'};
 const labels={density_kg_m3:'Density (kg/m³)',young_modulus_gpa:'Elastic modulus (GPa)',specific_heat_j_kg_k:'Heat capacity (J/kg·K)',conductivity_w_m_k:'Conductivity (W/m·K)',expansion_um_m_k:'Expansion (µm/m·K)',bending_modulus_gpa:'Bending modulus (GPa)',nut_af_mm:'Nut across flats',head_od_mm:'Head diameter',washer_od_mm:'Washer diameter',outside_mm:'Outside diameter'};
-let mode='items',unit=D.default_unit==='in'?'in':'mm',selected='bearing-608',filtered=[];
+let mode='items',unit=data.default_unit==='in'?'in':'mm',selected='bearing-608',filtered=[];
 const e=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const human=k=>labels[k]||k.replace(/_mm$/,'').replaceAll('_',' ').replace(/^./,s=>s.toUpperCase());
 const units=n=>Number((unit==='mm'?n:n/25.4).toFixed(unit==='mm'?5:4));
@@ -153,13 +153,17 @@ function details(){
   html+='<div class="subhead">On hand · '+qty(i.id)+' units</div>';
   lots.forEach(l=>{html+=spec(l.location+' · '+l.lot,l.quantity+' × '+(l.offcut?'Offcut '+units(l.length_mm)+(l.width_mm?' × '+units(l.width_mm):'')+' '+unit:'Full unit'))});
  }else if(i.category!=='material') html+=spec('On hand','No recorded stock');
-  for(const p of data.listings.filter(p=>p.id===i.id)){
+  const listings=data.listings.filter(p=>p.id===i.id);
+  if(listings.length){
+   html+='<div class="subhead">Retailer listings</div>';
+   for(const p of listings){
     html+=spec(p.supplier+' · '+p.part_number,[p.model,p.availability,p.availability_date].filter(Boolean).join(' · '));
     if(p.url)html+='<p class="note">'+e(p.url)+'</p>';
+   }
   }
   if(prices.length){
   html+='<div class="subhead">Price history'+(data.example?' · example prices':'')+'</div>';
-   for(const p of prices)html+=spec(p.date+' · '+p.supplier,p.currency+' '+p.price+' / '+p.pack+' · '+p.part_number+(p.bulk_min?' · '+p.bulk_min+'+ packs: '+p.bulk_price+' each':''));
+   for(const p of prices)html+=spec(p.date+' · '+p.supplier,p.currency+' '+p.price+' / '+p.pack+' · '+p.part_number);
  }
  html+='<p class="note">'+e(i.notes)+'</p><div class="source"><b>Source</b> &nbsp; '+e(i.source)+'</div></div>';
  box.innerHTML=html;
