@@ -6,6 +6,8 @@ import shutil
 import subprocess
 import tomllib
 import xml.etree.ElementTree as ET
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from unittest import TestCase
 
@@ -278,5 +280,22 @@ console.log("VIEWER_OK");
         job = wood.parse(data)
         svg_text = sheet.sheet(job, data).decode("utf8")
         ET.fromstring(svg_text)
+        self.assertIn("ASSEMBLY REVIEW    /    MM", svg_text)
+
+    def test_imperial_wood_sheet_and_model_default_to_inches(self):
+        with TemporaryDirectory(prefix="cad-imp-sheet-") as tmp:
+            project = core.new_project(
+                "wood", "imperial-stand", base=Path(tmp), family="bench", units="in"
+            )
+            dest, _ = wood.build(project)
+            svg_text = (dest / "review.svg").read_text(encoding="utf8")
+            ET.fromstring(svg_text)
+            self.assertIn("ASSEMBLY REVIEW    /    IN", svg_text)
+            self.assertNotIn("ASSEMBLY REVIEW    /    MM", svg_text)
+            self.assertIn('data-unit-label="1"', svg_text)
+            self.assertRegex(svg_text, r'data-mm-size="[^"]+"[^>]*>[^<]+ in<')
+            self.assertRegex(svg_text, r'class="dim"[^>]*data-mm-val="[^"]+"[^>]*>[^<]+&quot;<')
+            model_html = (dest / "model.html").read_text(encoding="utf8")
+            self.assertIn('let unitMode="in";', model_html)
         self.assertNotIn("KEY CLEARANCES", svg_text)
         self.assertNotIn(">FLOOR<", svg_text)

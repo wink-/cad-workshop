@@ -223,6 +223,229 @@ def shop_findings(kind, data, status, hardware_count=None, operations=None):
     return warnings
 
 
+_NON_STRUCTURAL_HW_TOKENS = (
+    "glide",
+    "foot",
+    "feet",
+    "leveler",
+    "pad",
+    "handle",
+    "pull",
+    "knob",
+)
+_GLUE_GROUP_ROLES = frozenset(
+    {"top", "shelf", "leg", "panel", "door", "case-side", "case-back", "divider"}
+)
+_NON_JOINING_OP_KINDS = frozenset({"notch", "cutout", "slot-clear"})
+
+
+def _is_structural_hardware(kind):
+    low = str(kind or "").strip().lower()
+    return bool(low) and not any(tok in low for tok in _NON_STRUCTURAL_HW_TOKENS)
+
+
+def _aabb(row):
+    x0 = float(row["x_mm"])
+    y0 = float(row["y_mm"])
+    z0 = float(row["z_mm"])
+    return (
+        x0,
+        x0 + float(row["span_x_mm"]),
+        y0,
+        y0 + float(row["span_y_mm"]),
+        z0,
+        z0 + float(row["span_z_mm"]),
+    )
+
+
+def _pt_near_aabb(pt, box, reach=28.0, face_tol=2.0):
+    px, py, pz = pt
+    x0, x1, y0, y1, z0, z1 = box
+    dx = max(x0 - px, 0.0, px - x1)
+    dy = max(y0 - py, 0.0, py - y1)
+    dz = max(z0 - pz, 0.0, pz - z1)
+    outside = [d for d in (dx, dy, dz) if d > face_tol]
+    if not outside:
+        return True
+    return len(outside) == 1 and outside[0] <= reach
+
+
+def _share_glue_face(a, b, tol=0.5, min_overlap=10.0):
+    touch = 0
+    overlaps = 0
+    for i in range(3):
+        a0, a1 = a[2 * i], a[2 * i + 1]
+        b0, b1 = b[2 * i], b[2 * i + 1]
+        gap = max(a0 - b1, b0 - a1)
+        ov = min(a1, b1) - max(a0, b0)
+        if abs(gap) <= tol and ov <= tol:
+            touch += 1
+        elif ov >= min_overlap:
+            overlaps += 1
+    return touch == 1 and overlaps == 2
+
+
+def _pocket_exit_point(pt, owner_box):
+    """Project a pocket-screw coordinate onto the owner piece's mating edge (nearest ~25.4 mm setback)."""
+    px, py, pz = pt
+    coords = [px, py, pz]
+    best = None
+    for axis in range(3):
+        lo, hi = owner_box[2 * axis], owner_box[2 * axis + 1]
+        for edge_val in (lo, hi):
+            dist = abs(coords[axis] - edge_val)
+            if 12.0 <= dist <= 40.0:
+                score = abs(dist - 25.4)
+                if best is None or score < best[0]:
+                    projected = list(coords)
+                    projected[axis] = edge_val
+                    best = (score, tuple(projected))
+    return best[1] if best is not None else pt
+
+
+def wood_dfm_findings(data, panels, boards, operations, hardware):
+    """Woodshop manufacturability (DFM) advisories for checked wood revisions."""
+    warnings = []
+    pieces = {}
+    for row in (*boards, *panels):
+        pid = row.get("id")
+        if not pid:
+            continue
+        pieces[pid] = {
+            "id": pid,
+            "role": str(row.get("role") or "").strip().lower(),
+            "box": _aabb(row),
+            "spans": (
+                float(row["span_x_mm"]),
+                float(row["span_y_mm"]),
+                float(row["span_z_mm"]),
+            ),
+        }
+
+    # 1. NARROW_POCKET_HOLE_PAIR: crowded pocket holes on narrow stock or too close to edge.
+    pocket_groups = {}
+    for op in operations:
+        if str(op.get("kind") or "").strip().lower() != "pocket-hole":
+            continue
+        pid = op.get("piece")
+        face = str(op.get("face") or "").strip().lower()
+        if pid not in pieces or len(face) != 2 or face[0] not in "xyz":
+            continue
+        pocket_groups.setdefault((pid, face), []).append(
+            (float(op["u_mm"]), float(op["v_mm"]))
+        )
+    narrow_issues = []
+    for (pid, face), pts in sorted(pocket_groups.items()):
+        axis = "xyz".index(face[0])
+        other = [i for i in range(3) if i != axis]
+        span_u, span_v = pieces[pid]["spans"][other[0]], pieces[pid]["spans"][other[1]]
+        flagged = set()
+        for fixed_idx, spread_idx, spread_span in ((0, 1, span_v), (1, 0, span_u)):
+            buckets = {}
+            for pt in pts:
+                key = round(pt[fixed_idx] / 2.0)
+                buckets.setdefault(key, []).append(pt[spread_idx])
+            for vals in buckets.values():
+                if len(vals) < 2:
+                    continue
+                vals.sort()
+                min_gap = min(b - a for a, b in zip(vals, vals[1:]))
+                min_edge = min(vals[0], spread_span - vals[-1])
+                reasons = []
+                if spread_span <= 51.0:
+                    reasons.append(f"face width {spread_span:.1f} mm <= 51 mm (2 in)")
+                if min_gap < 22.0 - 1e-3:
+                    reasons.append(f"spacing {min_gap:.1f} mm < 22 mm")
+                if min_edge < 11.0 - 1e-3:
+                    reasons.append(f"edge margin {min_edge:.1f} mm < 11 mm")
+                if reasons and pid not in flagged:
+                    flagged.add(pid)
+                    narrow_issues.append(
+                        {
+                            "piece": pid,
+                            "face": face,
+                            "holes": len(vals),
+                            "reasons": reasons,
+                        }
+                    )
+    if narrow_issues:
+        names = ", ".join(item["piece"] for item in narrow_issues[:6])
+        if len(narrow_issues) > 6:
+            names += f" (+{len(narrow_issues) - 6} more)"
+        warnings.append(
+            finding(
+                "NARROW_POCKET_HOLE_PAIR",
+                "pocket_holes",
+                narrow_issues,
+                f"Crowded pocket-hole pair on {names}; use 1 centered screw on <=2 in (1x2) stock or widen spacing/edge margin to avoid splitting.",
+            )
+        )
+
+    # 2. UNFASTENED_WOOD_PART: explicit-frame pieces with no modeled joinery or structural hardware.
+    if (data or {}).get("frame") == "explicit" and pieces:
+        fastened = set()
+        for op in operations:
+            pid = op.get("piece")
+            kind = str(op.get("kind") or "").strip().lower()
+            if pid in pieces and kind not in _NON_JOINING_OP_KINDS:
+                fastened.add(pid)
+        pocket_exit_pts = []
+        general_hw_pts = []
+        for hw in hardware:
+            kind = str(hw.get("kind") or "").strip().lower()
+            if not _is_structural_hardware(kind):
+                continue
+            pid = hw.get("piece")
+            if pid in pieces:
+                fastened.add(pid)
+            try:
+                pt = (float(hw["x_mm"]), float(hw["y_mm"]), float(hw["z_mm"]))
+            except (KeyError, TypeError, ValueError):
+                continue
+            if "pocket" in kind and pid in pieces:
+                pocket_exit_pts.append(_pocket_exit_point(pt, pieces[pid]["box"]))
+            else:
+                general_hw_pts.append(pt)
+        for pid, info in pieces.items():
+            if pid in fastened:
+                continue
+            box = info["box"]
+            if any(_pt_near_aabb(pt, box, reach=2.5, face_tol=2.5) for pt in pocket_exit_pts) or any(
+                _pt_near_aabb(pt, box, reach=22.0, face_tol=2.0) for pt in general_hw_pts
+            ):
+                fastened.add(pid)
+        # Propagate fastening across same-role edge-/face-glued sub-assemblies (e.g. multi-board tops, laminated legs).
+        changed = True
+        while changed:
+            changed = False
+            for pid, info in pieces.items():
+                if pid in fastened or info["role"] not in _GLUE_GROUP_ROLES:
+                    continue
+                for other_id in list(fastened):
+                    other = pieces[other_id]
+                    if other["role"] == info["role"] and _share_glue_face(
+                        info["box"], other["box"]
+                    ):
+                        fastened.add(pid)
+                        changed = True
+                        break
+        unfastened = sorted(pid for pid in pieces if pid not in fastened)
+        if unfastened:
+            preview = ", ".join(unfastened[:8])
+            if len(unfastened) > 8:
+                preview += f" (+{len(unfastened) - 8} more)"
+            warnings.append(
+                finding(
+                    "UNFASTENED_WOOD_PART",
+                    "joinery",
+                    {"pieces": unfastened, "count": len(unfastened)},
+                    f"Explicit-frame pieces have no modeled pocket holes, bores, or structural fasteners: {preview}. Add joinery or record how they attach.",
+                )
+            )
+
+    return warnings
+
+
 def finding(code, location, evidence, action, severity="warning"):
     return {
         "code": code,
@@ -309,15 +532,19 @@ def describe(r):
         d_norm = wood_params.normalize(d)
         metrics.update({k: d_norm[k] for k in ("width_mm", "depth_mm", "height_mm")})
         metrics["net_wood_mm3"] = rep["checks"]["net_wood_mm3"]
+        panels_rows = r.table("panels.csv")
+        boards_rows = r.table("cut-list.csv")
+        ops_rows = r.table("operations.csv")
+        hw_rows = r.table("hardware.csv")
         result["features"] = {
             prefix + "." + row["id"]: {k: v for k, v in row.items() if k != "id"}
-            for prefix, file in [
-                ("panel", "panels.csv"),
-                ("board", "cut-list.csv"),
-                ("op", "operations.csv"),
-                ("hardware", "hardware.csv"),
+            for prefix, rows in [
+                ("panel", panels_rows),
+                ("board", boards_rows),
+                ("op", ops_rows),
+                ("hardware", hw_rows),
             ]
-            for row in r.table(file)
+            for row in rows
         }
         result["assumptions"] = {
             "geometry": "Stock and operation coordinates in mm. Verify local face orientations.",
@@ -331,6 +558,9 @@ def describe(r):
                 rep.get("hardware_count"),
                 rep.get("operations"),
             )
+        )
+        warnings.extend(
+            wood_dfm_findings(d_norm, panels_rows, boards_rows, ops_rows, hw_rows)
         )
         mobility = rep.get("mobility")
         if isinstance(mobility, dict):

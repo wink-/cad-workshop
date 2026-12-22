@@ -709,6 +709,7 @@ def _flipped_viewer_meshes(job, meshes):
 def write(stage, job, data):
     from build123d import Compound, export_step
     from ..buildings.viewer import page
+    from .instructions import _is_imperial
 
     groups = features(job)
     prof_groups = _profile_groups(job)
@@ -727,6 +728,7 @@ def write(stage, job, data):
     desc = f"{dims} mm   /   {len(parts)} wood parts   /   {len(job.operations)} operations"
     if job.keepouts:
         desc += f"   /   {len(job.keepouts)} keep-outs"
+    default_units = "in" if _is_imperial(data) else "mm"
     flip_tops = getattr(job, "flip_tops", ())
     if job.wings and flip_tops:
         folded = _folded_viewer_meshes(job, meshes)
@@ -737,6 +739,7 @@ def write(stage, job, data):
             desc + f"   /   {len(job.wings)} folding wings   /   {len(flip_tops)} flip-tops",
             tabs=("Deployed", "Folded", "Flipped"),
             hide_roof=True,
+            default_units=default_units,
         )
     elif job.wings:
         folded = _folded_viewer_meshes(job, meshes)
@@ -746,6 +749,7 @@ def write(stage, job, data):
             desc + f"   /   {len(job.wings)} folding wings",
             tabs=("Deployed", "Folded"),
             hide_roof=True,
+            default_units=default_units,
         )
     elif flip_tops:
         flipped = _flipped_viewer_meshes(job, meshes)
@@ -755,6 +759,7 @@ def write(stage, job, data):
             desc + f"   /   {len(flip_tops)} flip-tops",
             tabs=("Operating", "Flipped"),
             hide_roof=True,
+            default_units=default_units,
         )
     else:
         html = page(
@@ -762,6 +767,7 @@ def write(stage, job, data):
             data["name"],
             "Rest pose · " + desc if job.cart_motion else desc,
             cart_motion=bool(job.cart_motion),
+            default_units=default_units,
         )
     (stage / "model.html").write_text(
         html.replace("Open building.step or framing.step", "Open model.step"),

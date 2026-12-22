@@ -103,7 +103,7 @@ class WoodHtmlAndPacketTests(TestCase):
                 self.assertIn('data-mm-val="', html)
                 self.assertIn('iframe[src="model.html"]', html)
                 self.assertIn("[data-unit-label]", html)
-                self.assertIn("ASSEMBLY REVIEW    /    MM", html)
+                self.assertIn("ASSEMBLY REVIEW    /    IN", html)
 
                 with urllib.request.urlopen(base + "/api/revision") as resp:
                     self.assertEqual(resp.status, 200)

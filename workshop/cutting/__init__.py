@@ -471,6 +471,77 @@ def _plan(rec, cfg, sheet):
     return _Plan(stock, items, shop, rows, remnants), report
 
 
+def dfm_warnings(rows, shop_rows):
+    """Advisory cut-plan manufacturability warnings (orphan low-yield SKUs and tight board margins)."""
+    warnings = []
+    board_rows = [row for row in rows if row.get("unit") == "m"]
+    if not board_rows:
+        return warnings
+    pieces_by_stock = defaultdict(int)
+    for row in shop_rows:
+        pieces_by_stock[row["stock"]] += 1
+
+    # 1. LOW_YIELD_ORPHAN_STOCK: single board of a unique width feeding <=2 pieces at <55% yield.
+    by_group = defaultdict(list)
+    for row in board_rows:
+        by_group[row["group"]].append(row)
+    if len(by_group) >= 2:
+        for group, grp_rows in sorted(by_group.items()):
+            if len(grp_rows) != 1:
+                continue
+            row = grp_rows[0]
+            gross = float(row["gross"])
+            used = float(row["used"])
+            if gross <= 0:
+                continue
+            util = used / gross
+            piece_count = pieces_by_stock.get(row["stock"], 0)
+            if piece_count <= 2 and util < 0.55:
+                warnings.append(
+                    records.finding(
+                        "LOW_YIELD_ORPHAN_STOCK",
+                        group,
+                        {
+                            "stock": row["stock"],
+                            "group": group,
+                            "pieces": piece_count,
+                            "utilization_percent": round(util * 100, 1),
+                            "length_mm": row["x_mm"],
+                        },
+                        f"Unique board width {group} ({row['stock']}) feeds only {piece_count} piece(s) at {util * 100:.1f}% yield; consider consolidating with another board width in the design.",
+                    )
+                )
+
+    # 2. TIGHT_BOARD_END_MARGIN: linear board with <25.4 mm (1 in) total slack (trim + offcut).
+    tight = []
+    for row in board_rows:
+        slack_mm = (float(row["trim"]) + float(row["offcuts"])) * 1000.0
+        if slack_mm < 25.4 - 1e-6:
+            tight.append(
+                {
+                    "stock": row["stock"],
+                    "group": row["group"],
+                    "length_mm": row["x_mm"],
+                    "total_end_slack_mm": round(slack_mm, 2),
+                }
+            )
+    if tight:
+        summary = ", ".join(
+            f"{t['stock']} ({t['total_end_slack_mm']:.1f} mm)" for t in tight[:6]
+        )
+        if len(tight) > 6:
+            summary += f" (+{len(tight) - 6} more)"
+        warnings.append(
+            records.finding(
+                "TIGHT_BOARD_END_MARGIN",
+                "boards",
+                tight,
+                f"Tight total end margin (<25.4 mm / 1 in) on {summary}; retail boards often run slightly short or have end-checks—allow more trim slack or step up a length.",
+            )
+        )
+    return warnings
+
+
 def layouts(rec, cfg):
     files = {}
     if rec.kind == "wood":
@@ -478,12 +549,14 @@ def layouts(rec, cfg):
         panels, sheets = _plan(rec, cfg, True)
         plan.extend(panels)
         shopping, report = budget(rec, cfg, plan.items, plan.rows[1:], boards, sheets)
+        report["warnings"] = dfm_warnings(plan.rows[1:], plan.shop[1:])
         files["shopping.csv"] = _table(shopping)
         page = render_mixed(
             rec.folder.name, report, plan.stock, plan.rows[1:], plan.items, shopping[1:]
         )
     else:
         plan, report = _plan(rec, cfg, rec.kind == "cabinet")
+        report["warnings"] = dfm_warnings(plan.rows[1:], plan.shop[1:])
         page = render(rec.folder.name, report, plan.stock, plan.rows[1:], plan.items)
     files.update(
         {
@@ -770,6 +843,8 @@ def run(args):
             f"Estimated total {report['currency']} {report['estimated_cost']:.2f}.",
             report["assumptions"],
         )
+        for w in report.get("warnings") or []:
+            print(f"Warning [{w['code']}] ({w['location']}): {w['action']}")
         print(core.public_path(dest / "cutting.html"))
     else:
         print(
@@ -779,5 +854,7 @@ def run(args):
             f"Estimated stock cost {report['currency']} {report['estimated_cost']:.2f}.",
             report["assumptions"],
         )
+        for w in report.get("warnings") or []:
+            print(f"Warning [{w['code']}] ({w['location']}): {w['action']}")
         print(core.public_path(dest / "cutting.html"))
     return 0

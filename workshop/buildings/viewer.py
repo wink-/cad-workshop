@@ -52,7 +52,7 @@ def write(folder, b):
 
 
 def page(data, title, description, *, tabs=("Envelope", "Framing"), hide_roof=False,
-         cart_motion=False):
+         cart_motion=False, default_units="mm"):
     template = Path(__file__).with_name("viewer.html").read_text(encoding="utf8")
     style = script = ""
     if cart_motion:
@@ -73,5 +73,6 @@ def page(data, title, description, *, tabs=("Envelope", "Framing"), hide_roof=Fa
         .replace("@TAB0@", html.escape(tabs[0]))
         .replace("@TAB1@", html.escape(tabs[1]))
         .replace("@HIDE_ROOF@", "true" if hide_roof else "false")
+        .replace("@DEFAULT_UNITS@", "in" if default_units == "in" else "mm")
         .replace("@MODEL@", data.replace("<", r"\u003c"))
     )

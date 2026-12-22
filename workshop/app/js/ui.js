@@ -292,9 +292,10 @@ export function safeInlineSvg(svgText) {
 }
 
 export function formatReviewSvgUnits(svgText, units = getUnits()) {
-  if (!svgText || units !== "in" || typeof DOMParser === "undefined") {
+  if (!svgText || (units !== "in" && units !== "mm") || typeof DOMParser === "undefined") {
     return svgText || "";
   }
+  const imp = units === "in";
   try {
     const styleBlocks = [];
     const masked = svgText.replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, (m) => {
@@ -306,24 +307,43 @@ export function formatReviewSvgUnits(svgText, units = getUnits()) {
     if (doc.querySelector("parsererror")) return svgText;
     doc.querySelectorAll("[data-unit-label]").forEach((el) => {
       const txt = el.textContent || "";
-      if (txt === "mm" || txt === "in") el.textContent = "in";
-      else el.textContent = txt.replace(/\bMM\b/g, "IN").replace(/\bmm\b/g, "in");
+      if (txt === "mm" || txt === "in") el.textContent = imp ? "in" : "mm";
+      else if (imp) el.textContent = txt.replace(/\bMM\b/g, "IN").replace(/\bmm\b/g, "in");
+      else el.textContent = txt.replace(/\bIN\b/g, "MM").replace(/\bin\b/g, "mm");
     });
     doc.querySelectorAll("[data-mm-size]").forEach((el) => {
       const nums = (el.getAttribute("data-mm-size") || "").split(",").map(Number);
       if (nums.length && nums.every(Number.isFinite)) {
-        el.textContent = nums.map((n) => fmtLen(n, "in", { bare: true })).join(" × ") + " in";
+        if (imp) {
+          el.textContent = nums.map((n) => fmtLen(n, "in", { bare: true })).join(" × ") + " in";
+        } else {
+          const suffix = el.getAttribute("data-mm-unit") === "in" ? " mm" : "";
+          el.textContent =
+            nums.map((n) => fmtLen(n, "mm", { bare: true, decimals: 3 })).join(" × ") + suffix;
+        }
       }
     });
     doc.querySelectorAll("[data-mm-val]").forEach((el) => {
       const n = Number(el.getAttribute("data-mm-val"));
-      if (Number.isFinite(n)) el.textContent = fmtLen(n, "in");
+      if (Number.isFinite(n)) {
+        if (imp) {
+          const suffix = el.getAttribute("data-mm-unit") === "in" ? " in" : "";
+          el.textContent = suffix
+            ? fmtLen(n, "in", { bare: true }) + suffix
+            : fmtLen(n, "in");
+        } else {
+          const suffix = el.getAttribute("data-mm-unit") === "in" ? " mm" : "";
+          el.textContent = fmtLen(n, "mm", { bare: true, decimals: 3 }) + suffix;
+        }
+      }
     });
     for (const [attr, sep] of [["data-mm-pos", ", "], ["data-mm-vec", " × "]]) {
       doc.querySelectorAll(`[${attr}]`).forEach((el) => {
         const nums = (el.getAttribute(attr) || "").split(",").map(Number);
         if (nums.length && nums.every(Number.isFinite)) {
-          el.textContent = nums.map((n) => fmtLen(n, "in", { bare: true })).join(sep);
+          el.textContent = nums
+            .map((n) => fmtLen(n, units, { bare: true, decimals: 3 }))
+            .join(sep);
         }
       });
     }

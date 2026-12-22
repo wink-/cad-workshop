@@ -277,3 +277,36 @@ class WoodHardware3DTests(TestCase):
             self.assertIn("saw-envelope-table", keepouts)
             self.assertIn("saw-envelope-blade", keepouts)
             self.assertIn("saw-envelope-roll-cage", keepouts)
+
+    def test_vertical_door_handle_and_knob_meshes(self):
+        pieces = [
+            Piece("drawer-front", (0.0, 0.0, 400.0), (400.0, 19.05, 139.7), "pine", "board", (0, 2, 1), "length", "drawer-front"),
+            Piece("door-stile-r", (340.0, 0.0, 100.0), (63.5, 19.05, 298.45), "pine", "board", (0, 2, 1), "length", "door"),
+        ]
+        hardware = [
+            Hardware("drawer-pull", "handle", "drawer-front", (200.0, 0.0, 470.0), 9.5),
+            Hardware("door-pull", "handle", "door-stile-r", (371.75, 0.0, 320.0), 9.5),
+            Hardware("door-knob", "black-knob", "door-stile-r", (371.75, 0.0, 200.0), 5.0),
+        ]
+        job = Job(pieces=pieces, operations=[], hardware=hardware, steps=[])
+        by_id = {m["id"]: m for m in hardware_meshes.build_hardware_meshes(job)}
+
+        # Drawer pull stays horizontal (100 mm along X, 12 mm along Z).
+        d_xs = [p[0] for p in by_id["drawer-pull"]["points"]]
+        d_zs = [p[2] for p in by_id["drawer-pull"]["points"]]
+        self.assertAlmostEqual(max(d_xs) - min(d_xs), 100.0, places=3)
+        self.assertAlmostEqual(max(d_zs) - min(d_zs), 12.0, places=3)
+
+        # Vertical door stile pull auto-orients vertically (12 mm along X, 100 mm along Z).
+        v_xs = [p[0] for p in by_id["door-pull"]["points"]]
+        v_zs = [p[2] for p in by_id["door-pull"]["points"]]
+        self.assertAlmostEqual(max(v_xs) - min(v_xs), 12.0, places=3)
+        self.assertAlmostEqual(max(v_zs) - min(v_zs), 100.0, places=3)
+        self.assertGreaterEqual(min(v_xs), 340.0)
+        self.assertLessEqual(max(v_xs), 340.0 + 63.5)
+
+        # Knob mesh renders with circular cap projecting along -Y.
+        _assert_valid_mesh(self, by_id["door-knob"], expected_role="hardware")
+        k_ys = [p[1] for p in by_id["door-knob"]["points"]]
+        self.assertAlmostEqual(max(k_ys), 0.0, places=3)
+        self.assertLess(min(k_ys), -20.0)

@@ -451,8 +451,26 @@ def _latch_mesh(h) -> dict:
     )
 
 
-def _handle_mesh(h) -> dict:
+def _handle_mesh(h, by_id: dict | None = None) -> dict:
     cx, cy, cz = h.at
+    piece = by_id.get(h.piece) if by_id else None
+    vertical = "vertical" in h.kind.lower() or (
+        piece is not None
+        and piece.role == "door"
+        and piece.size[2] > piece.size[0]
+    )
+    if vertical:
+        post_b = box_mesh("post-b", "", (cx - 6.0, cy - 20.0, cz - 50.0), (12.0, 20.0, 10.0))
+        post_t = box_mesh("post-t", "", (cx - 6.0, cy - 20.0, cz + 40.0), (12.0, 20.0, 10.0))
+        bar = box_mesh("bar", "", (cx - 6.0, cy - 28.0, cz - 50.0), (12.0, 8.0, 100.0))
+        return combine_meshes(
+            h.id,
+            _fmt_detail(h.id, f"hardware ({h.kind})", 12.0, 28.0, 100.0),
+            [post_b, post_t, bar],
+            role="hardware",
+            color=_HANDLE_COLOR,
+            offset=(0.0, 0.0, 0.0),
+        )
     post_l = box_mesh("post-l", "", (cx - 50.0, cy - 20.0, cz - 6.0), (10.0, 20.0, 12.0))
     post_r = box_mesh("post-r", "", (cx + 40.0, cy - 20.0, cz - 6.0), (10.0, 20.0, 12.0))
     bar = box_mesh("bar", "", (cx - 50.0, cy - 28.0, cz - 6.0), (100.0, 8.0, 12.0))
@@ -460,6 +478,20 @@ def _handle_mesh(h) -> dict:
         h.id,
         _fmt_detail(h.id, f"hardware ({h.kind})", 100.0, 28.0, 12.0),
         [post_l, post_r, bar],
+        role="hardware",
+        color=_HANDLE_COLOR,
+        offset=(0.0, 0.0, 0.0),
+    )
+
+
+def _knob_mesh(h) -> dict:
+    cx, cy, cz = h.at
+    stem = cylinder_mesh("stem", "", (cx, cy - 9.0, cz), 6.0, 18.0, axis=1, sides=10)
+    cap = cylinder_mesh("cap", "", (cx, cy - 22.0, cz), 15.0, 8.0, axis=1, sides=12)
+    return combine_meshes(
+        h.id,
+        _fmt_detail(h.id, f"hardware ({h.kind})", 30.0, 26.0, 30.0),
+        [stem, cap],
         role="hardware",
         color=_HANDLE_COLOR,
         offset=(0.0, 0.0, 0.0),
@@ -632,8 +664,10 @@ def build_hardware_meshes(job) -> list[dict]:
             meshes.append(_released_latch_mesh(h))
         elif "latch" in kind:
             meshes.append(_latch_mesh(h))
-        elif kind == "handle":
-            meshes.append(_handle_mesh(h))
+        elif "handle" in kind or "pull" in kind:
+            meshes.append(_handle_mesh(h, by_id))
+        elif "knob" in kind:
+            meshes.append(_knob_mesh(h))
         elif "slide" in kind:
             meshes.append(_slide_mesh(h, by_id))
         elif "bearing" in kind:

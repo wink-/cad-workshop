@@ -230,10 +230,13 @@ _PACKET_SHARED_JS = _UNIT_HELPERS_JS + r"""
       if (orig === null) { orig = el.textContent; setAttr(el, 'data-orig-text', orig); }
       fn(orig);
     };
+    const fmtMmNum = n => (Number.isFinite(n) ? String(Number(n.toFixed(3))) : '');
+    const isImpText = s => /(?:\bin\b|")/.test(s);
     document.querySelectorAll('[data-unit-label]').forEach(el => {
       withOrig(el, orig => {
         if (orig === 'mm' || orig === 'in') el.textContent = imp ? 'in' : 'mm';
-        else el.textContent = imp ? orig.replace(/\bMM\b/, 'IN').replace(/\bmm\b/, 'in') : orig;
+        else if (imp) el.textContent = orig.replace(/\bMM\b/g, 'IN').replace(/\bmm\b/g, 'in');
+        else el.textContent = orig.replace(/\bIN\b/g, 'MM').replace(/\bin\b/g, 'mm');
       });
     });
     document.querySelectorAll('[data-mm-size]').forEach(el => {
@@ -246,7 +249,15 @@ _PACKET_SHARED_JS = _UNIT_HELPERS_JS + r"""
             el.textContent = nums.map(n => fmtIn(n, false)).join(' × ') + ' in';
           }
           if ('title' in el) el.title = nums.map(fmtHint).join(' × ');
-        } else { el.textContent = orig; if ('title' in el) el.title = ''; }
+        } else {
+          if (isImpText(orig)) {
+            const suffix = getAttr(el, 'data-mm-unit') === 'in' ? ' mm' : '';
+            el.textContent = nums.map(fmtMmNum).join(' × ') + suffix;
+          } else {
+            el.textContent = orig;
+          }
+          if ('title' in el) el.title = '';
+        }
       });
     });
     for (const [attr, sep] of [['data-mm-pos', ', '], ['data-mm-vec', ' × ']]) {
@@ -271,7 +282,15 @@ _PACKET_SHARED_JS = _UNIT_HELPERS_JS + r"""
           const suffix = getAttr(el, 'data-mm-unit') === 'in' ? ' in' : '';
           el.textContent = fmtIn(n, !suffix) + suffix;
           if ('title' in el) el.title = fmtHint(n);
-        } else { el.textContent = orig; if ('title' in el) el.title = ''; }
+        } else {
+          if (isImpText(orig)) {
+            const suffix = getAttr(el, 'data-mm-unit') === 'in' ? ' mm' : '';
+            el.textContent = fmtMmNum(n) + suffix;
+          } else {
+            el.textContent = orig;
+          }
+          if ('title' in el) el.title = '';
+        }
       });
     });
     document.querySelectorAll('[data-kgf-val]').forEach(el => {
@@ -820,10 +839,12 @@ def _overview_parts(bundle):
     )
 
     alerts = ""
-    if findings:
+    cut_warnings = list(((cutting or {}).get("report") or {}).get("warnings") or [])
+    alert_items = list(findings) + cut_warnings
+    if alert_items:
         items = "".join(
             f"<li><strong>{escape(f.get('location', ''))}</strong>: {escape(f.get('action', ''))}</li>"
-            for f in findings
+            for f in alert_items
         )
         alerts = f'<div class="alert"><strong>Review Findings</strong><ul>{items}</ul></div>'
 

@@ -3,10 +3,22 @@
 from html import escape
 
 from .appearance import resolve_piece_color
+from .instructions import _fmt_in, _is_imperial
 
 
 def sheet(job, d):
     w, depth, h = [d[k + "_mm"] for k in ("width", "depth", "height")]
+    imperial = _is_imperial(d)
+
+    def fmt_dim(v, *, unit=False):
+        if imperial:
+            return f"{_fmt_in(v)} in" if unit else _fmt_in(v, quote=True)
+        return f"{v:g} mm" if unit else f"{v:g}"
+
+    def fmt_size(vals):
+        if imperial:
+            return " × ".join(_fmt_in(v) for v in vals) + " in"
+        return " × ".join(f"{v:g}" for v in vals)
     base = [w, depth, h]
     keepouts = tuple(getattr(job, "keepouts", ()) or ())
     casters = getattr(job, "casters", None)
@@ -46,11 +58,18 @@ def sheet(job, d):
 
     text(32, 35, "CAD WORKSHOP   /   WOOD   /   " + d["family"].upper(), "light head")
     text(32, 76, d["name"], "light value")
-    text(1287, 36, "ASSEMBLY REVIEW    /    MM", "light head", "end", data_unit_label="1")
+    text(
+        1287,
+        36,
+        "ASSEMBLY REVIEW    /    IN" if imperial else "ASSEMBLY REVIEW    /    MM",
+        "light head",
+        "end",
+        data_unit_label="1",
+    )
     text(
         1287,
         76,
-        f"{w:g} × {depth:g} × {h:g}",
+        fmt_size((w, depth, h)),
         "light value",
         "end",
         data_mm_size=f"{w:g},{depth:g},{h:g}",
@@ -146,13 +165,13 @@ def sheet(job, d):
         text(
             (wx0 + wx1) / 2,
             y0 + 32,
-            f"{wood_dx:g}",
+            fmt_dim(wood_dx),
             "dim",
             "middle",
             data_mm_val=f"{wood_dx:g}",
         )
         page.append(
-            f'<text class="dim" transform="translate({x0 - 23} {(wy0 + wy1) / 2}) rotate(-90)" text-anchor="middle" data-mm-val="{wood_dy:g}">{wood_dy:g}</text>'
+            f'<text class="dim" transform="translate({x0 - 23} {(wy0 + wy1) / 2}) rotate(-90)" text-anchor="middle" data-mm-val="{wood_dy:g}">{escape(fmt_dim(wood_dy))}</text>'
         )
         teal = "#0e6b64"
         if a == 0 and b == 2 and wings and wood_dx > w + 1e-3:
@@ -165,7 +184,7 @@ def sheet(job, d):
             text(
                 (core_x0 + core_x1) / 2,
                 y_dim + 4 if y_dim - 14 < y + 32 else y_dim - 5,
-                f"{w:g}",
+                fmt_dim(w),
                 "subdim",
                 "middle",
                 data_mm_val=f"{w:g}",
@@ -185,7 +204,7 @@ def sheet(job, d):
                 for yy in (floor_y, deck_y):
                     line(rx - 5, yy, rx + 5, yy, teal)
                 page.append(
-                    f'<text class="subdim" transform="translate({rx + 16:g} {(floor_y + deck_y) / 2:g}) rotate(-90)" text-anchor="middle" data-mm-val="{deck_h:g}">{deck_h:g}</text>'
+                    f'<text class="subdim" transform="translate({rx + 16:g} {(floor_y + deck_y) / 2:g}) rotate(-90)" text-anchor="middle" data-mm-val="{deck_h:g}">{escape(fmt_dim(deck_h))}</text>'
                 )
 
     view("01   FRONT", 0, 2, 1, True, (32, 125, 856, 471))
@@ -209,7 +228,7 @@ def sheet(job, d):
     clearances = []
     if casters:
         deck_h = round(h + mounted_h, 3)
-        clearances.append(("Deck above floor", f"{deck_h:g} mm", deck_h))
+        clearances.append(("Deck above floor", fmt_dim(deck_h, unit=True), deck_h))
     wing_pieces = [p for p in job.pieces if p.role == "wing"]
     if wing_pieces:
         wing_top = round(
@@ -220,7 +239,7 @@ def sheet(job, d):
         clearances.append(
             (
                 "Wing top above floor" if casters else "Wing hinge Z",
-                f"{wing_top:g} mm",
+                fmt_dim(wing_top, unit=True),
                 wing_top,
             )
         )
@@ -237,7 +256,7 @@ def sheet(job, d):
             3,
         )
         if clear_x > 0:
-            clearances.append(("Riser clear X span", f"{clear_x:g} mm", clear_x))
+            clearances.append(("Riser clear X span", fmt_dim(clear_x, unit=True), clear_x))
     if keepouts:
         clearances.append(("Keep-outs cleared", f"{len(keepouts)} envelopes", None))
 
