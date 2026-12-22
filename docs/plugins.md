@@ -76,13 +76,16 @@ Codex uses:
 
 ### 3. Claude Code
 
-Load directly during a session or register via the local marketplace:
+Load directly during a session or register the marketplace from the public repository:
 
 ```sh
 claude --plugin-dir .
-# or register the marketplace:
-claude plugin marketplace add .
+# or register the marketplace and install:
+claude plugin marketplace add https://github.com/wink-/cad-workshop.git
+claude plugin install cad-workshop@cad-workshop -y
 ```
+
+Avoid running `claude plugin marketplace add .` on an initialized checkout: it copies the entire directory into the plugin cache, including `.cad/venv` and extracted `.cad/` build artifacts (multi-GB), which fails with ENOSPC — the same pitfall documented for Antigravity above. Pass `-y` to `claude plugin install` whenever stdin or stdout is not a TTY; otherwise the install hangs on the command-confirmation prompt it cannot display.
 
 Claude Code loads:
 - `.claude-plugin/plugin.json` and `.claude-plugin/marketplace.json`.

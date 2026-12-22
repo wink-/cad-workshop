@@ -146,7 +146,7 @@ class StudioPacketTests(TestCase):
         self.assertEqual(
             payload["views"],
             {
-                "model.html": False,
+                "model.html": True,
                 "assembly.html": False,
                 "cutting.html": False,
                 "labels.html": False,
