@@ -165,11 +165,13 @@ class ReviewBoardTests(TestCase):
         self.assertFalse(dry["reviewers"][2]["remote"])
         self.assertTrue(dry["reviewers"][0]["remote"])
 
-        # With --confirm-send, every reviewer gets the identical packet fingerprint.
+        # With --confirm-send, every reviewer gets the identical packet fingerprint and visuals.
         seen_fps = []
+        seen_image_counts = []
 
-        def fake_call(reviewer, pkt):
+        def fake_call(reviewer, pkt, images=None):
             seen_fps.append((reviewer["id"], pkt["fingerprint"]))
+            seen_image_counts.append(len(images or ()))
             if reviewer["id"] == "r3":
                 raise ValueError("Reviewer r3 failed or returned invalid JSON.")
             return _valid_reply(
@@ -182,6 +184,8 @@ class ReviewBoardTests(TestCase):
         with patch.object(board, "_call_reviewer", side_effect=fake_call):
             rep = board.run_board("board-demo", confirm_send=True)
         self.assertEqual(len({fp for _, fp in seen_fps}), 1)
+        if board.board_visuals.rasterizer_available():
+            self.assertTrue(all(c >= 1 for c in seen_image_counts))
         self.assertEqual(rep["board_verdict"], "revise")
         self.assertEqual(rep["tallies"], {"approve": 0, "revise": 2, "block": 0, "failed": 1})
         self.assertEqual(len(rep["consensus_findings"]), 1)
@@ -215,3 +219,36 @@ class ReviewBoardTests(TestCase):
         )
         with self.assertRaisesRegex(ValueError, "fingerprint"):
             board.import_reply("board-demo", "ext2", stale_file)
+
+    def test_packet_bundle_contains_visuals_and_multimodal_payloads(self):
+        from workshop.intelligence import edit_providers
+
+        bundle = self.root / "packet-bundle"
+        meta = board.write_packet_bundle("board-demo", bundle)
+        self.assertTrue(meta["written"])
+        self.assertGreaterEqual(meta["visual_count"], 2)  # ortho + cut-plan (+ assembly plates)
+        self.assertTrue((bundle / "packet.json").is_file())
+        self.assertTrue((bundle / "index.html").is_file())
+        svg_files = sorted((bundle / "visuals").glob("*.svg"))
+        self.assertGreaterEqual(len(svg_files), 2)
+        pkt = json.loads((bundle / "packet.json").read_text(encoding="utf8"))
+        self.assertEqual(len(pkt["visuals"]), meta["visual_count"])
+        self.assertNotIn(str(self.root), json.dumps(pkt))
+        html = (bundle / "index.html").read_text(encoding="utf8")
+        self.assertIn("Independent Review Board Packet", html)
+
+        if board.board_visuals.rasterizer_available():
+            png_files = sorted((bundle / "visuals").glob("*.png"))
+            self.assertEqual(len(png_files), len(svg_files))
+            self.assertGreater(meta["visual_png_bytes"], 0)
+            png_bytes = png_files[0].read_bytes()
+            self.assertTrue(png_bytes.startswith(b"\x89PNG"))
+            # Verify multimodal request payload formatting for all 4 remote APIs.
+            _, oai = edit_providers._request("openai", "gpt-5-mini", "hi", images=[png_bytes])
+            self.assertEqual(oai["input"][0]["content"][1]["type"], "input_image")
+            _, gem = edit_providers._request("gemini", "gemini-3.6-flash", "hi", images=[png_bytes])
+            self.assertEqual(gem["input"][1]["type"], "image")
+            _, ant = edit_providers._request("anthropic", "claude-sonnet-4-6", "hi", images=[png_bytes])
+            self.assertEqual(ant["messages"][0]["content"][1]["type"], "image")
+            _, opr = edit_providers._request("openrouter", "openai/gpt-5-mini", "hi", images=[png_bytes])
+            self.assertEqual(opr["messages"][0]["content"][1]["type"], "image_url")

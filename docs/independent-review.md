@@ -87,14 +87,15 @@ cad ai board set \
   --reviewer "cutplan:gemini:gemini-3.6-flash:stock layout and hardware counts" \
   --reviewer "local:ollama:qwen3:8b:shop safety and missing details"
 cad ai board show
-cad ai board packet --project NAME --output packet.json
+cad ai board packet --project NAME --output packet-bundle/
 cad ai board run --project NAME                  # dry-run (default, no network calls)
-cad ai board run --project NAME --confirm-send   # dispatch to configured providers
+cad ai board run --project NAME --confirm-send   # dispatch JSON + visual PNG sheets
+cad ai board run --project NAME --no-visuals --confirm-send  # text-only JSON
 cad ai board import --project NAME --reviewer-id external reply.json
 cad ai board clear
 ```
 
-- **Zero workshop skills**: reviewers receive only a compact structured JSON packet (`cad-workshop-review-packet/v1`) built from `design.toml`, `brief.md`, `cut-list.csv`, `panels.csv`, `hardware.csv`, `operations.csv`, the latest `cutting-*/` plan, and automated check summaries — no PDF, no HTML, no filesystem paths, no credentials, and no workshop skill instructions.
-- **No silent spend or fallback**: `cad ai board run` defaults to a dry-run showing packet fingerprint, byte size, and reviewer routes. Network requests run only with `--confirm-send`, reusing keys stored in `cad ai keys` (or local Ollama / Codex CLI) with no retries and no provider substitution.
+- **Zero workshop skills, shop-packet visuals included**: reviewers receive a compact structured JSON packet (`cad-workshop-review-packet/v1`) built from `design.toml`, `brief.md`, `cut-list.csv`, `panels.csv`, `hardware.csv`, `operations.csv`, the latest `cutting-*/` plan, and automated check summaries, **plus** extracted shop-packet visual sheets (`review-ortho`, `cut-plan`, and `assembly-plates-*` as SVGs, rasterized to crisp PNGs when `rsvg-convert` is installed). Passing `--output DIR` writes `packet.json`, `visuals/`, and an offline `index.html` preview. No PDF, no filesystem paths, no credentials, and no workshop skill instructions are included.
+- **No silent spend or fallback**: `cad ai board run` defaults to a dry-run showing packet fingerprint, byte size, visual sheet counts, PNG sizes, and reviewer routes. Network requests run only with `--confirm-send`, reusing keys stored in `cad ai keys` (or local Ollama / Codex CLI) with no retries and no provider substitution. Pass `--no-visuals` for text-only models.
 - **Strict JSON validation & consensus**: every reply (live or imported) is treated as untrusted data and validated against `{verdict, confidence, summary, findings[], physical_checks[]}`. Merged reports are saved privately under `.cad/review-board-reports/` with verdict tallies, consensus findings (2+ reviewers), unique findings, and deduplicated physical checks.
 - **Agent feedback loop**: treat board findings as advisory. Verify each cited issue against the checked CAD exports and `design.toml` / `src/cutting.toml`, apply confirmed amendments to the single editable master, rebuild (`cad build` / `cad cut`), run `cad validate` and `cad review`, and optionally re-run the board on the new revision fingerprint.

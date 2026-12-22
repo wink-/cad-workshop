@@ -1,5 +1,6 @@
 """One confirmed planning turn. The caller must validate the untrusted edit."""
 
+import base64
 import http.client
 import json
 import os
@@ -106,12 +107,26 @@ def options():
     return items
 
 
-def _request(provider, model, prompt, *, max_output=MAX_OUTPUT):
+def _request(provider, model, prompt, *, max_output=MAX_OUTPUT, images=None):
+    b64_images = [base64.b64encode(img).decode("ascii") for img in (images or ())]
     message = {"role": "user", "content": prompt}
     if provider == "openai":
+        if b64_images:
+            content = [{"type": "input_text", "text": prompt}]
+            content.extend(
+                {
+                    "type": "input_image",
+                    "image_url": f"data:image/png;base64,{b64}",
+                    "detail": "high",
+                }
+                for b64 in b64_images
+            )
+            payload_input = [{"role": "user", "content": content}]
+        else:
+            payload_input = prompt
         return "/v1/responses", dict(
             model=model,
-            input=prompt,
+            input=payload_input,
             store=False,
             stream=False,
             max_output_tokens=max_output,
@@ -121,9 +136,22 @@ def _request(provider, model, prompt, *, max_output=MAX_OUTPUT):
     if provider == "gemini":
         # Direct text-only Interactions API. The separate Gemini CLI remains
         # restricted to the built-in synthetic drawing cases.
+        if b64_images:
+            gem_input = [{"type": "text", "text": prompt}]
+            gem_input.extend(
+                {
+                    "type": "image",
+                    "mime_type": "image/png",
+                    "resolution": "high",
+                    "data": b64,
+                }
+                for b64 in b64_images
+            )
+        else:
+            gem_input = prompt
         return "/v1beta/interactions", dict(
             model=model,
-            input=prompt,
+            input=gem_input,
             store=False,
             stream=False,
             cache_control={"mode": "off"},
@@ -136,6 +164,20 @@ def _request(provider, model, prompt, *, max_output=MAX_OUTPUT):
             response_format={"type": "text", "mime_type": "application/json"},
         )
     if provider == "anthropic":
+        if b64_images:
+            ant_content = [{"type": "text", "text": prompt}]
+            ant_content.extend(
+                {
+                    "type": "image",
+                    "source": {
+                        "type": "base64",
+                        "media_type": "image/png",
+                        "data": b64,
+                    },
+                }
+                for b64 in b64_images
+            )
+            message = {"role": "user", "content": ant_content}
         return "/v1/messages", dict(
             model=model,
             messages=[message],
@@ -143,6 +185,16 @@ def _request(provider, model, prompt, *, max_output=MAX_OUTPUT):
             stream=False,
         )
     require(provider == "openrouter", "Unknown API provider.")
+    if b64_images:
+        or_content = [{"type": "text", "text": prompt}]
+        or_content.extend(
+            {
+                "type": "image_url",
+                "image_url": {"url": f"data:image/png;base64,{b64}"},
+            }
+            for b64 in b64_images
+        )
+        message = {"role": "user", "content": or_content}
     body = dict(
         model=model,
         messages=[message],
@@ -224,8 +276,8 @@ def _answer(provider, model, data):
     return block["text"]
 
 
-def _remote(provider, model, prompt, key, *, max_output=MAX_OUTPUT):
-    path, body = _request(provider, model, prompt, max_output=max_output)
+def _remote(provider, model, prompt, key, *, max_output=MAX_OUTPUT, images=None):
+    path, body = _request(provider, model, prompt, max_output=max_output, images=images)
     headers = _providers.provider_headers(provider, key)
     host = keys.ENDPOINTS[provider][1]
     with closing(http.client.HTTPSConnection(host, timeout=60)) as conn:
@@ -237,14 +289,23 @@ def _remote(provider, model, prompt, key, *, max_output=MAX_OUTPUT):
             )
 
 
-def _local(model, prompt, *, max_output=MAX_OUTPUT):
+def _local(model, prompt, *, max_output=MAX_OUTPUT, images=None):
     # Require local weights and match the server's manifest before sending text.
     digest = _providers.verify_local_ollama(model, ollama_mod=ollama)
+    msg_in = {"role": "user", "content": prompt}
+    if images:
+        info = ollama._call("/api/show", {"model": model})
+        caps = info.get("capabilities")
+        require(
+            isinstance(caps, list) and "vision" in caps,
+            "Visual sheets require a local vision-capable Ollama model.",
+        )
+        msg_in["images"] = [base64.b64encode(img).decode("ascii") for img in images]
     result = ollama._call(
         "/api/chat",
         dict(
             model=model,
-            messages=[{"role": "user", "content": prompt}],
+            messages=[msg_in],
             format="json",
             stream=False,
             think=False,

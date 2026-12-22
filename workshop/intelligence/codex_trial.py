@@ -65,9 +65,9 @@ def invoke(variant, confirmation):
     return _turn(protocol.request(case), case["image_png"])
 
 
-def plan(prompt, model=MODEL):
-    """A separately authorized text-only request. No drawing or source files."""
-    return _turn(prompt, None, model)["raw"]
+def plan(prompt, model=MODEL, image=None):
+    """A separately authorized turn. Optionally accepts one PNG drawing sheet."""
+    return _turn(prompt, image, model)["raw"]
 
 
 def _text_home():
