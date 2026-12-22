@@ -211,10 +211,14 @@ _UNIT_HELPERS_JS = r"""
 """
 
 _PACKET_SHARED_JS = _UNIT_HELPERS_JS + r"""
-  let currentUnits = 'in';
-  try { if (localStorage.getItem('cad_workshop_units') === 'mm') currentUnits = 'mm'; } catch (_) {}
   const unitBtn = document.getElementById('unit-toggle');
   const appEl = document.getElementById('app');
+  const unitStorageKey = appEl && appEl.dataset.project ? ('cad_workshop_units:' + appEl.dataset.project) : 'cad_workshop_units';
+  let currentUnits = (appEl && appEl.dataset.defaultUnits === 'mm') ? 'mm' : 'in';
+  try {
+    const saved = localStorage.getItem(unitStorageKey);
+    if (saved === 'in' || saved === 'mm') currentUnits = saved;
+  } catch (_) {}
 
   function applyUnits(units, afterApply) {
     currentUnits = units === 'mm' ? 'mm' : 'in';
@@ -331,7 +335,7 @@ _PACKET_SHARED_JS = _UNIT_HELPERS_JS + r"""
     if (unitBtn) {
       unitBtn.addEventListener('click', () => {
         const next = currentUnits === 'in' ? 'mm' : 'in';
-        try { localStorage.setItem('cad_workshop_units', next); } catch (_) {}
+        try { localStorage.setItem(unitStorageKey, next); } catch (_) {}
         applyUnits(next, afterApply);
       });
     }
@@ -826,10 +830,12 @@ def _overview_parts(bundle):
                 f"{cr['stock_count']} stock · <span style='white-space:nowrap'><span data-mm-val=\"{cr['kerf_mm']:g}\" data-mm-unit=\"in\">{cr['kerf_mm']} mm</span> kerf</span>",
             )
         )
+    cut_warnings = list(((cutting or {}).get("report") or {}).get("warnings") or [])
+    alert_items = list(findings) + cut_warnings
     cards.append(
         (
             "Validation & Review",
-            f"<strong>{_plural(len(findings), 'finding')}</strong>",
+            f"<strong>{_plural(len(alert_items), 'finding')}</strong>",
             escape(rec.directory.name),
         )
     )
@@ -839,11 +845,11 @@ def _overview_parts(bundle):
     )
 
     alerts = ""
-    cut_warnings = list(((cutting or {}).get("report") or {}).get("warnings") or [])
-    alert_items = list(findings) + cut_warnings
     if alert_items:
         items = "".join(
-            f"<li><strong>{escape(f.get('location', ''))}</strong>: {escape(f.get('action', ''))}</li>"
+            f"<li><strong>{escape(f.get('location', ''))}</strong>"
+            f"{' <code>' + escape(f['code']) + '</code>' if f.get('code') and f.get('code') != 'CONCEPT_ONLY' else ''}"
+            f": {escape(f.get('action', ''))}</li>"
             for f in alert_items
         )
         alerts = f'<div class="alert"><strong>Review Findings</strong><ul>{items}</ul></div>'
@@ -1048,17 +1054,27 @@ def render_index(bundle, *, csrf_token=None, editable_params=None):
     )
     print_link = '<a class="unit-btn" href="shop-packet.html" target="_blank" rel="noopener">Print Shop Packet</a>'
     shop_key = _shop_key(bundle)
+    default_units = (
+        "in"
+        if (rec.data.get("units") == "in" or rec.data.get("_imperial_clearances"))
+        else "mm"
+    )
+    imp_default = default_units == "in"
+    unit_btn_html = (
+        f'<button type="button" id="unit-toggle" class="unit-btn" aria-pressed="{"true" if imp_default else "false"}">'
+        f'{"Units: Imperial (in)" if imp_default else "Units: Metric (mm)"}</button>'
+    )
     return (
         "<!doctype html><html lang='en'><head><meta charset='utf-8'>"
         "<meta name='viewport' content='width=device-width,initial-scale=1'>"
         f"<title>{escape(bundle['project'])} · CAD Workshop Packet</title>"
         f"<style>{_PACKET_CSS}</style></head><body>"
-        f"<div id='app' data-shop-key='{escape(shop_key)}'><header>"
+        f"<div id='app' data-shop-key='{escape(shop_key)}' data-project='{escape(bundle['project'])}' data-default-units='{default_units}'><header>"
         f"<div class='brand'><div class='brand-top'><span class='pill'>CAD Packet</span><span>{escape(bundle['project'])}</span></div>"
         f"<div class='meta'>{escape(rec.directory.name)} · <span data-mm-size='{dims_attr}'>{escape(dims_str)}</span></div></div>"
         f"<div class='header-right'><nav class='tabs' role='tablist' aria-label='Build packet sections'>{tab_btns}</nav>"
         f"{meas_btn}{print_link}"
-        '<button type="button" id="unit-toggle" class="unit-btn" aria-pressed="true">Units: Imperial (in)</button></div>'
+        f"{unit_btn_html}</div>"
         f"</header>{drawer_html}<main>{tab_panels}</main></div>"
         f"<script>{_PACKET_JS}</script></body></html>"
     )
@@ -1249,17 +1265,27 @@ def render_shop_packet(bundle):
             )
 
     shop_key = _shop_key(bundle)
+    default_units = (
+        "in"
+        if (rec.data.get("units") == "in" or rec.data.get("_imperial_clearances"))
+        else "mm"
+    )
+    imp_default = default_units == "in"
+    unit_btn_html = (
+        f'<button type="button" id="unit-toggle" class="unit-btn" aria-pressed="{"true" if imp_default else "false"}">'
+        f'{"Units: Imperial (in)" if imp_default else "Units: Metric (mm)"}</button>'
+    )
     return (
         "<!doctype html><html lang='en'><head><meta charset='utf-8'>"
         "<meta name='viewport' content='width=device-width,initial-scale=1'>"
         f"<title>{escape(bundle['project'])} · Full Shop Packet</title>"
         f"<style>{_PACKET_CSS}{_SHOP_PACKET_EXTRA_CSS}</style></head><body>"
-        f"<div id='app' data-shop-key='{escape(shop_key)}' data-asm-project='{escape(bundle['project'])}'><header>"
+        f"<div id='app' data-shop-key='{escape(shop_key)}' data-project='{escape(bundle['project'])}' data-default-units='{default_units}' data-asm-project='{escape(bundle['project'])}'><header>"
         f"<div class='brand'><div class='brand-top'><span class='pill'>Shop Packet</span><span>{escape(bundle['project'])}</span></div>"
         f"<div class='meta'>{escape(rec.directory.name)} · <span data-mm-size='{dims_attr}'>{escape(dims_str)}</span></div></div>"
         '<div class="header-right no-print">'
         '<a class="unit-btn" href="index.html">Interactive Packet</a>'
-        '<button type="button" id="unit-toggle" class="unit-btn" aria-pressed="true">Units: Imperial (in)</button>'
+        f"{unit_btn_html}"
         '<button type="button" id="print-packet-btn" class="unit-btn">Print / Save PDF</button>'
         "</div></header>"
         f"<main>{overview_html}{shopping_html}{cutting_html}{assembly_html}</main></div>"

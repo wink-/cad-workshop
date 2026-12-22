@@ -133,7 +133,7 @@ function fmtDims(s){
   return unitMode==="in"?s.replace(/(-?\d+(?:\.\d+)?(?:\s*×\s*-?\d+(?:\.\d+)?)*)\s*mm\b/g,(_,nums)=>nums.split(/\s*×\s*/).map(v=>fmtIn(Number(v),false)).join(" × ")+" in"):s;
 }
 let unitMode="@DEFAULT_UNITS@";
-try{const saved=localStorage.getItem("cad_workshop_units");if(saved==="in"||saved==="mm")unitMode=saved}catch(_){}
+try{const pk="cad_workshop_units:"+@PROJECT_KEY@;const saved=localStorage.getItem(pk);if(saved==="in"||saved==="mm")unitMode=saved;else if(@ALLOW_GLOBAL_UNITS@&&localStorage.getItem("cad_workshop_units")==="in")unitMode="in"}catch(_){}
 const headerInfo=document.querySelector("header p");
 if(headerInfo)headerInfo.dataset.origInfo=headerInfo.textContent;
 let yaw,tilt,zoom,active=0,roof=true,showKeepouts=true,showHardware=true,measureMode=false,selected=0,selectedB=0,measurePair=null,triCount=0,lineCount=0,ghostTriCount=0,ghostLineCount=0;

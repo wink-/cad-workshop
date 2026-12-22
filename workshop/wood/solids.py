@@ -640,6 +640,8 @@ def viewer_meshes(job, parts, bounds):
 
 
 def _folded_viewer_meshes(job, meshes):
+    from .hardware_meshes import build_folded_bracket_meshes
+
     by_id = {p.id: p for p in job.pieces}
     transforms = {}
     for w in job.wings:
@@ -648,10 +650,11 @@ def _folded_viewer_meshes(job, meshes):
         transforms[w.piece] = xf
         if w.cleat:
             transforms[w.cleat] = xf
+    folded_brackets = build_folded_bracket_meshes(job)
     out = []
     for entry in meshes:
         if entry.get("role") == "hardware":
-            out.append(entry)
+            out.append(folded_brackets.get(entry["id"], entry))
             continue
         xf = transforms.get(entry["id"])
         if xf is None:

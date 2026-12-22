@@ -84,9 +84,15 @@ _CUT_JS = r"""
     return `Offcut ${dims}`;
   }
 
-  let currentUnits = 'in';
+  const tbEl = document.querySelector('.cut-toolbar');
+  const unitKey = tbEl && tbEl.dataset.cutProject ? ('cad_workshop_units:' + tbEl.dataset.cutProject) : 'cad_workshop_units';
+  let currentUnits = (tbEl && tbEl.dataset.defaultUnits === 'mm') ? 'mm' : 'in';
   try {
-    if (localStorage.getItem('cad_workshop_units') === 'mm') currentUnits = 'mm';
+    const saved = localStorage.getItem(unitKey);
+    if (saved === 'in' || saved === 'mm') currentUnits = saved;
+    else if (!tbEl || !tbEl.dataset.defaultUnits) {
+      if (localStorage.getItem('cad_workshop_units') === 'mm') currentUnits = 'mm';
+    }
   } catch (_) {}
 
   const unitBtn = document.getElementById('unit-toggle');
@@ -194,7 +200,7 @@ _CUT_JS = r"""
   if (unitBtn) {
     unitBtn.addEventListener('click', () => {
       const next = currentUnits === 'in' ? 'mm' : 'in';
-      try { localStorage.setItem('cad_workshop_units', next); } catch (_) {}
+      try { localStorage.setItem(unitKey, next); } catch (_) {}
       applyUnits(next);
     });
   }
@@ -231,10 +237,16 @@ _CUT_JS = r"""
 """
 
 
-def _toolbar(print_label, revision):
+def _toolbar(print_label, revision, *, project="", default_units=None):
+    imp = default_units != "mm"
+    attrs = f' data-cut-rev="{escape(str(revision), quote=True)}"'
+    if project:
+        attrs += f' data-cut-project="{escape(str(project), quote=True)}"'
+    if default_units in ("in", "mm"):
+        attrs += f' data-default-units="{default_units}"'
     return (
-        f'<div class="cut-toolbar" data-cut-rev="{escape(str(revision), quote=True)}">'
-        '<button type="button" id="unit-toggle" class="cut-btn" aria-pressed="true">Units: Imperial (in)</button>'
+        f'<div class="cut-toolbar"{attrs}>'
+        f'<button type="button" id="unit-toggle" class="cut-btn" aria-pressed="{"true" if imp else "false"}">{"Units: Imperial (in)" if imp else "Units: Metric (mm)"}</button>'
         f'<button type="button" id="print-btn" class="cut-btn">{escape(print_label)}</button>'
         "</div>"
     )
@@ -276,14 +288,14 @@ def _diagram(stock, label, sheet):
     return "".join(parts) + "</svg>"
 
 
-def render(name, report, stocks, rows, items):
+def render(name, report, stocks, rows, items, *, default_units=None):
     sheet = report["format"] == "sheet"
     unit = "m²" if sheet else "m"
     m_attr = "data-m2-val" if sheet else "data-m-val"
     code = report["currency"]
     bits = [
         HEAD,
-        _toolbar("Print", report.get("revision", "")),
+        _toolbar("Print", report.get("revision", ""), project=name, default_units=default_units),
         f"""<header><b>CAD Workshop &nbsp; / &nbsp; Cut plan</b><h1>{escape(name)}</h1>
     <small>{escape(report["revision"])} · <span data-unit-note="1">Dimensions in millimetres</span> · Diagrams for reference</small>
     <aside><span>Pieces<strong>{report["pieces"]}</strong></span>
@@ -371,7 +383,7 @@ def _diagrams(report, stocks, rows, items):
     return bits
 
 
-def labels(name, report, stocks, rows, items):
+def labels(name, report, stocks, rows, items, *, default_units=None):
     """A separate cut-apart print sheet, safe to use without an internet connection."""
     bits = [
         HEAD,
@@ -382,7 +394,7 @@ def labels(name, report, stocks, rows, items):
     article span[data-mm-size],article span[data-mm-val],article span[data-mm-group]{float:none;font-weight:inherit}
     @media print{body{grid-template-columns:repeat(2,1fr)}}
     </style>""",
-        _toolbar("Print labels", report.get("revision", "")),
+        _toolbar("Print labels", report.get("revision", ""), project=name, default_units=default_units),
     ]
     for s, row in zip(stocks, rows, strict=True):
         for i, (uid, r, turn) in enumerate(s.layouts, 1):
@@ -419,7 +431,7 @@ def labels(name, report, stocks, rows, items):
     return "\n".join(bits) + f"<script>{_CUT_JS}</script></body></html>"
 
 
-def render_mixed(name, report, stocks, rows, items, shopping):
+def render_mixed(name, report, stocks, rows, items, shopping, *, default_units=None):
     code = report["currency"]
     bits = [
         HEAD,
@@ -430,7 +442,7 @@ def render_mixed(name, report, stocks, rows, items, shopping):
         section:target{outline:2px solid #19665b}section{scroll-margin-top:16px}
         @media print{nav{display:none}a{color:inherit;text-decoration:none}}
         </style>""",
-        _toolbar("Print", report.get("revision", "")),
+        _toolbar("Print", report.get("revision", ""), project=name, default_units=default_units),
         f"""<header><b>CAD Workshop &nbsp; / &nbsp; Woodworking</b><h1>{escape(name)}</h1>
     <small>{escape(report["revision"])} · <span data-unit-note="1">Dimensions in millimetres</span> · Diagrams for reference</small>
     <aside><span>Estimated total<strong>{code} {report["estimated_cost"]:,.2f}</strong></span>""",

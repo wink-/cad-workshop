@@ -165,7 +165,10 @@ def write(folder, job):
         models.append(data)
     info = f"{mm(width)} × {mm(depth)} × {mm(height)} mm   /   {len(models)} panels   /   {job.mass:.2f} kg estimated"
     page = viewer.page(
-        json.dumps([models], separators=(",", ":")), job.data["name"], info
+        json.dumps([models], separators=(",", ":")),
+        job.data["name"],
+        info,
+        default_units="mm",
     )
     (folder / "model.html").write_text(
         page.replace("Open building.step or framing.step", "Open model.step"),

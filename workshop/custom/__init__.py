@@ -131,6 +131,7 @@ def draw(stage, design):
         json.dumps([[model]], separators=(",", ":")),
         name,
         f"{len(info['features'])} features   /   mm",
+        default_units="mm",
     )
     (stage / "model.html").write_text(viewer, encoding="utf8")
     (stage / "print.md").write_text(

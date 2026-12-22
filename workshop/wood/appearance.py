@@ -99,7 +99,11 @@ def _normalize_color_spec(spec: object, key: str) -> str:
     cleaned = spec.strip().lower()
     if cleaned in FINISH_PRESETS:
         return cleaned
-    require(_HEX_RE.fullmatch(cleaned) is not None, f"Unknown color preset or hex in appearance.{key}: {spec!r}")
+    require(
+        _HEX_RE.fullmatch(cleaned) is not None,
+        f"Unknown color preset or hex in appearance.{key}: {spec!r}. "
+        f"Valid presets: {', '.join(FINISH_PRESETS)} (or #RRGGBB hex)",
+    )
     return cleaned
 
 

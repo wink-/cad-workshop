@@ -333,7 +333,7 @@ def _caster_meshes(h, casters: dict) -> list[dict]:
     return [steel_entry, pad_entry]
 
 
-def _bracket_mesh(h, job, by_id: dict) -> dict:
+def _bracket_mesh(h, job, by_id: dict, *, folded: bool = False) -> dict:
     wing = next(
         (
             w
@@ -377,32 +377,40 @@ def _bracket_mesh(h, job, by_id: dict) -> dict:
             (bx1 - bx0, by1 - by0, z1 - z0),
         )
 
-    parts = [
-        _span_box(0.0, bt, -bw / 2.0, bw / 2.0, hz - arm_h, hz),
-        _span_box(0.0, h_arm, -bw / 2.0, bw / 2.0, hz - bt, hz),
-    ]
+    if folded:
+        # When folded, the bracket arm collapses vertically flat against the mounting wall.
+        collapsed_h = max(arm_h, h_arm)
+        parts = [
+            _span_box(0.0, bt, -bw / 2.0, bw / 2.0, hz - arm_h, hz),
+            _span_box(bt, bt * 1.85, -bw * 0.42, bw * 0.42, hz - collapsed_h, hz),
+        ]
+    else:
+        parts = [
+            _span_box(0.0, bt, -bw / 2.0, bw / 2.0, hz - arm_h, hz),
+            _span_box(0.0, h_arm, -bw / 2.0, bw / 2.0, hz - bt, hz),
+        ]
 
-    du_o = h_arm * 0.72 - bt * 0.5
-    du_z = arm_h * 0.82 - bt * 0.5
-    strut_len = hypot(du_o, du_z)
-    if strut_len > 1e-3:
-        uo, uz = du_o / strut_len, du_z / strut_len
-        no, nz = -uz, uo
-        ht = 5.5
-        hw = bw * 0.35
-        low = (hx + ox * bt * 0.5, hy + oy * bt * 0.5, hz - arm_h * 0.82)
-        high = (hx + ox * h_arm * 0.72, hy + oy * h_arm * 0.72, hz - bt * 0.5)
-        corners = []
-        for bx, by, bz in (low, high):
-            for s_n, s_t in ((-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)):
-                corners.append(
-                    _pt(
-                        bx + ox * no * ht * s_n + tx * hw * s_t,
-                        by + oy * no * ht * s_n + ty * hw * s_t,
-                        bz + nz * ht * s_n,
+        du_o = h_arm * 0.72 - bt * 0.5
+        du_z = arm_h * 0.82 - bt * 0.5
+        strut_len = hypot(du_o, du_z)
+        if strut_len > 1e-3:
+            uo, uz = du_o / strut_len, du_z / strut_len
+            no, nz = -uz, uo
+            ht = 5.5
+            hw = bw * 0.35
+            low = (hx + ox * bt * 0.5, hy + oy * bt * 0.5, hz - arm_h * 0.82)
+            high = (hx + ox * h_arm * 0.72, hy + oy * h_arm * 0.72, hz - bt * 0.5)
+            corners = []
+            for bx, by, bz in (low, high):
+                for s_n, s_t in ((-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)):
+                    corners.append(
+                        _pt(
+                            bx + ox * no * ht * s_n + tx * hw * s_t,
+                            by + oy * no * ht * s_n + ty * hw * s_t,
+                            bz + nz * ht * s_n,
+                        )
                     )
-                )
-        parts.append(_hexahedron_mesh("strut", "", corners))
+            parts.append(_hexahedron_mesh("strut", "", corners))
 
     combined = combine_meshes(
         h.id,
@@ -413,8 +421,22 @@ def _bracket_mesh(h, job, by_id: dict) -> dict:
         offset=(0.0, 0.0, 0.0),
     )
     sx, sy, sz = _bounds_size(combined["points"])
-    combined["detail"] = _fmt_detail(h.id, f"hardware ({h.kind})", sx, sy, sz)
+    detail = _fmt_detail(h.id, f"hardware ({h.kind})", sx, sy, sz)
+    combined["detail"] = detail + (" [folded]" if folded else "")
     return combined
+
+
+def build_folded_bracket_meshes(job) -> dict[str, dict]:
+    """Return collapsed vertical bracket meshes keyed by hardware ID for Folded 3D views."""
+    by_id = {p.id: p for p in job.pieces}
+    folded_map: dict[str, dict] = {}
+    if not getattr(job, "wings", ()):
+        return folded_map
+    for h in job.hardware:
+        kind = h.kind.lower()
+        if "bracket" in kind or "folding" in kind:
+            folded_map[h.id] = _bracket_mesh(h, job, by_id, folded=True)
+    return folded_map
 
 
 def _released_latch_mesh(h) -> dict:

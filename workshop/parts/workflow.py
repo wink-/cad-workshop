@@ -27,7 +27,9 @@ FILES = (
     "bores.csv",
     "print.md",
     "review.svg",
+    "model.html",
 )
+OPTIONAL_FILES = ("model.html",)
 
 
 project = core.project
@@ -285,6 +287,21 @@ def build(folder, profile_name):
         if rollout_info is not None and notes:
             rollout_info["proof_not_recorded"] = notes[-1]
         review.write_files(stage, folder.name, nominal, printed, printer, profile_name)
+        from ..buildings.viewer import page as viewer_page
+        from ..review.assembly import Item
+        from ..review.model import mesh as viewer_mesh
+
+        w, d, h = nominal.size
+        model = viewer_mesh(Item(folder.name, geometry.solid(nominal), "model"))
+        (stage / "model.html").write_text(
+            viewer_page(
+                json.dumps([[model]], separators=(",", ":")),
+                folder.name,
+                f"{w:g} × {d:g} × {h:g} mm   /   {nominal.part}   /   {nominal.hardware.id} {nominal.fit}",
+                default_units="mm",
+            ),
+            encoding="utf8",
+        )
         report = metadata(
             folder,
             profile_name,
@@ -366,7 +383,10 @@ def validate(folder):
         and report.get("hardware") == asdict(nominal.hardware),
         "Profile or hardware changed. Rebuild before printing.",
     )
-    for file in FILES:
+    expected_files = tuple(
+        f for f in FILES if f not in OPTIONAL_FILES or f in report.get("sha256", {})
+    )
+    for file in expected_files:
         require(
             sha(dest / file) == report["sha256"].get(file),
             f"{file} changed. Rebuild before printing.",
@@ -378,7 +398,7 @@ def validate(folder):
     else:
         comparable_report = report
     require(
-        set(report["sha256"]) == set(FILES)
+        set(report["sha256"]) == set(expected_files)
         and comparable_report
         == metadata(
             folder,

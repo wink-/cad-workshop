@@ -265,11 +265,18 @@ class WoodHardware3DTests(TestCase):
             self.assertIn("bay-01-drawer-01-face-pull", deployed_hw)
             self.assertIn("bay-01-left-slide-01", deployed_hw)
 
-            # Hardware meshes remain fixed in place in Folded tab (unlike wood wings).
+            # Fixed hardware stays put when folded, while folding wing brackets collapse flat.
             self.assertEqual(deployed_hw.keys(), folded_hw.keys())
             for hw_id, entry in deployed_hw.items():
-                self.assertEqual(entry["points"], folded_hw[hw_id]["points"])
-                self.assertEqual(entry["detail"], folded_hw[hw_id]["detail"])
+                if "bracket" in hw_id:
+                    dep_xs = [pt[0] for pt in entry["points"]]
+                    fld_xs = [pt[0] for pt in folded_hw[hw_id]["points"]]
+                    self.assertGreater(max(dep_xs) - min(dep_xs), 200.0)
+                    self.assertLessEqual(max(fld_xs) - min(fld_xs), 30.0)
+                    self.assertIn("[folded]", folded_hw[hw_id]["detail"])
+                else:
+                    self.assertEqual(entry["points"], folded_hw[hw_id]["points"])
+                    self.assertEqual(entry["detail"], folded_hw[hw_id]["detail"])
 
             # Saw silhouette meshes are emitted with role="keepout".
             keepouts = {e["id"]: e for e in sets[0] if e["role"] == "keepout"}

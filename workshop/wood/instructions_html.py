@@ -124,9 +124,12 @@ _JS = r"""
     return `${mm} mm (${(mm / 25.4).toFixed(3)}")`;
   }
 
-  let currentUnits = 'in';
+  const mainWrap = document.querySelector('[data-asm-project]');
+  const unitKey = mainWrap && mainWrap.dataset.asmProject ? ('cad_workshop_units:' + mainWrap.dataset.asmProject) : 'cad_workshop_units';
+  let currentUnits = (mainWrap && mainWrap.dataset.defaultUnits === 'mm') ? 'mm' : 'in';
   try {
-    if (localStorage.getItem('cad_workshop_units') === 'mm') currentUnits = 'mm';
+    const saved = localStorage.getItem(unitKey);
+    if (saved === 'in' || saved === 'mm') currentUnits = saved;
   } catch (_) {}
 
   const unitBtn = document.getElementById('unit-toggle');
@@ -181,7 +184,7 @@ _JS = r"""
   if (unitBtn) {
     unitBtn.addEventListener('click', () => {
       const next = currentUnits === 'in' ? 'mm' : 'in';
-      try { localStorage.setItem('cad_workshop_units', next); } catch (_) {}
+      try { localStorage.setItem(unitKey, next); } catch (_) {}
       applyUnits(next);
     });
   }
@@ -794,6 +797,8 @@ def render(job, data):
             f'<button type="button" data-jump="plate-{index}">{instructions._id(index)} {escape(plate.title)}</button>'
         )
         plate_html.append(_render_plate(job, data, plate, labels, index, total))
+    default_units = "in" if instructions._is_imperial(data) else "mm"
+    imp_default = default_units == "in"
     return (
         "<!doctype html><html lang='en'><head><meta charset='utf-8'>"
         "<meta name='viewport' content='width=device-width,initial-scale=1'>"
@@ -801,9 +806,9 @@ def render(job, data):
         f"<style>{_CSS}</style></head><body>"
         f"<header><div class='brand'><span>CAD WORKSHOP</span><small>{escape(data['name'])} · {escape(data['family'])}</small></div>"
         f"<nav class='nav' aria-label='Assembly steps'>{''.join(nav_btns)}</nav>"
-        f"<div class='tools'><button type='button' id='unit-toggle' class='tool-btn' aria-pressed='true'>Units: Imperial (in)</button>"
+        f"<div class='tools'><button type='button' id='unit-toggle' class='tool-btn' aria-pressed='{'true' if imp_default else 'false'}'>{'Units: Imperial (in)' if imp_default else 'Units: Metric (mm)'}</button>"
         f"<button type='button' id='print-btn' class='tool-btn'>Print / PDF</button></div></header>"
-        f"<main class='wrap' data-asm-project='{escape(data['name'])}'>{''.join(plate_html)}</main>"
+        f"<main class='wrap' data-asm-project='{escape(data['name'])}' data-default-units='{default_units}'>{''.join(plate_html)}</main>"
         f"<script>{_JS}</script></body></html>"
     )
 

@@ -47,12 +47,18 @@ def write(folder, b):
     p = b.plan
     description = f"{p.length(b.width)} × {p.length(b.span)}   /   {b.spec.pitch:g}:12 gable   /   {len(b.frame)} members"
     (folder / "model.html").write_text(
-        page(data, p.title, description), encoding="utf8"
+        page(
+            data,
+            p.title,
+            description,
+            default_units="in" if getattr(p, "units", "mm") == "in" else "mm",
+        ),
+        encoding="utf8",
     )
 
 
 def page(data, title, description, *, tabs=("Envelope", "Framing"), hide_roof=False,
-         cart_motion=False, default_units="mm"):
+         cart_motion=False, default_units=None):
     template = Path(__file__).with_name("viewer.html").read_text(encoding="utf8")
     style = script = ""
     if cart_motion:
@@ -65,6 +71,8 @@ def page(data, title, description, *, tabs=("Envelope", "Framing"), hide_roof=Fa
             (app / "js/cart-collisions.js").read_text(encoding="utf8"),
         )
         script = script.replace("export function ", "function ")
+    explicit_units = default_units in ("in", "mm")
+    resolved_units = default_units if explicit_units else "mm"
     return (
         template.replace("/*@CART_STYLE@*/", style)
         .replace("/*@CART_SCRIPT@*/", script)
@@ -73,6 +81,8 @@ def page(data, title, description, *, tabs=("Envelope", "Framing"), hide_roof=Fa
         .replace("@TAB0@", html.escape(tabs[0]))
         .replace("@TAB1@", html.escape(tabs[1]))
         .replace("@HIDE_ROOF@", "true" if hide_roof else "false")
-        .replace("@DEFAULT_UNITS@", "in" if default_units == "in" else "mm")
+        .replace("@DEFAULT_UNITS@", resolved_units)
+        .replace("@ALLOW_GLOBAL_UNITS@", "false" if explicit_units else "true")
+        .replace("@PROJECT_KEY@", json.dumps(str(title)))
         .replace("@MODEL@", data.replace("<", r"\u003c"))
     )

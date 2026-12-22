@@ -527,7 +527,8 @@ def dfm_warnings(rows, shop_rows):
             )
     if tight:
         summary = ", ".join(
-            f"{t['stock']} ({t['total_end_slack_mm']:.1f} mm)" for t in tight[:6]
+            f"{t['stock']} ({t['total_end_slack_mm']:.1f} mm / {t['total_end_slack_mm'] / 25.4:.2f} in)"
+            for t in tight[:6]
         )
         if len(tight) > 6:
             summary += f" (+{len(tight) - 6} more)"
@@ -544,6 +545,11 @@ def dfm_warnings(rows, shop_rows):
 
 def layouts(rec, cfg):
     files = {}
+    default_units = (
+        "in"
+        if (rec.data.get("units") == "in" or rec.data.get("_imperial_clearances"))
+        else "mm"
+    )
     if rec.kind == "wood":
         plan, boards = _plan(rec, cfg, False)
         panels, sheets = _plan(rec, cfg, True)
@@ -552,16 +558,34 @@ def layouts(rec, cfg):
         report["warnings"] = dfm_warnings(plan.rows[1:], plan.shop[1:])
         files["shopping.csv"] = _table(shopping)
         page = render_mixed(
-            rec.folder.name, report, plan.stock, plan.rows[1:], plan.items, shopping[1:]
+            rec.folder.name,
+            report,
+            plan.stock,
+            plan.rows[1:],
+            plan.items,
+            shopping[1:],
+            default_units=default_units,
         )
     else:
         plan, report = _plan(rec, cfg, rec.kind == "cabinet")
         report["warnings"] = dfm_warnings(plan.rows[1:], plan.shop[1:])
-        page = render(rec.folder.name, report, plan.stock, plan.rows[1:], plan.items)
+        page = render(
+            rec.folder.name,
+            report,
+            plan.stock,
+            plan.rows[1:],
+            plan.items,
+            default_units=default_units,
+        )
     files.update(
         {
             "labels.html": labels(
-                rec.folder.name, report, plan.stock, plan.rows[1:], plan.items
+                rec.folder.name,
+                report,
+                plan.stock,
+                plan.rows[1:],
+                plan.items,
+                default_units=default_units,
             ).encode("utf8"),
             "shop.csv": _table(plan.shop),
             "stock.csv": _table(plan.rows),
