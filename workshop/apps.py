@@ -104,7 +104,10 @@ def command_for(app, system, manager=None):
 
 
 def provision(profiles, install):
+    """Install missing apps, continuing past individual failures so a re-run resumes."""
     pending = []
+    installed = []
+    failed = []
     for name in selected(profiles):
         found = locate(name)
         if name == "freecad":
@@ -120,7 +123,15 @@ def provision(profiles, install):
                     f"Install {asset[0]} into {freecad.HOME} after SHA-256 verification."
                 )
                 if install:
-                    freecad.install(*asset)
+                    try:
+                        freecad.install(*asset)
+                        installed.append(name)
+                    except (OSError, ValueError, subprocess.CalledProcessError) as exc:
+                        failed.append(name)
+                        print(
+                            f"Install failed for {name}: {exc}",
+                            flush=True,
+                        )
             else:
                 print(f"Found FreeCAD {actual}: {found}")
         elif found:
@@ -130,18 +141,34 @@ def provision(profiles, install):
         else:
             command = command_for(APPS[name], platform.system())
             print(subprocess.list2cmdline(command), flush=True)
-            pending.append(command)
+            pending.append((name, command))
     if not install:
         print("Preview only. Add --install to run the listed commands.")
-        return
-    for command in pending:
+        return {"installed": [], "failed": []}
+    for name, command in pending:
         manager = command[1] if command[0] == "sudo" else command[0]
         if not shutil.which(manager) or not shutil.which(command[0]):
-            raise ValueError(
-                f"Missing {manager} or {command[0]}. See docs/deployment.md."
+            failed.append(name)
+            print(
+                f"Install failed for {name}: missing {manager} or {command[0]}. "
+                "See docs/deployment.md.",
+                flush=True,
             )
-        subprocess.run(command, check=True)
+            continue
+        try:
+            subprocess.run(command, check=True)
+            installed.append(name)
+        except subprocess.CalledProcessError as exc:
+            failed.append(name)
+            print(
+                f"Install failed for {name} (exit {exc.returncode}). "
+                "Continuing with the remaining installs; re-run `cad setup --apply` to retry.",
+                flush=True,
+            )
     if pending:
+        if failed:
+            print("Failed installs: " + ", ".join(sorted(set(failed))))
         print(
             "Restart the terminal and run doctor with the chosen profiles to confirm detection."
         )
+    return {"installed": installed, "failed": failed}

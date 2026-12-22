@@ -8,6 +8,7 @@ Push-Location -LiteralPath $root
 $oldEnv = $env:UV_PROJECT_ENVIRONMENT
 $oldOffline = $env:UV_OFFLINE
 try {
+    [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
     $windowsHost = $env:OS -eq 'Windows_NT'
     if ($windowsHost) {
         $arch = $env:PROCESSOR_ARCHITECTURE
@@ -38,7 +39,20 @@ try {
             $wheel = "$tmp.whl"
             try {
                 Write-Host "Downloading uv $version for $target"
-                Invoke-WebRequest -UseBasicParsing -Uri $row.url -OutFile $wheel
+                $downloaded = $false
+                for ($attempt = 1; $attempt -le 3; $attempt++) {
+                    try {
+                        Invoke-WebRequest -UseBasicParsing -Uri $row.url -OutFile $wheel
+                        $downloaded = $true
+                        break
+                    } catch {
+                        if (Test-Path -LiteralPath $wheel) { Remove-Item -LiteralPath $wheel -Force }
+                        if ($attempt -eq 3) { throw }
+                        Write-Host "Download attempt $attempt failed; retrying..."
+                        Start-Sleep -Seconds $attempt
+                    }
+                }
+                if (!$downloaded) { throw 'uv download failed.' }
                 if ((Get-FileHash -Algorithm SHA256 -LiteralPath $wheel).Hash -ne $row.sha256) {
                     throw 'uv checksum mismatch. Download discarded.'
                 }

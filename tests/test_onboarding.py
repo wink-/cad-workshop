@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import json
+import subprocess
 import sys
 from contextlib import redirect_stderr, redirect_stdout
+from types import SimpleNamespace
 from io import StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -205,8 +207,9 @@ class OnboardingTests(TestCase):
                 onboarding,
                 "detect_agent_clients",
                 return_value=[
-                    {"client": "antigravity", "detected": True, "command": "register checkout in ~/.gemini/config/plugins.json (see docs/plugins.md)"},
-                    {"client": "mcp_studio", "detected": True, "command": "./cad mcp --studio --config"},
+                    {"client": "antigravity", "detected": True, "connected": False, "command": "register checkout in ~/.gemini/config/plugins.json (see docs/plugins.md)"},
+                    {"client": "claude_code", "detected": True, "connected": True, "command": "claude plugin marketplace add https://github.com/wink-/cad-workshop.git"},
+                    {"client": "mcp_studio", "detected": True, "connected": True, "command": "./cad mcp --studio --config"},
                 ],
             ),
         ):
@@ -481,3 +484,191 @@ class OnboardingTests(TestCase):
             parsed_y = json.loads(out_y)
             self.assertEqual(parsed_y["result"]["apps_installed"], ["bim", "print"])
             self.assertIn("preview line", err_y)
+
+    def test_provision_continues_past_failures_and_reports(self):
+        profiles = {"fake": ["toola", "toolb"]}
+        fake_apps = {
+            "toolb": {"commands": ["toolb"], "apt": "tool-b"},
+            "toolb_pacman": {"commands": ["toolb"], "pacman": "tool-b"},
+            "toolb_npm": {"commands": ["toolb"], "npm": "tool-b"},
+            "toolb_brew": {"commands": ["toolb"], "brew": ["tool-b"]},
+            "toolb_winget": {"commands": ["toolb"], "winget": "ToolB.ToolB"},
+            "toolb_windows": {"commands": ["toolb"], "windows": ["toolb*"]},
+            "toolb_mac": {"commands": ["toolb"], "mac": ["toolb*"]},
+            "toola": {"commands": ["toola"], "apt": "tool-a"},
+            "toola_pacman": {"commands": ["toola"], "pacman": "tool-a"},
+            "toola_npm": {"commands": ["toola"], "npm": "tool-a"},
+            "toola_brew": {"commands": ["toola"], "brew": ["tool-a"]},
+            "toola_winget": {"commands": ["toola"], "winget": "ToolA.ToolA"},
+            "toola_windows": {"commands": ["toola"], "windows": ["toola*"]},
+            "toola_mac": {"commands": ["toola"], "mac": ["toola*"]},
+        }
+        ran = []
+
+        def fake_run(command, check=True):
+            ran.append(command)
+            if command[-1] == "tool-a":
+                raise subprocess.CalledProcessError(1, command)
+        with (
+            patch.dict(apps.PROFILES, profiles),
+            patch.dict(apps.APPS, fake_apps),
+            patch.object(apps, "locate", return_value=None),
+            patch.object(apps.platform, "system", return_value="Linux"),
+            patch.object(
+                apps.shutil, "which", side_effect=lambda name: "/usr/bin/" + name
+            ),
+            patch.object(apps.subprocess, "run", side_effect=fake_run),
+        ):
+            result = apps.provision(["fake"], True)
+        self.assertEqual(len(ran), 2)
+        self.assertEqual(result["installed"], ["toolb"])
+        self.assertEqual(result["failed"], ["toola"])
+
+        with (
+            patch.dict(apps.PROFILES, profiles),
+            patch.dict(apps.APPS, fake_apps),
+            patch.object(apps, "locate", return_value=None),
+            patch.object(apps.platform, "system", return_value="Linux"),
+            patch.object(apps.shutil, "which", return_value=None),
+        ):
+            result = apps.provision(["fake"], True)
+        self.assertEqual(result["installed"], [])
+        self.assertEqual(result["failed"], ["toola", "toolb"])
+
+        with (
+            patch.dict(apps.PROFILES, profiles),
+            patch.dict(apps.APPS, fake_apps),
+            patch.object(apps, "locate", return_value=None),
+            patch.object(apps.platform, "system", return_value="Linux"),
+            patch.object(apps.shutil, "which", return_value="/usr/bin/x"),
+        ):
+            result = apps.provision(["fake"], False)
+        self.assertEqual(result, {"installed": [], "failed": []})
+
+    def test_apply_setup_reports_partial_installs(self):
+        plan_local = self._build_plan_with(ws_mode="selected", goals=("print",))
+        calls = []
+        res = onboarding.apply_setup(
+            plan_local,
+            countdown=30,
+            confirm_fn=lambda _secs: True,
+            provision_fn=lambda profs, install: (
+                {"installed": ["bim"], "failed": ["print"]}
+                if install
+                else calls.append(("preview", list(profs)))
+            ),
+            init_workspace_fn=lambda: calls.append(("init_ws",)),
+            refresh_fn=lambda: calls.append(("refresh",)),
+            stream=StringIO(),
+        )
+        self.assertEqual(res["apps_installed"], ["bim"])
+        self.assertEqual(res["apps_failed"], ["print"])
+        self.assertIn(("refresh",), calls)
+
+    def test_apply_setup_disk_preflight_aborts(self):
+        plan_low_disk = self._build_plan_with(
+            ws_mode="selected", goals=("print",), disk_free_mib=5000
+        )
+        with self.assertRaisesRegex(ValueError, "Low free disk space"):
+            onboarding.apply_setup(
+                plan_low_disk,
+                countdown=30,
+                confirm_fn=lambda _secs: True,
+                provision_fn=lambda profs, install: None,
+                init_workspace_fn=lambda: None,
+                refresh_fn=lambda: None,
+                stream=StringIO(),
+            )
+
+    def test_cli_apply_refuses_non_interactive_without_yes(self):
+        fake_plan = self._build_plan_with(ws_mode="selected", goals=("print",))
+        args = SimpleNamespace(
+            goals=[],
+            profiles=None,
+            json=False,
+            apply=True,
+            countdown=30,
+            yes=False,
+            skip_apps=False,
+            skip_workspace=True,
+            units=None,
+        )
+        class FakeStdin:
+            def isatty(self):
+                return False
+        with (
+            patch.object(onboarding, "build_plan", return_value=fake_plan),
+            patch.object(sys, "stdin", FakeStdin()),
+        ):
+            with self.assertRaisesRegex(ValueError, "without an interactive"):
+                onboarding.run(args)
+
+        installs = []
+        with (
+            patch.object(onboarding, "build_plan", return_value=fake_plan),
+            patch.object(sys, "stdin", FakeStdin()),
+            patch.object(apps, "provision", side_effect=lambda p, i: installs.append((list(p), i)) and None),
+            patch.object(onboarding, "_default_refresh"),
+        ):
+            args.yes = True
+            buf = StringIO()
+            with redirect_stdout(buf):
+                rc = onboarding.run(args)
+        self.assertEqual(rc, 0)
+        self.assertEqual(installs, [(["bim", "print"], False), (["bim", "print"], True)])
+        out = buf.getvalue()
+        self.assertIn("Installed profiles: bim, print", out)
+
+    def test_agent_wiring_detects_clients(self):
+        with TemporaryDirectory(prefix="agent wiring ") as tmp:
+            home = Path(tmp)
+            wiring = onboarding.agent_wiring(home)
+            self.assertEqual(wiring, {"antigravity": False, "claude_code": False, "codex": False})
+
+            claude_dir = home / ".claude"
+            claude_dir.mkdir()
+            (claude_dir / "settings.json").write_text(
+                json.dumps({"enabledPlugins": {"cad-workshop@cad-workshop": True}}),
+                encoding="utf8",
+            )
+            wiring = onboarding.agent_wiring(home)
+            self.assertTrue(wiring["claude_code"])
+            self.assertFalse(wiring["codex"])
+
+            codex_plugin = home / ".codex" / "plugins" / "cache" / "x" / "cad-workshop"
+            codex_plugin.mkdir(parents=True)
+            wiring = onboarding.agent_wiring(home)
+            self.assertTrue(wiring["codex"])
+
+            agy_dir = home / ".gemini" / "config"
+            agy_dir.mkdir(parents=True)
+            (agy_dir / "plugins.json").write_text(
+                json.dumps({"entries": [{"path": "/opt/checkout", "include_only": ["cad-workshop"]}]}),
+                encoding="utf8",
+            )
+            wiring = onboarding.agent_wiring(home)
+            self.assertTrue(wiring["antigravity"])
+
+            (agy_dir / "plugins.json").write_text("not json", encoding="utf8")
+            wiring = onboarding.agent_wiring(home)
+            self.assertFalse(wiring["antigravity"])
+
+    def test_detect_agent_clients_report_connected(self):
+        clients = onboarding.detect_agent_clients(
+            "Windows", wiring={"antigravity": False, "claude_code": True, "codex": False}
+        )
+        by_client = {c["client"]: c for c in clients}
+        self.assertTrue(by_client["claude_code"]["connected"])
+        self.assertFalse(by_client["antigravity"]["connected"])
+        self.assertTrue(by_client["mcp_studio"]["connected"])
+        self.assertIn("github.com/wink-/cad-workshop", by_client["claude_code"]["command"])
+        self.assertIn("-y", by_client["claude_code"]["command"])
+
+        with patch.object(
+            onboarding,
+            "agent_wiring",
+            return_value={"antigravity": False, "claude_code": True, "codex": False},
+        ):
+            plan = self._build_plan_with(ws_mode="selected", os_name="Windows")
+        formatted = onboarding.format_plan(plan)
+        self.assertIn("(connected)", formatted)

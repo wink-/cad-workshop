@@ -11,6 +11,7 @@ import shutil
 import subprocess
 import sys
 import time
+from pathlib import Path
 from contextlib import redirect_stdout
 from dataclasses import dataclass
 from typing import Callable
@@ -193,29 +194,82 @@ def is_headless(system: str | None = None, env: dict | None = None) -> bool:
     return not (display or wayland)
 
 
-def detect_agent_clients(system: str | None = None) -> list[dict]:
+def agent_wiring(home=None) -> dict[str, bool]:
+    """Best-effort boolean detection of cad-workshop plugin wiring per client.
+
+    Reads only client config files and returns booleans; never reports paths
+    or file contents.
+    """
+    base = Path.home() if home is None else Path(home)
+    wiring: dict[str, bool] = {"antigravity": False, "claude_code": False, "codex": False}
+
+    settings = _read_json_file(base / ".claude" / "settings.json")
+    enabled = settings.get("enabledPlugins") if isinstance(settings, dict) else None
+    wiring["claude_code"] = isinstance(enabled, dict) and any(
+        str(key).split("@", 1)[0] == "cad-workshop" for key in enabled
+    )
+
+    codex_plugins = base / ".codex" / "plugins"
+    if codex_plugins.is_dir():
+        markers = [
+            codex_plugins / "cad-workshop",
+            *codex_plugins.glob("*/cad-workshop"),
+            *codex_plugins.glob("*/*/cad-workshop"),
+        ]
+        wiring["codex"] = any(marker.exists() for marker in markers)
+
+    agy_config = base / ".gemini" / "config"
+    agy_manifest = _read_json_file(agy_config / "plugins.json")
+    entries = agy_manifest.get("entries") if isinstance(agy_manifest, dict) else None
+    if isinstance(entries, list):
+        try:
+            wiring["antigravity"] = "cad-workshop" in json.dumps(entries)
+        except (TypeError, ValueError):
+            wiring["antigravity"] = False
+    if not wiring["antigravity"] and (agy_config / "plugins" / "cad-workshop").is_dir():
+        wiring["antigravity"] = True
+    return wiring
+
+
+def _read_json_file(path):
+    try:
+        return json.loads(Path(path).read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError):
+        return None
+
+
+def detect_agent_clients(system: str | None = None, wiring: dict | None = None) -> list[dict]:
     """Detect installed agent CLIs (booleans only, never paths) and plugin commands."""
     os_name = system if system is not None else platform.system()
     mcp_cmd = ".\\cad.cmd mcp --studio --config" if os_name == "Windows" else "./cad mcp --studio --config"
+    connected = wiring if wiring is not None else agent_wiring()
+    claude_cmd = (
+        "claude plugin marketplace add https://github.com/wink-/cad-workshop.git "
+        "&& claude plugin install cad-workshop@cad-workshop -y"
+    )
     return [
         {
             "client": "antigravity",
             "detected": bool(shutil.which("agy")),
+            "connected": bool(connected.get("antigravity")),
             "command": "register checkout in ~/.gemini/config/plugins.json (see docs/plugins.md)",
         },
         {
             "client": "claude_code",
             "detected": bool(shutil.which("claude")),
-            "command": "claude plugin marketplace add .",
+            "connected": bool(connected.get("claude_code")),
+            "command": claude_cmd,
         },
         {
             "client": "codex",
             "detected": bool(shutil.which("codex")),
+            "connected": bool(connected.get("codex")),
             "command": "codex plugin marketplace add .",
         },
         {
             "client": "mcp_studio",
             "detected": True,
+            "connected": True,
             "command": mcp_cmd,
         },
     ]
@@ -647,6 +701,14 @@ def _default_refresh(installed_profiles: list[str]) -> None:
     capabilities.automatic(_run)
 
 
+def _min_free_disk_mib(profile_names: list[str]) -> int:
+    total = 0
+    for name in profile_names:
+        spec = PROFILE_SPECS.get(name)
+        total += spec.min_free_disk_mib if spec else 1024
+    return total
+
+
 def apply_setup(
     plan: dict,
     *,
@@ -690,9 +752,18 @@ def apply_setup(
 
     to_install = [] if skip_apps else list(plan["recommended_profiles"])
     apps_installed: list[str] = []
+    apps_failed: list[str] = []
     apps_cancelled = False
 
     if to_install:
+        disk_free = plan["station"].get("disk_free_mib")
+        needed = _min_free_disk_mib(to_install)
+        if type(disk_free) is int and disk_free < needed:
+            raise ValueError(
+                f"Low free disk space before installs: {disk_free} MiB free, "
+                f"but the selected profiles need at least {needed} MiB. "
+                "Free up space or install selectively with --profile."
+            )
         print("Planned optional desktop tool installs:", file=out, flush=True)
         for entry in plan["profiles"]:
             if entry["profile"] in to_install:
@@ -706,12 +777,17 @@ def apply_setup(
         confirmed = True if (yes or countdown <= 0) else bool(do_confirm(countdown))
         if confirmed:
             with redirect_stdout(out):
-                do_provision(to_install, True)
-                if refresh_fn is not None:
-                    refresh_fn()
+                provision_result = do_provision(to_install, True)
+                if isinstance(provision_result, dict):
+                    apps_installed = list(provision_result["installed"])
+                    apps_failed = list(provision_result["failed"])
                 else:
-                    _default_refresh(to_install)
-            apps_installed = to_install
+                    apps_installed = list(to_install)
+                if apps_installed or not apps_failed:
+                    if refresh_fn is not None:
+                        refresh_fn()
+                    else:
+                        _default_refresh(to_install)
         else:
             apps_cancelled = True
 
@@ -720,6 +796,7 @@ def apply_setup(
         "workspace_note": workspace_note,
         "units_configured": units_configured,
         "apps_installed": apps_installed,
+        "apps_failed": apps_failed,
         "apps_cancelled": apps_cancelled,
         "post_checks": list(plan["post_checks"]),
         "agent_integrations": list(plan["agent_integrations"]),
@@ -775,7 +852,10 @@ def format_plan(plan: dict) -> str:
 
     lines.extend(["", "Agent Integrations:"])
     for item in plan["agent_integrations"]:
-        tag = "detected" if item["detected"] else "available"
+        if item.get("connected"):
+            tag = "connected"
+        else:
+            tag = "detected" if item["detected"] else "available"
         lines.append(f"  - {item['client']} ({tag}): {item['command']}")
 
     if plan["post_checks"]:
@@ -862,6 +942,13 @@ def run(args) -> int:
         else:
             print(format_plan(plan))
         return 0
+    installing = bool(plan["recommended_profiles"]) and not args.skip_apps
+    interactive = bool(sys.stdin and getattr(sys.stdin, "isatty", lambda: False)())
+    if args.apply and installing and not args.yes and not interactive:
+        raise ValueError(
+            "Refusing to auto-install optional desktop tools without an interactive "
+            "terminal. Re-run with --yes to proceed or --skip-apps to skip installs."
+        )
     # In --json mode, send interactive countdown/preview text to stderr so stdout remains pure JSON.
     stream = sys.stderr if args.json else sys.stdout
     result = apply_setup(
@@ -883,7 +970,13 @@ def run(args) -> int:
             print(f"Default units set to {result['units_configured']}.")
         if result["apps_installed"]:
             print("Installed profiles: " + ", ".join(result["apps_installed"]))
-        elif result["apps_cancelled"]:
+        if result.get("apps_failed"):
+            print(
+                "Failed installs: "
+                + ", ".join(result["apps_failed"])
+                + " — re-run `cad setup --apply` to retry."
+            )
+        if result["apps_cancelled"]:
             print("Optional tool installs cancelled. Core CAD remains ready.")
         elif not args.skip_apps:
             print("No optional desktop tool installs were needed.")
