@@ -161,3 +161,49 @@ role = "top"
         )
         stream = reader.pages[base_idx].get_contents().get_data()
         self.assertIn(b"re W* n", stream)
+
+    def test_corner_notches_do_not_emit_sliver_blocks(self):
+        """IEEE-754 boundary rounding on Imperial corner notches must not produce zero-width slivers."""
+        source = """name = "notch-sliver"
+kind = "wood"
+family = "table"
+frame = "explicit"
+units = "in"
+currency = "USD"
+material = "pine"
+thickness_in = 0.75
+width_in = 21.5
+depth_in = 10.0
+height_in = 2.0
+[[extra_boards]]
+id = "shelf-front"
+material = "pine"
+origin_in = [1.0, 1.25, 0.0]
+size_in = [19.5, 7.25, 0.75]
+role = "shelf"
+[[notches]]
+id = "notch-fl"
+piece = "shelf-front"
+face = "z+"
+uv_in = [0.0, 0.0]
+size_in = [1.5, 1.5]
+[[notches]]
+id = "notch-fr"
+piece = "shelf-front"
+face = "z+"
+uv_in = [18.0, 0.0]
+size_in = [1.5, 1.5]
+"""
+        job = wood.parse(tomllib.loads(source))
+        piece = job.pieces[0]
+        ops = [op for op in job.operations if op.piece == piece.id]
+        blocks = instructions._blocks(piece, ops)
+        self.assertEqual(len(blocks), 3)
+        for lo, hi in blocks:
+            for a, b in zip(lo, hi):
+                self.assertGreater(b - a, 1e-3)
+        volume = sum(
+            math.prod(y - x for x, y in zip(lo, hi)) for lo, hi in blocks
+        )
+        removed = sum(math.prod(op.size) * op.depth for op in ops)
+        self.assertAlmostEqual(math.prod(piece.size) - removed, volume, 4)

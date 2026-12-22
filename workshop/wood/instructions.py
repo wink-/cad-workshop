@@ -274,20 +274,21 @@ def _cut(block, op):
     """Subtract a rectangular machining operation as up to six smaller blocks."""
     lo, hi = block
     a, b = op
+    eps = 1e-6
     left = [max(v, w) for v, w in zip(lo, a)]
     right = [min(v, w) for v, w in zip(hi, b)]
-    if any(v >= w for v, w in zip(left, right)):
+    if any(v >= w - eps for v, w in zip(left, right)):
         return [block]
     pieces = []
     lo = list(lo)
     hi = list(hi)
     for axis in range(3):
-        if lo[axis] < left[axis]:
+        if lo[axis] < left[axis] - eps:
             edge = hi.copy()
             edge[axis] = left[axis]
             pieces.append((tuple(lo), tuple(edge)))
             lo[axis] = left[axis]
-        if hi[axis] > right[axis]:
+        if hi[axis] > right[axis] + eps:
             edge = lo.copy()
             edge[axis] = right[axis]
             pieces.append((tuple(edge), tuple(hi)))

@@ -140,6 +140,13 @@ _UNIT_HELPERS_JS = r"""
   function fmtHint(mm) {
     return `${mm} mm (${(mm / 25.4).toFixed(3)}")`;
   }
+  const GROUP_MM_RE = /^(.*?\S)\s+(\d+(?:\.\d+)?)(?:\s+x\s+(\d+(?:\.\d+)?))?\s+mm$/;
+  function fmtGroupIn(text) {
+    const m = GROUP_MM_RE.exec(text.trim());
+    if (!m) return null;
+    const dims = m[3] ? `${fmtIn(Number(m[2]), true)} × ${fmtIn(Number(m[3]), true)}` : fmtIn(Number(m[2]), true);
+    return `${m[1]} ${dims}`;
+  }
   function convertDimExpr(text) {
     return text.replace(/-?\d+(?:\.\d+)?(?!°|\d)/g, m => fmtIn(Number(m), true));
   }
@@ -260,6 +267,14 @@ _PACKET_SHARED_JS = _UNIT_HELPERS_JS + r"""
     document.querySelectorAll('[data-m2-val]').forEach(el => {
       withOrig(el, orig => {
         el.textContent = imp ? `${(Number(getAttr(el, 'data-m2-val')) / 0.09290304).toFixed(2)} ft²` : orig;
+      });
+    });
+    document.querySelectorAll('[data-mm-group]').forEach(el => {
+      withOrig(el, orig => {
+        if (imp) {
+          const converted = fmtGroupIn(getAttr(el, 'data-mm-group'));
+          if (converted) { el.textContent = converted; if ('title' in el) el.title = orig; }
+        } else { el.textContent = orig; if ('title' in el) el.title = ''; }
       });
     });
     if (afterApply) afterApply(imp);
@@ -629,6 +644,9 @@ def _is_number(val):
         return False
 
 
+_GROUP_MM_RE = re.compile(r"^.*?\S\s+\d+(?:\.\d+)?(?:\s+x\s+\d+(?:\.\d+)?)?\s+mm$")
+
+
 def _csv_table(title, raw_bytes, *, checklist_key=None):
     rows = list(csv.reader(io.StringIO(raw_bytes.decode("utf-8-sig"))))
     if not rows:
@@ -654,6 +672,8 @@ def _csv_table(title, raw_bytes, *, checklist_key=None):
             stripped = c.strip()
             if i in mm_cols and _is_number(stripped):
                 cells.append(f'<td data-mm-val="{escape(stripped)}">{escape(c)}</td>')
+            elif _GROUP_MM_RE.match(stripped):
+                cells.append(f'<td data-mm-group="{escape(stripped, quote=True)}">{escape(c)}</td>')
             else:
                 cells.append(f"<td>{escape(c)}</td>")
         trs.append("<tr>" + "".join(cells) + "</tr>")
