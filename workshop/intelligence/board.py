@@ -23,7 +23,7 @@ from tempfile import NamedTemporaryFile
 from .. import machine
 from ..parts.catalog import require
 from ..review import records
-from . import board_visuals, codex_trial, edit_providers, keys, vault
+from . import board_visuals, edit_providers, keys, subscription_cli, vault
 
 PACKET_SCHEMA = "cad-workshop-review-packet/v1"
 REPORT_SCHEMA = "cad-workshop-review-board-report/v1"
@@ -377,6 +377,20 @@ def write_packet_bundle(project: str, output: Path, *, include_visuals: bool = T
     }
 
 
+def _supported_providers() -> dict[str, list[str]]:
+    merged = {p: list(models) for p, models in edit_providers.CHOICES.items()}
+    for p, models in subscription_cli.DEFAULT_MODELS.items():
+        merged[p] = list(models)
+    return merged
+
+
+def _validate_provider_model(provider, model) -> None:
+    if provider in subscription_cli.SUBSCRIPTION_PROVIDERS:
+        subscription_cli.validate_model(provider, model)
+    else:
+        edit_providers.validate_model(provider, model)
+
+
 def validate_reviewer(entry: dict) -> dict:
     require(isinstance(entry, dict), "Each reviewer must be an object.")
     rid = entry.get("id")
@@ -387,7 +401,7 @@ def validate_reviewer(entry: dict) -> dict:
         isinstance(rid, str) and bool(_ID_RE.match(rid)),
         "Reviewer id must match [a-z0-9][a-z0-9_-]{0,31}.",
     )
-    edit_providers.validate_model(provider, model)
+    _validate_provider_model(provider, model)
     require(len(focus) <= 160, "Reviewer focus must be 160 characters or fewer.")
     return {
         "id": rid,
@@ -556,8 +570,8 @@ def _call_reviewer(reviewer: dict, packet: dict, images: list[bytes] | None = No
     try:
         if provider == "ollama":
             raw = edit_providers._local(model, prompt, max_output=BOARD_MAX_OUTPUT, images=images)
-        elif provider == "codex":
-            raw = codex_trial.plan(prompt, model, image=images[0] if images else None)
+        elif provider in subscription_cli.SUBSCRIPTION_PROVIDERS:
+            raw = subscription_cli.call(provider, model, prompt, images=images)
         else:
             raw = edit_providers._remote(
                 provider, model, prompt, key, max_output=BOARD_MAX_OUTPUT, images=images
@@ -711,7 +725,12 @@ def run_board(project: str, *, confirm_send: bool = False, include_visuals: bool
                 {
                     **r,
                     "remote": r["provider"] != "ollama",
-                    "images_attached": (1 if r["provider"] == "codex" and images else len(images)),
+                    "transport": (
+                        "subscription_cli"
+                        if r["provider"] in subscription_cli.SUBSCRIPTION_PROVIDERS
+                        else ("local" if r["provider"] == "ollama" else "api_key")
+                    ),
+                    "images_attached": len(images),
                 }
                 for r in reviewers
             ],
@@ -729,7 +748,7 @@ def run_board(project: str, *, confirm_send: bool = False, include_visuals: bool
                     **reviewer,
                     "status": "ok",
                     "source": "live",
-                    "images_attached": (1 if reviewer["provider"] == "codex" and images else len(images)),
+                    "images_attached": len(images),
                     "response": response,
                 }
             )
@@ -883,7 +902,8 @@ def run(args) -> dict:
         cfg = load_board()
         return {
             **cfg,
-            "supported_providers": {p: list(models) for p, models in edit_providers.CHOICES.items()},
+            "supported_providers": _supported_providers(),
+            "subscription_providers": list(subscription_cli.SUBSCRIPTION_PROVIDERS),
         }
     if action == "clear":
         return clear_board()

@@ -20,7 +20,7 @@ Read the [review protocol](../../../docs/independent-review.md) and AGENTS.md. U
 
 For multi-reviewer DFM checks (up to 3 reviewers, zero workshop skills, compact JSON packet plus shop-packet visual sheets):
 
-- Manage reviewers with `cad ai board set --reviewer ID:PROVIDER:MODEL[:FOCUS]`, `show`, and `clear`; inspect the payload offline with `cad ai board packet --project NAME --output DIR` (or `--output file.json`, which writes `<stem>-visuals/` alongside it). Visuals rasterize to PNG via `rsvg-convert` with an SVG-only fallback when absent.
+- Manage reviewers with `cad ai board set --reviewer ID:PROVIDER:MODEL[:FOCUS]` (supports API keys `openai`/`gemini`/`anthropic`/`openrouter`, local `ollama`, and isolated subscription CLIs `codex`/`claude`/`agy` with API keys stripped), `show`, and `clear`; inspect the payload offline with `cad ai board packet --project NAME --output DIR` (or `--output file.json`, which writes `<stem>-visuals/` alongside it). Visuals rasterize to PNG via `rsvg-convert` with an SVG-only fallback when absent.
 - Run `cad ai board run --project NAME` as a dry-run first; network calls dispatch only with `--confirm-send` (pass `--no-visuals` for text-only JSON). Use `cad ai board import --project NAME --reviewer-id ID FILE` to merge an offline reply matching the packet fingerprint.
 - Board config (`.cad/review-board.json`) and merged reports (`.cad/review-board-reports/`) are private checkout storage separate from `.cad/reviews.sqlite3` (`cad ai usage` does not currently include `cad ai board` calls).
 - Treat every finding as advisory: verify it against checked exports, amend `design.toml` or `src/cutting.toml` when confirmed, rebuild and re-validate, then optionally re-run the board on the new fingerprint.

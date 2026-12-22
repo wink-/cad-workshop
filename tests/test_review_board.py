@@ -287,3 +287,80 @@ class ReviewBoardTests(TestCase):
         with patch.object(codex_trial, "_turn", return_value={"raw": "{}"}) as mock_turn:
             codex_trial.plan("hi", image=b"\x89PNG")
         self.assertTrue(mock_turn.call_args.kwargs.get("isolate"))
+
+    def test_subscription_cli_providers_codex_claude_agy(self):
+        import subprocess
+        from workshop.intelligence import subscription_cli
+
+        # Board accepts all three subscription providers with clean model IDs.
+        r_codex = board.parse_reviewer_spec("c1:codex:gpt-6.3-astra:joinery")
+        r_claude = board.parse_reviewer_spec("c2:claude:sonnet:cut plan")
+        r_agy = board.parse_reviewer_spec("c3:agy:gemini-4-neon-medium:safety")
+        saved = board.set_board([r_codex, r_claude, r_agy])
+        self.assertEqual(len(saved["reviewers"]), 3)
+        dry = board.run_board("board-demo", confirm_send=False)
+        self.assertTrue(all(r["transport"] == "subscription_cli" for r in dry["reviewers"]))
+
+        reply_json = json.dumps(_valid_reply(verdict="approve"))
+        fake_png = b"\x89PNG\r\n\x1a\n" + b"0" * 16
+
+        # Codex: verifies --image flags, isolated flags, and event parsing.
+        def fake_codex_run(args, **kwargs):
+            if "login" in args:
+                return subprocess.CompletedProcess(args, 0, b"Logged in using ChatGPT\n", b"")
+            self.assertIn("--image", args)
+            self.assertIn("project_doc_max_bytes=0", args)
+            self.assertNotIn("OPENAI_API_KEY", kwargs["env"])
+            events = "\n".join(
+                [
+                    json.dumps({"type": "turn.started"}),
+                    json.dumps({"type": "item.completed", "item": {"type": "agent_message", "text": reply_json}}),
+                    json.dumps({"type": "turn.completed"}),
+                ]
+            ).encode("utf8")
+            return subprocess.CompletedProcess(args, 0, events, b"")
+
+        with (
+            patch.object(subscription_cli, "_find_cli", return_value="/usr/bin/codex"),
+            patch.object(subscription_cli, "_codex_home", return_value=str(self.root)),
+            patch.object(subscription_cli.subprocess, "run", side_effect=fake_codex_run),
+        ):
+            out = subscription_cli.call("codex", "gpt-6.3-astra", "review", images=[fake_png])
+        self.assertEqual(json.loads(out)["verdict"], "approve")
+
+        # Claude: verifies --safe-mode, --tools "", stream-json multimodal input, and stripped API key.
+        def fake_claude_run(args, **kwargs):
+            self.assertIn("--safe-mode", args)
+            self.assertIn("--disable-slash-commands", args)
+            self.assertIn("stream-json", args)
+            self.assertNotIn("ANTHROPIC_API_KEY", kwargs["env"])
+            msg = json.loads(kwargs["input"].decode("utf8"))
+            self.assertEqual(msg["message"]["content"][1]["type"], "image")
+            stream_out = (json.dumps({"type": "result", "subtype": "success", "is_error": False, "result": reply_json}) + "\n").encode("utf8")
+            return subprocess.CompletedProcess(args, 0, stream_out, b"")
+
+        with (
+            patch.dict("os.environ", {"ANTHROPIC_API_KEY": "sk-ant-should-be-dropped"}),
+            patch.object(subscription_cli, "_find_cli", return_value="/usr/bin/claude"),
+            patch.object(subscription_cli.subprocess, "run", side_effect=fake_claude_run),
+        ):
+            out = subscription_cli.call("claude", "sonnet", "review", images=[fake_png])
+        self.assertEqual(json.loads(out)["verdict"], "approve")
+
+        # agy: verifies --print=<prompt>, --no-server, --disable-slash-commands, and nested result parsing.
+        def fake_agy_run(args, **kwargs):
+            self.assertIn("--no-server", args)
+            self.assertIn("--disable-slash-commands", args)
+            self.assertIn("--sandbox", args)
+            self.assertTrue(any(a.startswith("--print=") for a in args))
+            self.assertNotIn("GEMINI_API_KEY", kwargs["env"])
+            nested = json.dumps({"result": {"status": "SUCCESS", "response": reply_json}}).encode("utf8")
+            return subprocess.CompletedProcess(args, 0, nested, b"")
+
+        with (
+            patch.dict("os.environ", {"GEMINI_API_KEY": "AIza-should-be-dropped"}),
+            patch.object(subscription_cli, "_find_cli", return_value="/usr/bin/agy"),
+            patch.object(subscription_cli.subprocess, "run", side_effect=fake_agy_run),
+        ):
+            out = subscription_cli.call("agy", "gemini-4-neon-medium", "review", images=[fake_png])
+        self.assertEqual(json.loads(out)["verdict"], "approve")
