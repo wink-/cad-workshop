@@ -669,8 +669,8 @@ def _joinery_callout(job, plate, ops, fittings, data=None):
             pos_list += f" (+{len(clip_hw) - 6} more)"
         items.append(
             f"<strong>Tabletop/shelf clips:</strong> Drill {len(clip_hw)} × Ø "
-            '<span data-mm-val="19.05">19.05 mm</span> (3/4") × '
-            '<span data-mm-val="3.175">3.175 mm</span> (1/8") deep Forstner recesses on top edges at XY '
+            '<span data-mm-val="19.05">19.05 mm</span> × '
+            '<span data-mm-val="3.175">3.175 mm</span> deep Forstner recesses on top edges at XY '
             f"{pos_list}; confirm clip packs include 2 screws per clip."
         )
 
