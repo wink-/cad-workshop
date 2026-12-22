@@ -978,7 +978,11 @@ def run(args) -> int:
             )
         if result["apps_cancelled"]:
             print("Optional tool installs cancelled. Core CAD remains ready.")
-        elif not args.skip_apps:
+        elif (
+            not args.skip_apps
+            and not result["apps_installed"]
+            and not result.get("apps_failed")
+        ):
             print("No optional desktop tool installs were needed.")
         print("Next: ./cad start (web studio)  |  ./cad status")
     return 0
