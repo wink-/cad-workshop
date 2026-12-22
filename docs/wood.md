@@ -62,3 +62,13 @@ Use scrap to check actual material thickness, joinery, pilot holes and hardware 
 ## Finishes (`[appearance]`) and 3D tote props
 
 Wood designs accept an optional `[appearance]` table in `design.toml` (`frame_color`, `panel_color`, `accent_color`, `finish`, `sheen`) using named presets (`natural-birch`, `warm-oak`, `walnut`, `pine`, `white`, `off-white`, `light-gray`, `charcoal`, `matte-black`, `blue`, `slate-blue`, `navy`, `cobalt-blue`, `teal`, `sage-green`, `forest-green`, `terracotta`, `red`, `yellow`) or `#RRGGBB` hex colors, with `finish` in `natural`, `painted-matte`, `painted-satin`, `stained`, or `clear-coat`. Keep-outs whose ID or label references `tote`, `bin`, or `crate` (including `27-gal`, `17-gal`, and `12-gal` storage totes) render inside their `[[keepouts]]` bounds as solid-shaded black-body / yellow-lid props in the 3D Studio viewer while remaining toggleable via **Keep-outs** / **Props**.
+
+## Woodshop DFM checks
+
+`cad review` and `cad cut` (plus the `cad view` Overview findings banner) emit advisory manufacturability warnings alongside geometric checks:
+
+- `NARROW_POCKET_HOLE_PAIR` (`cad review`): flags two or more pocket holes on a `<= 2"` (`51 mm`) face, `< 22 mm` hole spacing, or `< 11 mm` edge margin (use one centered screw per end on `1×2` stock).
+- `UNFASTENED_WOOD_PART` (`cad review`): flags `frame = "explicit"` parts with no modeled pocket holes, bores, or structural fasteners (accounting for mating pocket screws and same-role edge-/face-glued sub-assemblies).
+- `DOUBLE_FRONT_HANDLE_BOLT` (`cad review`): flags a drawer pull/knob mounted through a false front backed by a drawer-box sub-front (`>= 30 mm` combined thickness) when no longer machine bolt (`#8-32 × 1-3/4"` / `45 mm`) is scheduled.
+- `LOW_YIELD_ORPHAN_STOCK` (`cad cut`): flags a unique board width bought as one blank feeding `<= 2` pieces at `< 55%` yield so you can consolidate onto shared board widths.
+- `TIGHT_BOARD_END_MARGIN` (`cad cut`): flags linear boards with `< 1"` (`25.4 mm`) total end slack (`trim + offcut`); raise `trim_in = 0.5` in `src/cutting.toml` or step up a length to allow for end-checks and short retail boards.

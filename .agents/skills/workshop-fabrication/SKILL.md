@@ -28,6 +28,15 @@ Read AGENTS.md, the project brief and the guide for the requested job. Inspect G
 - `[[wings]]` models horizontal (`normal = 2`) hinged flaps with folded `Z = 0` clearance checks (`hinge_z > wing_depth` for `fold_deg = -90`). Model vertical side-hinged doors/leaves with a fixed spine, leaf panel, and butt-hinge `[[extra_hardware]]` stations.
 - For multi-project suites (e.g. wall + mounted holders), use `cad cut WALL --with HOLDER_1 HOLDER_2 ... --exclude-material osb-7-16 --json` to guillotine-nest all projects onto shared `4' × 8'` sheets and exclude reference-only sheathing. Keep multi-project HTML showcases strictly on `127.0.0.1` rooted at `projects/` so `../sibling/out/...` links resolve; for phone or remote viewing, copy PNG previews into the conversation artifact directory and publish a user-facing markdown gallery instead of binding off loopback.
 
+### Woodshop DFM & Craft Checklist
+
+Before handing off a finished wood design, check both `cad review NAME --json` and `cad cut NAME --json` for woodshop DFM warnings (`NARROW_POCKET_HOLE_PAIR`, `UNFASTENED_WOOD_PART`, `DOUBLE_FRONT_HANDLE_BOLT`, `LOW_YIELD_ORPHAN_STOCK`, `TIGHT_BOARD_END_MARGIN`) and audit `shopping.csv` + `stock.csv`:
+
+- **Consolidate stock widths**: prefer symmetric equal-width glue-ups (e.g. `3 × 1×6` = `16-1/2"` instead of buying an orphan `1×10` for one piece) to cut waste and keep panels flatter.
+- **Hide glue seams & pockets**: orient laminated `1×2` leg seams to the sides so front/back faces stay seamless, face front-rail pocket holes upward (`z+`), and keep case-side pocket holes clear of drawer-slide tracks.
+- **Respect pine splitting & end trim**: use **1 centered pocket screw per end** on `<= 2"` (`1×2`) stock, and set `trim_in = 0.5` (`1/2"` per end) in `src/cutting.toml` on retail boards or rough framing so cuts never rely on exact factory-square ends.
+- **Match fasteners to double fronts & seasonal movement**: itemize `#8-32 × 1-3/4"` (`45 mm`) machine screws whenever a pull bolts through a double-thickness (`1-1/2"`) drawer front, and fasten cross-grain solid tops/shelves with figure-8 clips or slotted fasteners.
+
 ## Moving carts and folding benches
 
 Follow [cart interference checks](../../../docs/furniture.md#cart-interference-checks). Keep mounting plates on supported stock. Set `[[cart_motion.swivel_offsets]]` from the plate center in saved XY axes and `swivel_radius_mm` from the pivot to the furthest wheel, fork or brake. Model the parked latch body and keeper on their own rails. Label every unmeasured value.

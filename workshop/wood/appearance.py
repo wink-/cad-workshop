@@ -150,7 +150,7 @@ def normalize_appearance(raw) -> dict | None:
             )
         else:
             raise ValueError(
-                f"appearance.finish must be one of {', '.join(_VALID_FINISHES)}"
+                f"Unknown appearance.finish {finish!r}; must be one of {', '.join(_VALID_FINISHES)}"
             )
     elif preset_key is not None:
         out["finish"] = "natural" if preset_key in _WOOD_TONE_PRESETS else "painted-satin"
@@ -159,7 +159,7 @@ def normalize_appearance(raw) -> dict | None:
     if sheen is not None:
         require(
             isinstance(sheen, str) and sheen.strip().lower() in _VALID_SHEENS,
-            f"appearance.sheen must be one of {', '.join(_VALID_SHEENS)}",
+            f"Unknown appearance.sheen {sheen!r}; must be one of {', '.join(_VALID_SHEENS)}",
         )
         out["sheen"] = sheen.strip().lower()
 

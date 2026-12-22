@@ -443,6 +443,70 @@ def wood_dfm_findings(data, panels, boards, operations, hardware):
                 )
             )
 
+    # 3. DOUBLE_FRONT_HANDLE_BOLT: pull/handle mounted through false front + drawer sub-front (>=30 mm).
+    long_bolt_pieces = set()
+    for hw in hardware:
+        kind = str(hw.get("kind") or "").strip().lower()
+        if any(tok in kind for tok in ("bolt", "machine-screw", "1-3-4", "45mm")):
+            long_bolt_pieces.add(hw.get("piece"))
+    double_fronts = []
+    for hw in hardware:
+        kind = str(hw.get("kind") or "").strip().lower()
+        if not any(tok in kind for tok in ("handle", "pull", "knob")):
+            continue
+        if any(tok in kind for tok in ("bolt", "screw")):
+            continue
+        pid = hw.get("piece")
+        if pid not in pieces:
+            continue
+        front = pieces[pid]
+        if front["role"] != "drawer-front" and "drawer" not in pid.lower():
+            continue
+        try:
+            hx, hy, hz = float(hw["x_mm"]), float(hw["y_mm"]), float(hw["z_mm"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        fx0, fx1, fy0, fy1, fz0, fz1 = front["box"]
+        # Determine mounting thickness axis (thin dimension of front face, usually Y).
+        thin_axis = min(range(3), key=lambda i: front["spans"][i])
+        front_t = front["spans"][thin_axis]
+        other_axes = [i for i in range(3) if i != thin_axis]
+        pt = (hx, hy, hz)
+        for qid, back in pieces.items():
+            if qid == pid or back["role"] != "drawer-box":
+                continue
+            bbox = back["box"]
+            # Check back piece sits flush behind front along thin_axis and covers handle coordinate on other axes.
+            gap = max(front["box"][2 * thin_axis] - bbox[2 * thin_axis + 1], bbox[2 * thin_axis] - front["box"][2 * thin_axis + 1])
+            if abs(gap) > 2.0:
+                continue
+            if not all(
+                bbox[2 * ax] - 2.0 <= pt[ax] <= bbox[2 * ax + 1] + 2.0
+                for ax in other_axes
+            ):
+                continue
+            total_t = front_t + back["spans"][thin_axis]
+            if total_t >= 30.0 - 1e-3 and pid not in long_bolt_pieces and qid not in long_bolt_pieces:
+                double_fronts.append(
+                    {
+                        "handle": hw.get("id"),
+                        "front": pid,
+                        "subfront": qid,
+                        "combined_thickness_mm": round(total_t, 2),
+                    }
+                )
+                break
+    if double_fronts:
+        names = ", ".join(f"{d['front']}+{d['subfront']}" for d in double_fronts[:4])
+        warnings.append(
+            finding(
+                "DOUBLE_FRONT_HANDLE_BOLT",
+                "hardware",
+                double_fronts,
+                f"Drawer pull on double-thickness front ({names}) exceeds standard 1 in pull screws; schedule #8-32 x 1-3/4 in (45 mm) machine screws or counterbore the sub-front.",
+            )
+        )
+
     return warnings
 
 

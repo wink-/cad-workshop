@@ -236,3 +236,59 @@ sheet_each = 28
         self.assertIn('data-default-units="mm"', cut_html)
         asm_html = (packet_dir / "assembly.html").read_text(encoding="utf8")
         self.assertIn("data-default-units='mm'", asm_html)
+
+    def test_double_front_handle_bolt_warning_detected_and_cleared(self):
+        base_toml = """name = "dfm-pull"
+kind = "wood"
+family = "table"
+frame = "explicit"
+units = "in"
+currency = "USD"
+width_in = 16.0
+depth_in = 14.0
+height_in = 8.0
+material = "pine"
+thickness_in = 0.75
+
+[[extra_boards]]
+id = "drawer-01-front"
+material = "pine"
+origin_in = [0.0, 0.0, 0.0]
+size_in = [16.0, 0.75, 5.5]
+role = "drawer-front"
+
+[[extra_boards]]
+id = "drawer-01-fb-front"
+material = "pine"
+origin_in = [1.0, 0.75, 0.5]
+size_in = [14.0, 0.75, 3.5]
+role = "drawer-box"
+
+[[extra_hardware]]
+id = "drawer-01-handle"
+kind = "handle"
+piece = "drawer-01-front"
+at_in = [8.0, 0.0, 2.75]
+
+[[extra_hardware]]
+id = "front-screw-l"
+kind = "cabinet-screw"
+piece = "drawer-01-fb-front"
+at_in = [4.0, 1.5, 2.25]
+"""
+        proj = _make_project(self.root, "dfm-pull", base_toml)
+        wood.build(proj)
+        codes = {f["code"] for f in records.describe(records.read(proj))["findings"]}
+        self.assertIn("DOUBLE_FRONT_HANDLE_BOLT", codes)
+
+        fixed_toml = base_toml + """
+[[extra_hardware]]
+id = "handle-bolt-l"
+kind = "handle-bolt-8-32-1-3-4"
+piece = "drawer-01-fb-front"
+at_in = [6.125, 1.5, 2.75]
+"""
+        (proj / "design.toml").write_text(fixed_toml, encoding="utf8")
+        wood.build(proj)
+        codes_fixed = {f["code"] for f in records.describe(records.read(proj))["findings"]}
+        self.assertNotIn("DOUBLE_FRONT_HANDLE_BOLT", codes_fixed)
