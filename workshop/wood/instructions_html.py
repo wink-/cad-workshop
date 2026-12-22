@@ -103,21 +103,26 @@ _JS = r"""
   function gcd(a, b) { return b ? gcd(b, a % b) : a; }
   function fmtIn(mm, withQuote) {
     const inches = mm / 25.4;
+    if (Math.abs(inches) < 1e-6) return withQuote ? '0"' : '0';
     const neg = inches < 0 ? '-' : '';
     const absIn = Math.abs(inches);
-    const sixteenths = Math.round(absIn * 16);
-    const exact = Math.abs(absIn - sixteenths / 16) < 0.004;
-    const whole = Math.floor(sixteenths / 16);
-    const rem = sixteenths % 16;
-    let text;
-    if (rem === 0) {
-      text = `${neg}${whole}`;
-    } else {
-      const g = gcd(rem, 16);
-      const frac = `${rem / g}/${16 / g}`;
-      text = whole > 0 ? `${neg}${whole}-${frac}` : `${neg}${frac}`;
+    let text = null;
+    for (const denom of [16, 32]) {
+      const ticks = Math.round(absIn * denom);
+      if (Math.abs(absIn - ticks / denom) <= 1e-4) {
+        const whole = Math.floor(ticks / denom);
+        const rem = ticks % denom;
+        if (rem === 0) {
+          text = `${neg}${whole}`;
+        } else {
+          const g = gcd(rem, denom);
+          const frac = `${rem / g}/${denom / g}`;
+          text = whole > 0 ? `${neg}${whole}-${frac}` : `${neg}${frac}`;
+        }
+        break;
+      }
     }
-    if (!exact) text = `${neg}${absIn.toFixed(3).replace(/0+$/, "").replace(/\.$/, "")}`;
+    if (text === null) text = `${neg}${absIn.toFixed(3).replace(/0+$/, "").replace(/\.$/, "")}`;
     return withQuote ? `${text}"` : text;
   }
   function fmtHint(mm) {
@@ -524,7 +529,7 @@ def _fitting_labels(fittings):
         yield label
 
 
-def _joinery_callout(job, plate, ops, fittings):
+def _joinery_callout(job, plate, ops, fittings, data=None):
     items = []
     round_counts = Counter(
         (o.kind, o.face.upper(), o.size[0], o.depth)
@@ -579,8 +584,11 @@ def _joinery_callout(job, plate, ops, fittings):
 
     roles = {p.role for p in plate.pieces}
     keys = {p.id for p in plate.pieces}
-    has_heavy_frame = bool(roles & {"riser-post", "wing-apron"}) or any(
-        p.role == "leg" and min(p.size) >= 30.0 for p in plate.pieces
+    has_heavy_frame = bool(roles & {"riser-post", "wing-apron"}) or (
+        (data or {}).get("family") in ("workbench", "garage", "workshop")
+        and any(p.role == "leg" and min(p.size) >= 30.0 for p in plate.pieces)
+    ) or any(
+        p.role in ("rail", "apron") and min(p.size) >= 30.0 for p in job.pieces
     )
     if has_heavy_frame:
         items.append(
@@ -589,7 +597,7 @@ def _joinery_callout(job, plate, ops, fittings):
         )
     elif "leg" in roles:
         items.append(
-            "<strong>Leg assembly:</strong> Face-laminate or join leg blanks flat with cauls, check squareness across diagonals, and sand seams flush before finishing."
+            "<strong>Leg &amp; frame joints:</strong> Select straight leg stock, check squareness across diagonals when joining rails and aprons, and sand any seams flush before finishing."
         )
 
     if "caster-block" in roles:
@@ -716,7 +724,7 @@ def _render_plate(job, data, plate, labels, page, total):
         extra_sections.append(
             f'<div><h3>Identical cuts</h3><div class="chips">{"".join(dup_chips)}</div></div>'
         )
-    joinery_box = _joinery_callout(job, plate, ops, fittings)
+    joinery_box = _joinery_callout(job, plate, ops, fittings, data)
     if joinery_box:
         extra_sections.append(joinery_box)
     locator_html = ""

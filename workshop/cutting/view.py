@@ -36,21 +36,26 @@ _CUT_JS = r"""
   function gcd(a, b) { return b ? gcd(b, a % b) : a; }
   function fmtIn(mm, withQuote) {
     const inches = mm / 25.4;
+    if (Math.abs(inches) < 1e-6) return withQuote ? '0"' : '0';
     const neg = inches < 0 ? '-' : '';
     const absIn = Math.abs(inches);
-    const sixteenths = Math.round(absIn * 16);
-    const exact = Math.abs(absIn - sixteenths / 16) < 0.004;
-    const whole = Math.floor(sixteenths / 16);
-    const rem = sixteenths % 16;
-    let text;
-    if (rem === 0) {
-      text = `${neg}${whole}`;
-    } else {
-      const g = gcd(rem, 16);
-      const frac = `${rem / g}/${16 / g}`;
-      text = whole > 0 ? `${neg}${whole}-${frac}` : `${neg}${frac}`;
+    let text = null;
+    for (const denom of [16, 32]) {
+      const ticks = Math.round(absIn * denom);
+      if (Math.abs(absIn - ticks / denom) <= 1e-4) {
+        const whole = Math.floor(ticks / denom);
+        const rem = ticks % denom;
+        if (rem === 0) {
+          text = `${neg}${whole}`;
+        } else {
+          const g = gcd(rem, denom);
+          const frac = `${rem / g}/${denom / g}`;
+          text = whole > 0 ? `${neg}${whole}-${frac}` : `${neg}${frac}`;
+        }
+        break;
+      }
     }
-    if (!exact) text = `${neg}${absIn.toFixed(3).replace(/0+$/, "").replace(/\.$/, "")}`;
+    if (text === null) text = `${neg}${absIn.toFixed(3).replace(/0+$/, "").replace(/\.$/, "")}`;
     return withQuote ? `${text}"` : text;
   }
   function fmtHint(mm) {
@@ -276,7 +281,7 @@ def _diagram(stock, label, sheet):
         )
         if number and min(h, w / len(number)) >= 12:
             parts.append(
-                f'<text x="{x + w / 2:g}" y="{y + h / 2:g}" text-anchor="middle" dy=".35em" fill="#fff" font-size="{min(17, h * 0.83, w / len(number)):g}" font-weight="bold">{number}</text>'
+                f'<text x="{x + w / 2:g}" y="{y + h / 2:g}" text-anchor="middle" dy=".35em" fill="#fff" style="fill:#ffffff" font-size="{min(17, h * 0.83, w / len(number)):g}" font-weight="bold">{number}</text>'
             )
 
     paint(stock.inner, "#fff", "Usable stock")

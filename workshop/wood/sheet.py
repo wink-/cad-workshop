@@ -39,10 +39,10 @@ def sheet(job, d):
     use_appearance = isinstance(appearance, dict) and bool(appearance)
     ink = "#153b40"
     page = [
-        '<svg xmlns="http://www.w3.org/2000/svg" width="1320" height="900" viewBox="0 0 1320 900">',
+        '<svg xmlns="http://www.w3.org/2000/svg" class="review-sheet" width="1320" height="900" viewBox="0 0 1320 900">',
         '<rect width="1320" height="900" fill="#fbfaf6"/>',
         '<rect width="1320" height="100" fill="#143b3f"/>',
-        "<style>text{font:17px Arial,sans-serif;fill:#173b41} .note{font-size:15px;fill:#527075}.floor-note{font-size:11px}.light{fill:white}.head{font-weight:bold;letter-spacing:2px;font-size:15px}.value{font-weight:bold;font-size:23px}.value-sm{font-size:20px}.clear-label{font-size:15px}.dim{fill:#a14c24;font-weight:bold;font-size:16px}.subdim{fill:#0e6b64;font-weight:bold;font-size:14px;paint-order:stroke;stroke:#fbfaf6;stroke-width:4px}.clear-val{fill:#0e6b64;font-weight:bold;font-size:16px}</style>",
+        "<style>.review-sheet text{font:17px Arial,sans-serif;fill:#173b41}.review-sheet .note{font-size:15px;fill:#527075}.review-sheet .floor-note{font-size:11px}.review-sheet .light{fill:white}.review-sheet .head{font-weight:bold;letter-spacing:2px;font-size:15px}.review-sheet .value{font-weight:bold;font-size:23px}.review-sheet .value-sm{font-size:20px}.review-sheet .clear-label{font-size:15px}.review-sheet .dim{fill:#a14c24;font-weight:bold;font-size:16px}.review-sheet .subdim{fill:#0e6b64;font-weight:bold;font-size:14px;paint-order:stroke;stroke:#fbfaf6;stroke-width:4px}.review-sheet .clear-val{fill:#0e6b64;font-weight:bold;font-size:16px}</style>",
     ]
 
     def text(x, y, s, cls="", align="start", **attrs):

@@ -703,12 +703,63 @@ currency = "USD"
         pos = [shop_html.index(f"<h2>{t}</h2>") for t in ("leg", "apron", "top", "drawer-01 box", "drawer-front")]
         self.assertEqual(pos, sorted(pos))
         # Accurate joinery callouts: no bogus 2x4 lag bolts on 1x pine legs or slides on handle-only drawer front.
-        self.assertIn("<strong>Leg assembly:</strong>", shop_html)
+        self.assertIn("<strong>Leg &amp; frame joints:</strong>", shop_html)
         self.assertNotIn("2×4 face/pocket screws", shop_html)
         self.assertIn("<strong>Drawer front &amp; pull:</strong>", shop_html)
         self.assertNotIn("<strong>Slides &amp; hinges:</strong>", shop_html)
         # Pocket holes are summarized once without redundant generic Drilling line.
         self.assertIn("<strong>Pocket holes:</strong>", shop_html)
         self.assertNotIn("<strong>Drilling:</strong>", shop_html)
-        # Embedded cutting SVG offcut tooltips also convert in Imperial mode.
+        # Scoped review.svg styles prevent leaking dark text fill onto cut-map slot numbers.
+        self.assertIn('class="review-sheet"', shop_html)
+        self.assertIn(".review-sheet text{", shop_html)
+        self.assertNotIn("<style>text{", shop_html)
+        self.assertIn('style="fill:#ffffff"', shop_html)
+        # Embedded cutting SVG offcut tooltips and exact 1/32" inch fractions.
         self.assertIn("function fmtOffcutIn(", shop_html)
+        self.assertIn("for (const denom of [16, 32])", shop_html)
+
+    def test_solid_2x2_table_legs_do_not_get_2x4_lag_bolt_callout(self):
+        project = self.root / "table-solid-legs"
+        project.mkdir()
+        (project / "design.toml").write_text(
+            """name = "table-solid-legs"
+kind = "wood"
+family = "table"
+frame = "explicit"
+units = "in"
+currency = "USD"
+width_in = 19.0
+depth_in = 16.5
+height_in = 24.25
+material = "pine"
+thickness_in = 0.75
+
+[[extra_boards]]
+id = "leg-fl"
+material = "pine"
+origin_in = [1.0, 1.0, 0.0]
+size_in = [1.5, 1.5, 23.5]
+role = "leg"
+
+[[extra_boards]]
+id = "apron-front"
+material = "pine"
+origin_in = [2.5, 1.25, 4.0]
+size_in = [14.0, 0.75, 1.5]
+role = "apron"
+
+[[extra_boards]]
+id = "top-01"
+material = "pine"
+origin_in = [0.0, 0.0, 23.5]
+size_in = [19.0, 16.5, 0.75]
+role = "top"
+""",
+            encoding="utf8",
+        )
+        dest, _ = wood.build(project)
+        asm_html = (dest / "assembly.html").read_text(encoding="utf8")
+        self.assertIn("<strong>Leg &amp; frame joints:</strong>", asm_html)
+        self.assertNotIn("2×4 face/pocket screws", asm_html)
+        self.assertNotIn("lag/carriage bolts", asm_html)
