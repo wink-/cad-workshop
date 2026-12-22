@@ -77,7 +77,7 @@ Keep outputs under ignored `out/` folders so local captures stay out of Git.
 3. **Instructions**: Generates a clean, print-ready build guide listing **What You Need** (stock, finish/material, hardware, tools), verified dimensions and checks when applicable, an orthographic overview (`review.svg` with CSP-safe unit conversion), and numbered assembly steps with **Verify check** callouts.
 4. **Build**: Opens the shop-floor **Shop Packet** with interactive checkboxes, Imperial `1/16"` / Metric toggling, cut/panel tables, and live stock recalibration.
 
-For unattended browser QA without `data:`/`blob:` download prompts, follow the [hands-off Zen dogfood playbook](zen-dogfood.md) (viewport screenshots plus headless `studio_capture.py`).
+For unattended browser QA without `data:`/`blob:` download prompts, follow the [hands-off Zen dogfood playbook](zen-dogfood.md) — prefer the agent's in-app browser when available (launching Studio with `--no-open`), using viewport screenshots plus headless `studio_capture.py`.
 
 ### Motion and live drafts
 

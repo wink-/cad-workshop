@@ -25,6 +25,7 @@ In sandboxed agent browsers, however, clicking `<a download>` buttons for `data:
 
 ## Session setup & isolation
 
+- **Browser selection (prefer in-app browser):** If the agent environment provides a built-in / in-app browser (or browser subagent), use it by default: start Studio with `--no-open` so it does not launch the user's external desktop browser, open the local `127.0.0.1` session link inside the in-app browser, and reuse that tab across phases. Fall back to headless `studio_capture.py` or an external browser only when no in-app browser is available, and never substitute `curl` or shell probes for visual UI inspection.
 - **Default (offline, disposable):** Run `./cad start --demo --no-open` (or `.\cad.cmd start --demo --no-open` on Windows) so personal projects are never touched.
 - **Personal mode (Photoreal & online Vision):** Run `./cad start --no-open` (never replace an already-running user Studio server without permission). Use **New concept** for Stage 1 trials, and promote only to a clearly named disposable project (for example, `dogfood-zen-totes-YYYYMMDD`). Do not modify existing personal projects.
 - **Privacy:** Keep the printed `http://127.0.0.1:<PORT>/#...` session link, API keys, and personal workspace paths out of logs, reports, and Git.
