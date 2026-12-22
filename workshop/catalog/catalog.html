@@ -153,9 +153,13 @@ function details(){
   html+='<div class="subhead">On hand · '+qty(i.id)+' units</div>';
   lots.forEach(l=>{html+=spec(l.location+' · '+l.lot,l.quantity+' × '+(l.offcut?'Offcut '+units(l.length_mm)+(l.width_mm?' × '+units(l.width_mm):'')+' '+unit:'Full unit'))});
  }else if(i.category!=='material') html+=spec('On hand','No recorded stock');
- if(prices.length){
+  for(const p of data.listings.filter(p=>p.id===i.id)){
+    html+=spec(p.supplier+' · '+p.part_number,[p.model,p.availability,p.availability_date].filter(Boolean).join(' · '));
+    if(p.url)html+='<p class="note">'+e(p.url)+'</p>';
+  }
+  if(prices.length){
   html+='<div class="subhead">Price history'+(data.example?' · example prices':'')+'</div>';
-  for(const p of prices)html+=spec(p.date+' · '+p.supplier,p.currency+' '+p.price+' / '+p.pack+' · '+p.part_number);
+   for(const p of prices)html+=spec(p.date+' · '+p.supplier,p.currency+' '+p.price+' / '+p.pack+' · '+p.part_number+(p.bulk_min?' · '+p.bulk_min+'+ packs: '+p.bulk_price+' each':''));
  }
  html+='<p class="note">'+e(i.notes)+'</p><div class="source"><b>Source</b> &nbsp; '+e(i.source)+'</div></div>';
  box.innerHTML=html;

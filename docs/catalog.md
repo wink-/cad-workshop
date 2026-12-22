@@ -17,7 +17,7 @@ Use the workshop root as the working directory. Windows PowerShell users can sub
 
 Open the example's printed `index.html`. Switch display units, filter records and use **+ Compare** on up to four items. Stored catalog dimensions use canonical mm (`25.4 mm/in` exact conversion); CLI `--where` filters accept `*_mm`, `*_in` (including fractions such as `width_in=7-1/4` or `thickness_in=23/32`), and `*_ft` (`length_ft>=6`), while `receive` and `estimate` accept either `--length-mm`/`--width-mm` or `--length-in`/`--width-in`. Pass `--units in` or `--units mm` on `search`, `show`, `inventory`, `estimate`, and `plan` to override the station's `units.display_units` setting for text output. The price and inventory tabs show fictitious examples. The sample plan covers six bearing positions, two 680 mm rails and an 890 × 420 mm panel. It uses two bearings, a 720 mm rail offcut and a 920 × 440 mm panel offcut. The remaining four bearings and one board cost USD 18.85 at the example pack prices. This command never reads or writes the private ledger.
 
-Use `./cad catalog report` for the station's real directory. It writes a new private HTML snapshot, three CSV tables and `catalog.json` in an ignored output directory. Open the HTML locally. Regenerate after a change. The display does not write to inventory. The JSON preserves original values and the CSV tables prefix formula-like text with an apostrophe.
+Use `./cad catalog report` for the station's real directory. It writes a new private HTML snapshot, four CSV tables and `catalog.json` in an ignored output directory. Open the HTML locally. Regenerate after a change. The display does not write to inventory. The JSON preserves original values and the CSV tables prefix formula-like text with an apostrophe.
 
 ## Find dimensions and suppliers
 
@@ -61,6 +61,41 @@ Prices are positive decimal amounts per whole pack with up to two decimal places
 ```
 
 Plans require a checked project. For wood, cabinet and building jobs run `cad cut NAME` first. The planner prices complete blanks from that layout. A separate offcut estimate uses one eligible blank per requested piece. Include kerf and trim in requested sizes. Confirm physical material quality, current availability, mounting hardware, grade and pack units. Planning never consumes stock or orders equipment.
+
+## Compare retailers and refresh a project
+
+Keep the same catalog ID when two retailers sell interchangeable stock. Check
+actual dimensions, species, grade, finish and orientation before linking a SKU.
+Use a separate ID for a different specification. An existing ID can keep its
+original name even if it mentions the first retailer.
+
+1. Run `./cad catalog backup` before upgrading. `./cad catalog listings --json`
+   groups existing quotes by supplier and part number on read. It preserves all
+   prices and IDs. Missing links stay blank and availability starts as `unknown`.
+   Older versions cannot replay the new listing or bulk fields once written.
+2. Run `./cad catalog plan NAME --json` to get the listings for shortages,
+   including unavailable alternatives. Review each public HTTPS product link
+   when purchasing. Check the retailer, SKU and pack size. Never save credentials,
+   tracking parameters or session links. The catalog makes no network requests.
+3. Append confirmed observations. These examples **write** synthetic records:
+
+```sh
+./cad catalog listing spf-2x4-8ft --supplier North --part-number A8 --url https://example.org/a8 --model KD8
+./cad catalog quote spf-2x4-8ft --supplier North --part-number A8 --price 4.50 --bulk-min 20 --bulk-price 4.10 --availability available
+./cad catalog quote spf-2x4-8ft --supplier South --part-number B8 --price 4.25 --url https://example.org/b8
+./cad catalog listing spf-2x4-8ft --supplier South --part-number B8 --availability unavailable
+./cad catalog history spf-2x4-8ft --json
+./cad catalog listings spf-2x4-8ft --json
+./cad catalog estimate spf-2x4-8ft --quantity 24 --supplier North
+```
+
+`listing` updates only the supplied fields. `quote` can save them in the same
+transaction as a price. Use `--date YYYY-MM-DD` for earlier observations.
+The latest date wins independently for URL, model and availability; the last
+entry breaks same-day ties. A price alone never confirms availability.
+`listings.csv` contains product details; join to `prices.csv` by supplier and
+part number, ignoring case. The JSON includes all observation history.
+Retailer checks have no effect on workshop inventory or `search --available`.
 
 ## Transfer or recover a station
 

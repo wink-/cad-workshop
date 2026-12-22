@@ -104,6 +104,8 @@ def write(root, state, sample=None, *, default_unit="mm"):
         "items": items,
         "lots": state.in_stock(),
         "prices": sorted(state.prices, key=lambda p: p["date"], reverse=True),
+        "listings": list(state.products().values()),
+        "observations": state.observations,
         "personal": sorted(state.personal),
         "example": sample,
         "default_unit": default_unit if default_unit in ("in", "mm") else "mm",
@@ -154,8 +156,15 @@ def write(root, state, sample=None, *, default_unit="mm"):
         )
         table(
             stage / "prices.csv",
-            ["id", "date", "supplier", "part_number", "currency", "price", "pack"],
+            ["id", "date", "supplier", "part_number", "currency", "price", "pack",
+             "bulk_min", "bulk_price"],
             data["prices"],
+        )
+        table(
+            stage / "listings.csv",
+            ["id", "supplier", "part_number", "model", "url", "availability",
+             "availability_date", "model_date", "url_date"],
+            data["listings"],
         )
         stage.rename(dest)
     return {"file": str(dest / "index.html"), "snapshot_sha256": records.digest(data)}

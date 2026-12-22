@@ -236,6 +236,55 @@ class Catalog(unittest.TestCase):
             )
         self.assertEqual(0, self.run_cmd("check")["active_lots"])
 
+    def test_retailer_history_and_estimates(self):
+        self.offer("7.00", "2026-01-01")
+        before = self.run_cmd("check")
+        legacy = self.run_cmd("listings")["listings"][0]
+        self.assertEqual("unknown", legacy["availability"])
+        self.assertEqual("7.00", legacy["latest_prices"]["USD"]["price"])
+        self.assertEqual(before, self.run_cmd("check"))
+        sku = ["bearing-608", "--supplier", "Second", "--part-number", "DEMO-608"]
+        url = "https://example.org/product/608"
+        self.run_cmd("quote", *sku, "--date", "2026-01-02", "--price", "6.00",
+                     "--bulk-min", "3", "--bulk-price", "4.00", "--availability",
+                     "available", "--url", url)
+        self.run_cmd("listing", *sku, "--date", "2026-01-05", "--availability", "unavailable")
+        self.run_cmd("listing", *sku, "--date", "2026-01-03", "--model", "ABC")
+        self.run_cmd("listing", *sku, "--date", "2026-01-04", "--availability", "available")
+        self.assertEqual(2, len(self.run_cmd("show", "bearing-608")["listings"]))
+        self.assertEqual(4, len(self.run_cmd("history", "bearing-608")["observations"]))
+        args = ["estimate", "bearing-608", "--quantity", "3"]
+        buy = self.run_cmd(*args, "--as-of", "2026-01-04")["purchases"][0]
+        self.assertEqual(("12.00", url, "ABC"), (buy["total"], buy["url"], buy["model"]))
+        self.assertEqual("6.00", self.run_cmd("estimate", "bearing-608", "--supplier",
+                         "SECOND", "--as-of", "2026-01-03")["subtotal"])
+        later = self.run_cmd(*args, "--as-of", "2026-01-05")
+        self.assertEqual("14.00", later["subtotal"])
+        self.assertEqual(2, len(later["listings"]))
+        self.assertEqual(["bearing-608"], self.run_cmd(
+            *args, "--as-of", "2026-01-05", "--supplier", "Second")["unpriced"])
+        self.assertEqual(0, self.run_cmd("check")["active_lots"])
+
+    def test_listing_validation_and_restore(self):
+        args = ["bearing-608", "--supplier", "Retail", "--part-number", "A"]
+        before = self.run_cmd("check")
+        for options in (["--url", "javascript:alert(1)"], ["--url", "https://user@example.org"],
+                        ["--bulk-min", "2"], ["--bulk-price", "1.00"]):
+            with self.assertRaises(ValueError):
+                self.run_cmd("quote", *args, "--price", "4.00", *options)
+        self.assertEqual(before, self.run_cmd("check"))
+        self.run_cmd("listing", *args, "--availability", "unavailable", "--model", "=X")
+        with self.assertRaises(ValueError):
+            self.run_cmd("quote", "bearing-625", *args[1:], "--price", "3.00")
+        backup = self.run_cmd("backup")
+        restored = ledger.load(self.root / "copy.sqlite3", records.builtin(),
+                               restore=ledger.read_snapshot(backup["file"], backup["sha256"]))
+        self.assertEqual(catalog.summary(restored), self.run_cmd("check"))
+        self.assertEqual("unavailable", restored.products()[("retail", "a")]["availability"])
+        report = Path(self.run_cmd("report")["file"])
+        with report.with_name("listings.csv").open(encoding="utf-8-sig") as f:
+            self.assertEqual("'=X", next(csv.DictReader(f))["model"])
+
     def test_report_and_example_isolation(self):
         self.run_cmd(
             "receive",

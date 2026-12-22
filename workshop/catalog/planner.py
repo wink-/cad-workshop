@@ -229,7 +229,7 @@ def _quotes(items, prices, currency, cutoff):
         )
         quoted_days.add((key, day))
         if key not in latest or day > latest[key][2]:
-            latest[key] = vendor, sku, day, pack, price
+            latest[key] = vendor, sku, day, pack, price, row
     by_id = defaultdict(list)
     for (item, _, _), offer in latest.items():
         by_id[item].append(offer)
@@ -238,8 +238,10 @@ def _quotes(items, prices, currency, cutoff):
 
 def _buy(item, shortage, quotes, currency):
     choices = []
-    for vendor, sku, day, pack, price in quotes:
+    for vendor, sku, day, pack, price, row in quotes:
         packs = (shortage + pack - 1) // pack
+        if "bulk_min" in row and packs >= row["bulk_min"]:
+            price = row["bulk_price"]
         quantity = packs * pack
         subtotal = (Decimal(price) * packs).quantize(
             Decimal("0.01"), rounding=ROUND_HALF_UP
@@ -304,7 +306,7 @@ def plan(
         inventory[item["id"]].append((_size(item, lot, inventory=True), lot))
 
     warnings = [
-        "This estimate uses current balances and makes no reservations. The cutoff date applies only to quotes.",
+        "This estimate uses current balances and makes no reservations. The cutoff applies to prices and retailer checks.",
         "Each priced shortage uses one supplier part number. Verify prices and availability. Freight, tax and labor are excluded.",
     ]
     if any(items[key]["category"] in ("lumber", "sheet") for key in demand):

@@ -8,6 +8,7 @@ from contextlib import closing
 from datetime import UTC, date, datetime
 from decimal import Decimal
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from ..parts.catalog import require
 from . import records as rec
@@ -27,22 +28,52 @@ def iso_date(value):
     return value
 
 
-def listing(row):
-    rec.fields(row, "id supplier part_number currency pack date price")
+def product_key(row):
+    return row["supplier"].casefold(), row["part_number"].casefold()
+
+
+def listing(row, *, observation=False):
+    common = "id supplier part_number date"
+    if observation:
+        rec.fields(row, common, "url model availability")
+    else:
+        rec.fields(row, common + " currency pack price", "bulk_price bulk_min")
     rec.text(row["supplier"], "supplier", 120)
     rec.text(row["part_number"], "part number", 120)
+    iso_date(row["date"])
+    if observation:
+        require(len(row) > 4, "Supply a URL, model or availability")
+        if "url" in row:
+            url = rec.text(row["url"], "product URL", 2048)
+            parts = urlsplit(url)
+            require(
+                parts.scheme == "https" and parts.hostname and parts.username is None
+                and "\\" not in url and not any(c.isspace() for c in url)
+                and parts.port in (None, 443),
+                "Expected an HTTPS product URL without credentials",
+            )
+        if "model" in row:
+            rec.text(row["model"], "model", 120)
+        if "availability" in row:
+            require(row["availability"] in ("available", "unavailable", "unknown"),
+                    "Invalid availability")
+        return
     require(
         re.fullmatch(r"[A-Z]{3}", rec.text(row["currency"], "currency", 3)),
         "Use a three-letter currency code",
     )
     count(row["pack"])
-    iso_date(row["date"])
     price = rec.text(row["price"], "pack price", 14)
     require(
         re.fullmatch(r"(0|[1-9]\d{0,8})(\.\d{1,2})?", price, re.ASCII)
         and Decimal(price) > 0,
         "Positive pack price required, up to two decimal places",
     )
+    if "bulk_price" in row or "bulk_min" in row:
+        count(row.get("bulk_min"))
+        bulk = rec.text(row.get("bulk_price"), "bulk pack price", 14)
+        require(re.fullmatch(r"(0|[1-9]\d{0,8})(\.\d{1,2})?", bulk, re.ASCII)
+                and 0 < Decimal(bulk) < Decimal(price), "Invalid bulk pack price")
 
 
 def stock(row, item):
@@ -75,6 +106,7 @@ class State:
         self.personal = set()
         self.lots = {}
         self.prices = []
+        self.observations = []
         self.events = []
         self._quotes = set()
         self._owners = {
@@ -106,41 +138,63 @@ class State:
                 "Insufficient stock",
             )
             self.lots[lot]["quantity"] -= row["quantity"]
-        elif kind in ("receive", "quote"):
+        elif kind in ("receive", "quote", "listing"):
             item = rec.get(self.items, row.get("id"))
             if kind == "receive":
                 stock(row, item)
                 require(row["lot"] not in self.lots, f"Duplicate lot {row['lot']}")
                 self.lots[row["lot"]] = dict(row)
             else:
-                listing(row)
+                listing(row, observation=kind == "listing")
                 require(
                     item["category"] != "material",
                     "Quote a specific stock item, not a material property",
                 )
-                code = row["supplier"].casefold(), row["part_number"].casefold()
+                code = product_key(row)
                 owner = self._owners.setdefault(code, item["id"])
                 require(
                     owner == item["id"],
                     "Supplier code already identifies a different item",
                 )
-                key = (*code, row["currency"], row["date"])
-                require(
-                    key not in self._quotes,
-                    "Already quoted for this supplier code, currency and day",
-                )
-                self._quotes.add(key)
-                self.prices.append(row)
+                if kind == "listing":
+                    self.observations.append(row)
+                else:
+                    key = (*code, row["currency"], row["date"])
+                    require(
+                        key not in self._quotes,
+                        "Already quoted for this supplier code, currency and day",
+                    )
+                    self._quotes.add(key)
+                    self.prices.append(row)
         else:
             raise ValueError("Unknown journal action")
         self.events.append(event)
+
+    def products(self, cutoff="9999-12-31"):
+        """Project legacy quotes and partial updates without rewriting the journal."""
+        products = {}
+        for row in sorted((*self.prices, *self.observations), key=lambda r: r["date"]):
+            if row["date"] > cutoff:
+                break
+            product = products.setdefault(product_key(row), {
+                "id": row["id"], "supplier": row["supplier"],
+                "part_number": row["part_number"], "availability": "unknown",
+                "latest_prices": {},
+            })
+            if "price" in row:
+                product["latest_prices"][row["currency"]] = row
+            for field in ("url", "model", "availability"):
+                if field in row:
+                    product[field] = row[field]
+                    product[field + "_date"] = row["date"]
+        return products
 
     def snapshot(self):
         return {"schema": 1, "events": self.events, "references": self.references()}
 
     def references(self):
         # Bind local lots and price history to the geometry they actually refer to.
-        keys = {x["id"] for x in (*self.lots.values(), *self.prices)}
+        keys = {x["id"] for x in (*self.lots.values(), *self.prices, *self.observations)}
         return {
             k: rec.digest(
                 {
