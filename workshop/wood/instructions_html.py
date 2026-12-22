@@ -659,13 +659,28 @@ def _joinery_callout(job, plate, ops, fittings, data=None):
                 "for vertical shear alignment when using toggle latches."
             )
 
+    clip_hw = [f for f in fittings if "figure-8" in f.kind.lower() or "clip" in f.kind.lower()]
+    if clip_hw:
+        pos_list = ", ".join(
+            f'<span data-mm-vec="{f.at[0]:g},{f.at[1]:g}">{escape(instructions._xyz(f.at[:2]))} mm</span>'
+            for f in clip_hw[:6]
+        )
+        if len(clip_hw) > 6:
+            pos_list += f" (+{len(clip_hw) - 6} more)"
+        items.append(
+            f"<strong>Tabletop/shelf clips:</strong> Drill {len(clip_hw)} × Ø "
+            '<span data-mm-val="19.05">19.05 mm</span> (3/4") × '
+            '<span data-mm-val="3.175">3.175 mm</span> (1/8") deep Forstner recesses on top edges at XY '
+            f"{pos_list}; confirm clip packs include 2 screws per clip."
+        )
+
     has_slide_or_hinge = bool(roles & {"drawer-side", "door"}) or any(
         "slide" in f.kind or "hinge" in f.kind for f in fittings
     ) or any(o.kind in ("hinge-cup", "slide-pilot") for o in ops)
     if has_slide_or_hinge:
         items.append(
             '<strong>Slides &amp; hinges:</strong> Pre-drill <span data-mm-val="2.5">2.5 mm</span> (~3/32") '
-            "pilots for slide/hinge plates, then clamp overlay reveals before driving screws."
+            "pilots for slide/hinge plates, confirm screws are included in the pack, and clamp reveals before driving screws."
         )
     elif "drawer-front" in roles:
         items.append(
@@ -682,7 +697,11 @@ def _render_plate(job, data, plate, labels, page, total):
     keys = {p.id for p in plate.pieces}
     ops = [o for o in job.operations if o.piece in keys]
     fittings = [o for o in job.hardware if o.piece in keys]
+    plate_profs = [pr for pr in getattr(job, "edge_profiles", ()) if pr.piece in keys]
     subtitle = instructions._summary(len(keys), len(ops), len(fittings))
+    if plate_profs:
+        noun = "edge profile" if len(plate_profs) == 1 else "edge profiles"
+        subtitle += f" / {len(plate_profs)} {noun}"
     svg, hidden = _diagram_svg(job, data, plate, labels)
     has_bores = any(len(o.size) == 1 for o in ops)
     legend_html = (

@@ -715,6 +715,8 @@ currency = "USD"
         self.assertIn(".review-sheet text{", shop_html)
         self.assertNotIn("<style>text{", shop_html)
         self.assertIn('style="fill:#ffffff"', shop_html)
+        # Edge-profile count is surfaced in plate headers instead of misleading bare "0 operations".
+        self.assertIsNotNone(re.search(r"<h2>top</h2>.*?edge profile", shop_html, re.DOTALL))
         # Embedded cutting SVG offcut tooltips and exact 1/32" inch fractions.
         self.assertIn("function fmtOffcutIn(", shop_html)
         self.assertIn("for (const denom of [16, 32])", shop_html)
