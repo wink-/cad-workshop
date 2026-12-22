@@ -114,6 +114,14 @@ def _atomic_write_json(path: Path, data: dict) -> None:
     tmp_path.replace(path)
 
 
+def _scrub_brief(text: str, limit: int = 6000) -> str:
+    clean = _PATH_SCRUB_RE.sub("<path>", str(text))
+    clean = " ".join(clean.replace("\r", " ").splitlines()).strip()
+    if len(clean) <= limit:
+        return clean
+    # Truncate cleanly on a word boundary so reviewers never see mid-word cutoffs.
+    cut = clean[: limit - 1].rsplit(" ", 1)[0].rstrip(",;:")
+    return (cut or clean[: limit - 1]) + "…"
 def _scrub(text: str, limit: int = 400) -> str:
     clean = _PATH_SCRUB_RE.sub("<path>", str(text))
     clean = " ".join(clean.replace("\r", " ").splitlines()).strip()
@@ -217,7 +225,9 @@ def _build_packet_with_visuals(project: str, *, include_visuals: bool = True, re
     brief_text = ""
     brief_path = folder / "brief.md"
     if brief_path.is_file() and not brief_path.is_symlink():
-        brief_text = _scrub(brief_path.read_text(encoding="utf-8-sig", errors="replace"), limit=1800)
+        brief_text = _scrub_brief(
+            brief_path.read_text(encoding="utf-8-sig", errors="replace"), limit=6000
+        )
 
     boards = _parse_csv_rows(rec.files.get("cut-list.csv"), max_rows=200)
     panels = _parse_csv_rows(rec.files.get("panels.csv"), max_rows=200)
@@ -272,11 +282,38 @@ def _build_packet_with_visuals(project: str, *, include_visuals: bool = True, re
                     unit_lbl = "m²" if isinstance(y_mm, (int, float)) else "m"
                     off_txt = f"offcut {off:.3f} {unit_lbl}" if isinstance(off, (int, float)) else ""
                 stock_meta[sid] = " · ".join(part for part in (grp, size_txt, off_txt) if part)
+        shop_meta: dict[str, list[str]] = {}
+        if cut_plan and cut_plan.get("shop"):
+            units_in = str(design_data.get("units", "mm")).lower() == "in"
+            for row in sorted(
+                cut_plan["shop"],
+                key=lambda r: (str(r.get("stock") or ""), int(r.get("slot") or 0)),
+            ):
+                sid = str(row.get("stock") or "")
+                slot = row.get("slot")
+                pid = str(row.get("id") or "")
+                xs = row.get("x_span_mm")
+                ys = row.get("y_span_mm")
+                if not sid or not pid:
+                    continue
+                if units_in and isinstance(xs, (int, float)):
+                    dim_txt = (
+                        f"{xs / 25.4:g}×{ys / 25.4:g}\""
+                        if isinstance(ys, (int, float))
+                        else f"{xs / 25.4:g}\""
+                    )
+                elif isinstance(xs, (int, float)):
+                    dim_txt = f"{xs:g}×{ys:g}mm" if isinstance(ys, (int, float)) else f"{xs:g}mm"
+                else:
+                    dim_txt = ""
+                label_txt = f"{slot}: {pid}" + (f" ({dim_txt})" if dim_txt else "")
+                shop_meta.setdefault(sid, []).append(label_txt)
         visuals = board_visuals.extract_visuals(
             rec.files,
             cut_dir,
             rec_dir=rec.directory,
             stock_meta=stock_meta,
+            shop_meta=shop_meta,
             render_png=render_png,
         )
 
@@ -594,17 +631,106 @@ def _call_reviewer(reviewer: dict, packet: dict, images: list[bytes] | None = No
         ) from None
 
 
-def _norm_key(finding: dict) -> tuple[str, str]:
-    cat = finding["category"]
-    subj = re.sub(r"[^a-z0-9]+", " ", finding["subject"].lower()).strip()
-    tokens = sorted({tok for tok in subj.split() if len(tok) >= 2})
-    return (cat, " ".join(tokens[:4]) or "general")
+_STOPWORDS = frozenset(
+    {
+        "all",
+        "and",
+        "are",
+        "but",
+        "for",
+        "from",
+        "has",
+        "have",
+        "into",
+        "may",
+        "more",
+        "near",
+        "not",
+        "off",
+        "one",
+        "per",
+        "that",
+        "the",
+        "this",
+        "two",
+        "use",
+        "with",
+        "without",
+        "only",
+        "both",
+        "each",
+        "four",
+        "same",
+        "left",
+        "right",
+        "front",
+        "rear",
+        "side",
+        "top",
+        "bottom",
+        "lower",
+        "upper",
+        "wood",
+        "pine",
+        "piece",
+        "panel",
+        "board",
+        "part",
+        "parts",
+        "joint",
+        "table",
+        "drawer",
+        "frame",
+        "sheet",
+    }
+)
+
+
+def _norm_tokens(text: str) -> set[str]:
+    cleaned = re.sub(r"[^a-z0-9]+", " ", text.lower())
+    out = set()
+    for tok in cleaned.split():
+        if len(tok) < 3 or tok in _STOPWORDS:
+            continue
+        # Light plural stemming so "screws"/"screw", "clips"/"clip", "notches"/"notch" align.
+        if len(tok) > 4 and tok.endswith("es") and tok[-3] in "sxzho":
+            tok = tok[:-2]
+        elif len(tok) > 3 and tok.endswith("s") and not tok.endswith("ss"):
+            tok = tok[:-1]
+        if tok not in _STOPWORDS:
+            out.add(tok)
+    return out
+
+
+def _subject_tokens(finding: dict) -> set[str]:
+    raw = f"{finding['subject']} {finding['issue']}"
+    # Expand common stock IDs (b004, b005, s001) and domain anchors (apron, shelf, clip, slide, leg).
+    toks = _norm_tokens(raw)
+    subj_toks = _norm_tokens(finding["subject"])
+    return toks | {f"s:{t}" for t in subj_toks}
+
+
+def _findings_match(a: dict, b: dict) -> bool:
+    """True when two findings from distinct reviewers likely describe the same issue."""
+    ta, tb = a["_tokens"], b["_tokens"]
+    subj_shared = {t for t in ta & tb if t.startswith("s:")}
+    body_shared = {t for t in ta & tb if not t.startswith("s:")}
+    # Same category or strong exact subject overlap (e.g. b004+b005, apron+leg, shelf+notch).
+    if len(subj_shared) >= 2:
+        return True
+    if a["category"] == b["category"]:
+        if len(body_shared) >= 2 and (subj_shared or len(body_shared) >= 3):
+            return True
+    # Cross-category match only when strong shared subject + technical terms align (e.g. clip + forstner + recess).
+    if len(subj_shared) >= 1 and len(body_shared) >= 3:
+        return True
+    return False
 
 
 def synthesize_report(project: str, packet: dict, entries: list[dict]) -> dict:
     """Merge independent reviewer results into consensus, unique findings, and tallies."""
     tallies = {"approve": 0, "revise": 0, "block": 0, "failed": 0}
-    grouped: dict[tuple[str, str], list[dict]] = {}
+    flat_items: list[dict] = []
     all_checks: list[str] = []
     seen_checks: set[str] = set()
 
@@ -615,13 +741,13 @@ def synthesize_report(project: str, packet: dict, entries: list[dict]) -> dict:
         resp = entry["response"]
         tallies[resp["verdict"]] += 1
         for f in resp["findings"]:
-            key = _norm_key(f)
-            grouped.setdefault(key, []).append(
+            flat_items.append(
                 {
                     "reviewer_id": entry["id"],
                     "provider": entry["provider"],
                     "model": entry["model"],
                     **f,
+                    "_tokens": _subject_tokens(f),
                 }
             )
         for chk in resp["physical_checks"]:
@@ -630,25 +756,45 @@ def synthesize_report(project: str, packet: dict, entries: list[dict]) -> dict:
                 seen_checks.add(norm)
                 all_checks.append(chk)
 
+    # Greedy deterministic clustering across distinct reviewers (highest severity first).
+    flat_items.sort(key=lambda it: (_SEV_RANK[it["severity"]], it["category"], it["subject"]))
+    clusters: list[list[dict]] = []
+    for item in flat_items:
+        placed = False
+        for cluster in clusters:
+            if any(
+                existing["reviewer_id"] != item["reviewer_id"] and _findings_match(existing, item)
+                for existing in cluster
+            ):
+                cluster.append(item)
+                placed = True
+                break
+        if not placed:
+            clusters.append([item])
+
     consensus = []
     unique = []
-    for (cat, subj_key), items in grouped.items():
-        distinct_reviewers = sorted({it["reviewer_id"] for it in items})
-        best_sev = min(items, key=lambda it: _SEV_RANK[it["severity"]])["severity"]
+    for cluster in clusters:
+        clean_items = [{k: v for k, v in it.items() if k != "_tokens"} for it in cluster]
+        distinct_reviewers = sorted({it["reviewer_id"] for it in clean_items})
+        best_sev = min(clean_items, key=lambda it: _SEV_RANK[it["severity"]])["severity"]
         if len(distinct_reviewers) >= 2:
+            subj = clean_items[0]["subject"]
+            cat = clean_items[0]["category"]
+            subj_key = " ".join(sorted(t for t in _norm_tokens(subj))[:4]) or "general"
             consensus.append(
                 {
                     "category": cat,
-                    "subject": items[0]["subject"],
+                    "subject": subj,
                     "subject_key": subj_key,
                     "severity": best_sev,
                     "reviewer_ids": distinct_reviewers,
                     "votes": len(distinct_reviewers),
-                    "items": items,
+                    "items": clean_items,
                 }
             )
         else:
-            unique.extend(items)
+            unique.extend(clean_items)
 
     consensus.sort(key=lambda c: (_SEV_RANK[c["severity"]], -c["votes"], c["category"], c["subject"]))
     unique.sort(key=lambda u: (_SEV_RANK[u["severity"]], u["category"], u["subject"]))

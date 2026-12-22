@@ -23,6 +23,11 @@ _VIEWBOX_RE = re.compile(
 )
 _LABEL_RE = re.compile(r'aria-label\s*=\s*["\']([^"\']+)["\']', re.IGNORECASE)
 _OPEN_TAG_RE = re.compile(r"^<svg\b[^>]*>", re.IGNORECASE)
+_ASM_ROW_RE = re.compile(
+    r'<tr[^>]*data-part="([^"]+)"[^>]*>.*?<span[^>]*class="badge"[^>]*>\s*(\d{2})\s*</span>',
+    re.DOTALL | re.IGNORECASE,
+)
+_BADGE_IN_SVG_RE = re.compile(r">\s*(\d{2})\s*</text>")
 
 MAX_PNG_SHEETS = 8
 MAX_PNG_WIDTH = 1280
@@ -128,11 +133,31 @@ def _ensure_standalone_svg(svg: str, title: str | None = None) -> bytes:
     return svg.encode("utf8")
 
 
-def _compose_cut_plan_svg(items: list[tuple[str, str]], stock_meta: dict[str, str] | None = None) -> bytes:
-    """Stack cut-map SVGs vertically into one clean sheet."""
+def _wrap_legend(entries: list[str], max_chars: int = 118) -> list[str]:
+    lines: list[str] = []
+    cur = ""
+    for item in entries:
+        sep = "  ·  " if cur else ""
+        if cur and len(cur) + len(sep) + len(item) > max_chars:
+            lines.append(cur)
+            cur = item
+        else:
+            cur = f"{cur}{sep}{item}"
+    if cur:
+        lines.append(cur)
+    return lines
+
+
+def _compose_cut_plan_svg(
+    items: list[tuple[str, str]],
+    stock_meta: dict[str, str] | None = None,
+    shop_meta: dict[str, list[str]] | None = None,
+) -> bytes:
+    """Stack cut-map SVGs vertically into one clean sheet with per-blank part legends."""
     pad = 16
     label_h = 20
     header_h = 38
+    legend_line_h = 15
     max_w = 960.0
     placed = []
     y = header_h
@@ -148,8 +173,9 @@ def _compose_cut_plan_svg(items: list[tuple[str, str]], stock_meta: dict[str, st
             disp_w *= shrink
             disp_h *= shrink
         display_label = f"{label} · {stock_meta[label]}" if stock_meta and label in stock_meta else label
-        placed.append((display_label, svg, (vx, vy, vw, vh), pad, y + label_h, disp_w, disp_h))
-        y += label_h + disp_h + 14
+        legend_lines = _wrap_legend(shop_meta[label]) if shop_meta and label in shop_meta else []
+        placed.append((display_label, svg, (vx, vy, vw, vh), pad, y + label_h, disp_w, disp_h, legend_lines))
+        y += label_h + disp_h + (len(legend_lines) * legend_line_h + 6 if legend_lines else 0) + 14
     total_h = max(y + 8, 120.0)
     parts = [
         f'<svg xmlns="http://www.w3.org/2000/svg" width="{int(round(max_w))}" '
@@ -159,7 +185,7 @@ def _compose_cut_plan_svg(items: list[tuple[str, str]], stock_meta: dict[str, st
         f'<text x="{pad}" y="21" font-family="system-ui,sans-serif" font-size="14" '
         f'font-weight="700" fill="#ffffff">Cut Plan Maps ({len(items)} stock blanks)</text>',
     ]
-    for label, svg, (vx, vy, vw, vh), px, py, dw, dh in placed:
+    for label, svg, (vx, vy, vw, vh), px, py, dw, dh, legend_lines in placed:
         parts.append(
             f'<text x="{px}" y="{py - 5:g}" font-family="ui-monospace,monospace" '
             f'font-size="12" font-weight="700" fill="#006e63">{escape(label)}</text>'
@@ -168,20 +194,53 @@ def _compose_cut_plan_svg(items: list[tuple[str, str]], stock_meta: dict[str, st
             f'<svg x="{px:g}" y="{py:g}" width="{dw:g}" height="{dh:g}" '
             f'viewBox="{vx:g} {vy:g} {vw:g} {vh:g}">{_inner_svg_content(svg)}</svg>'
         )
+        ly = py + dh + 13
+        for line in legend_lines:
+            parts.append(
+                f'<text x="{px}" y="{ly:g}" font-family="ui-monospace,monospace" '
+                f'font-size="10.5" fill="#3a5258">{escape(line)}</text>'
+            )
+            ly += legend_line_h
     parts.append("</svg>")
     return "".join(parts).encode("utf8")
 
 
-def _compose_plate_grid_svg(items: list[tuple[str, str]], sheet_idx: int, total_sheets: int) -> bytes:
-    """Arrange up to 6 assembly plates in a crisp 2-column grid."""
+def _extract_assembly_badges(asm_html: str) -> dict[str, str]:
+    """Return {badge_number: part_id} from assembly.html part-row tables."""
+    mapping: dict[str, str] = {}
+    for pid, badge in _ASM_ROW_RE.findall(asm_html):
+        mapping[badge] = pid
+    return mapping
+
+
+def _compose_plate_grid_svg(
+    items: list[tuple[str, str]],
+    sheet_idx: int,
+    total_sheets: int,
+    badge_map: dict[str, str] | None = None,
+) -> bytes:
+    """Arrange up to 6 assembly plates in a crisp 2-column grid with a numbered parts legend."""
     cols = 2
     rows = math.ceil(len(items) / cols)
     cell_w, cell_h = 620.0, 400.0
     pad = 16.0
     header_h = 36.0
     label_h = 22.0
+    legend_entries: list[str] = []
+    if badge_map:
+        seen_badges = sorted(
+            {
+                b
+                for _, svg in items
+                for b in _BADGE_IN_SVG_RE.findall(svg)
+                if b in badge_map
+            }
+        )
+        legend_entries = [f"{b} {badge_map[b]}" for b in seen_badges]
+    legend_lines = _wrap_legend(legend_entries, max_chars=145)
+    legend_h = len(legend_lines) * 18.0 + 28.0 if legend_lines else 0.0
     total_w = cols * cell_w + (cols + 1) * pad
-    total_h = header_h + rows * (cell_h + label_h) + (rows + 1) * pad
+    total_h = header_h + rows * (cell_h + label_h) + (rows + 1) * pad + legend_h
     title = (
         f"Assembly Plates (sheet {sheet_idx}/{total_sheets})"
         if total_sheets > 1
@@ -213,6 +272,23 @@ def _compose_plate_grid_svg(items: list[tuple[str, str]], sheet_idx: int, total_
             f'height="{cell_h - 8:g}" viewBox="{vx:g} {vy:g} {vw:g} {vh:g}" '
             f'preserveAspectRatio="xMidYMid meet">{_inner_svg_content(svg)}</svg>'
         )
+    if legend_lines:
+        ly_top = header_h + rows * (cell_h + label_h) + (rows + 1) * pad
+        parts.append(
+            f'<rect x="{pad:g}" y="{ly_top:g}" width="{total_w - 2 * pad:g}" '
+            f'height="{legend_h - 10:g}" rx="6" fill="#eef4f2" stroke="#d1dde0" stroke-width="1"/>'
+        )
+        parts.append(
+            f'<text x="{pad + 12:g}" y="{ly_top + 17:g}" font-family="system-ui,sans-serif" '
+            f'font-size="11.5" font-weight="700" fill="#163036">Parts legend (on this sheet):</text>'
+        )
+        ly = ly_top + 34.0
+        for line in legend_lines:
+            parts.append(
+                f'<text x="{pad + 12:g}" y="{ly:g}" font-family="ui-monospace,monospace" '
+                f'font-size="11" fill="#2c454c">{escape(line)}</text>'
+            )
+            ly += 18.0
     parts.append("</svg>")
     return "".join(parts).encode("utf8")
 
@@ -260,6 +336,7 @@ def extract_visuals(
     *,
     rec_dir: Path | None = None,
     stock_meta: dict[str, str] | None = None,
+    shop_meta: dict[str, list[str]] | None = None,
     render_png: bool = True,
 ) -> list[VisualSheet]:
     """Extract orthographic, cut-plan, and assembly visual sheets from checked exports."""
@@ -296,7 +373,12 @@ def extract_visuals(
         cut_html = (cut_dir / "cutting.html").read_text(encoding="utf-8-sig", errors="replace")
         cut_svgs = _extract_svgs(cut_html)
         if cut_svgs:
-            add("cut-plan", "cut_plan", f"Cut plan maps ({len(cut_svgs)} stock blanks)", _compose_cut_plan_svg(cut_svgs, stock_meta=stock_meta))
+            add(
+                "cut-plan",
+                "cut_plan",
+                f"Cut plan maps ({len(cut_svgs)} stock blanks)",
+                _compose_cut_plan_svg(cut_svgs, stock_meta=stock_meta, shop_meta=shop_meta),
+            )
 
     # 3. Assembly plates (from assembly.html, skipping repeated mini locator insets)
     asm_raw = rec_files.get("assembly.html")
@@ -304,6 +386,7 @@ def extract_visuals(
         asm_raw = (rec_dir / "assembly.html").read_bytes()
     if asm_raw:
         asm_html = asm_raw.decode("utf-8-sig", errors="replace")
+        badge_map = _extract_assembly_badges(asm_html)
         plates = [
             (lbl, svg)
             for lbl, svg in _extract_svgs(asm_html)
@@ -320,7 +403,12 @@ def extract_visuals(
                     f"Assembly plates ({idx}/{len(chunks)}: {', '.join(c[0] for c in chunk[:3])}"
                     f"{'...' if len(chunk) > 3 else ''})"
                 )
-                add(sid, "assembly_plates", lbl, _compose_plate_grid_svg(chunk, idx, len(chunks)))
+                add(
+                    sid,
+                    "assembly_plates",
+                    lbl,
+                    _compose_plate_grid_svg(chunk, idx, len(chunks), badge_map=badge_map),
+                )
 
     return sheets
 

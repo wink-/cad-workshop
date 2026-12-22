@@ -364,3 +364,60 @@ class ReviewBoardTests(TestCase):
         ):
             out = subscription_cli.call("agy", "gemini-4-neon-medium", "review", images=[fake_png])
         self.assertEqual(json.loads(out)["verdict"], "approve")
+
+    def test_brief_word_boundary_and_consensus_clustering(self):
+        long_brief = "word " * 1500
+        scrubbed = board._scrub_brief(long_brief, limit=120)
+        self.assertTrue(scrubbed.endswith("word…"))
+        self.assertLessEqual(len(scrubbed), 120)
+
+        # Differently worded findings about the same apron-leg pocket-screw collision cluster together.
+        e1 = {
+            "id": "codex",
+            "provider": "codex",
+            "model": "gpt-6.3-astra",
+            "status": "ok",
+            "response": {
+                "verdict": "revise",
+                "confidence": "high",
+                "summary": "s",
+                "findings": [
+                    {
+                        "severity": "high",
+                        "category": "joinery",
+                        "subject": "All four lower apron-to-leg joints",
+                        "issue": "Perpendicular pocket screws enter each leg at the same elevation.",
+                        "recommendation": "Stagger vertically by 1/2 in.",
+                        "evidence": "z=4.75 in",
+                    }
+                ],
+                "physical_checks": [],
+            },
+        }
+        e2 = {
+            "id": "agy",
+            "provider": "agy",
+            "model": "gemini-4-neon-medium",
+            "status": "ok",
+            "response": {
+                "verdict": "revise",
+                "confidence": "high",
+                "summary": "s",
+                "findings": [
+                    {
+                        "severity": "high",
+                        "category": "joinery",
+                        "subject": "apron-front, apron-rear, apron-left, apron-right / leg-fl..rr",
+                        "issue": "Orthogonal pocket screws collide inside the legs.",
+                        "recommendation": "Stagger by 1/2 in.",
+                        "evidence": "z=120.65 mm",
+                    }
+                ],
+                "physical_checks": [],
+            },
+        }
+        pkt = {"revision": {"id": "rev1"}, "fingerprint": "abc"}
+        rep = board.synthesize_report("demo", pkt, [e1, e2])
+        self.assertEqual(len(rep["consensus_findings"]), 1)
+        self.assertEqual(rep["consensus_findings"][0]["votes"], 2)
+        self.assertEqual(rep["unique_findings"], [])
