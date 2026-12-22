@@ -66,9 +66,66 @@ class OnboardingTests(TestCase):
         self.assertIn("--accept-source-agreements", win_cmd)
         self.assertIn("--accept-package-agreements", win_cmd)
 
-        linux_cmd = apps.command_for(apps.APPS["prusaslicer"], "Linux")
+        linux_cmd = apps.command_for(
+            apps.APPS["prusaslicer"], "Linux", manager="apt-get"
+        )
         self.assertEqual(linux_cmd[0], "sudo")
         self.assertEqual(linux_cmd[:4], ["sudo", "apt-get", "install", "-y"])
+
+        pacman_cmd = apps.command_for(
+            apps.APPS["prusaslicer"], "Linux", manager="pacman"
+        )
+        self.assertEqual(
+            pacman_cmd,
+            ["sudo", "pacman", "-S", "--needed", "--noconfirm", "prusa-slicer"],
+        )
+
+        with self.assertRaises(ValueError):
+            apps.command_for({"commands": ["x"]}, "Linux", manager="apt-get")
+        with self.assertRaises(ValueError):
+            apps.command_for({"commands": ["x"]}, "Linux", manager="pacman")
+
+    def test_detect_package_managers_linux_pacman(self):
+        def fake_which(name: str) -> str | None:
+            return {"pacman": "/usr/bin/pacman", "sudo": "/usr/bin/sudo"}.get(name)
+
+        with patch.object(onboarding.shutil, "which", side_effect=fake_which):
+            res = onboarding.detect_package_managers("Linux")
+        self.assertTrue(res["ready"])
+        self.assertEqual(res["primary"], "pacman")
+        self.assertTrue(res["pacman"])
+
+        with patch.object(
+            onboarding.shutil,
+            "which",
+            side_effect=lambda name: "/usr/bin/pacman" if name == "pacman" else None,
+        ):
+            no_sudo = onboarding.detect_package_managers("Linux")
+        self.assertFalse(no_sudo["ready"])
+        self.assertIsNone(no_sudo["primary"])
+
+    def test_default_refresh_passes_doctor_report(self):
+        fake_report = {"ok": True, "checks": []}
+        with (
+            patch.object(
+                machine, "load", return_value={"required": ["core"], "printer": "default"}
+            ),
+            patch.object(core, "doctor", return_value=fake_report) as mock_doctor,
+            patch.object(capabilities, "refresh") as mock_refresh,
+        ):
+            onboarding._default_refresh(["bim"])
+        mock_doctor.assert_called_once_with(["core", "bim"], "default")
+        mock_refresh.assert_called_once_with(fake_report)
+
+        with (
+            patch.object(
+                machine, "load", return_value={"required": ["core"], "printer": "default"}
+            ),
+            patch.object(core, "doctor", side_effect=OSError("boom")),
+            patch.object(capabilities, "refresh") as mock_refresh,
+        ):
+            onboarding._default_refresh(["bim"])
+        mock_refresh.assert_not_called()
 
     def test_supported_platform_matches_uv_csv(self):
         for os_name, arch, expected in (
@@ -148,7 +205,7 @@ class OnboardingTests(TestCase):
                 onboarding,
                 "detect_agent_clients",
                 return_value=[
-                    {"client": "antigravity", "detected": True, "command": "agy plugin install ."},
+                    {"client": "antigravity", "detected": True, "command": "register checkout in ~/.gemini/config/plugins.json (see docs/plugins.md)"},
                     {"client": "mcp_studio", "detected": True, "command": "./cad mcp --studio --config"},
                 ],
             ),
@@ -408,15 +465,19 @@ class OnboardingTests(TestCase):
             self.assertFalse(parsed_a["result"]["workspace_initialized"])
 
             # Verify --apply --json redirects preview output to stderr so stdout stays pure JSON.
-            with patch.object(
-                apps,
-                "provision",
-                side_effect=lambda _profs, _inst: print("preview line"),
+            with (
+                patch.object(
+                    apps,
+                    "provision",
+                    side_effect=lambda _profs, _inst: print("preview line"),
+                ),
+                patch.object(onboarding, "_default_refresh") as mock_refresh,
             ):
                 rc_y, out_y, err_y = run_cli(
                     "setup", "--apply", "--skip-workspace", "--yes", "--json"
                 )
             self.assertEqual(rc_y, 0, err_y)
+            mock_refresh.assert_called_once_with(["bim", "print"])
             parsed_y = json.loads(out_y)
             self.assertEqual(parsed_y["result"]["apps_installed"], ["bim", "print"])
             self.assertIn("preview line", err_y)

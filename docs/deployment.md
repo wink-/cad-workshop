@@ -12,7 +12,7 @@ Use a fresh checkout for v0.14.5. Run `cad workspace show` to identify the curre
 |---|---|---|
 | Windows 10/11 x64 | Windows PowerShell 5.1 or PowerShell 7, write access to checkout | WinGet and the selected package installers |
 | macOS 12+ Intel or Apple Silicon | Bash, curl, unzip, shasum | Homebrew on a supported macOS release |
-| Linux x64 | Bash, curl, unzip, sha256sum, glibc 2.31+, OpenGL and X11 runtime libraries | Debian or Ubuntu with sudo and apt-get, plus npm for Codex |
+| Linux x64 | Bash, curl, unzip, sha256sum, glibc 2.31+, OpenGL and X11 runtime libraries | Debian/Ubuntu (sudo + apt-get) or Arch Linux (sudo + pacman), plus npm for Codex |
 
 Use a native terminal on Apple Silicon. Windows ARM, Linux ARM and Alpine/musl are outside the pinned binary set. On Linux use a current desktop distribution. Minimal images may need additional libraries such as `libgl1`, `libxrender1`, `libxext6`, `libsm6` and `libx11-6`. Use the missing library named by doctor to choose the correct package.
 
@@ -60,9 +60,9 @@ The GitHub Actions workflow **Verify CAD installations** runs on demand on Linux
 
 Fresh installs track `main` until versioned releases are tagged. After running `bash setup/install.sh` (or `.\setup\install.ps1`), run `./cad setup` (or `./cad setup --json`) to generate a passive, privacy-safe recommendation plan tailored to the computer:
 
-- **Hardware & environment checks**: verifies OS/architecture support against `setup/uv.csv`, detects package managers (`winget`, `brew`, or `sudo` + `apt-get`), checks free disk space and RAM, and detects Linux headless environments (no `DISPLAY`/`WAYLAND_DISPLAY`).
+- **Hardware & environment checks**: verifies OS/architecture support against `setup/uv.csv`, detects package managers (`winget`, `brew`, or `sudo` + `apt-get`/`pacman`), checks free disk space and RAM, and detects Linux headless environments (no `DISPLAY`/`WAYLAND_DISPLAY`).
 - **Profile selection**: excludes both `workstation` (Codex CLI) and `render` (Blender) from default auto-recommendations. Built-in offline Three.js Studio render covers previews, `1920×1080` stills, and motion WebM without desktop installs; user-local `bim` (FreeCAD 26.3) is recommended when RAM/disk allow; `print`, `draft`, and `electronics` are promoted via `--goal` (`--goal print`, `--goal electronics`, `--goal all`, etc.); optional `render` (Blender Cycles) and `workstation` remain opt-in via explicit `--profile`.
-- **30-second auto-continue countdown**: `./cad setup --apply` initializes a separate personal workspace if the checkout is still in `local` mode, previews the exact non-interactive commands (`winget` includes `--accept-source-agreements --accept-package-agreements`; `apt-get` includes `-y`), and waits `--countdown 30` seconds so the user can press `n` or `Ctrl+C` to cancel (or `Enter` to continue immediately). Pass `--yes` to skip waiting, `--skip-apps` to configure only the workspace/units, or `--units in|mm` to save default station units.
+- **30-second auto-continue countdown**: `./cad setup --apply` initializes a separate personal workspace if the checkout is still in `local` mode, previews the exact non-interactive commands (`winget` includes `--accept-source-agreements --accept-package-agreements`; `apt-get` includes `-y`; `pacman` includes `-S --needed --noconfirm`), and waits `--countdown 30` seconds so the user can press `n` or `Ctrl+C` to cancel (or `Enter` to continue immediately). Pass `--yes` to skip waiting, `--skip-apps` to configure only the workspace/units, or `--units in|mm` to save default station units.
 - **Post-checks & agent wiring**: prints follow-up checks (`./cad doctor`, `./cad bim-check`, or `./cad hardware-probe --save` when `--profile render` is explicitly installed) and copy-pasteable plugin/MCP setup commands for detected agent CLIs (`agy`, `claude`, `codex`, and standalone MCP).
 
 

@@ -246,6 +246,10 @@ class PluginManifestsAndPrivacyTests(TestCase):
             agy_hooks["SessionStart"][0]["command"], "python3 ./hooks/session_start.py"
         )
         self.assertIn("matcher", agy_hooks["PreToolUse"][0])
+        for event_name in ("PreToolUse", "PostToolUse"):
+            tokens = set(agy_hooks[event_name][0]["matcher"].split("|"))
+            for claude_only in ("Edit", "Write", "NotebookEdit"):
+                self.assertNotIn(claude_only, tokens)
         self.assertEqual(
             agy_hooks["PreToolUse"][0]["hooks"][0]["command"],
             "python3 ./hooks/pre_tool_use.py",
@@ -309,6 +313,7 @@ class PluginManifestsAndPrivacyTests(TestCase):
 
         guide = (ROOT / "docs/plugins.md").read_text(encoding="utf-8")
         for needle in (
+            "plugins.json",
             "agy plugin install",
             "codex plugin marketplace add",
             "claude plugin marketplace add",
