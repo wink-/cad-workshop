@@ -303,3 +303,163 @@ class PersonalWorkspaceTest(TestCase):
         with patch.dict(os.environ, {"CAD_WORKSPACE": str(env_ws)}):
             with self.assertRaises(ValueError):
                 workspace.home(self.root)
+
+    def test_check_readonly_and_fix_incomplete_workspace(self):
+        from workshop import workspace_check
+
+        workspace.init(self.root)
+        (self.personal / "out").rmdir()
+        (self.personal / "profiles/local").rmdir()
+        (self.personal / workspace.MARKER).unlink()
+        stale_server = self.personal / ".cad/server.json"
+        stale_server.write_text(
+            json.dumps({"pid": 999999, "birth": 1.0, "port": 8123}),
+            encoding="utf-8",
+        )
+        before = workspace_check.check(self.root)
+        self.assertFalse(before["ok"])
+        codes = {i["code"] for i in before["issues"]}
+        self.assertTrue(
+            {"missing_directory", "missing_marker", "stale_server_state"} <= codes
+        )
+        self.assertFalse((self.personal / "out").exists())
+        self.assertFalse((self.personal / "profiles/local").exists())
+        self.assertFalse((self.personal / workspace.MARKER).exists())
+        self.assertTrue(stale_server.exists())
+
+        after = workspace_check.check(self.root, fix=True)
+        self.assertTrue(after["ok"])
+        fixed_codes = {f["code"] for f in after["fixed"]}
+        self.assertTrue(
+            {"missing_directory", "missing_marker", "stale_server_state"} <= fixed_codes
+        )
+        self.assertTrue(stale_server.exists() is False)
+        self.assertEqual(workspace.use(self.root, self.personal), self.personal)
+        self.assertEqual(workspace.home(self.root), self.personal)
+
+    def test_check_git_sync_prepares_and_preserves_custom_ignore(self):
+        from workshop import workspace_check
+
+        workspace.init(self.root)
+        preview = workspace_check.check(self.root, git_sync=True)
+        codes = {i["code"] for i in preview["issues"]}
+        self.assertTrue(
+            {"git_ignore_blocks_sync", "missing_gitattributes", "empty_required_dir"}
+            <= codes
+        )
+        self.assertEqual(
+            (self.personal / ".gitignore").read_text(encoding="utf-8"),
+            workspace_check.DEFAULT_INIT_GITIGNORE,
+        )
+        self.assertFalse((self.personal / ".gitattributes").exists())
+
+        fixed = workspace_check.check(self.root, fix=True, git_sync=True)
+        self.assertTrue(fixed["ok"])
+        ignore_text = (self.personal / ".gitignore").read_text(encoding="utf-8")
+        self.assertIn("/projects/*/out/", ignore_text)
+        self.assertIn("/.cad/server.json", ignore_text)
+        self.assertIn("*.toml text eol=lf", (self.personal / ".gitattributes").read_text(encoding="utf-8"))
+        for rel in ("projects", "profiles/local", "out"):
+            self.assertTrue((self.personal / rel / ".gitkeep").is_file())
+
+        custom = "# custom\n/projects/\n"
+        (self.personal / ".gitignore").write_text(custom, encoding="utf-8")
+        res = workspace_check.check(self.root, fix=True, git_sync=True)
+        self.assertEqual(
+            (self.personal / ".gitignore").read_text(encoding="utf-8"), custom
+        )
+        self.assertTrue(
+            any(
+                i["code"] == "git_ignore_blocks_sync" and not i["fixable"]
+                for i in res["issues"]
+            )
+        )
+
+    def test_check_scans_projects_stale_lock_and_catalog(self):
+        from workshop import machine, workspace_check
+        from workshop.app import projects as app_projects
+
+        workspace.init(self.root)
+        projects_dir = self.personal / "projects"
+
+        # 1. Valid built part project, then introduce CRLF drift to trigger Rebuild.
+        good = core.new_project("part", "good-part", base=projects_dir)
+        app_projects.build(good, machine.defaults())
+        toml_path = good / "design.toml"
+        raw_toml = toml_path.read_bytes()
+        toml_path.write_bytes(
+            raw_toml.replace(b"\r\n", b"\n")
+            if b"\r\n" in raw_toml
+            else raw_toml.replace(b"\n", b"\r\n")
+        )
+        lock = good / "out" / ".workshop-save"
+        lock.mkdir()
+
+        # 2. Mismatched name.
+        mismatch = projects_dir / "folder-a"
+        mismatch.mkdir()
+        (mismatch / "design.toml").write_text(
+            'name = "other-name"\nkind = "part"\n', encoding="utf-8"
+        )
+
+        # 3. Invalid TOML.
+        bad_toml = projects_dir / "bad-toml"
+        bad_toml.mkdir()
+        (bad_toml / "design.toml").write_text("name = [broken\n", encoding="utf-8")
+
+        # 4. Missing design.toml.
+        missing = projects_dir / "no-design"
+        missing.mkdir()
+
+        # 5. Invalid project name.
+        bad_name = projects_dir / "Bad Name"
+        bad_name.mkdir()
+
+        # 6. Linked project directory.
+        link_target = self.base / "link-target"
+        link_target.mkdir()
+        fixtures.link_path(projects_dir / "linked-proj", link_target)
+
+        # 7. Catalog sidecar warning & corrupt SQLite error.
+        wal = self.personal / ".cad/catalog.sqlite3-wal"
+        wal.write_bytes(b"wal")
+        corrupt_db = self.personal / ".cad/catalog.sqlite3"
+        corrupt_db.write_bytes(b"not a sqlite database")
+
+        result = workspace_check.check(self.root)
+        self.assertFalse(result["ok"])
+        by_code = {(i["target"], i["code"]) for i in result["issues"]}
+        self.assertIn(("good-part", "stale_save_lock"), by_code)
+        self.assertIn(("good-part", "stale_revision"), by_code)
+        self.assertIn(("folder-a", "name_mismatch"), by_code)
+        self.assertIn(("bad-toml", "invalid_toml"), by_code)
+        self.assertIn(("no-design", "missing_design_toml"), by_code)
+        self.assertIn(("Bad Name", "invalid_project_name"), by_code)
+        self.assertIn(("linked-proj", "linked_path"), by_code)
+        self.assertIn((".cad/catalog.sqlite3-wal", "sqlite_sidecar"), by_code)
+        self.assertIn((".cad/catalog.sqlite3", "catalog_error"), by_code)
+        self.assertEqual(result["projects_needing_rebuild"], 1)
+        self.assertEqual(result["projects_broken"], 5)
+
+        # Fix stale lock and rebuild CRLF-drifted project.
+        repaired = workspace_check.check(self.root, fix=True, rebuild=True)
+        self.assertFalse(lock.exists())
+        good_row = next(r for r in repaired["projects"] if r["name"] == "good-part")
+        self.assertEqual(good_row["status"], "Current")
+        self.assertTrue(good_row["ok"])
+
+        # CLI returns exit code 1 when errors remain, 0 when JSON printed for clean workspace.
+        from workshop.catalog import records as catalog_records
+
+        builtin_items = catalog_records.builtin()
+        parser = argparse.ArgumentParser()
+        workspace.register(parser.add_subparsers(dest="command"))
+        args = parser.parse_args(["workspace", "check", "--json"])
+        stdout = io.StringIO()
+        with (
+            patch.object(core, "ROOT", self.root),
+            patch.object(catalog_records, "builtin", return_value=builtin_items),
+            redirect_stdout(stdout),
+        ):
+            self.assertEqual(workspace.run(args), 1)
+        self.assertFalse(json.loads(stdout.getvalue())["ok"])

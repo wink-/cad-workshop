@@ -346,3 +346,19 @@ class AppHelpers(TestCase):
             services.compare_reports([sample, other])["differences"], ["release"]
         )
         self.assertRaises(ValueError, services.compare_reports, [sample, {}])
+
+    def test_projects_surfaces_check_files_error(self):
+        from workshop.app import projects as app_projects
+
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            broken = root / "folder-a"
+            broken.mkdir()
+            (broken / "design.toml").write_text(
+                'name = "other-name"\nkind = "part"\n', encoding="utf-8"
+            )
+            listed = app_projects.projects(root)
+            self.assertEqual(len(listed), 1)
+            self.assertEqual(listed[0]["status"], "Check files")
+            self.assertIn("error", listed[0])
+            self.assertIn("match", listed[0]["error"].lower())

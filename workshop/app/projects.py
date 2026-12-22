@@ -195,7 +195,11 @@ def projects(root):
                 result.append(assembly_edits.open_design(entry).info)
             else:
                 result.append(describe(folder_at(root, entry.name)))
-        except (ValueError, KeyError, OSError, TypeError, IndexError):
+        except (ValueError, KeyError, OSError, TypeError, IndexError) as exc:
+            msg = str(exc) or type(exc).__name__
+            for variant in {str(root), str(root.parent)}:
+                if variant:
+                    msg = msg.replace(variant, "<workspace>")
             result.append(
                 {
                     "name": entry.name,
@@ -204,6 +208,7 @@ def projects(root):
                     "updated": 0,
                     "files": [],
                     "revisions": [],
+                    "error": msg,
                 }
             )
     return sorted(result, key=lambda item: item["updated"], reverse=True)

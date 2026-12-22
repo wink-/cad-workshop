@@ -44,6 +44,7 @@ import {
   openDialog,
   select,
   setUnits,
+  task,
   tiny,
   title,
   toast,
@@ -786,10 +787,25 @@ async function go(dest, name, settingsSection, opts = {}) {
         (p?.sha
           ? btn("build", "Build design", "design", "primary")
           : btn("start", "New project", "plus", "primary"));
-      click("#build", async () => {
-        await api("build", {}, p);
-        await refresh();
-      });
+      click(
+        "#build",
+        task(async () => {
+          const button = $("#build");
+          if (button) {
+            button.disabled = true;
+            button.textContent = "Building…";
+          }
+          try {
+            await api("build", {}, p);
+            await refresh();
+          } finally {
+            if (button && button.isConnected) {
+              button.disabled = false;
+              button.textContent = "Build design";
+            }
+          }
+        }),
+      );
       click("#start", () => newProject(ctx));
       return;
     }

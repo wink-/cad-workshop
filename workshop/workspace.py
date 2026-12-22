@@ -266,6 +266,7 @@ def register(sub):
         ("init", "create and select an empty personal workspace"),
         ("use", "select an initialized personal workspace"),
         ("show", "show the selected data location, including private paths"),
+        ("check", "scan workspace health and projects for loading issues"),
     ):
         command = actions.add_parser(name, help=desc)
         if name == "init":
@@ -274,12 +275,56 @@ def register(sub):
             )
         elif name == "use":
             command.add_argument("path", type=Path)
+        elif name == "check":
+            command.add_argument("path", type=Path, nargs="?")
+            command.add_argument(
+                "--fix", action="store_true", help="apply safe non-destructive repairs"
+            )
+            command.add_argument(
+                "--rebuild",
+                action="store_true",
+                help="rebuild unbuilt or stale project revisions",
+            )
+            command.add_argument(
+                "--git-sync",
+                action="store_true",
+                help="check or write private-repo .gitignore, .gitattributes, and .gitkeep files",
+            )
         command.add_argument("--json", action="store_true")
 
 
 def run(args):
     from . import core
 
+    if args.action == "check":
+        from . import workspace_check
+
+        result = workspace_check.check(
+            core.ROOT,
+            args.path,
+            fix=args.fix,
+            rebuild=args.rebuild,
+            git_sync=args.git_sync,
+        )
+        if args.json:
+            print(json.dumps(result, indent=2))
+        else:
+            print(f"Workspace ({result['mode']})  {result['workspace']}")
+            print(
+                f"Projects  {result['projects_checked']} checked · "
+                f"{result['projects_ready']} ready · "
+                f"{result['projects_needing_rebuild']} need rebuild · "
+                f"{result['projects_broken']} broken"
+            )
+            for item in result["fixed"]:
+                print(f"  [fixed] {item['target']}: {item['message']}")
+            for item in result["issues"]:
+                print(f"  [{item['severity']}] {item['target']}: {item['message']}")
+                if item.get("hint"):
+                    print(f"           {item['hint']}")
+            if not result["issues"] and not result["fixed"]:
+                print("  No issues found.")
+        return 0 if result["ok"] else 1
     if args.action == "init":
         init(core.ROOT, args.path)
     elif args.action == "use":

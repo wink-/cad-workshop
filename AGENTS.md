@@ -1,6 +1,6 @@
 # CAD Workshop agent instructions
 
-Run `cad workspace show` to identify the active [personal workspace](docs/workspaces.md). Project, local printer and ledger paths refer to that workspace. Keep private data and paths out of the public repository, logs, messages and pull requests.
+Run `cad workspace show` to identify the active [personal workspace](docs/workspaces.md), and use `cad workspace check [--fix] [--rebuild] [--git-sync]` to diagnose Studio load issues or prepare a personal workspace for syncing across computers via a private Git repository. Project, local printer and ledger paths refer to that workspace. Keep private data and paths out of the public repository, logs, messages and pull requests.
 
 ## Quick start for agents
 

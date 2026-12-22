@@ -16,7 +16,7 @@ bash setup/install.sh
 - Use `./cad start` (without `--demo`) to open your active [personal workspace](docs/workspaces.md).
 - Run `./cad status` (or `./cad status --json`) to inspect this computer's verified hardware, core CAD readiness, AI providers, and optional native tools.
 - Run `./cad setup` (or `./cad setup --apply`) to get hardware- and goal-aware optional tool recommendations and finish personal workspace setup.
-- Run `./cad workspace show` after installation, or `./cad workspace init` once to create a separate personal data folder outside the checkout.
+- Run `./cad workspace show` after installation, `./cad workspace init` once to create a separate personal data folder outside the checkout, or `./cad workspace check [--fix] [--rebuild] [--git-sync]` to verify projects and prepare a private Git repo for syncing across computers.
 
 ## Install with an AI agent
 

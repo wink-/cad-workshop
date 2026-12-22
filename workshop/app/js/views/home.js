@@ -437,7 +437,7 @@ export function renderHome(ctx) {
             `<button type="button" class="cardMenuBtn" data-manage-action="archive" data-manage-name="${esc(p.name)}" title="Archive ${esc(p.name)}" aria-label="Archive ${esc(p.name)}">${icon("archive")}</button>`,
           ].join("");
           return `<div class="cardWrap"><button type="button" class="card" data-name="${esc(p.name)}"><div class="thumb grid"><div class="image"></div>${tag(p)}</div>
-    <div class="cardtext"><small>${label(p.kind)} <span>·</span> ${dateOf(p)}</small><h2>${isAsm ? esc(p.title) : label(p.name)}${icon("arrow")}</h2><p>${size(p, units)}</p></div></button><div class="cardActions" aria-label="Manage ${esc(p.name)}">${manageBtns}</div></div>`;
+    <div class="cardtext"><small>${label(p.kind)} <span>·</span> ${dateOf(p)}</small><h2>${isAsm ? esc(p.title) : label(p.name)}${icon("arrow")}</h2><p>${p.error ? esc(p.error) : size(p, units)}</p></div></button><div class="cardActions" aria-label="Manage ${esc(p.name)}">${manageBtns}</div></div>`;
         })
         .join("") ||
       `<div class="empty">${icon("folder")}<h2>${db.projects.length ? "No matching projects" : "Start your first project"}</h2><p>${db.projects.length ? "Try another name or type." : "Choose a template to generate a working CAD model."}</p>${btn("first", "New project", "plus", "primary")}</div>`;

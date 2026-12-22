@@ -9,7 +9,7 @@ CAD Workshop builds real, hash-checked engineering artifacts (STEP, 3MF, STL, GL
 
 ## 1. Check verified station capabilities first
 
-Run `./cad workspace show` first (`.\cad.cmd workspace show` on Windows). Verify the intended workspace and preserve changes in both the checkout and any separate project repository. Inspect capabilities before choosing a workflow.
+Run `./cad workspace show` first (`.\cad.cmd workspace show` on Windows). Verify the intended workspace and preserve changes in both the checkout and any separate project repository. Use `./cad workspace check [--fix] [--rebuild] [--git-sync]` if a workspace or project fails to load in Studio or after syncing across computers. Inspect capabilities before choosing a workflow.
 
 - **CLI**: run `./cad status --json` (or `.\cad.cmd status --json` on Windows).
 - **MCP**: call `station_profile` (available in `./cad mcp --studio` or `--allow-skills`, and configured automatically by the [cross-agent plugin manifests](../../../docs/plugins.md) for Antigravity, OpenAI Codex, and Claude Code).
