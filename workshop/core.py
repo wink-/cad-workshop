@@ -182,6 +182,24 @@ def doctor(profiles, printer=None):
             record(name, freecad.accepts(actual), detail, name in required)
         else:
             record(name, bool(found), found or "not detected", name in required)
+    try:
+        from .onboarding import agent_wiring
+
+        wiring = agent_wiring()
+        connected = sorted(name for name, ok in wiring.items() if ok)
+        record(
+            "agent plugin wiring",
+            bool(connected),
+            ", ".join(connected) if connected else "not connected; see docs/plugins.md",
+            mandatory=False,
+        )
+    except Exception as exc:
+        record(
+            "agent plugin wiring",
+            False,
+            f"{type(exc).__name__}: {exc}",
+            mandatory=False,
+        )
     return {
         "ok": not any(row["status"] == "fail" for row in rows),
         "freecad": actual,
