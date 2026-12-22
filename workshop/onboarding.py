@@ -638,10 +638,13 @@ def _default_configure_units(units: str) -> None:
 
 
 def _default_refresh(installed_profiles: list[str]) -> None:
-    cfg = machine.load()
-    profiles = list(dict.fromkeys([*cfg["required"], *installed_profiles]))
-    report = core.doctor(profiles, cfg["printer"])
-    capabilities.automatic(capabilities.refresh, report)
+    def _run() -> None:
+        cfg = machine.load()
+        profiles = list(dict.fromkeys([*cfg["required"], *installed_profiles]))
+        report = core.doctor(profiles, cfg["printer"])
+        capabilities.refresh(report)
+
+    capabilities.automatic(_run)
 
 
 def apply_setup(
@@ -704,10 +707,10 @@ def apply_setup(
         if confirmed:
             with redirect_stdout(out):
                 do_provision(to_install, True)
-            if refresh_fn is not None:
-                refresh_fn()
-            else:
-                _default_refresh(to_install)
+                if refresh_fn is not None:
+                    refresh_fn()
+                else:
+                    _default_refresh(to_install)
             apps_installed = to_install
         else:
             apps_cancelled = True

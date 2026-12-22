@@ -92,6 +92,8 @@ def command_for(app, system, manager=None):
             ]
         pkg_mgr = manager or linux_package_manager() or "apt-get"
         if pkg_mgr == "apt-get":
+            if "apt" not in app:
+                raise ValueError("No apt package configured for this app.")
             return ["sudo", "apt-get", "install", "-y", app["apt"]]
         if pkg_mgr == "pacman":
             if "pacman" not in app:

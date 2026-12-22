@@ -80,6 +80,11 @@ class OnboardingTests(TestCase):
             ["sudo", "pacman", "-S", "--needed", "--noconfirm", "prusa-slicer"],
         )
 
+        with self.assertRaises(ValueError):
+            apps.command_for({"commands": ["x"]}, "Linux", manager="apt-get")
+        with self.assertRaises(ValueError):
+            apps.command_for({"commands": ["x"]}, "Linux", manager="pacman")
+
     def test_detect_package_managers_linux_pacman(self):
         def fake_which(name: str) -> str | None:
             return {"pacman": "/usr/bin/pacman", "sudo": "/usr/bin/sudo"}.get(name)
@@ -111,6 +116,16 @@ class OnboardingTests(TestCase):
             onboarding._default_refresh(["bim"])
         mock_doctor.assert_called_once_with(["core", "bim"], "default")
         mock_refresh.assert_called_once_with(fake_report)
+
+        with (
+            patch.object(
+                machine, "load", return_value={"required": ["core"], "printer": "default"}
+            ),
+            patch.object(core, "doctor", side_effect=OSError("boom")),
+            patch.object(capabilities, "refresh") as mock_refresh,
+        ):
+            onboarding._default_refresh(["bim"])
+        mock_refresh.assert_not_called()
 
     def test_supported_platform_matches_uv_csv(self):
         for os_name, arch, expected in (
