@@ -319,3 +319,98 @@ at_in = [6.125, 1.5, 2.75]
         wood.build(proj)
         codes_fixed = {f["code"] for f in records.describe(records.read(proj))["findings"]}
         self.assertNotIn("DOUBLE_FRONT_HANDLE_BOLT", codes_fixed)
+
+    def test_screw_on_glue_seam_detected_and_cleared(self):
+        def row(pid, origin, span, role):
+            return {
+                "id": pid,
+                "role": role,
+                "x_mm": origin[0],
+                "y_mm": origin[1],
+                "z_mm": origin[2],
+                "span_x_mm": span[0],
+                "span_y_mm": span[1],
+                "span_z_mm": span[2],
+            }
+
+        # Laminated leg with seam along y = 19.05.
+        leg_a = row("leg-fl-a", (0.0, 0.0, 0.0), (38.1, 19.05, 500.0), "leg")
+        leg_b = row("leg-fl-b", (0.0, 19.05, 0.0), (38.1, 19.05, 500.0), "leg")
+        apron = row("apron-front", (38.1, 9.525, 100.0), (300.0, 19.05, 50.0), "apron")
+        screw_on_seam = {
+            "id": "ps1",
+            "kind": "pocket-screw-1-1-4",
+            "piece": "apron-front",
+            "x_mm": 63.5,
+            "y_mm": 19.05,
+            "z_mm": 125.0,
+        }
+        flagged = records.wood_dfm_findings({"frame": "explicit"}, [], [leg_a, leg_b, apron], [], [screw_on_seam])
+        self.assertIn("SCREW_ON_GLUE_SEAM", {f["code"] for f in flagged})
+
+        # Solid 2x2 leg has no glue seam -> clean.
+        solid_leg = row("leg-fl", (0.0, 0.0, 0.0), (38.1, 38.1, 500.0), "leg")
+        clean = records.wood_dfm_findings({"frame": "explicit"}, [], [solid_leg, apron], [], [screw_on_seam])
+        self.assertNotIn("SCREW_ON_GLUE_SEAM", {f["code"] for f in clean})
+
+    def test_pocket_screw_tip_collision_detected_and_cleared(self):
+        def row(pid, origin, span, role):
+            return {
+                "id": pid,
+                "role": role,
+                "x_mm": origin[0],
+                "y_mm": origin[1],
+                "z_mm": origin[2],
+                "span_x_mm": span[0],
+                "span_y_mm": span[1],
+                "span_z_mm": span[2],
+            }
+
+        leg = row("leg-fl", (25.4, 25.4, 0.0), (38.1, 38.1, 596.9), "leg")
+        apron_f = row("apron-front", (63.5, 31.75, 101.6), (355.6, 19.05, 38.1), "apron")
+        apron_l = row("apron-left", (31.75, 63.5, 101.6), (19.05, 292.1, 38.1), "apron")
+        ps_f = {"id": "ps-f", "kind": "pocket-screw-1-1-4", "piece": "apron-front", "x_mm": 88.9, "y_mm": 50.8, "z_mm": 120.65}
+        ps_l_hit = {"id": "ps-l", "kind": "pocket-screw-1-1-4", "piece": "apron-left", "x_mm": 50.8, "y_mm": 88.9, "z_mm": 120.65}
+        flagged = records.wood_dfm_findings({"frame": "explicit"}, [], [leg, apron_f, apron_l], [], [ps_f, ps_l_hit])
+        self.assertIn("POCKET_SCREW_TIP_COLLISION", {f["code"] for f in flagged})
+
+        # Stagger Z by 13 mm (~1/2 in) -> clean.
+        ps_l_ok = {**ps_l_hit, "z_mm": 133.65}
+        clean = records.wood_dfm_findings({"frame": "explicit"}, [], [leg, apron_f, apron_l], [], [ps_f, ps_l_ok])
+        self.assertNotIn("POCKET_SCREW_TIP_COLLISION", {f["code"] for f in clean})
+
+    def test_trapped_cross_grain_panel_detected_and_cleared(self):
+        def row(pid, origin, span, role):
+            return {
+                "id": pid,
+                "role": role,
+                "x_mm": origin[0],
+                "y_mm": origin[1],
+                "z_mm": origin[2],
+                "span_x_mm": span[0],
+                "span_y_mm": span[1],
+                "span_z_mm": span[2],
+            }
+
+        legs = [
+            row("leg-fl", (25.4, 25.4, 0.0), (38.1, 38.1, 596.9), "leg"),
+            row("leg-fr", (419.1, 25.4, 0.0), (38.1, 38.1, 596.9), "leg"),
+            row("leg-rl", (25.4, 355.6, 0.0), (38.1, 38.1, 596.9), "leg"),
+            row("leg-rr", (419.1, 355.6, 0.0), (38.1, 38.1, 596.9), "leg"),
+        ]
+        shelf_f = row("shelf-front", (25.4, 25.4, 139.7), (431.8, 184.15, 19.05), "shelf")
+        shelf_r = row("shelf-rear", (25.4, 209.55, 139.7), (431.8, 184.15, 19.05), "shelf")
+
+        def notches(span_v):
+            return [
+                {"id": "n1", "piece": "shelf-front", "face": "z+", "kind": "notch", "u_mm": 0.0, "v_mm": 0.0, "span_u_mm": 38.1, "span_v_mm": span_v},
+                {"id": "n2", "piece": "shelf-front", "face": "z+", "kind": "notch", "u_mm": 393.7, "v_mm": 0.0, "span_u_mm": 38.1, "span_v_mm": span_v},
+                {"id": "n3", "piece": "shelf-rear", "face": "z+", "kind": "notch", "u_mm": 0.0, "v_mm": 184.15 - span_v, "span_u_mm": 38.1, "span_v_mm": span_v},
+                {"id": "n4", "piece": "shelf-rear", "face": "z+", "kind": "notch", "u_mm": 393.7, "v_mm": 184.15 - span_v, "span_u_mm": 38.1, "span_v_mm": span_v},
+            ]
+
+        tight = records.wood_dfm_findings({"frame": "explicit"}, [], [*legs, shelf_f, shelf_r], notches(38.1), [])
+        self.assertIn("TRAPPED_CROSS_GRAIN_PANEL", {f["code"] for f in tight})
+
+        relaxed = records.wood_dfm_findings({"frame": "explicit"}, [], [*legs, shelf_f, shelf_r], notches(39.6875), [])
+        self.assertNotIn("TRAPPED_CROSS_GRAIN_PANEL", {f["code"] for f in relaxed})

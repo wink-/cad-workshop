@@ -41,7 +41,7 @@ def summary(project):
 
 def register(sub):
     from ..benchmark import drawings, qualification
-    from . import ai_settings, keys
+    from . import ai_settings, board, keys
 
     group = sub.add_parser(
         "ai", help="inspect independent review evidence and run opt-in trials"
@@ -51,6 +51,7 @@ def register(sub):
     qualification.register(actions)
     keys.register(actions)
     ai_settings.register(actions)
+    board.register(actions)
     for name, help_text in (
         ("providers", "inspect installed review tools offline"),
         ("plan", "preview routing for one revision or the public drawing"),
@@ -131,6 +132,10 @@ def run(args):
             from . import ai_settings
 
             data = ai_settings.run(args)
+        elif args.action == "board":
+            from . import board
+
+            data = board.run(args)
         else:
             data = workflow.run(args)
     except sqlite3.Error as exc:

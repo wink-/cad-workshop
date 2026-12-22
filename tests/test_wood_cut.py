@@ -320,3 +320,29 @@ h1,pocket-screw,back,10,10,10,0.08
             shop_ids = {row["id"] for row in csv.DictReader(stream)}
         self.assertEqual(shop_ids, {"wall-a/cleat-1", "holder-b/back"})
 
+    def test_board_slack_balancing_lifts_tight_margin(self):
+        from workshop.cutting.packing import ticks
+
+        def inch(val):
+            return ticks(str(Decimal(str(val)) * Decimal("25.4")))
+
+        trim = inch(0.5)  # 1/2 in
+        kerf = inch(0.125)  # 1/8 in
+        lengths = [inch(48), inch(96)]
+        # Mimic bedside-shaker-open 1x6 boards: 4x 19", 1x 11.5", 2x 12" -> 96" + 48".
+        # Without balancing, 4x19 + 1x11.5 fills 96" with ~0.125" spare; balancing moves 11.5" to 48".
+        pieces = [
+            Piece("top-1", "pine-1x6", inch(19)),
+            Piece("top-2", "pine-1x6", inch(19)),
+            Piece("top-3", "pine-1x6", inch(19)),
+            Piece("d-front", "pine-1x6", inch(19)),
+            Piece("d-back", "pine-1x6", inch(11.5)),
+            Piece("d-left", "pine-1x6", inch(12)),
+            Piece("d-right", "pine-1x6", inch(12)),
+        ]
+        plan = boards(pieces, lengths, trim, kerf, search=True)
+        verify(plan, pieces, kerf, False)
+        self.assertEqual(sorted(s.w for s in plan), lengths)
+        min_offcut = min(s.offcuts[0].w if s.offcuts else 0 for s in plan)
+        self.assertGreater(min_offcut, inch(10))
+

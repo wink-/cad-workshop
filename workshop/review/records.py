@@ -296,22 +296,94 @@ def _share_glue_face(a, b, tol=0.5, min_overlap=10.0):
     return touch == 1 and overlaps == 2
 
 
-def _pocket_exit_point(pt, owner_box):
-    """Project a pocket-screw coordinate onto the owner piece's mating edge (nearest ~25.4 mm setback)."""
+def _pocket_exit_vector(pt, owner_box):
+    """Project a pocket-screw coordinate onto the owner piece's mating edge.
+
+    Returns (exit_pt, axis, direction) where exit_pt is shifted to board mid-thickness
+    when the coordinate lies on the outer pocket face, and direction is +1/-1 into the
+    receiving piece. Returns None if no mating edge is within the pocket-hole setback range.
+    """
     px, py, pz = pt
     coords = [px, py, pz]
     best = None
     for axis in range(3):
         lo, hi = owner_box[2 * axis], owner_box[2 * axis + 1]
-        for edge_val in (lo, hi):
+        for direction, edge_val in ((-1.0, lo), (1.0, hi)):
             dist = abs(coords[axis] - edge_val)
             if 12.0 <= dist <= 40.0:
                 score = abs(dist - 25.4)
                 if best is None or score < best[0]:
                     projected = list(coords)
                     projected[axis] = edge_val
-                    best = (score, tuple(projected))
-    return best[1] if best is not None else pt
+                    # Shift outer-face coordinates to the board's mid-thickness exit plane.
+                    for other in range(3):
+                        if other == axis:
+                            continue
+                        olo, ohi = owner_box[2 * other], owner_box[2 * other + 1]
+                        if ohi - olo <= 51.0 and (
+                            abs(coords[other] - olo) <= 0.5 or abs(coords[other] - ohi) <= 0.5
+                        ):
+                            projected[other] = (olo + ohi) / 2.0
+                    best = (score, (tuple(projected), axis, direction))
+    return best[1] if best is not None else None
+
+
+def _pocket_exit_point(pt, owner_box):
+    """Project a pocket-screw coordinate onto the owner piece's mating edge (nearest ~25.4 mm setback)."""
+    vec = _pocket_exit_vector(pt, owner_box)
+    return vec[0] if vec is not None else pt
+
+
+def _glue_seams(pieces, tol=0.5, min_overlap=10.0):
+    """Return shared glue-plane descriptors between adjacent same-role solid pieces."""
+    seams = []
+    ids = sorted(pieces)
+    for idx, aid in enumerate(ids):
+        a = pieces[aid]
+        if a["role"] not in _GLUE_GROUP_ROLES:
+            continue
+        abox = a["box"]
+        for bid in ids[idx + 1 :]:
+            b = pieces[bid]
+            if b["role"] != a["role"]:
+                continue
+            bbox = b["box"]
+            touch_axes = []
+            overlaps = {}
+            for ax in range(3):
+                a0, a1 = abox[2 * ax], abox[2 * ax + 1]
+                b0, b1 = bbox[2 * ax], bbox[2 * ax + 1]
+                gap = max(a0 - b1, b0 - a1)
+                ov_lo, ov_hi = max(a0, b0), min(a1, b1)
+                ov = ov_hi - ov_lo
+                if abs(gap) <= tol and ov <= tol:
+                    coord = (a1 + b0) / 2.0 if abs(a1 - b0) <= abs(b1 - a0) else (b1 + a0) / 2.0
+                    touch_axes.append((ax, coord))
+                elif ov >= min_overlap:
+                    overlaps[ax] = (ov_lo, ov_hi)
+            if len(touch_axes) == 1 and len(overlaps) == 2:
+                seam_axis, coord = touch_axes[0]
+                seams.append(
+                    {
+                        "pair": (aid, bid),
+                        "role": a["role"],
+                        "axis": seam_axis,
+                        "coord": coord,
+                        "bounds": overlaps,
+                    }
+                )
+    return seams
+
+
+def _ortho_seg_dist(a0, a1, axis_a, b0, b1, axis_b):
+    """Exact minimum Euclidean distance between two orthogonal axis-aligned segments."""
+    other = 3 - axis_a - axis_b
+    a_lo, a_hi = (a0[axis_a], a1[axis_a]) if a0[axis_a] <= a1[axis_a] else (a1[axis_a], a0[axis_a])
+    b_lo, b_hi = (b0[axis_b], b1[axis_b]) if b0[axis_b] <= b1[axis_b] else (b1[axis_b], b0[axis_b])
+    da = max(a_lo - b0[axis_a], 0.0, b0[axis_a] - a_hi)
+    db = max(b_lo - a0[axis_b], 0.0, a0[axis_b] - b_hi)
+    dc = abs(a0[other] - b0[other])
+    return (da * da + db * db + dc * dc) ** 0.5
 
 
 def wood_dfm_findings(data, panels, boards, operations, hardware):
@@ -532,6 +604,240 @@ def wood_dfm_findings(data, panels, boards, operations, hardware):
                 f"Drawer pull on double-thickness front ({names}) exceeds standard 1 in pull screws; schedule #8-32 x 1-3/4 in (45 mm) machine screws or counterbore the sub-front.",
             )
         )
+
+    # Collect projected pocket-screw vectors once for checks 4 and 5.
+    pocket_screws = []
+    for hw in hardware:
+        kind = str(hw.get("kind") or "").strip().lower()
+        if "pocket" not in kind:
+            continue
+        pid = hw.get("piece")
+        if pid not in pieces:
+            continue
+        try:
+            pt = (float(hw["x_mm"]), float(hw["y_mm"]), float(hw["z_mm"]))
+        except (KeyError, TypeError, ValueError):
+            continue
+        vec = _pocket_exit_vector(pt, pieces[pid]["box"])
+        if vec is None:
+            continue
+        exit_pt, axis, direction = vec
+        tip = list(exit_pt)
+        tip[axis] += direction * 19.05  # ~3/4 in penetration for a 1-1/4 in pocket screw
+        pocket_screws.append(
+            {
+                "id": hw.get("id"),
+                "owner": pid,
+                "exit": exit_pt,
+                "tip": tuple(tip),
+                "axis": axis,
+                "direction": direction,
+            }
+        )
+
+    # 4. SCREW_ON_GLUE_SEAM: pocket screw lands along a glue seam of a laminated receiving assembly.
+    seams = _glue_seams(pieces)
+    seam_hits = []
+    seen_seams = set()
+    for sc in pocket_screws:
+        exit_pt = sc["exit"]
+        axis = sc["axis"]
+        for seam in seams:
+            if sc["owner"] in seam["pair"] or axis == seam["axis"]:
+                continue
+            aid, bid = seam["pair"]
+            if not (
+                _pt_near_aabb(exit_pt, pieces[aid]["box"], reach=2.5, face_tol=2.5)
+                or _pt_near_aabb(exit_pt, pieces[bid]["box"], reach=2.5, face_tol=2.5)
+            ):
+                continue
+            s_axis = seam["axis"]
+            offset = abs(exit_pt[s_axis] - seam["coord"])
+            if offset > 3.0 + 1e-3:
+                continue
+            other_axis = 3 - axis - s_axis
+            if other_axis in seam["bounds"]:
+                lo, hi = seam["bounds"][other_axis]
+                if not (lo - 2.0 <= exit_pt[other_axis] <= hi + 2.0):
+                    continue
+            key = (sc["id"], aid, bid)
+            if key in seen_seams:
+                continue
+            seen_seams.add(key)
+            seam_hits.append(
+                {
+                    "screw": sc["id"],
+                    "owner": sc["owner"],
+                    "receiving_pair": [aid, bid],
+                    "seam_axis": "xyz"[s_axis],
+                    "offset_mm": round(offset, 2),
+                }
+            )
+    if seam_hits:
+        pairs = sorted({f"{h['receiving_pair'][0]}+{h['receiving_pair'][1]}" for h in seam_hits})
+        warnings.append(
+            finding(
+                "SCREW_ON_GLUE_SEAM",
+                "joinery",
+                seam_hits,
+                f"{len(seam_hits)} pocket screw(s) drive near a glue seam ({', '.join(pairs[:4])}); switch to solid stock or shift pocket holes at least 6 mm (1/4 in) off the seam.",
+            )
+        )
+
+    # 5. POCKET_SCREW_TIP_COLLISION: non-parallel pocket screws from different owners meeting inside one piece.
+    tip_collisions = []
+    seen_collisions = set()
+    for recv_id, recv_info in sorted(pieces.items()):
+        incoming = [
+            sc
+            for sc in pocket_screws
+            if sc["owner"] != recv_id
+            and _pt_near_aabb(sc["exit"], recv_info["box"], reach=2.5, face_tol=2.5)
+        ]
+        for i in range(len(incoming)):
+            s1 = incoming[i]
+            for s2 in incoming[i + 1 :]:
+                if s1["owner"] == s2["owner"] or s1["axis"] == s2["axis"]:
+                    continue
+                dist = _ortho_seg_dist(
+                    s1["exit"], s1["tip"], s1["axis"], s2["exit"], s2["tip"], s2["axis"]
+                )
+                if dist <= 6.0 + 1e-3:
+                    pair_key = (recv_id, tuple(sorted((str(s1["id"]), str(s2["id"])))))
+                    if pair_key in seen_collisions:
+                        continue
+                    seen_collisions.add(pair_key)
+                    tip_collisions.append(
+                        {
+                            "receiving": recv_id,
+                            "screws": [s1["id"], s2["id"]],
+                            "owners": [s1["owner"], s2["owner"]],
+                            "min_clearance_mm": round(dist, 2),
+                        }
+                    )
+    if tip_collisions:
+        targets = sorted({c["receiving"] for c in tip_collisions})
+        warnings.append(
+            finding(
+                "POCKET_SCREW_TIP_COLLISION",
+                "joinery",
+                tip_collisions,
+                f"{len(tip_collisions)} orthogonal pocket-screw pair(s) pass within 6 mm (1/4 in) inside {', '.join(targets[:4])}; stagger screw heights by at least 13 mm (1/2 in).",
+            )
+        )
+
+    # 6. TRAPPED_CROSS_GRAIN_PANEL: wide solid shelf/top notched tightly around corner legs with <1.5 mm expansion slack.
+    board_ids = {r.get("id") for r in boards if r.get("id")}
+    leg_ids = [pid for pid, info in pieces.items() if info["role"] == "leg"]
+    panel_roles = ("shelf", "top")
+    if leg_ids:
+        notches_by_board = {}
+        for op in operations:
+            if str(op.get("kind") or "").strip().lower() != "notch":
+                continue
+            pid = op.get("piece")
+            if pid not in board_ids or pieces[pid]["role"] not in panel_roles:
+                continue
+            face = str(op.get("face") or "").strip().lower()
+            if face not in ("z+", "z-"):
+                continue
+            try:
+                u0, v0 = float(op["u_mm"]), float(op["v_mm"])
+                su, sv = float(op["span_u_mm"]), float(op["span_v_mm"])
+            except (KeyError, TypeError, ValueError):
+                continue
+            notches_by_board.setdefault(pid, []).append((u0, v0, su, sv))
+        trapped = []
+        for role in panel_roles:
+            role_boards = sorted(
+                pid for pid in board_ids if pieces[pid]["role"] == role
+            )
+            if not role_boards:
+                continue
+            # Build connected groups of same-role boards touching along the cross-grain axis.
+            visited = set()
+            for start in role_boards:
+                if start in visited:
+                    continue
+                group = [start]
+                visited.add(start)
+                stack = [start]
+                while stack:
+                    cur = stack.pop()
+                    for cand in role_boards:
+                        if cand not in visited and _share_glue_face(
+                            pieces[cur]["box"], pieces[cand]["box"], tol=1.0
+                        ):
+                            visited.add(cand)
+                            group.append(cand)
+                            stack.append(cand)
+                # Determine cross-grain axis from member boards (shorter horizontal dimension).
+                ref = pieces[group[0]]
+                cg = 1 if ref["spans"][0] >= ref["spans"][1] else 0
+                lg = 1 - cg
+                cg_lo = min(pieces[pid]["box"][2 * cg] for pid in group)
+                cg_hi = max(pieces[pid]["box"][2 * cg + 1] for pid in group)
+                cg_span = cg_hi - cg_lo
+                if cg_span < 200.0:
+                    continue
+                cg_mid = (cg_lo + cg_hi) / 2.0
+                lo_slacks = []
+                hi_slacks = []
+                hit_legs = set()
+                for pid in group:
+                    pbox = pieces[pid]["box"]
+                    for u0, v0, su, sv in notches_by_board.get(pid, []):
+                        nx0, nx1 = pbox[0] + u0, pbox[0] + u0 + su
+                        ny0, ny1 = pbox[2] + v0, pbox[2] + v0 + sv
+                        nbox = (nx0, nx1, ny0, ny1, pbox[4], pbox[5])
+                        n_span_cg = nbox[2 * cg + 1] - nbox[2 * cg]
+                        n_mid_cg = (nbox[2 * cg] + nbox[2 * cg + 1]) / 2.0
+                        for lid in leg_ids:
+                            lbox = pieces[lid]["box"]
+                            if (
+                                min(nbox[1], lbox[1]) - max(nbox[0], lbox[0]) <= 1.0
+                                or min(nbox[3], lbox[3]) - max(nbox[2], lbox[2]) <= 1.0
+                                or min(nbox[5], lbox[5]) - max(nbox[4], lbox[4]) <= 1.0
+                            ):
+                                continue
+                            leg_span_cg = lbox[2 * cg + 1] - lbox[2 * cg]
+                            slack = max(0.0, n_span_cg - leg_span_cg)
+                            hit_legs.add(lid)
+                            if n_mid_cg <= cg_mid:
+                                lo_slacks.append(slack)
+                            else:
+                                hi_slacks.append(slack)
+                if not (lo_slacks and hi_slacks):
+                    continue
+                # Account for any intentional expansion gap between adjacent boards along cg.
+                ordered = sorted(group, key=lambda pid: pieces[pid]["box"][2 * cg])
+                seam_gap = 0.0
+                for a_id, b_id in zip(ordered, ordered[1:]):
+                    gap = pieces[b_id]["box"][2 * cg] - pieces[a_id]["box"][2 * cg + 1]
+                    if gap > 0.0:
+                        seam_gap += gap
+                total_clearance = min(lo_slacks) + min(hi_slacks) + seam_gap
+                if total_clearance < 1.5 - 1e-3:
+                    trapped.append(
+                        {
+                            "boards": sorted(group),
+                            "role": role,
+                            "cross_grain_axis": "xyz"[cg],
+                            "cross_grain_span_mm": round(cg_span, 2),
+                            "clearance_mm": round(total_clearance, 2),
+                            "legs": sorted(hit_legs),
+                        }
+                    )
+        if trapped:
+            names = ", ".join("+".join(t["boards"]) for t in trapped[:4])
+            warnings.append(
+                finding(
+                    "TRAPPED_CROSS_GRAIN_PANEL",
+                    "joinery",
+                    trapped,
+                    f"Wide solid-wood {names} notched tightly between rigid legs (<1.5 mm / 1/16 in total cross-grain expansion slack); widen corner notches to at least 1.5-3.0 mm (1/16-1/8 in) total clearance or leave seam unglued.",
+                )
+            )
 
     return warnings
 

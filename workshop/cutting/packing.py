@@ -154,6 +154,62 @@ def _patterns(pieces, lengths, trim, kerf):
     return plan
 
 
+def _balance_board_slack(plan, lengths, trim, kerf, min_gain=None):
+    """Redistribute pieces across same-group boards to lift the tightest spare margin.
+
+    Never increases any board's purchased length or total board count.
+    """
+    if len(plan) < 2:
+        return plan
+    if min_gain is None:
+        min_gain = ticks(3.175)  # 1/8 in
+    by_id = {}
+    for stock in plan:
+        for pid, rect, _ in stock.layouts:
+            by_id[pid] = Piece(pid, stock.group, rect.w)
+
+    def spare(rows, size):
+        needed = 2 * trim - kerf + sum(p.w + kerf for p in rows)
+        return size - needed - kerf if rows else size - 2 * trim
+
+    rows = [[by_id[pid] for pid, _, _ in stock.layouts] for stock in plan]
+    sizes = [stock.w for stock in plan]
+
+    while True:
+        best = None
+        for src in range(len(rows)):
+            if len(rows[src]) < 2:
+                continue
+            src_spare = spare(rows[src], sizes[src])
+            for dst in range(len(rows)):
+                if dst == src or rows[dst][0].group != rows[src][0].group:
+                    continue
+                dst_spare = spare(rows[dst], sizes[dst])
+                cur_min = min(src_spare, dst_spare)
+                for idx, piece in enumerate(rows[src]):
+                    new_src_rows = rows[src][:idx] + rows[src][idx + 1 :]
+                    new_dst_rows = rows[dst] + [piece]
+                    dst_needed = 2 * trim - kerf + sum(p.w + kerf for p in new_dst_rows)
+                    if dst_needed > sizes[dst]:
+                        continue
+                    new_src_spare = spare(new_src_rows, sizes[src])
+                    new_dst_spare = spare(new_dst_rows, sizes[dst])
+                    new_min = min(new_src_spare, new_dst_spare)
+                    gain = new_min - cur_min
+                    if gain < min_gain:
+                        continue
+                    score = (gain, new_min, -idx)
+                    if best is None or score > best[0]:
+                        best = (score, src, dst, idx, new_src_rows, new_dst_rows)
+        if best is None:
+            break
+        _, src, dst, _, new_src_rows, new_dst_rows = best
+        rows[src] = new_src_rows
+        rows[dst] = new_dst_rows
+
+    return [_board(row, size, trim, kerf) for row, size in zip(rows, sizes, strict=True)]
+
+
 def boards(pieces, lengths, trim, kerf, *, search=False):
     """Try best-fit decreasing at each stock-size cap. Shorten every finished bin."""
     longest = max(p.w for p in pieces) + 2 * trim
@@ -162,7 +218,7 @@ def boards(pieces, lengths, trim, kerf, *, search=False):
         f"{max(pieces, key=lambda p: p.w).id} needs {mm(longest)} mm including trims. Increase board_lengths_mm or revise the design.",
     )
     if search and (plan := _patterns(pieces, lengths, trim, kerf)):
-        return plan
+        return _balance_board_slack(plan, lengths, trim, kerf)
     ordered = sorted(pieces, key=lambda p: (-p.w, p.id))
     best = None
     for cap in lengths:
@@ -189,7 +245,7 @@ def boards(pieces, lengths, trim, kerf, *, search=False):
         score = (sum(s.w for s in plan), len(plan))
         if best is None or score < best[0]:
             best = (score, plan)
-    return best[1]
+    return _balance_board_slack(best[1], lengths, trim, kerf)
 
 
 def split(box, w, h, kerf, vertical):

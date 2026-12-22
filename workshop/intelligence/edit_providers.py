@@ -106,7 +106,7 @@ def options():
     return items
 
 
-def _request(provider, model, prompt):
+def _request(provider, model, prompt, *, max_output=MAX_OUTPUT):
     message = {"role": "user", "content": prompt}
     if provider == "openai":
         return "/v1/responses", dict(
@@ -114,7 +114,7 @@ def _request(provider, model, prompt):
             input=prompt,
             store=False,
             stream=False,
-            max_output_tokens=MAX_OUTPUT,
+            max_output_tokens=max_output,
             reasoning={"effort": "minimal" if model.startswith("gpt-5-") else "low"},
             text={"format": {"type": "json_object"}},
         )
@@ -128,7 +128,7 @@ def _request(provider, model, prompt):
             stream=False,
             cache_control={"mode": "off"},
             generation_config={
-                "max_output_tokens": MAX_OUTPUT,
+                "max_output_tokens": max_output,
                 "thinking_level": "minimal"
                 if model in ("gemini-3.5-flash-lite", "gemini-3.6-flash")
                 else "low",
@@ -139,7 +139,7 @@ def _request(provider, model, prompt):
         return "/v1/messages", dict(
             model=model,
             messages=[message],
-            max_tokens=MAX_OUTPUT,
+            max_tokens=max_output,
             stream=False,
         )
     require(provider == "openrouter", "Unknown API provider.")
@@ -147,7 +147,7 @@ def _request(provider, model, prompt):
         model=model,
         messages=[message],
         stream=False,
-        max_completion_tokens=MAX_OUTPUT,
+        max_completion_tokens=max_output,
         provider={
             "only": [route(model).lower()],
             "allow_fallbacks": False,
@@ -224,8 +224,8 @@ def _answer(provider, model, data):
     return block["text"]
 
 
-def _remote(provider, model, prompt, key):
-    path, body = _request(provider, model, prompt)
+def _remote(provider, model, prompt, key, *, max_output=MAX_OUTPUT):
+    path, body = _request(provider, model, prompt, max_output=max_output)
     headers = _providers.provider_headers(provider, key)
     host = keys.ENDPOINTS[provider][1]
     with closing(http.client.HTTPSConnection(host, timeout=60)) as conn:
@@ -237,7 +237,7 @@ def _remote(provider, model, prompt, key):
             )
 
 
-def _local(model, prompt):
+def _local(model, prompt, *, max_output=MAX_OUTPUT):
     # Require local weights and match the server's manifest before sending text.
     digest = _providers.verify_local_ollama(model, ollama_mod=ollama)
     result = ollama._call(
@@ -248,7 +248,7 @@ def _local(model, prompt):
             format="json",
             stream=False,
             think=False,
-            options={"temperature": 0, "num_predict": MAX_OUTPUT},
+            options={"temperature": 0, "num_predict": max_output},
         ),
     )
     msg = result["message"]

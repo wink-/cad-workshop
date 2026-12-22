@@ -76,3 +76,25 @@ Start with the [drawing protocol](drawing-benchmark.md) for individual and paire
 `cad ai usage` gives per-provider counts, available token totals, aggregate estimates and reservations in micro USD. A million micro USD is one US dollar. Only the Gemini route can authorize a paid API call. Its initial ceiling is zero. A reservation counts against the cumulative ceiling even after a failure or process interruption. Token-based estimates are separate from reservations and verified billing. Missing costs remain unknown.
 
 The ignored `.cad/reviews.sqlite3` is private to this checkout. It retains workspace and request digests, local model IDs, measurements, evidence text and attempts. Keep it with any SQLite sidecars on private storage. Do not copy it into a new workstation or share it with reviewers. The app reads on demand. The optional [MCP review summary](review.md#optional-independent-review-summary) exposes only state and counts. Neither interface can submit work. Treat all model output as untrusted data.
+
+## Independent review board (JSON packet, up to 3 reviewers)
+
+For full design/DFM reviews (geometry, joinery, wood movement, cut-plan slack, hardware counts, and missing shop details) without sending PDFs or workshop skills, configure up to three independent reviewers using `cad ai board`:
+
+```text
+cad ai board set \
+  --reviewer "structural:openai:gpt-5-mini:joinery and wood movement" \
+  --reviewer "cutplan:gemini:gemini-3.6-flash:stock layout and hardware counts" \
+  --reviewer "local:ollama:qwen3:8b:shop safety and missing details"
+cad ai board show
+cad ai board packet --project NAME --output packet.json
+cad ai board run --project NAME                  # dry-run (default, no network calls)
+cad ai board run --project NAME --confirm-send   # dispatch to configured providers
+cad ai board import --project NAME --reviewer-id external reply.json
+cad ai board clear
+```
+
+- **Zero workshop skills**: reviewers receive only a compact structured JSON packet (`cad-workshop-review-packet/v1`) built from `design.toml`, `brief.md`, `cut-list.csv`, `panels.csv`, `hardware.csv`, `operations.csv`, the latest `cutting-*/` plan, and automated check summaries — no PDF, no HTML, no filesystem paths, no credentials, and no workshop skill instructions.
+- **No silent spend or fallback**: `cad ai board run` defaults to a dry-run showing packet fingerprint, byte size, and reviewer routes. Network requests run only with `--confirm-send`, reusing keys stored in `cad ai keys` (or local Ollama / Codex CLI) with no retries and no provider substitution.
+- **Strict JSON validation & consensus**: every reply (live or imported) is treated as untrusted data and validated against `{verdict, confidence, summary, findings[], physical_checks[]}`. Merged reports are saved privately under `.cad/review-board-reports/` with verdict tallies, consensus findings (2+ reviewers), unique findings, and deduplicated physical checks.
+- **Agent feedback loop**: treat board findings as advisory. Verify each cited issue against the checked CAD exports and `design.toml` / `src/cutting.toml`, apply confirmed amendments to the single editable master, rebuild (`cad build` / `cad cut`), run `cad validate` and `cad review`, and optionally re-run the board on the new revision fingerprint.
