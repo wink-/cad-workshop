@@ -25,9 +25,28 @@ _LABEL_RE = re.compile(r'aria-label\s*=\s*["\']([^"\']+)["\']', re.IGNORECASE)
 _OPEN_TAG_RE = re.compile(r"^<svg\b[^>]*>", re.IGNORECASE)
 
 MAX_PNG_SHEETS = 8
-MAX_PNG_WIDTH = 1600
+MAX_PNG_WIDTH = 1280
 MAX_SINGLE_PNG_BYTES = 1_200_000
 MAX_TOTAL_PNG_BYTES = 4_000_000
+
+
+def _optimize_png(png_bytes: bytes, *, max_dim: int = 1280) -> bytes:
+    """Compress vector CAD line-art PNGs via 64-color palette quantization when Pillow is available."""
+    try:
+        import io
+        from PIL import Image
+
+        im = Image.open(io.BytesIO(png_bytes))
+        if max(im.size) > max_dim:
+            im.thumbnail((max_dim, max_dim))
+        if im.mode != "P":
+            im = im.convert("RGB").quantize(colors=64)
+        buf = io.BytesIO()
+        im.save(buf, format="PNG", optimize=True)
+        out = buf.getvalue()
+        return out if out.startswith(b"\x89PNG") and len(out) < len(png_bytes) else png_bytes
+    except Exception:
+        return png_bytes
 
 
 @dataclass(frozen=True)
@@ -222,7 +241,7 @@ def _rasterize_svg(svg_bytes: bytes, *, max_width: int = MAX_PNG_WIDTH) -> bytes
         return None
     if proc.returncode != 0 or not proc.stdout.startswith(b"\x89PNG"):
         return None
-    data = proc.stdout
+    data = _optimize_png(proc.stdout)
     if len(data) <= MAX_SINGLE_PNG_BYTES:
         return data
     # Re-render narrower once if the PNG exceeded the single-image budget.

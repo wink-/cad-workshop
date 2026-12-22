@@ -16,6 +16,7 @@ import math
 import re
 import subprocess
 import tomllib
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from pathlib import Path
 from tempfile import NamedTemporaryFile
@@ -739,28 +740,29 @@ def run_board(project: str, *, confirm_send: bool = False, include_visuals: bool
                 "Re-run with --confirm-send to dispatch this exact JSON packet and visuals to each reviewer."
             ),
         }
-    entries = []
-    for reviewer in reviewers:
+    def _run_one(reviewer: dict) -> dict:
         try:
             response = _call_reviewer(reviewer, packet, images=images or None)
-            entries.append(
-                {
-                    **reviewer,
-                    "status": "ok",
-                    "source": "live",
-                    "images_attached": len(images),
-                    "response": response,
-                }
-            )
+            return {
+                **reviewer,
+                "status": "ok",
+                "source": "live",
+                "images_attached": len(images),
+                "response": response,
+            }
         except ValueError as exc:
-            entries.append(
-                {
-                    **reviewer,
-                    "status": "failed",
-                    "source": "live",
-                    "error": _scrub(str(exc), limit=240),
-                }
-            )
+            return {
+                **reviewer,
+                "status": "failed",
+                "source": "live",
+                "error": _scrub(str(exc), limit=240),
+            }
+
+    if len(reviewers) > 1:
+        with ThreadPoolExecutor(max_workers=len(reviewers)) as pool:
+            entries = list(pool.map(_run_one, reviewers))
+    else:
+        entries = [_run_one(reviewers[0])]
     report = synthesize_report(project, packet, entries)
     dest = _report_path(project, packet["fingerprint"])
     _atomic_write_json(dest, report)
