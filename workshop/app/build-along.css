@@ -559,6 +559,49 @@
 .build-along .ga-process-bar {
   padding: 7px 0;
 }
+.build-along .ga-view.ga-3d > canvas,
+.build-along .ga-view.ga-3d > [data-process-view],
+.build-along [data-world-note]:empty {
+  display: none;
+}
+.build-along [data-workbench] {
+  overflow: hidden;
+  border-radius: 10px;
+  background: #162228;
+  color: #e6f4ed;
+  margin-bottom: 6px;
+}
+.build-along [data-workbench] canvas {
+  display: block;
+  width: 100%;
+  height: clamp(300px, 34cqw, 57vh);
+  border-radius: 0;
+  background: #162228;
+}
+.build-along [data-workbench] > div {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 8px 14px;
+  gap: 8px;
+  background: #1d3036;
+  font-size: 13px;
+}
+.build-along [data-bench-hint] {
+  color: #b4cecd;
+  font-size: 12px;
+}
+.build-along button[data-movie] {
+  background: #065c54;
+  color: white;
+  border-color: #065c54;
+}
+.build-along button[data-movie][aria-pressed="true"] {
+  background: #a74019;
+}
+.build-along [data-speed] {
+  width: auto;
+}
 .build-along [data-process-view],
 .build-along [data-process-controls] {
   color: #173f3b;

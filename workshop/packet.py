@@ -1,5 +1,6 @@
 """Unified HTML build packet generator and loopback viewer server (`cad view`)."""
 
+import base64
 import csv
 import io
 import json
@@ -964,14 +965,31 @@ def _build_guide(bundle, *, paper=False):
     info["cutId"] = cut["directory"].name if cut else ""
     if cut and not paper:
         by_stock = {b["stock"]: b for b in info["boards"]}
-        for stock, uid, axis, x, y, w, h in cut["passes"]:
+        for stock, uid, axis, x, y, w, h, bounds in cut["passes"]:
+            by_stock[stock]["usable"] = bounds
             by_stock[stock].setdefault("passes", []).append(
                 dict(id=uid, axis=axis, x=x, y=y, w=w, h=h)
             )
     return info
 
 
-def _guide_assets(bundle, *, paper=False):
+def _bench_modules(app):
+    """File packets carry the pinned renderer and controls with no CDN or build step."""
+    modules = {}
+    for name in ("vendor/three.core.min.js", "vendor/three.module.min.js",
+                 "vendor/OrbitControls.js", "js/studio-materials.js", "js/shop-world.js"):
+        source = (app / name).read_text(encoding="utf8")
+        # Modules loaded from data URLs need absolute or import-mapped specifiers.
+        for prefix in ("./", "../vendor/"):
+            for module in modules:
+                source = source.replace(prefix + module[4:], module)
+        modules["cad-" + Path(name).name] = (
+            "data:text/javascript;base64," + base64.b64encode(source.encode()).decode()
+        )
+    return '<script type="importmap">' + json.dumps({"imports": modules}) + '</script>'
+
+
+def _guide_assets(bundle, *, paper=False, portable=True):
     data = _build_guide(bundle, paper=paper)
     if data is None:
         return "", "", ""
@@ -983,8 +1001,12 @@ def _guide_assets(bundle, *, paper=False):
     motion = (app / "js" / "shop-motion.js").read_text(encoding="utf8")
     js, count = re.subn(r'^import [^;]+ from "\./shop-motion\.js";', lambda _: motion, js, flags=re.M)
     require(count == 1, "Missing Build Along motion module")
+    bench = _bench_modules(app) if portable and not paper else ""
+    js = js.replace('import("./shop-world.js")', 'import("cad-shop-world.js")')
     raw = json.dumps(data, separators=(",", ":"), allow_nan=False).replace("<", "\\u003c")
-    args = 'null,{print:true,units:units()}' if paper else 'view,{units:units()}'
+    args = 'null,{print:true,units:units()}' if paper else (
+        'view,{units:units()}' if bench else 'view,{units:units(),bench:false}'
+    )
     mount = (
         f'<script type="module">{viewer}\n{js}\n'
         'const guideRoot=document.getElementById("build-guide");'
@@ -995,7 +1017,7 @@ def _guide_assets(bundle, *, paper=False):
         '</script>'
     )
     return css, '<div class="build-along" id="build-guide"></div>', (
-        '<script type="application/json" id="guide-data">' + raw + "</script>" + mount
+        bench + '<script type="application/json" id="guide-data">' + raw + "</script>" + mount
     )
 
 
@@ -1011,7 +1033,7 @@ def render_index(bundle, *, csrf_token=None, editable_params=None):
     )
 
     tabs = [("overview", "Overview", overview_inner)]
-    guide_css, guide_root, guide_js = _guide_assets(bundle)
+    guide_css, guide_root, guide_js = _guide_assets(bundle, portable=csrf_token is None)
     if guide_root:
         tabs.append(("build", "Build Along", guide_root))
 

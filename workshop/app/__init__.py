@@ -185,6 +185,7 @@ STATIC = {
     "/js/views/packet.js": ("js/views/packet.js", "text/javascript"),
     "/js/build-along.js": ("js/build-along.js", "text/javascript"),
     "/js/shop-motion.js": ("js/shop-motion.js", "text/javascript"),
+    "/js/shop-world.js": ("js/shop-world.js", "text/javascript"),
     "/js/inspection.js": ("js/inspection.js", "text/javascript"),
     "/inspection.css": ("inspection.css", "text/css"),
     "/build-along.css": ("build-along.css", "text/css"),
@@ -1412,6 +1413,10 @@ class Server(ThreadingHTTPServer):
             if session.event_hub is None:
                 session.event_hub = auth_mod.EventHub()
             self.daemon_threads = True
+            # Chrome opens parallel module connections while the previous tab's
+            # event stream closes. The five-slot Windows backlog can reject a
+            # whole import burst and strand the static "Opening workshop" shell.
+            self.request_queue_size = max(self.request_queue_size, 64)
             super().__init__(("127.0.0.1", port), Handler)
             self.session = session
             self.host = f"127.0.0.1:{self.server_port}"

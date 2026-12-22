@@ -198,7 +198,7 @@ function drillDiagram(host, piece, item, dim, face) {
   };
 }
 
-export function processPlayer(root, { dim, face, details, select, drawFit }) {
+export function processPlayer(root, { dim, face, details, select, drawFit, scene, onFrame, speed, next }) {
   const get = (s) => root.querySelector(s);
   const host = get("[data-process-view]"),
     selectBox = get("[data-pass]"),
@@ -218,6 +218,7 @@ export function processPlayer(root, { dim, face, details, select, drawFit }) {
     fraction = t;
     slider.value = Math.round(t * 1000);
     status.textContent = paint(t);
+    onFrame(t);
     if (!frame) updateButton();
   }
   function updateButton() {
@@ -231,17 +232,19 @@ export function processPlayer(root, { dim, face, details, select, drawFit }) {
   function play() {
     if (!paint) return;
     if (fraction === 1) seek(0);
-    const start = performance.now() - fraction * duration;
+    let last = performance.now();
     function tick(time) {
       if (!root.isConnected || document.hidden) {
         pause();
         return;
       }
-      const t = Math.max(0, Math.min(1, (time - start) / duration));
+      const t = Math.min(1, fraction + (Math.max(0, time - last) * speed()) / duration);
+      last = Math.max(last, time);
       if (t === 1) frame = 0;
       seek(t);
       if (t < 1) frame = requestAnimationFrame(tick);
       else if (selected + 1 < count) select(selected + 1, true);
+      else next();
     }
     frame = requestAnimationFrame(tick);
     button.textContent = "Pause";
@@ -260,23 +263,29 @@ export function processPlayer(root, { dim, face, details, select, drawFit }) {
     paint = null;
     if (active !== state) fraction = 0;
     active = state;
-    if (!state) return;
+    if (!state) {
+      scene(null);
+      return;
+    }
     const mode = state.mode;
     selected = state.index;
     let note,
       choices = [];
+    const context = { mode, part, layout, delta };
     if (mode === "cut") {
       const passes = cutPasses(layout);
       const pass = passes[selected];
+      context.pass = pass;
       choices = passes.map((p) => `${layout.board.stock} · Pass ${p.i + 1} · ${p.axis}`);
       title = `${layout.board.stock} · Slot ${layout.target.cut.slot} · ${layout.sheet ? "Sheet" : "Board"}`;
-      note =
-        "Orange shows the selected blank. Dark strips show earlier splits. Check trim, grain and saw setup. Tool and speed are illustrative.";
-      paint = cutDiagram(host, layout, pass, dim);
+      note = `${pass.axis} pass · ${dim(pass.axis === "X" ? pass.w : pass.h)} · kerf strip ${dim(pass.axis === "X" ? pass.h : pass.w)}. Check trim, grain and saw setup. Tool and speed are illustrative.`;
+      const diagram = cutDiagram(host, layout, pass, dim);
+      paint = (t) => diagram(Math.min(1, Math.max(0, (t - 0.12) / 0.76)));
       duration = 3600;
     } else if (mode === "drill") {
       const entries = drillOps(part),
         entry = entries[selected];
+      context.entry = entry;
       choices = entries.map(({ op, i }) => `${i + 1} · ${op.id}`);
       title = details(part)[entry.i];
       note = entry.jig
@@ -307,7 +316,16 @@ export function processPlayer(root, { dim, face, details, select, drawFit }) {
     get("[data-motion-title]").textContent = title;
     get("[data-motion-note]").textContent = note;
     get("[data-motion-transport]").hidden = !paint;
+    scene(context);
     if (paint) seek(fraction);
+    else onFrame(1);
   }
-  return { show, pause, play };
+  return {
+    show,
+    pause,
+    play,
+    get animated() {
+      return !!paint;
+    },
+  };
 }

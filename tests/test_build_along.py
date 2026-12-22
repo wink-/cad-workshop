@@ -116,6 +116,49 @@ assert.deepEqual(cutPasses(layout),[{...strip,i:1,x:50,h:13}]);
 """
         subprocess.run(["node", "--input-type=module", "-e", script, url], check=True)
 
+    @skipUnless(shutil.which("node"), "requires Node for workbench geometry")
+    def test_bench_replays_real_splits_bore_history_and_rigid_parts(self):
+        url = (core.ROOT / "workshop/app/js/shop-world.js").as_uri()
+        script = """
+import assert from "node:assert/strict";
+const {stockRegion,faceStock,sawTravel,benchLayout}=await import(process.argv[1]);
+const sheet={board:{usable:[3,4,90,70],passes:[
+  {x:3,y:44,w:90,h:3,axis:"X"},{x:33,y:4,w:2,h:40,axis:"Y"},
+  {x:35,y:34,w:58,h:1,axis:"X"}]}};
+assert.deepEqual(stockRegion(sheet,{i:2}),{before:30,after:9,span:58,kerf:1,vertical:false});
+sheet.board.passes[1].h=70;
+assert.equal(stockRegion(sheet,{i:2}),null);
+const board={depth:89,board:{usable:[6,0,400,null],passes:[
+ {x:206,y:0,w:3,h:null,axis:"Y"},{x:405,y:0,w:1,h:null,axis:"Y"}]}};
+const end=stockRegion(board,{i:1});
+assert.deepEqual(end,{before:196,after:0,kerf:1,span:89,vertical:true});
+for(const t of [0,.3,.5,.97,1]){
+ const p=sawTravel(end,38,t);
+ assert.ok(p.front>=0&&p.front<=89);
+ if(p.separation>0)assert.ok(p.center-p.reach>=89-1e-7);
+ assert.ok(p.z-p.radius < -38);
+}
+const op={face:"x-",kind:"pilot",uv:[12,25],size:[5],depth:11};
+const part={size:[18,80,200],ops:[{...op,face:"x+"},{...op,kind:"pocket-hole"},
+   {...op,uv:[30,40]},op,{...op,uv:[45,72]}]};
+const face=faceStock(part,{op,i:3});
+assert.deepEqual([face.x,face.y,face.w,face.h],[28,-75,80,200]);
+assert.deepEqual(face.bores.map(b=>b.active),[false,true]);
+const parts=[part,{size:[72,19,600]},{size:[15,12,12]},{size:[120,240,18]}];
+const copy=structuredClone(parts);
+const {slots,width,depth}=benchLayout(parts);
+assert.deepEqual(parts,copy);
+for(const [i,s] of slots.entries()){
+ assert.ok(Math.abs(s.center.x)+s.w/2<=width/2+1e-6);
+ assert.ok(Math.abs(s.center.y)+s.d/2<=depth/2+1e-6);
+ const v=s.center.clone().fromArray(parts[i].size).applyQuaternion(s.rotation);
+ assert.ok(v.toArray().every((x,j)=>Math.abs(Math.abs(x)-[s.w,s.d,s.h][j])<1e-6));
+ for(const t of slots.slice(0,i))assert.ok(Math.abs(t.center.x-s.center.x)>=(s.w+t.w)/2 ||
+    Math.abs(t.center.y-s.center.y)>=(s.d+t.d)/2);
+}
+"""
+        subprocess.run(["node", "--input-type=module", "-e", script, url], check=True)
+
     def test_passes_reconcile_with_verified_kerf_and_ignore_unrecorded_cuts(self):
         project = core.new_project("wood", "mixed", base=self.home, family="workbench")
         wood.build(project)
@@ -125,6 +168,7 @@ assert.deepEqual(cutPasses(layout),[{...strip,i:1,x:50,h:13}]);
         self.assertEqual(guide["boards"], warm["boards"])
         self.assertEqual({b["unit"] for b in guide["boards"]}, {"m", "m2"})
         for board in guide["boards"]:
+            self.assertEqual(len(board["usable"]), 4)
             pieces = {cut["id"]: cut for cut in board["cuts"]}
             loss = 0
             for strip in board.get("passes", []):
@@ -206,6 +250,30 @@ assert.deepEqual(cutPasses(layout),[{...strip,i:1,x:50,h:13}]);
           return g('[data-motion-status]').textContent === "In position"
             && !g('[data-check]').checked && g('[data-process-view]').hidden
             && !g("canvas").hidden && g('[data-stage="1"]').getAttribute('aria-pressed')==='true';
+        })()"""))
+        client.wait_for("""document.querySelector('#packetGuide [data-workbench] canvas')
+            ?.dataset.scene === 'fit'""", timeout=30)
+        self.assertTrue(client.evaluate("""(() => {
+          const g = s => document.querySelector('#packetGuide ' + s);
+          const canvas = g('[data-workbench] canvas');
+          const select = name => {
+            g('[data-motion='+name+']').click();
+            const time = g('[data-motion-time]');
+            time.value = 500;
+            time.dispatchEvent(new Event("input"));
+          };
+          select("cut");
+          if (canvas.dataset.tool !== 'saw' || !canvas.clientWidth) return false;
+          const owner = canvas.dataset.owner;
+          select("drill");
+          if (canvas.dataset.tool !== 'drill' || canvas.dataset.owner !== owner) return false;
+          g('[data-diagram]').click();
+          if (!g('[data-workbench]').hidden || !g('[data-bit]')) return false;
+          g('[data-diagram]').click();
+          if (g('[data-motion-time]').value !== '500') return false;
+          g('[data-bench]').click();
+          return canvas === g('[data-workbench] canvas') && canvas.dataset.scene === 'bench'
+            && !g('[data-check]').checked;
         })()"""))
         self.assertFalse(client.exceptions)
 

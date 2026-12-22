@@ -559,9 +559,11 @@ def layouts(rec, cfg, *, passes=None):
             # Boards are linear. Their cross section comes from the checked blank.
             for row, stock in zip(plan.rows[1:], plan.stock, strict=True):
                 sheet = row["unit"] == "m2"
+                bounds = (mm(stock.inner.x), mm(stock.inner.y), mm(stock.inner.w),
+                          mm(stock.inner.h) if sheet else None)
                 for (uid, axis), box in zip(stock.cut_owners, stock.cuts, strict=True):
                     passes.append((row["stock"], uid, axis, mm(box.x), mm(box.y),
-                                   mm(box.w), mm(box.h) if sheet else None))
+                                   mm(box.w), mm(box.h) if sheet else None, bounds))
         shopping, report = budget(rec, cfg, plan.items, plan.rows[1:], boards, sheets)
         report["warnings"] = dfm_warnings(plan.rows[1:], plan.shop[1:])
         files["shopping.csv"] = _table(shopping)

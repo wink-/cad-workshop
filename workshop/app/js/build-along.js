@@ -1,4 +1,4 @@
-import { approach, cutPasses, drillOps, processPlayer } from "./shop-motion.js";
+import { approach, cutPasses, drillOps, drillTravel, processPlayer } from "./shop-motion.js";
 
 // Shared by Studio and the self-contained local shop packet. Never contact a model here.
 // shop.csv already includes trim and inter-piece kerf, in the placed orientation.
@@ -456,13 +456,20 @@ export function mountGuide(root, data, view, options = {}) {
        <button type="button" data-reset>Reset view</button></div>
        <div class="ga-row"><select data-jump aria-label="Build stages"></select><button data-drawing type="button">Show drawing</button></div>
        <div class="ga-row ga-process-bar" role="group" aria-label="Process playback">
+        <button type="button" data-bench>3D workbench</button>
         <button type="button" data-pose="mark">Mark stock</button>
         <button type="button" data-motion="cut">Cut blank</button>
         <button type="button" data-motion="drill">Drill</button>
         <button type="button" data-motion="fit">Fit piece</button>
+        <button type="button" data-diagram hidden>Diagram</button>
        </div>
        <div data-process-view hidden></div>
        <canvas aria-label="3D assembly. Select a piece or use the piece menu." tabindex="0"></canvas>
+       <small data-world-note role="status"></small>
+       <section data-workbench hidden>
+        <canvas tabindex="0" aria-label="3D workbench. Drag to orbit, scroll to zoom, select a part."></canvas>
+        <div><span data-bench-part></span><span data-bench-hint></span></div>
+       </section>
        <section data-process-controls hidden>
          <div class="ga-row"><select data-pass aria-label="Pass or location"></select><strong data-motion-title></strong></div>
          <div class="ga-transport" data-motion-transport>
@@ -483,7 +490,9 @@ export function mountGuide(root, data, view, options = {}) {
        </section>
        <small data-orbit-hint>Drag to orbit · Scroll to zoom · Select a piece to inspect it</small>
        <div data-operation-info hidden aria-live="polite"></div>
-       <div class="ga-transport"><button type="button" data-prev>Previous</button><button type="button" data-play>Play steps</button>
+       <div class="ga-transport"><button type="button" data-movie aria-pressed="false">Play build</button>
+       <select data-speed aria-label="Workbench playback speed"><option value="1">1×</option><option value="2">2×</option><option value="4">4×</option></select>
+       <button type="button" data-prev>Previous</button><button type="button" data-play>Play steps</button>
        <input type="range" data-scrub min="0" max="${2 * n - 1}" aria-label="Build step"><button type="button" data-next>Next</button></div>
        <div class="ga-progress" aria-live="polite"></div>
        <div class="ga-ask"><h3>Ask about <span data-subject></span></h3><div data-controls></div>
@@ -553,12 +562,135 @@ export function mountGuide(root, data, view, options = {}) {
   const reduce = globalThis.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
   const marking = markingGuide($("[data-mark-view]"), { dim, esc, index, label, reduce });
   let motion = null;
+  const panel = $("[data-workbench]"),
+    boardCanvas = $("[data-workbench] canvas");
+  const speed = () => Number($("[data-speed]").value);
+  let world = null,
+    loading = null,
+    disposed = false,
+    unavailable = options.bench === false;
+  let benchEnabled = !unavailable,
+    context = null,
+    time = 0,
+    tour = null,
+    dwell = 0;
+  const sceneShown = () => benchEnabled && !!context && !!world && !drawing;
+  function syncWorld() {
+    const shown = sceneShown();
+    panel.hidden = !shown;
+    $(".ga-view").classList.toggle("ga-3d", shown);
+    $("[data-bench]").setAttribute("aria-pressed", String(shown));
+    $("[data-bench]").disabled = unavailable;
+    $("[data-movie]").disabled = unavailable;
+    $("[data-diagram]").hidden = !motion || unavailable;
+    $("[data-diagram]").textContent = benchEnabled ? "Diagram" : "3D view";
+    if (shown) $("[data-reset]").disabled = false;
+    $("[data-orbit-hint]").hidden = shown || canvas.hidden;
+  }
+  function fallback() {
+    world?.dispose();
+    world = null;
+    unavailable = true;
+    benchEnabled = false;
+    $("[data-world-note]").textContent =
+      "3D workbench unavailable. Showing the checked diagram and technical assembly.";
+    syncWorld();
+  }
+  function mountScene(value, ready = false) {
+    context = value;
+    if (!value && pose === "bench") context = { mode: "bench", part: current() };
+    syncWorld();
+    if (!benchEnabled || !context) return;
+    if (world) {
+      try {
+        world.show(context);
+        if (ready || !motion) world.seek(time);
+      } catch {
+        fallback();
+      }
+      return;
+    }
+    if (!loading) {
+      $("[data-world-note]").textContent = "Loading workbench…";
+      loading = import("./shop-world.js")
+        .then(({ createWorkbench }) => {
+          if (disposed) return;
+          world = createWorkbench(boardCanvas, data, {
+            onPause: stop,
+            onHover: (id) => {
+              $("[data-bench-part]").textContent = byId(id)?.name || current().name;
+            },
+            onPick: (id) => go(index.get(id), "bench", false),
+            drillTravel,
+          });
+          $("[data-world-note]").textContent = "";
+          mountScene(context, true);
+        })
+        .catch(fallback);
+    }
+  }
+  function paintScene(t) {
+    time = t;
+    if (sceneShown()) world.seek(t);
+  }
+  function endTour() {
+    tour = null;
+    clearTimeout(dwell);
+    $("[data-movie]").textContent = "Play build";
+    $("[data-movie]").setAttribute("aria-pressed", "false");
+  }
+  function nextClip() {
+    if (!tour) return;
+    const job = tour.shift();
+    if (!job) {
+      endTour();
+      return;
+    }
+    startMotion(job.mode, 0, true, job.k);
+  }
+  function playBuild() {
+    if (tour) {
+      stop();
+      return;
+    }
+    stop();
+    benchEnabled = true;
+    tour = [];
+    for (const id of order) {
+      const k = id % n,
+        p = parts[k];
+      if (id >= n) tour.push({ mode: "fit", k });
+      else {
+        if (cutPasses(stockLayout(positions.get(p.id), p)).length) tour.push({ mode: "cut", k });
+        if (drillOps(p).length) tour.push({ mode: "drill", k });
+      }
+    }
+    const cursor = tour.findIndex(
+      (j) => j.k === step % n && (motion ? j.mode === motion.mode : j.mode === (step >= n ? "fit" : "cut")),
+    );
+    if (cursor > 0 && cursor < tour.length - 1) tour.splice(0, cursor);
+    $("[data-movie]").textContent = "Stop build";
+    $("[data-movie]").setAttribute("aria-pressed", "true");
+    nextClip();
+  }
+  boardCanvas.addEventListener("webglcontextlost", () => {
+    if (!disposed) fallback();
+  });
+  if (unavailable)
+    $("[data-world-note]").textContent = "Open Studio or the offline packet for the 3D workbench.";
   const player = processPlayer(root, {
     dim,
     face,
     details,
     drawFit,
-    select: (i, run) => startMotion(motion.mode, i, run),
+    scene: mountScene,
+    onFrame: paintScene,
+    speed,
+    next: nextClip,
+    select: (i, run) => {
+      if (!run) endTour();
+      startMotion(motion.mode, i, run);
+    },
   });
   function redrawStock() {
     const part = parts[step % n],
@@ -594,6 +726,7 @@ export function mountGuide(root, data, view, options = {}) {
     $("[data-reset]").disabled = drawing || (canvas.hidden && !measuring);
     $("[data-process-view]").hidden = drawing || !motion || motion.mode === "fit";
     $("[data-process-controls]").hidden = drawing || !motion;
+    syncWorld();
     host.hidden = !drawing || measuring;
     $("[data-drawing]").textContent = drawing ? "Hide drawing" : "Show drawing";
     if (host.hidden) {
@@ -618,6 +751,7 @@ export function mountGuide(root, data, view, options = {}) {
   $("[data-jump]").onchange = (e) => go(+e.target.value);
   let page = 0;
   function stop() {
+    endTour();
     marking.pause();
     player.pause();
     clearTimeout(locationTimer);
@@ -637,6 +771,7 @@ export function mountGuide(root, data, view, options = {}) {
     );
   }
   function drawFit(delta, remaining) {
+    if (sceneShown() && motion?.mode === "fit") return;
     for (let i = 0; i < bodies.length; i++)
       if (statuses[i] === step % n && bodies[i] !== pointer) {
         bodies[i].points = remaining
@@ -834,6 +969,9 @@ export function mountGuide(root, data, view, options = {}) {
     redrawStock();
     const p = current(),
       fittingStep = step >= n;
+    $("[data-bench-part]").textContent = p.name;
+    $("[data-bench-hint]").textContent =
+      motion && motion.mode !== "fit" ? "Drag to orbit · Scroll to zoom" : "Select a piece · Drag to orbit";
     const patterns = templates?.faces?.filter((r) => r.piece === p.id) || [];
     const mounts = [...p.hardware, ...related(p)];
     $("[data-stations]").disabled = !p.hardware.length || pose === "mark";
@@ -889,8 +1027,7 @@ export function mountGuide(root, data, view, options = {}) {
     player.show(motion, p, stockLayout(positions.get(p.id), p), delta);
     if (drawing) redrawStock();
   }
-  function startMotion(mode, choice, run = !reduce) {
-    const k = step % n;
+  function startMotion(mode, choice, run = !reduce, k = step % n) {
     const entries = drillOps(current());
     const index =
       choice ??
@@ -901,8 +1038,11 @@ export function mountGuide(root, data, view, options = {}) {
           )
         : 0);
     drawing = showStations = false;
-    go(k + (mode === "fit" ? n : 0), "stage", false, false, { mode, index });
-    if (run) player.play();
+    go(k + (mode === "fit" ? n : 0), "stage", false, !!tour, { mode, index });
+    if (run) {
+      if (player.animated) player.play();
+      else if (tour) dwell = setTimeout(nextClip, 2400 / speed());
+    }
   }
   function go(i, mode = "stage", animate = true, keep = false, nextMotion = null) {
     if (!keep) stop();
@@ -937,7 +1077,7 @@ export function mountGuide(root, data, view, options = {}) {
     playTimer = setTimeout(() => {
       go(order[position() + 1], "stage", true, true);
       play();
-    }, 3300);
+    }, 3300 / speed());
   }
 
   function refreshLists() {
@@ -1060,7 +1200,22 @@ export function mountGuide(root, data, view, options = {}) {
     const button = e.target.closest("button");
     if (!button || !root.contains(button)) return;
     const d = button.dataset;
+    if ("movie" in d) return playBuild();
+    if ("bench" in d) {
+      drawing = false;
+      benchEnabled = true;
+      go(step % n, "bench", false);
+      return;
+    }
+    if ("diagram" in d) {
+      stop();
+      benchEnabled = !benchEnabled;
+      refreshStep();
+      return;
+    }
+    if ("motionPlay" in d) endTour();
     if ("motion" in d) {
+      endTour();
       if (motion?.mode === d.motion) go(step, "stage", false);
       else startMotion(d.motion);
       return;
@@ -1098,7 +1253,7 @@ export function mountGuide(root, data, view, options = {}) {
     if ("stage" in d) go((step % n) + n * Number(d.stage));
     if ("prev" in d) go(order[position() - 1]);
     if ("next" in d) go(order[position() + 1]);
-    if ("reset" in d) pose === "mark" ? marking.reset() : viewer.act("reset");
+    if ("reset" in d) sceneShown() ? world.reset() : pose === "mark" ? marking.reset() : viewer.act("reset");
     if ("play" in d) {
       if (playTimer) stop();
       else {
@@ -1168,6 +1323,7 @@ export function mountGuide(root, data, view, options = {}) {
     save();
   });
   $("[data-scrub]").oninput = (e) => go(order[+e.target.value], "stage", false);
+  $("[data-motion-time]").addEventListener("input", endTour);
   canvas.addEventListener("pointerdown", stop);
   input.addEventListener("focus", stop);
   const visibility = new IntersectionObserver((entries) => {
@@ -1176,11 +1332,13 @@ export function mountGuide(root, data, view, options = {}) {
         (e) =>
           !e.isIntersecting &&
           e.target ===
-            (pose === "mark"
-              ? $("[data-mark-view]")
-              : motion && motion.mode !== "fit"
-                ? $("[data-process-view]")
-                : canvas),
+            (sceneShown()
+              ? panel
+              : pose === "mark"
+                ? $("[data-mark-view]")
+                : motion && motion.mode !== "fit"
+                  ? $("[data-process-view]")
+                  : canvas),
       ) &&
       !drawing
     )
@@ -1189,6 +1347,7 @@ export function mountGuide(root, data, view, options = {}) {
   visibility.observe(canvas);
   visibility.observe($("[data-mark-view]"));
   visibility.observe($("[data-process-view]"));
+  visibility.observe(panel);
   if (index.has(options.selected)) step = index.get(options.selected);
   refreshLists();
   showPage(0);
@@ -1202,6 +1361,8 @@ export function mountGuide(root, data, view, options = {}) {
     },
     dispose() {
       stop();
+      disposed = true;
+      world?.dispose();
       cancelAnimationFrame(frame);
       visibility.disconnect();
       blankView?.dispose();

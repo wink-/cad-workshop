@@ -40,6 +40,12 @@ Run `./cad view NAME` (or `.\cad.cmd view NAME` on Windows) to inspect a checked
 
 ### Build Along
 
+Open **3D workbench** in desktop Studio or the offline packet. Drag to orbit, scroll to zoom, and select a piece on the gridded mat. The selected piece turns teal and opens its own dimensions, operations, template and questions. The mat shows the finished CAD pieces laid out for identification. Use **Board layouts** for the actual stock allocation.
+
+**Play build** follows the guide from the selected operation, including recorded cuts, round face operations and dry fitting. Use **Stop build** to pause the tour. Select **1×**, **2×** or **4×** to change playback speed. The motion slider scrubs a single operation. **Diagram** shows its measured view and **3D view** returns to the same point. **Play steps** keeps the shorter overview available. Playback never confirms a checklist item.
+
+The workbench uses the browser's WebGL 2 renderer and a local copy of Three.js. The linear and sheet layouts supply the stock splits, and the face schedule supplies bore locations and depths. The bench, representative tools, wood grain, chips, motion timing and camera are illustrations. The scene does not calculate feeds, clamping, blade clearance, bit angles or machine safety. Pocket holes show a locator only. The live `cad view` server and browsers without WebGL 2 retain the measured diagrams and technical viewer.
+
 Select a piece in Studio or the offline packet. **Cut blank**, **Drill** (or **Locate jig**) and **Fit piece** follow that piece. Use the motion slider to review one pass, choose a location from the menu, or let playback advance through the remaining passes for the piece. With reduced motion enabled, press **Play motion** to start. **Show drawing** pauses the motion. Switching units preserves its position.
 
 - **Cut blank** follows the verified planner's splits for the selected stock slot. The upper diagram shows the whole board or sheet. The lower strip enlarges one pass and shows its start and end along the labeled axis. A strip at the stock boundary can be narrower than the configured kerf. The blade symbol and speed are illustrative. A blank with no recorded kerf strip has no cut animation. Verify trim, support and tool setup separately.
