@@ -29,7 +29,7 @@ Oversize requests fail. Choose a larger item ID or revise the design.
 
 The third line checks one screw family. Verify the actual length, grade,
 drive, finish and fit when choosing a supplier part. The date applies to
-the price history only. Inventory always reflects current balances.
+prices and retailer observations. Inventory always reflects current balances.
 
 ## Plan a project
 
@@ -88,4 +88,11 @@ The comparison uses one supplier part per item, with each extended
 amount rounded to cents using decimal half-up rounding. Equal costs favor
 fewer surplus units, then the more recent quote, then supplier and part
 number. The comparison excludes mixed packs, freight, taxes, labor and
-supplier availability. Verify current offers and stock before buying.
+live stock queries. Verify current offers and stock before buying.
+
+`plan` and `estimate` skip products last recorded as `unavailable` by the
+cutoff. Unknown availability remains eligible, including older quotes.
+The JSON `listings` array includes alternatives for each shortage so an agent
+can [recheck the links](catalog.md#compare-retailers-and-refresh-a-project).
+Use `--supplier NAME` to compare one retailer against the mixed estimate.
+Compare subtotals only after checking `unpriced` and project exclusions.

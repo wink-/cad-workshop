@@ -6,7 +6,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from .. import catalog, cutting, fleet, manufacturing, simulation
-from ..catalog import ledger, planner, project, report
+from ..catalog import ledger, project, report
 from ..parts.catalog import require
 from ..review import records
 
@@ -71,18 +71,13 @@ def materials(state):
         "items": list(state.items.values()),
         "lots": state.in_stock(),
         "prices": state.prices,
+        "listings": list(state.products().values()),
     }
 
 
 def estimate(folder, state, currency):
     request = project.demand_for(folder, state.items)
-    result = planner.plan(
-        state.items,
-        request.pop("lines"),
-        state.in_stock(),
-        state.prices,
-        currency=currency,
-    )
+    result = catalog.estimate(state, request.pop("lines"), currency)
     result["warnings"] = request.pop("warnings") + result["warnings"]
     return {**request, **result}
 

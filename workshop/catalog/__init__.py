@@ -85,10 +85,16 @@ def register(sub):
     p.add_argument("--quantity", type=int, default=1)
     p.add_argument("--reason", required=True)
     p = cmd("quote", "record a dated pack price", "id")
-    p.add_argument("--supplier", required=True)
-    p.add_argument("--part-number", required=True)
     p.add_argument("--price", required=True, help="total price per pack, decimal")
-    p.add_argument("--date", default=date.today().isoformat())
+    listing = cmd("listing", "record a product link or availability check", "id")
+    for parser in (p, listing):
+        parser.add_argument("--supplier", required=True)
+        parser.add_argument("--part-number", required=True)
+        parser.add_argument("--date", default=date.today().isoformat())
+        parser.add_argument("--url")
+        parser.add_argument("--model")
+        parser.add_argument("--availability", choices=("available", "unavailable", "unknown"))
+    cmd("listings", "latest retailer products and prices").add_argument("id", nargs="?")
     p.add_argument("--currency", default="USD")
     p.add_argument("--pack", type=int, default=1)
     cmd("history", "all dated supplier prices", "id")
@@ -102,6 +108,7 @@ def register(sub):
         cmd("plan", "compare checked design requirements to stock", "name"),
     ):
         price.add_argument("--currency", default="USD")
+        price.add_argument("--supplier", help="restrict estimates to one retailer")
         price.add_argument(
             "--as-of", help="include quotes up to this date, using today's stock"
         )
@@ -156,24 +163,15 @@ def changes(a):
         ]
     if op == "use":
         return [ledger.event(op, lot=a.lot, quantity=a.quantity, reason=a.reason)]
-    if op == "quote":
-        return [
-            ledger.event(
-                op,
-                **{
-                    k: getattr(a, k)
-                    for k in (
-                        "id",
-                        "supplier",
-                        "part_number",
-                        "price",
-                        "pack",
-                        "currency",
-                        "date",
-                    )
-                },
-            )
-        ]
+    if op in ("quote", "listing"):
+        common = dict(id=a.id, supplier=a.supplier, part_number=a.part_number, date=a.date)
+        details = {k: vars(a)[k] for k in ("url", "model", "availability") if vars(a)[k] is not None}
+        events = []
+        if op == "quote":
+            events.append(ledger.event(op, **common, price=a.price, pack=a.pack, currency=a.currency))
+        if details or op == "listing":
+            events.append(ledger.event("listing", **common, **details))
+        return events
     return []
 
 
@@ -187,6 +185,7 @@ def summary(state):
         "personal_items": len(state.personal),
         "active_lots": len(state.in_stock()),
         "quotes": len(state.prices),
+        "listings": len(state.products()),
         "catalog_sha256": records.digest(state.items),
         "journal_sha256": records.digest(state.events),
     }
@@ -215,7 +214,12 @@ def execute(a, root):
     if op in ("receive", "use"):
         return {"balance": state.lots[a.lot], "event": actions[0]}
     if op == "quote":
-        return {"quote": actions[0]["data"]}
+        out = {"quote": actions[0]["data"]}
+        if len(actions) > 1:
+            out["listing"] = state.products()[ledger.product_key(actions[0]["data"])]
+        return out
+    if op == "listing":
+        return {"listing": state.products()[ledger.product_key(actions[0]["data"])]}
     if op == "backup":
         data, sha = ledger.snapshot_bytes(state)
         path = (
@@ -253,16 +257,22 @@ def execute(a, root):
                 if e["action"] in ("receive", "use") and e["data"]["lot"] in keys
             ]
         return result
-    if op in ("show", "history"):
+    if op in ("show", "history", "listings"):
+        products = [p for p in state.products().values() if not a.id or p["id"] == a.id]
+        if op == "listings":
+            return {"listings": products}
         prices = sorted(
             (r for r in state.prices if r["id"] == a.id),
             key=lambda r: r["date"],
             reverse=True,
         )
         if op == "history":
-            return {"id": a.id, "prices": prices}
+            return {"id": a.id, "prices": prices, "observations": sorted(
+                (r for r in state.observations if r["id"] == a.id),
+                key=lambda r: r["date"], reverse=True)}
         return {
             "item": item,
+            "listings": products,
             "personal": a.id in state.personal,
             "lots": [r for r in lots if r["id"] == a.id],
             "prices": prices,
@@ -292,14 +302,7 @@ def execute(a, root):
             ],
             "warnings": [item["notes"]],
         }
-    result = plan(
-        state.items,
-        request.pop("lines"),
-        lots,
-        state.prices,
-        currency=a.currency,
-        as_of=a.as_of,
-    )
+    result = estimate(state, request.pop("lines"), a.currency, a.as_of, a.supplier)
     result["warnings"] = request.pop("warnings") + result["warnings"]
     return {
         **request,
@@ -307,6 +310,40 @@ def execute(a, root):
         "journal_sha256": records.digest(state.events),
         "catalog_sha256": records.digest(state.items),
     }
+
+
+def estimate(state, lines, currency, as_of=None, supplier=None):
+    if supplier is not None:
+        records.text(supplier, "supplier", 120)
+    cutoff = as_of or date.today().isoformat()
+    products = {
+        key: p for key, p in state.products(cutoff).items()
+        if supplier is None or key[0] == supplier.casefold()
+    }
+    eligible = [p for p in products.values() if p["availability"] != "unavailable"]
+    result = plan(
+        state.items,
+        lines,
+        state.in_stock(),
+        [q for p in eligible for q in p["latest_prices"].values()],
+        currency=currency,
+        as_of=cutoff,
+    )
+    if supplier is not None:
+        result["supplier"] = supplier
+        result["warnings"].append(
+            f"Restricted to supplier {supplier} (no matching listings recorded)."
+            if not products
+            else f"Restricted to supplier {supplier}."
+        )
+    for purchase in result["purchases"]:
+        product = products[ledger.product_key(purchase)]
+        for field in ("availability", "availability_date", "url", "model"):
+            if field in product:
+                purchase[field] = product[field]
+    needed = {line["id"] for line in result["lines"] if line["shortage"]}
+    result["listings"] = [p for p in products.values() if p["id"] in needed]
+    return result
 
 
 def _format_inches(mm_value: float) -> str:
@@ -409,6 +446,20 @@ def run(a):
                 print(
                     f"    {lot['lot']}  ×{lot['quantity']}  @ {lot['location']}{size}"
                 )
+        if result["listings"]:
+            print("  Listings:")
+            for product in result["listings"]:
+                detail = "  ".join(
+                    p
+                    for p in (
+                        product.get("model"),
+                        product["availability"],
+                        product.get("availability_date"),
+                        product.get("url"),
+                    )
+                    if p
+                )
+                print(f"    {product['supplier']} {product['part_number']}: {detail}")
         if result["prices"]:
             print("  Quotes:")
             for p in result["prices"]:

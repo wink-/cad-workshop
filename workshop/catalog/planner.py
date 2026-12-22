@@ -304,7 +304,7 @@ def plan(
         inventory[item["id"]].append((_size(item, lot, inventory=True), lot))
 
     warnings = [
-        "This estimate uses current balances and makes no reservations. The cutoff date applies only to quotes.",
+        "This estimate uses current balances and makes no reservations. The cutoff applies to prices and retailer checks.",
         "Each priced shortage uses one supplier part number. Verify prices and availability. Freight, tax and labor are excluded.",
     ]
     if any(items[key]["category"] in ("lumber", "sheet") for key in demand):
