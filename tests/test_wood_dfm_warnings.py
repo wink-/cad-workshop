@@ -237,6 +237,33 @@ sheet_each = 28
         asm_html = (packet_dir / "assembly.html").read_text(encoding="utf8")
         self.assertIn("data-default-units='mm'", asm_html)
 
+    def test_panel_captured_in_groove_counts_as_fastened(self):
+        def row(pid, origin, span, role="drawer-box"):
+            return {
+                "id": pid,
+                "role": role,
+                "x_mm": origin[0],
+                "y_mm": origin[1],
+                "z_mm": origin[2],
+                "span_x_mm": span[0],
+                "span_y_mm": span[1],
+                "span_z_mm": span[2],
+            }
+
+        side = row("drawer-side", (0.0, 0.0, 0.0), (19.05, 300.0, 140.0))
+        bottom = row("drawer-bottom", (12.7, 0.0, 6.35), (200.0, 300.0, 6.35))
+        groove = {"id": "g1", "piece": "drawer-side", "face": "x+", "kind": "groove"}
+        data = {"frame": "explicit"}
+
+        flagged = records.wood_dfm_findings(data, [bottom], [side], [], [])
+        unfastened = {
+            p for f in flagged if f["code"] == "UNFASTENED_WOOD_PART" for p in f["evidence"]["pieces"]
+        }
+        self.assertIn("drawer-bottom", unfastened)
+
+        clean = records.wood_dfm_findings(data, [bottom], [side], [groove], [])
+        self.assertNotIn("UNFASTENED_WOOD_PART", {f["code"] for f in clean})
+
     def test_double_front_handle_bolt_warning_detected_and_cleared(self):
         base_toml = """name = "dfm-pull"
 kind = "wood"

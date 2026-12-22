@@ -270,6 +270,17 @@ def _pt_near_aabb(pt, box, reach=28.0, face_tol=2.0):
     return len(outside) == 1 and outside[0] <= reach
 
 
+def _interpenetrates(a, b, min_depth=1.0):
+    """True when two AABBs overlap by more than min_depth on every axis (seated in a cut)."""
+    return all(
+        min(a[2 * i + 1], b[2 * i + 1]) - max(a[2 * i], b[2 * i]) > min_depth
+        for i in range(3)
+    )
+
+
+_CAPTURE_OP_KINDS = frozenset({"groove", "dado", "rabbet", "mortise"})
+
+
 def _share_glue_face(a, b, tol=0.5, min_overlap=10.0):
     touch = 0
     overlaps = 0
@@ -412,6 +423,21 @@ def wood_dfm_findings(data, panels, boards, operations, hardware):
             box = info["box"]
             if any(_pt_near_aabb(pt, box, reach=2.5, face_tol=2.5) for pt in pocket_exit_pts) or any(
                 _pt_near_aabb(pt, box, reach=22.0, face_tol=2.0) for pt in general_hw_pts
+            ):
+                fastened.add(pid)
+        # Panels seated in a neighbour's groove, dado, rabbet or mortise are captured joinery.
+        capture_hosts = {
+            op.get("piece")
+            for op in operations
+            if str(op.get("kind") or "").strip().lower() in _CAPTURE_OP_KINDS
+            and op.get("piece") in pieces
+        }
+        for pid, info in pieces.items():
+            if pid in fastened:
+                continue
+            if any(
+                host != pid and _interpenetrates(info["box"], pieces[host]["box"])
+                for host in capture_hosts
             ):
                 fastened.add(pid)
         # Propagate fastening across same-role edge-/face-glued sub-assemblies (e.g. multi-board tops, laminated legs).
