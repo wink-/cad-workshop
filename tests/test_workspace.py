@@ -471,6 +471,130 @@ class PersonalWorkspaceTest(TestCase):
             self.assertEqual(workspace.run(args), 1)
         self.assertFalse(json.loads(stdout.getvalue())["ok"])
 
+    def test_check_rebuilds_obsolete_review_drawing_without_changing_joinery(self):
+        from workshop import wood, workspace_check
+        from workshop.review import records
+
+        workspace.init(self.root)
+        project = self.personal / "projects/fixture"
+        project.mkdir()
+        source = project / "design.toml"
+        source.write_text(
+            """name = "fixture"
+kind = "wood"
+family = "workbench"
+frame = "explicit"
+units = "in"
+currency = "USD"
+material = "ply"
+width_in = 16
+depth_in = 12
+height_in = 10.75
+thickness_in = 0.75
+[[extra_boards]]
+id = "post"
+material = "pine"
+origin_in = [0,0,0]
+size_in = [2,2,10]
+role = "leg"
+[[extra_panels]]
+id = "cap"
+material = "ply"
+origin_in = [0,0,10]
+size_in = [16,12,0.75]
+role = "top"
+""",
+            encoding="utf8",
+        )
+        original = source.read_bytes()
+        # Simulate a different generator version. Every saved hash still matches.
+        with patch("workshop.wood.sheet.sheet", return_value=b"<svg/>"):
+            first, _ = wood.build(project)
+        initial = records.read(project)
+        findings = records.describe(initial)["findings"]
+        scan = workspace_check.check(self.root, fix=True)
+        self.assertFalse(scan["ok"])
+        self.assertEqual(scan["projects_needing_rebuild"], 1)
+        self.assertEqual(scan["projects_validated"], 0)
+        self.assertEqual(scan["projects_ready"], 0)
+        self.assertEqual(scan["issues"][0]["code"], "validation_failed")
+        self.assertIn("Incorrect review drawing", scan["issues"][0]["message"])
+        self.assertEqual(records.history(project), [first.name])
+
+        repaired = self.cli("check", "--project", "fixture", "--rebuild")
+        self.assertEqual(repaired["projects_validated"], 1)
+        self.assertEqual(repaired["projects_for_review"], 1)
+        self.assertEqual(repaired["projects"][0]["status"], "Review")
+        self.assertIn("NO_MACHINING", repaired["projects"][0]["review_codes"])
+        self.assertEqual([f["code"] for f in repaired["fixed"]], ["rebuilt_project"])
+        self.assertEqual(records.read(project, first.name).digest, initial.digest)
+        self.assertEqual(records.describe(records.read(project))["findings"], findings)
+        self.assertEqual(source.read_bytes(), original)
+        self.assertFalse(self.cli("check", "--rebuild")["fixed"])
+        self.assertEqual(len(records.history(project)), 2)
+
+    def test_failed_revalidation_never_publishes_a_candidate(self):
+        from workshop import machine, workspace_check
+        from workshop.app import projects
+        from workshop.parts import workflow
+        from workshop.review import records
+
+        workspace.init(self.root)
+        folder = core.new_project("part", "spacer", base=self.personal / "projects")
+        first = projects.build(folder, machine.defaults())
+        self.assertEqual(projects.describe(folder)["status"], "Current")
+        with patch.object(workflow, "validate", side_effect=ValueError("bad export")):
+            result = workspace_check.check(self.root, rebuild=True)
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["issues"][0]["code"], "rebuild_failed")
+        self.assertFalse(result["fixed"])
+        self.assertEqual(result["projects_validated"], 0)
+        self.assertEqual(records.history(folder), [first.name])
+        self.assertEqual(workflow.validate(folder)[0], first)
+
+    def test_check_explicit_path_uses_its_own_profile_and_keeps_saved_choice(self):
+        from workshop import workspace_check
+        from workshop.parts import catalog, workflow
+        from workshop.review import records
+
+        workspace.init(self.root)
+        other = workspace.init(self.root, self.base / "other workspace")
+        folder = core.new_project("part", "pin", base=other / "projects")
+        profile = other / "profiles/local/fixture-pla.toml"
+        profile.write_bytes((catalog.PROFILES / "print/generic-pla.toml").read_bytes())
+        with patch.object(core, "ROOT", self.root):
+            initial, _ = workflow.build(folder, "fixture-pla")
+            workspace.use(self.root, self.personal)
+            result = workspace_check.check(self.root, other)
+            self.assertEqual(result["projects_validated"], 1)
+            self.assertEqual(catalog.profile_directory("local"), self.personal / "profiles/local")
+            # A missing profile must never silently switch to the station default.
+            profile.rename(self.personal / "profiles/local/fixture-pla.toml")
+            result = workspace_check.check(self.root, other, rebuild=True)
+            self.assertFalse(result["ok"])
+            self.assertEqual(result["projects_validated"], 0)
+            self.assertIn("fixture-pla", result["issues"][0]["message"])
+            self.assertEqual(records.history(folder), [initial.name])
+            self.assertEqual(workspace.home(self.root), self.personal)
+
+    def test_scoped_rebuild_rejects_unknown_names_and_partial_git_checks(self):
+        from workshop import workspace_check
+
+        workspace.init(self.root)
+        root = self.personal / "projects"
+        one, two, other = [core.new_project("part", n, base=root) for n in ("one", "two", "other")]
+        for names in ([], ["../other"], ["one", "missing"]):
+            with self.assertRaises(ValueError):
+                workspace_check.check(self.root, rebuild=True, projects=names)
+        with self.assertRaisesRegex(ValueError, "full workspace"):
+            workspace_check.check(self.root, projects=["one"], git_sync=True)
+        self.assertFalse(list((one / "out").glob("build-*")))
+        result = self.cli("check", "--project", "two", "--project", "one", "--rebuild")
+        self.assertEqual(result["projects_checked"], 2)
+        self.assertEqual(result["projects_validated"], 2)
+        self.assertTrue(list((two / "out").glob("build-*")))
+        self.assertFalse(list((other / "out").glob("build-*")))
+
     def test_check_git_sync_upload_preflight(self):
         from workshop import workspace_check
         from workshop.app import lifecycle
@@ -478,8 +602,10 @@ class PersonalWorkspaceTest(TestCase):
         workspace.init(self.root)
         # Prepare clean git-sync config and init a git repo inside the temp workspace.
         self.assertTrue(workspace_check.check(self.root, fix=True, git_sync=True)["ok"])
+        # Preserve empty Git config values after other tests restore os.environ on Windows.
         subprocess.check_call(
             ["git", "-C", str(self.personal), "init", "-q"],
+            env=os.environ.copy(),
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
         )
@@ -492,7 +618,8 @@ class PersonalWorkspaceTest(TestCase):
                 "add",
                 "origin",
                 "https://github.com/wink-/cad-workshop.git",
-            ]
+            ],
+            env=os.environ.copy(),
         )
 
         # 1. Nested .git repo inside a project folder.
@@ -577,7 +704,8 @@ class PersonalWorkspaceTest(TestCase):
                 "set-url",
                 "origin",
                 "https://github.com/example/my-private-cad.git",
-            ]
+            ],
+            env=os.environ.copy(),
         )
         import shutil
 

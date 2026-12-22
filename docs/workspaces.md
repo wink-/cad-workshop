@@ -49,13 +49,27 @@ For a separate private Git remote per design, see [project sync](fleet.md#privat
 Run the workspace scanner before moving or after pulling a private `cad-workshop-personal` repository onto another computer:
 
 ```sh
-./cad workspace check [PATH] [--fix] [--rebuild] [--git-sync] [--json]
+./cad workspace check [PATH] [--project NAME ...] [--fix] [--rebuild] [--git-sync] [--json]
 ```
 
-- **Read-only by default**: checks required directories, `.cad/personal.json`, stale `.cad/server.json`, SQLite sidecars, catalog ledger integrity, settings/printer profiles, arsenal TOML files, Git-sync readiness, and every project (`design.toml` syntax, folder-vs-name match, symlinks/junctions, stale locks, and revision status).
+- **Read-only by default**. Checks workspace structure, Studio state, SQLite sidecars and ledger integrity, settings, printer profiles, arsenal files, Git readiness, project sources, links, locks and revision status. For built projects marked **Current** or **Review**, it also reopens the latest exports with the current validator. This can take longer than loading the project list. A saved drawing can match its original file hash and still fail today's validator.
 - **`--fix`**: applies safe, non-destructive repairs — recreates missing required directories, creates missing `.cad/personal.json`, removes stale `.cad/server.json` and empty `out/.workshop-save` locks, and rebuilds missing arsenal search indexes. Never rewrites user design files or overwrites a custom `.gitignore`.
-- **`--rebuild`**: rebuilds `Unbuilt` or `Rebuild` projects (for example after pulling editable sources without `out/` or after cross-OS line-ending drift).
+- **`--rebuild`** builds missing and stale generated revisions and retries failed export validation. Each candidate is built separately and validated before a new revision is appended. Existing revisions, design inputs and requirements stay in place. Check any dependent cut plans, templates and other jobs against the new revision. Assembly edits and repairs stay in Studio.
+- **`--project NAME`** limits project checks and rebuilds. Repeat the flag to select multiple names. Workspace checks still run. Git preflight requires a complete scan, so the filter cannot be combined with `--git-sync`.
 - **`--git-sync`**: verifies (or with `--fix`, writes) a private-repo `.gitignore`, `.gitattributes` (enforcing LF line endings for hashed text files and binary for `.sqlite3`), and `.gitkeep` files in empty required directories, and runs pre-upload safety checks for nested `.git/` repos, secrets/credential files, oversized files (warning at 25 MiB, blocking at 95 MiB), running Studio / uncheckpointed SQLite sidecars, OS junk files, and accidental pushes to the public `cad-workshop` remote.
+
+### Repair selected exports
+
+Run the first command to inspect, then add `--rebuild` to repair only the selected projects.
+
+```sh
+./cad workspace check --project bench --project table --json
+./cad workspace check --project bench --project table --rebuild --json
+```
+
+A failed export check reports `validation_failed`, marks the project `Rebuild` and exits nonzero until resolved. Inspect missing profiles or other input errors before retrying. A failed candidate is never counted as repaired. `projects_validated` counts checked builds only. Unbuilt designs can load without having exports to validate.
+
+Design advisories appear separately in `projects_for_review` and each project's `review_codes`. The standard concept notice is excluded. A valid **Review** project keeps its warnings and does not trigger another build. Changing joints, hardware, dimensions or recorded requirements is a separate design decision.
 
 ### One-time Home PC setup (private repo)
 

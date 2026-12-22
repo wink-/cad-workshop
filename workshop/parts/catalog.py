@@ -4,6 +4,8 @@ import csv
 import hashlib
 import json
 import math
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import asdict, dataclass, fields
 from pathlib import Path
 
@@ -14,6 +16,7 @@ CATALOG = ROOT / "library/hardware.csv"
 PROFILES = ROOT / "profiles"
 DEFAULT_PROFILE = "generic-pla"
 FITS = ("close", "normal", "loose")
+_LOCAL_PROFILES = ContextVar("cad_local_profiles", default=None)
 
 
 def require(test, message):
@@ -151,9 +154,21 @@ class Profile:
         return round(self.line_width_mm * self.wall_lines, 6)
 
 
+@contextmanager
+def local_profiles(home):
+    """Use the scanned workspace's profiles without switching the user's selection."""
+    token = _LOCAL_PROFILES.set(home / "profiles" / "local")
+    try:
+        yield
+    finally:
+        _LOCAL_PROFILES.reset(token)
+
+
 def profile_directory(folder):
     if folder == "print":
         return PROFILES / folder
+    if folder == "local" and (local := _LOCAL_PROFILES.get()) is not None:
+        return local
     if PROFILES.parent == ROOT:
         from .. import core
 

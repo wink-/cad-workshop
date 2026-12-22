@@ -8,7 +8,7 @@ import re
 import subprocess
 import tomllib
 from pathlib import Path
-from tempfile import NamedTemporaryFile
+from tempfile import NamedTemporaryFile, TemporaryDirectory
 
 from . import core, workspace
 
@@ -173,6 +173,7 @@ def _is_git_ignored(dest: Path, rel: str) -> bool:
     try:
         res = subprocess.run(
             ["git", "-C", str(dest), "check-ignore", "-q", "--", rel],
+            env=os.environ.copy(),
             stderr=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
             timeout=10,
@@ -193,6 +194,7 @@ def _git_upload_candidates(dest: Path, has_git: bool) -> list[tuple[str, Path, b
             try:
                 raw = subprocess.check_output(
                     ["git", "-C", str(dest), *args],
+                    env=os.environ.copy(),
                     stderr=subprocess.DEVNULL,
                     timeout=15,
                 )
@@ -467,6 +469,7 @@ def _check_git_sync(
         try:
             remote_out = subprocess.check_output(
                 ["git", "-C", str(dest), "remote", "-v"],
+                env=os.environ.copy(),
                 stderr=subprocess.DEVNULL,
                 text=True,
                 timeout=10,
@@ -486,6 +489,7 @@ def _check_git_sync(
             try:
                 app_url = subprocess.check_output(
                     ["git", "-C", str(app_root), "remote", "get-url", "origin"],
+                    env=os.environ.copy(),
                     stderr=subprocess.DEVNULL,
                     text=True,
                     timeout=10,
@@ -662,6 +666,42 @@ def _check_server_state(dest: Path, *, fix: bool, add_issue, add_fixed) -> bool:
     return False
 
 
+def _rebuild_project(entry, info, config, before):
+    """Validate the candidate off to the side, then append only its output folder."""
+    from . import intent
+    from .app import projects
+    from .review import records
+
+    out = entry / "out"
+    out.mkdir(exist_ok=True)
+    records.regular(out, True)
+    lock = out / ".workshop-save"
+    if lock.exists() or _is_link(lock):
+        raise ValueError("A save is in progress. Check the project lock before retrying.")
+    with TemporaryDirectory(dir=out) as tmp:
+        stage = Path(tmp) / entry.name
+        stage.mkdir()
+        (stage / "design.toml").write_bytes(projects.guard(entry, info))
+        # Keep the saved printer profile or drawing overrides for a checked record.
+        projects.build(stage, config, before=before)
+        candidate = records.read(stage)
+        intent.checked(candidate)
+        intent.enforce(candidate, intent.current(entry))
+        target = out / candidate.directory.name
+        lock.mkdir()
+        try:
+            projects.guard(entry, info)
+            if target.name <= info["revision"] or target.exists() or _is_link(target):
+                raise ValueError("Revision clock conflict. Check the system clock.")
+            candidate.directory.rename(target)
+        finally:
+            lock.rmdir()
+    updated = projects.describe(entry)
+    if updated.get("digest") != candidate.digest or updated["revision"] != target.name:
+        raise ValueError("Project changed during rebuild. Check the latest revision.")
+    return updated
+
+
 def _scan_project(
     entry: Path,
     dest: Path,
@@ -673,7 +713,9 @@ def _scan_project(
     add_issue,
     add_fixed,
 ) -> dict:
+    from . import intent
     from .app import projects as app_projects
+    from .review import records
 
     name = entry.name
 
@@ -713,19 +755,28 @@ def _scan_project(
         )
 
     if is_asm:
-        from .app import assembly_edits
+        from .app import assembly_edits, mesh_assembly
 
         try:
-            info = assembly_edits.open_design(entry).info
+            design = assembly_edits.open_design(entry)
+            info = design.info
+            if info["status"] == "Current":
+                verified = mesh_assembly.validate(design.folder)
+                if verified["digest"] != info["digest"]:
+                    raise ValueError("Assembly changed during validation.")
             return {
                 "name": name,
                 "kind": info.get("kind", "assembly"),
                 "status": info.get("status", "Unbuilt"),
                 "ok": info.get("status") in ("Current", "Review", "Unbuilt"),
+                "validated": info["status"] == "Current",
                 "revisions": len(info.get("revisions", [])),
             }
-        except (ValueError, KeyError, OSError, TypeError, IndexError) as exc:
-            return fail("invalid_assembly", _sanitize_error(exc, dest))
+        except Exception as exc:
+            return fail(
+                "invalid_assembly", _sanitize_error(exc, dest),
+                "Inspect the saved assembly and its source meshes in Studio.",
+            )
 
     for child_name in _CRITICAL_CHILDREN:
         child = entry / child_name
@@ -795,37 +846,59 @@ def _scan_project(
     except (ValueError, KeyError, OSError, TypeError, IndexError) as exc:
         return fail("describe_failed", _sanitize_error(exc, dest))
 
+    before = None
+    validation_error = None
+    if info["status"] in ("Current", "Review"):
+        # Studio's status checks the saved hashes. Reopening the exports also
+        # catches older, internally consistent output rejected by today's engine.
+        try:
+            before = records.read(entry)
+            if (
+                before.digest != info["digest"]
+                or before.directory.name != info["revision"]
+            ):
+                raise ValueError("Project changed during validation. Check it again.")
+            intent.enforce(before, intent.current(entry))
+        except (ValueError, KeyError, OSError, TypeError, IndexError) as exc:
+            return fail("invalid_revision", _sanitize_error(exc, dest))
+        try:
+            intent.checked(before)
+        except Exception as exc:
+            validation_error = _sanitize_error(exc, dest)
+            info = dict(info, status="Rebuild", error=validation_error)
+
+    rebuild_error = None
     if info["status"] in ("Rebuild", "Unbuilt") and rebuild:
         try:
-            app_projects.build(entry, machine_cfg)
-            info = app_projects.describe(entry)
+            info = _rebuild_project(entry, info, machine_cfg, before)
+            reason = (
+                f" Previous validation failed: {validation_error}"
+                if validation_error else ""
+            )
             add_fixed(
                 "project",
                 name,
                 "rebuilt_project",
-                f"Rebuilt {name} ({info['status']}).",
+                f"Rebuilt and validated {name} ({info['status']}).{reason}",
             )
         except Exception as exc:
-            msg = _sanitize_error(exc, dest)
+            rebuild_error = _sanitize_error(exc, dest)
             add_issue(
                 "project",
                 name,
                 "error",
                 "rebuild_failed",
-                f"Rebuild failed: {msg}",
+                f"Rebuild failed: {rebuild_error}",
                 False,
-                "Inspect design.toml and run cad build manually.",
+                "Check the project inputs and the validator's message before retrying.",
             )
-            return {
-                "name": name,
-                "kind": info["kind"],
-                "status": info["status"],
-                "ok": False,
-                "revisions": len(info.get("revisions", [])),
-                "error": msg,
-            }
-
-    if info["status"] == "Rebuild":
+    elif validation_error:
+        add_issue(
+            "project", name, "error", "validation_failed",
+            f"Saved revision failed validation: {validation_error}",
+            True, f"Check the inputs and run cad workspace check --project {name} --rebuild.",
+        )
+    elif info["status"] == "Rebuild":
         msg = info.get("error") or "Latest revision is out of date."
         add_issue(
             "project",
@@ -841,11 +914,16 @@ def _scan_project(
         "name": name,
         "kind": info["kind"],
         "status": info["status"],
-        "ok": info["status"] in ("Current", "Review", "Unbuilt"),
+        "ok": not rebuild_error and info["status"] in ("Current", "Review", "Unbuilt"),
+        "validated": info["status"] in ("Current", "Review"),
+        "review_codes": sorted({
+            item["code"] for item in info.get("findings", [])
+            if item["code"] != "CONCEPT_ONLY"
+        }),
         "revisions": len(info.get("revisions", [])),
     }
-    if info.get("error"):
-        row["error"] = info["error"]
+    if rebuild_error or info.get("error"):
+        row["error"] = rebuild_error or info["error"]
     return row
 
 
@@ -856,11 +934,25 @@ def check(
     fix: bool = False,
     rebuild: bool = False,
     git_sync: bool = False,
+    projects: list[str] | None = None,
 ) -> dict:
     """Scan a workspace and its projects. Strictly read-only unless fix or rebuild is True."""
     mode, dest = resolve_target(root, path)
     app_root = Path(root).resolve()
     is_personal = dest.resolve() != app_root
+    projects_dir = dest / "projects"
+    selected = set(projects) if projects is not None else None
+    if selected is not None:
+        if git_sync:
+            raise ValueError("--git-sync requires a full workspace check. Omit --project.")
+        if not selected or not projects_dir.is_dir() or _is_link(projects_dir):
+            raise ValueError("Select an existing project in this workspace.")
+        for name in selected:
+            core.valid_name(name)
+        available = {p.name for p in projects_dir.iterdir() if p.is_dir()}
+        missing = selected - available
+        if missing:
+            raise ValueError("Unknown workspace project: " + ", ".join(sorted(missing)))
 
     issues: list[dict] = []
     fixed: list[dict] = []
@@ -1123,6 +1215,8 @@ def check(
     )
 
     # 9. Project scan.
+    from .parts import catalog
+
     machine_cfg = None
     if rebuild:
         from . import machine
@@ -1130,9 +1224,10 @@ def check(
         machine_cfg = machine.load()
 
     project_rows: list[dict] = []
-    projects_dir = dest / "projects"
     if projects_dir.is_dir() and not _is_link(projects_dir):
         for entry in sorted(projects_dir.iterdir(), key=lambda p: p.name.casefold()):
+            if selected is not None and entry.name not in selected:
+                continue
             if _is_link(entry):
                 add_issue(
                     "project",
@@ -1157,16 +1252,17 @@ def check(
                 continue
             if not entry.is_dir():
                 continue
-            row = _scan_project(
-                entry,
-                dest,
-                fix=fix,
-                rebuild=rebuild,
-                server_running=server_running,
-                machine_cfg=machine_cfg,
-                add_issue=add_issue,
-                add_fixed=add_fixed,
-            )
+            with catalog.local_profiles(dest):
+                row = _scan_project(
+                    entry,
+                    dest,
+                    fix=fix,
+                    rebuild=rebuild,
+                    server_running=server_running,
+                    machine_cfg=machine_cfg,
+                    add_issue=add_issue,
+                    add_fixed=add_fixed,
+                )
             project_rows.append(row)
 
     return {
@@ -1175,9 +1271,9 @@ def check(
         "mode": mode,
         "workspace": str(dest),
         "projects_checked": len(project_rows),
-        "projects_ready": sum(
-            1 for r in project_rows if r["status"] in ("Current", "Review", "Unbuilt")
-        ),
+        "projects_validated": sum(bool(r.get("validated")) for r in project_rows),
+        "projects_for_review": sum(bool(r.get("review_codes")) for r in project_rows),
+        "projects_ready": sum(r["ok"] for r in project_rows),
         "projects_needing_rebuild": sum(
             1 for r in project_rows if r["status"] == "Rebuild"
         ),

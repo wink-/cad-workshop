@@ -278,12 +278,16 @@ def register(sub):
         elif name == "check":
             command.add_argument("path", type=Path, nargs="?")
             command.add_argument(
+                "--project", action="append", metavar="NAME",
+                help="limit project checks and rebuilds to this name (repeatable, incompatible with --git-sync)",
+            )
+            command.add_argument(
                 "--fix", action="store_true", help="apply safe non-destructive repairs"
             )
             command.add_argument(
                 "--rebuild",
                 action="store_true",
-                help="rebuild unbuilt or stale project revisions",
+                help="build missing or stale revisions and repair failed export validation",
             )
             command.add_argument(
                 "--git-sync",
@@ -305,6 +309,7 @@ def run(args):
             fix=args.fix,
             rebuild=args.rebuild,
             git_sync=args.git_sync,
+            projects=args.project,
         )
         if args.json:
             print(json.dumps(result, indent=2))
@@ -315,6 +320,10 @@ def run(args):
                 f"{result['projects_ready']} ready · "
                 f"{result['projects_needing_rebuild']} need rebuild · "
                 f"{result['projects_broken']} broken"
+            )
+            print(
+                f"Revisions  {result['projects_validated']} validated · "
+                f"{result['projects_for_review']} for design review"
             )
             for item in result["fixed"]:
                 print(f"  [fixed] {item['target']}: {item['message']}")
