@@ -37,6 +37,16 @@ class Hardware:
     unit_cost: float
     length_mm: float | None = None
 
+    @property
+    def is_mounting_fastener(self) -> bool:
+        """Distinguish a fitting's mounting hardware from the fitting itself."""
+        words = self.kind.lower().replace("_", "-").split("-")
+        fittings = {"slide", "handle", "pull", "knob", "clip", "hinge", "bracket"}
+        return any(
+            word in {"screw", "bolt"} and fittings.intersection(words[:i])
+            for i, word in enumerate(words)
+        )
+
 
 @dataclass(frozen=True)
 class Wing:

@@ -775,7 +775,7 @@ async function go(dest, name, settingsSection, opts = {}) {
       click("#backToDesign", () => go("design"));
       return;
     }
-    if (tab === "packet") return await renderPacket(p, ticket, ctx);
+    if (tab === "packet") return await renderPacket(p, ticket, ctx, opts.selection);
     if (!p?.digest) {
       screen.innerHTML =
         title(
@@ -809,7 +809,7 @@ async function go(dest, name, settingsSection, opts = {}) {
       click("#start", () => newProject(ctx));
       return;
     }
-    if (tab === "design") await renderDesign(p, ticket, ctx);
+    if (tab === "design") await renderDesign(p, ticket, ctx, opts.selection);
     if (tab === "history") await renderRevisions(p, ticket, ctx);
     if (tab === "drawings") await renderDrawings(p, ticket, ctx);
     if (tab === "manufacturing" || tab === "engineering")
@@ -921,7 +921,8 @@ onSettingsChange(({ changedKeys }) => {
         if (draft) nextInp.value = draft;
         if (hadFocus) nextInp.focus();
       }
-    } else if (tab === "packet" && !dirty && current) {
+    } else if (tab === "packet" && !dirty && current && !$("#packetGuide")) {
+      // Build Along handles unit changes in place to retain the active operation.
       go("packet", current.name);
     }
   }

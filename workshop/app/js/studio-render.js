@@ -16,6 +16,7 @@ const PRESETS = {
   hero: [0.6, -1.0, 0.44],
   iso: [0.56, -0.84, 0.68],
   front: [0.0, -1.0, 0.0],
+  back: [0.0, 1.0, 0.0],
   side: [1.0, 0.0, 0.0],
   right: [1.0, 0.0, 0.0],
   top: [0.0, -0.002, 1.0],
@@ -1054,7 +1055,9 @@ export function createStudioView(canvas, bodies, kind, interactive = true, opts 
     },
     act(key, val) {
       if (isDisposed) return;
-      if (PRESETS[key]) {
+      if (key === "select") {
+        setSelection(entries.some((e) => e.idx === val && e.mesh.visible) ? val : -1);
+      } else if (PRESETS[key]) {
         applyCameraPreset(key, sweptBounds);
       } else if (key === "edges") {
         showEdges = typeof val === "boolean" ? val : !showEdges;

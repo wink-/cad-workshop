@@ -1,7 +1,7 @@
 // WebGL 1.0 3D viewer with 2D CPU fallback.
 const M=Math,{min,max,abs,hypot,sin,cos,floor,ceil,round,sign}=M,I=1/0,isF=Number.isFinite,isA=Array.isArray,N=Number,isB=v=>typeof v==="boolean";
 const palette={base:[64,78,94],lid:[90,105,125],panel:[237,104,39],coupon:[231,116,44],part:[104,160,176],profile:[169,184,192],custom:[98,163,173],cabinet:[214,162,108],wood:[200,151,98],wall:[198,218,210],gable:[182,209,202],roof:[70,102,120],floor:[144,155,158],window:[83,178,203],door:[191,129,85],model:[97,163,181],screw:[227,125,46],washer:[120,133,148],bearing:[150,166,189],hardware:[120,133,148],clash:[245,61,36],"roof-zone":[48,92,102],"floor-zone":[94,122,130],header:[209,110,54],king:[224,128,66],jack:[235,150,89],rafter:[69,143,140],lookout:[84,158,156],joist:[189,138,92],rim:[166,112,76],keepout:[224,87,41]};
-const clamp=(x,lo,hi)=>min(hi,max(lo,x)),cameras={iso:[-.56,.57],top:[0,M.PI/2],front:[0,0],right:[-M.PI/2,0]},gcd=(a,b)=>b?gcd(b,a%b):a;
+const clamp=(x,lo,hi)=>min(hi,max(lo,x)),cameras={iso:[-.56,.57],top:[0,M.PI/2],bottom:[M.PI,-M.PI/2],front:[0,0],back:[M.PI,0],left:[M.PI/2,0],right:[-M.PI/2,0]},gcd=(a,b)=>b?gcd(b,a%b):a;
 const sub=(a,b)=>[a[0]-b[0],a[1]-b[1],a[2]-b[2]],cross=(u,v)=>[u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0]];
 function fmtIn(mm,quote=true){
 const inc=mm/25.4,ai=abs(inc),s16=round(ai*16),ex=abs(ai-s16/16)<.004,neg=inc<0&&s16>0?"-":"",w=floor(s16/16),r=s16%16;
@@ -265,7 +265,10 @@ if(gl){
 drawGl(true);const px=clamp(floor((e.clientX-r.left)*canvas.width/rw),0,max(0,canvas.width-1)),py=clamp(floor((r.bottom-e.clientY)*canvas.height/rh),0,max(0,canvas.height-1));
 const pix=new Uint8Array(4);gl.readPixels(px,py,1,1,gl.RGBA,gl.UNSIGNED_BYTE,pix);pk=pix[0]+256*pix[1];
 }else if(idB&&lW&&lH)pk=idB[clamp(floor((e.clientY-r.top)*lH/rh),0,lH-1)*lW+clamp(floor((e.clientX-r.left)*lW/rw),0,lW-1)]||0;
-if(pk>list.length)pk=0;
+select(pk);
+}
+function select(pk){
+if(pk>list.length||pk<1||!vis(list[pk-1]))pk=0;
 if(mM){
 if(!pk){sel=0;selB=0;mPair=null;}else if(!sel||selB){sel=pk;selB=0;mPair=null;}else if(pk!==sel){selB=pk;mPair=compMeas(sel,selB);}
 emitS();emitM();rebuild();draw();
@@ -323,6 +326,7 @@ getState(){return{renderer:gl?"webgl":ctx?"2d":"none",camera:camName,edges,keepo
 snapshot(mime="image/png"){draw();return canvas?.toDataURL?.(mime)||"";},
 act(key,val){
 let rb=0;
+if(key==="select"){select(Number.isInteger(val)?val+1:0);return;}
 if(cameras[key]){[a,b]=cameras[key];camName=key;scale=1;offset=[0,0];}
 else if(key==="edges")edges=isB(val)?val:!edges;
 else if(key==="in"||key==="out")scale=clamp(scale*(key==="in"?1.2:1/1.2),.25,8);

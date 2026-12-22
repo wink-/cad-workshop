@@ -4,6 +4,7 @@ import { api, geo, isAbortError } from "../api.js";
 import { getRoleConfig } from "../agent.js";
 import { getSetting, onSettingsChange } from "../settings.js";
 import { showMesh } from "../shared.js";
+import { mountTry } from "../inspection.js";
 import { pollTurn } from "../turns.js";
 import {
   $,
@@ -72,6 +73,8 @@ export async function renderDesignStage(p, ticket, ctx) {
   resetBusyFlags(state);
   let units = getUnits(p?.units || ctx.db?.units);
   let viewer = null;
+  let motion, pending, follow=false, progress=[];
+  views.push({ dispose(){motion?.dispose()} });
 
   const updateZenLiveUi = () => {
     const statusEl = $("#zenComposerStatus", screen);
@@ -146,7 +149,7 @@ export async function renderDesignStage(p, ticket, ctx) {
         ? lookupSingleFinish(defaultFinishId, "", finishes)
         : null);
     const dimsText = formatSummaryDims(state.spec, state.previewMetrics, p, units);
-    const toteText = formatToteSummary(state.spec, state.previewMetrics);
+    const toteText = state.spec?.case_doors != null ? "" : formatToteSummary(state.spec, state.previewMetrics);
     const activeConcept =
       state.concepts.find((c) => c.id === state.activeConceptId) ||
       state.concepts[state.concepts.length - 1] ||
@@ -154,6 +157,12 @@ export async function renderDesignStage(p, ticket, ctx) {
     const activePhotorealConcept = isPhotorealConcept(activeConcept)
       ? activeConcept
       : [...state.concepts].reverse().find(isPhotorealConcept) || null;
+    const shown=pending?.meshes || state.previewMeshes;
+    const study=shown?.[0]?.draftStudy;
+    const version=state.concepts.findIndex(c=>c.id===study?.id);
+    const draftTitle=pending?.title || state.spec?.title || "Local draft";
+    const steps=study?.groups || [];
+    const log=state.busy?progress:study?.activity||[];
     const activeImage = activePhotorealConcept
       ? safeImageUrl(activePhotorealConcept.image_data_url)
       : "";
@@ -221,7 +230,8 @@ export async function renderDesignStage(p, ticket, ctx) {
           <div class="zenViewportWrap" id="zenViewportWrap">
             <div class="zenViewportTopBar">
               <div class="zenSummaryPill" id="zenSummaryPill">
-                <span class="zenPillTitle">${esc(p?.title || (p?.name ? label(p.name) : "New concept"))}</span>
+                <span class="zenPillTitle">${esc(state.customName || p?.title || (p?.name ? label(p.name) : draftTitle))}</span>
+                ${study||state.busy?`<span class="zenDomainTag">Draft v${version<0?state.concepts.length+1:version+1} · Still a sketch</span>`:""}
                 ${
                   activeDomain !== "wood" || state.intakeMeta
                     ? `<span class="zenDomainTag">${esc(DOMAIN_LABELS[activeDomain] || label(activeDomain))}</span>`
@@ -268,18 +278,19 @@ export async function renderDesignStage(p, ticket, ctx) {
               ${
                 showPhotoreal
                   ? `<img class="zenPhotorealImg" src="${esc(activeImage)}" alt="Photorealistic studio concept render">`
-                  : state.previewMeshes?.length
+                  : shown?.length
                     ? `<canvas id="zenCanvas" aria-label="Interactive 3D concept model. Drag to rotate, scroll to zoom."></canvas>`
                     : `<div class="zenCanvasEmpty">
                         ${icon("design")}
-                        <h2>Drop anything or describe your build</h2>
-                        <p>Drop or paste photos, sketches, screenshots or PDF drawings here.</p>
+                        <h2>${state.busy?"Preparing the model…":"Drop anything or describe your build"}</h2>
+                        <p>${state.busy?"Waiting for generated geometry.":"Drop or paste photos, sketches, screenshots or PDF drawings here."}</p>
                       </div>`
               }
+              <output id="draftAction" hidden></output>
             </div>
 
             ${
-              !showPhotoreal && state.previewMeshes?.length
+              !showPhotoreal && shown?.length
                 ? (() => {
                     const isStudio = state.renderMode === "studio";
                     return `<div class="zenCanvasCamBar" role="group" aria-label="Camera shortcuts">
@@ -298,6 +309,13 @@ export async function renderDesignStage(p, ticket, ctx) {
           </div>
 
           <div class="cartHost" id="zenCartMotion"></div>
+          ${!showPhotoreal && (study||state.busy)?`<section class="draftActivity">
+          <div class="row"><strong>${esc(draftTitle)}</strong>
+          <span class="minor">${study?"Unsaved preview":"Interpreting request"}</span>
+          ${steps.length?`<select id="draftGroup" aria-label="Inspect draft stage"><option value="">Review draft stages</option>${steps.map((s,i)=>`<option value="${i}">${esc(s.title)}</option>`).join("")}</select>
+          <button type="button" id="followDraft" aria-pressed="${follow}">${follow?"Stop following":"Follow stages"}</button>`:""}
+          <details><summary>Activity</summary><ol id="draftEvents">${log.map(e=>`<li>${esc(e.text)}</li>`).join("")}</ol></details>
+          </div><div id="draftTry"></div></section>`:""}
           ${intakeInsightsHtml}
 
           ${
@@ -305,7 +323,7 @@ export async function renderDesignStage(p, ticket, ctx) {
               ? `<div class="zenConceptStripWrap">
                   <div class="zenConceptStripHead">
                     <span>Concept history</span>
-                    <small>${state.concepts.length} saved</small>
+                    <small>${state.concepts.length} versions</small>
                   </div>
                   <div class="zenConceptStrip" id="zenConceptStrip" role="list">
                     ${state.concepts
@@ -456,6 +474,7 @@ export async function renderDesignStage(p, ticket, ctx) {
 
           <div class="zenStageFooter">
             ${!p?.name ? `<input id="zenProjectName" type="text" class="zenProjectNameInput" maxlength="64" placeholder="Project name (optional)" aria-label="Optional project name" value="${esc(state.customName || "")}">` : ""}
+            ${study && !showPhotoreal?`<button type="button" id="zenBuildPacket" ${!canPromote||state.busy?"disabled":""}>Save &amp; build packet</button>`:""}
             <button type="button" id="zenPromoteBtn" class="zenPrimaryCta" ${!canPromote || state.busy ? "disabled" : ""}>Form · Fit · Function →</button>
           </div>
         </section>
@@ -480,13 +499,16 @@ export async function renderDesignStage(p, ticket, ctx) {
     if (threadEl) threadEl.scrollTop = threadEl.scrollHeight;
 
     const mount3d = () => {
+      motion?.dispose();
+      motion=null;
       viewer?.dispose?.();
       if (viewer) removeView(viewer);
       viewer = null;
       const canvas = $("#zenCanvas", screen);
-      if (canvas && state.previewMeshes?.length && !showPhotoreal) {
+      if (canvas && shown?.length && !showPhotoreal) {
         const renderMode = state.renderMode === "studio" ? "studio" : "technical";
-        viewer = showMesh(canvas, state.previewMeshes, activeDomain || "wood", true, views, {
+        const bodies=shown.map(b=>({...b}));
+        viewer = showMesh(canvas, bodies, activeDomain || "wood", true, views, {
           motionHost: $("#zenCartMotion", screen),
           units,
           zen: true,
@@ -502,6 +524,34 @@ export async function renderDesignStage(p, ticket, ctx) {
           viewer.act?.("hardware", Boolean(getSetting("viewer.show_hardware", true)));
           const defCam = getSetting("viewer.default_camera", renderMode === "studio" ? "hero" : "iso");
           if (defCam && defCam !== (renderMode === "studio" ? "hero" : "iso")) viewer.act?.(defCam);
+          if(study && $("#draftTry") && !bodies[0].cartLayouts){
+            motion=mountTry($("#draftTry"),bodies,study.scenarios,viewer,()=>units);
+            const group=$("#draftGroup"), btn=$("#followDraft");
+            if(group){
+              const focus=()=>{
+                const step=steps[group.value];
+                const marker=$("#draftAction");
+                marker.hidden=!step;
+                marker.textContent=step?"Inspect · "+step.title:"";
+                bodies.forEach((b,i)=>{
+                  b.cartTint=step?.ids.includes(b.id)?[.09,.72,.58]:null;
+                  if(renderMode==="studio")b.color=b.cartTint||shown[i].color;
+                });
+                viewer.updatePose();
+                if(!follow||!step)return;
+                const roles=step.ids.map(id=>study.pieces[id]?.role);
+                viewer.act(roles.every(r=>r==="back"||r==="case-back")?"back":
+                  roles.some(r=>r==="door"||r==="drawer-front")?"front":roles.includes("top")?"top":"iso");
+              };
+              group.onchange=focus;
+              btn.onclick=()=>{
+                follow=!follow;btn.textContent=follow?"Stop following":"Follow stages";
+                btn.setAttribute("aria-pressed",String(follow));
+                if(follow){if(!group.value)group.value="0";focus()}
+                else {group.value="";focus()}
+              };
+            }
+          }
         }
       }
     };
@@ -746,7 +796,7 @@ export async function renderDesignStage(p, ticket, ctx) {
       state.messages.push({
         role: "assistant",
         text:
-          res?.reply ||
+          (res?.reply && [res.reply,...(res.preview_meshes?.[0]?.draftStudy?.questions||[])].join("\n\n")) ||
           res?.text ||
           res?.content ||
           fallbackText ||
@@ -790,8 +840,6 @@ export async function renderDesignStage(p, ticket, ctx) {
         (editingPhotoreal ? "offline" : state.engineId || "offline");
       const activeModel =
         activeEngine !== state.engineId ? null : state.engineModel;
-      const useAsync =
-        activeEngine !== "offline" || effectiveMode === "photoreal";
       const chosenImageProvider =
         state.imageProvider === "gemini" || state.imageProvider === "openai"
           ? state.imageProvider
@@ -807,9 +855,11 @@ export async function renderDesignStage(p, ticket, ctx) {
           : {};
 
       const beforeSnap = captureSnapshot(state);
+      progress=[{text:"Interpret dimensions, generate a preview and check the available build stages."}];
+      pending=null;
       state.messages.push({ role: "user", text: trimmed });
       state.busy = true;
-      state.liveAsync = useAsync;
+      state.liveAsync = true;
       state.activeTurnId = null;
       state.stopRequested = false;
       state.liveStreamText = "";
@@ -834,17 +884,13 @@ export async function renderDesignStage(p, ticket, ctx) {
             ? { appearance: { frame_color: defaultFinish, panel_color: defaultFinish } }
             : state.spec;
         const payload = {
-          action: useAsync ? "start_prompt" : "prompt",
+          action: "start_prompt",
           message: trimmed,
           ...(p?.name ? { name: p.name } : {}),
           ...(initialSpec ? { spec: initialSpec } : {}),
           mode: effectiveMode,
-          ...(useAsync
-            ? {
-                engine: activeEngine,
-                ...(activeModel ? { engine_model: activeModel } : {}),
-              }
-            : {}),
+          engine: activeEngine,
+          ...(activeModel ? { engine_model: activeModel } : {}),
           ...photoParams,
           ...(usePreviousImage && activePhotoNow?.id
             ? { previous_concept_id: activePhotoNow.id }
@@ -856,15 +902,6 @@ export async function renderDesignStage(p, ticket, ctx) {
             ? { reference_png: referencePng }
             : {}),
         };
-
-        if (!useAsync) {
-          const res = await api("designer", payload, null, {
-            abortKey: "zen:prompt",
-          });
-          if (ticket !== getGeneration()) return;
-          applyDesignerRes(res, effectiveMode, "", beforeSnap);
-          return;
-        }
 
         const startRes = await api("designer", payload, null, {
           abortKey: "zen:prompt",
@@ -895,6 +932,17 @@ export async function renderDesignStage(p, ticket, ctx) {
           turnId,
           abortKeyPrefix: "zen",
           isLive: () => ticket === getGeneration(),
+          onActivity: (ev) => {
+            if(!ev.result?.draft_id||state.stopRequested)return;
+            progress.push({text:ev.text});
+            const item=document.createElement("li");
+            item.textContent=ev.text;
+            $("#draftEvents",screen)?.append(item);
+            if(ev.phase==="sketch" && ev.result.meshes?.[0]?.draftStudy){
+              pending=ev.result;
+              paintShell();
+            }
+          },
           onDelta: (streamedText) => {
             state.liveStreamText = streamedText;
             updateZenLiveUi();
@@ -964,6 +1012,7 @@ export async function renderDesignStage(p, ticket, ctx) {
           toast(err.message);
         }
       } finally {
+        pending=null;
         state.busy = false;
         state.intakeBusy = false;
         state.liveAsync = false;
@@ -1233,9 +1282,8 @@ export async function renderDesignStage(p, ticket, ctx) {
       };
     });
 
-    click(
-      "#zenPromoteBtn",
-      async () => {
+    const promote = async (buildPacket=false) => {
+        if(state.busy)return;
         if (!state.spec && p?.digest) {
           setZenStage("fff");
           return;
@@ -1248,13 +1296,15 @@ export async function renderDesignStage(p, ticket, ctx) {
         if (statusEl) statusEl.textContent = "Building verified CAD model…";
         state.busy = true;
         const conceptsForPromote = cleanConceptsForPromote(state.concepts);
+        for(const b of all("#zenPromoteBtn,#zenBuildPacket",screen))b.disabled=true;
         try {
           const res = await api(
             "designer",
             {
               action: "promote",
+              create_only: !p?.name,
               spec: state.spec,
-              units,
+              units: study ? state.spec.units : units,
               ...(state.intakeMeta?.intake_id
                 ? { intake_id: state.intakeMeta.intake_id,
                     ...(state.intakeMeta.intake_ids?.length ? {intake_ids: state.intakeMeta.intake_ids} : {}) }
@@ -1272,11 +1322,21 @@ export async function renderDesignStage(p, ticket, ctx) {
                   })()),
               ...(conceptsForPromote.length ? { concepts: conceptsForPromote } : {}),
             },
-            null,
+            p?.digest ? p : null,
             { abortKey: "zen:promote" },
           );
           if (ticket !== getGeneration()) return;
           if (res?.project) {
+            if(buildPacket){
+              if(statusEl)statusEl.textContent="Saved and checked · planning stock and verifying the cut schedule…";
+              try {
+                await api("cut",{},res.project);
+              }catch(e){
+                if(isAbortError(e))return;
+                toast("CAD saved. Stock planning failed · "+e.message);
+              }
+              if(ticket!==getGeneration())return;
+            }
             const nextKey = sessionKeyFor(res.project);
             if (nextKey !== key) {
               const targetState = getSessionState(nextKey, Boolean(state.demo));
@@ -1292,6 +1352,10 @@ export async function renderDesignStage(p, ticket, ctx) {
             });
             resetBusyFlags(state);
             setCurrentProject(res.project, { refreshNav: false });
+            if(buildPacket){
+              await ctx.refresh(res.project.name,"packet",true);
+              return;
+            }
             await setZenStage("fff");
           }
         } catch (err) {
@@ -1305,9 +1369,9 @@ export async function renderDesignStage(p, ticket, ctx) {
             paintShell();
           }
         }
-      },
-      screen,
-    );
+      };
+    click("#zenPromoteBtn",()=>promote(),screen);
+    click("#zenBuildPacket",()=>promote(true),screen);
   };
 
   paintShell();
@@ -1316,6 +1380,7 @@ export async function renderDesignStage(p, ticket, ctx) {
     const prevUnits = units;
     const next = e?.detail?.units === "in" ? "in" : "mm";
     units = next;
+    motion?.refresh();
     viewer?.act?.("units", units);
     const dimsEl = $("#zenPillDims", screen);
     if (dimsEl) {

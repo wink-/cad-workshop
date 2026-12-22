@@ -659,7 +659,8 @@ def _joinery_callout(job, plate, ops, fittings, data=None):
                 "for vertical shear alignment when using toggle latches."
             )
 
-    clip_hw = [f for f in fittings if "figure-8" in f.kind.lower() or "clip" in f.kind.lower()]
+    fixtures = [f for f in fittings if not f.is_mounting_fastener]
+    clip_hw = [f for f in fixtures if "figure-8" in f.kind.lower() or "clip" in f.kind.lower()]
     if clip_hw:
         pos_list = ", ".join(
             f'<span data-mm-vec="{f.at[0]:g},{f.at[1]:g}">{escape(instructions._xyz(f.at[:2]))} mm</span>'
@@ -668,14 +669,14 @@ def _joinery_callout(job, plate, ops, fittings, data=None):
         if len(clip_hw) > 6:
             pos_list += f" (+{len(clip_hw) - 6} more)"
         items.append(
-            f"<strong>Tabletop/shelf clips:</strong> Drill {len(clip_hw)} × Ø "
-            '<span data-mm-val="19.05">19.05 mm</span> × '
-            '<span data-mm-val="3.175">3.175 mm</span> deep Forstner recesses on top edges at XY '
-            f"{pos_list}; confirm clip packs include 2 screws per clip."
+            f"<strong>Tabletop/shelf clips:</strong> Mark {len(clip_hw)} mounting "
+            f"{'position' if len(clip_hw) == 1 else 'positions'} at XY {pos_list}. "
+            "Check the clip template against the actual edge thickness before cutting. "
+            "Test the fit and allow for seasonal movement."
         )
 
     has_slide_or_hinge = bool(roles & {"drawer-side", "door"}) or any(
-        "slide" in f.kind or "hinge" in f.kind for f in fittings
+        "slide" in f.kind.lower() or "hinge" in f.kind.lower() for f in fixtures
     ) or any(o.kind in ("hinge-cup", "slide-pilot") for o in ops)
     if has_slide_or_hinge:
         items.append(

@@ -44,6 +44,25 @@ def _assert_valid_mesh(testcase: TestCase, entry: dict, *, expected_role: str):
 
 
 class WoodHardware3DTests(TestCase):
+    def test_drawer_mounting_fasteners_do_not_duplicate_fittings(self):
+        mounts = [
+            ("rail", "slide-16in", (15, 230, 90)),
+            ("front-screw", "slide-screw-8-1-2", (15, 40, 90)),
+            ("rear-screw", "slide-screw-8-1-2", (15, 420, 90)),
+            ("pull", "handle", (250, 0, 90)),
+            ("left-bolt", "handle-bolt-45mm", (200, 35, 90)),
+            ("right-bolt", "handle-bolt-45mm", (300, 35, 90)),
+        ]
+        hardware = [Hardware(key, kind, "side", at, 1) for key, kind, at in mounts]
+        side = Piece("side", (20, 25, 0), (18, 410, 180), "ply")
+        job = Job(pieces=[side], operations=[], hardware=hardware, steps=[])
+        rendered = {m["id"]: m for m in hardware_meshes.build_hardware_meshes(job)}
+        self.assertEqual(set(rendered), {"rail", "pull"})
+        ys = [pt[1] for pt in rendered["rail"]["points"]]
+        self.assertAlmostEqual(min(ys), 230 - 8 * 25.4)
+        self.assertAlmostEqual(max(ys), 230 + 8 * 25.4)
+        self.assertEqual(len(job.hardware), len(mounts))
+
     def test_box_cylinder_and_combine_helpers(self):
         b = hardware_meshes.box_mesh(
             "b1",

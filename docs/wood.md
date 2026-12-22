@@ -31,12 +31,35 @@ The `./cad view` command launches a loopback HTML shop packet (`--port`, `--no-o
 
 Run `./cad view NAME` (or `.\cad.cmd view NAME` on Windows) to inspect a checked wood build in any desktop or in-app browser without hunting through dated `out/` folders:
 
-- **Five-tab workspace & auto-reload**: serves **Overview**, **3D Model**, **Assembly Guide**, **Cut Plan & Shopping**, and **Schedules & Exports** (`GET /api/revision` automatically refreshes when you rebuild, re-cut, or edit `brief.md`).
+- **Workspace and auto-reload**. Wood packets include **Overview**, **Build Along**, **3D Model**, **Assembly Guide**, **Cut Plan & Shopping**, and **Schedules & Exports** when a cut plan exists. The live viewer polls `GET /api/revision` for changes to the build, cut plan or brief.
 - **Imperial / Metric toggle (default Imperial)**: formats lengths in `1/16"` tape-measure fractions (`in`, `ft`, `ft²`, `lbf`) or millimetres (`mm`, `m`, `m²`, `kgf`) consistently across inline `review.svg`, `model.html`, `assembly.html`, `cutting.html`, `labels.html`, and CSV schedule tables.
 - **Measurements → Save & Rebuild** lets you edit scalar `[params]` values (including `13-3/16` or `23/32`) or switch `stock_preset` in the live view of the latest revision. The server checks `Host`, `Origin` and a per-session CSRF token. It stages the build, checks the applicable cut plan and verifies design requirements before replacing `design.toml`. A failed check leaves the saved design and published revisions intact.
 - **Unified Print Shop Packet (`/shop-packet.html`)**: opens a single consolidated print view combining Overview metrics, `brief.md`, inline `review.svg`, Shopping List, Cut Plan maps, and Assembly Plates with `@media print` page breaks (also emitted alongside static files by `cad view NAME --write`).
 - **Shop-floor checklists**: Shopping List, Schedule tables, `assembly.html`, and `cutting.html` include interactive checkboxes persisted in `localStorage` for shop tablet/browser tracking (hidden automatically when printing).
 - **Web Studio Shop Packet tab**: The same `review.svg`, sortable/filterable Cut List, Panels, Hardware & Bores, Keep-outs, Imperial/Metric toggle, checklists, print view, and allowlisted HTML downloads are also integrated directly into Web Studio's **Shop Packet** tab (`./cad start` or `.\cad.cmd start`).
+
+### Build Along
+
+Under **Face operations**, choose a numbered row or a mark on the outside-face drawing. The viewer isolates the part, turns to the named face and highlights the matching position. **Play locations** steps through the recorded operations. The order follows the schedule and does not establish a machining sequence. The amber marker identifies a reference point or the center of a rectangular feature. Rectangular coordinates in the list locate its minimum corner. Pocket-hole marks are jig references. Check the actual jig, cutter, angle, depth and clearances before machining.
+
+**Full-size template** downloads only the machined faces of the selected piece. The combined PDF uses its own index and page numbers. Print at actual size and check both scale bars. To limit packet size, individual files are embedded when the combined set fits the packet and the separate templates total at most 64 pages. Larger sets show a local command for the selected piece.
+
+Select a piece and choose **Mark stock** to return to its Make step. This view needs a checked cut plan. Choose a blank edge or **Play marks** to follow the tape and pencil on the stock. Drag to rotate the view. Select another slot to follow that piece. **Animate tools** starts off when your system requests reduced motion. **Show drawing** pauses playback and shows the same edge from above. **Hide drawing** returns to the same position. Use **Resume marks** to continue.
+
+Read the edge distances from the original stock datum. The plan already includes spacing for kerf and trim, and sheet dimensions follow the placed rotation. The pencil traces the blank boundary. These marks do not specify blade paths, cutting order, machining or safe tool setup. Playback leaves the checkboxes for you to confirm.
+
+**Show drawing** switches the current operation to its checked stock allocation. Sheet coordinates start at the untrimmed top left, with X right and Y down. Boards start at the untrimmed left end. Check the slot, rotation, trim, kerf and material before transferring marks. The arrows identify coordinate directions only. **Hide drawing** restores the 3D view. Use the stage selector to jump between grouped operations.
+
+Hover or focus a grouped cut-list row in **Board layouts** to highlight the corresponding blanks. **3D blanks** shows scheduled sizes before machining, with space between stock rows. **Buy** links tools, hardware and purchased stock to the pieces using them. The STEP download in Studio uses the checked assembly.
+
+Open **Shop Packet** in Studio, or choose **Build Along** in `cad view NAME` or the offline index. Select a part in the 3D scene, on a board strip, or under **Pieces**. Each piece has a **Make** step with stock, tool and face details, and an **Assemble** step with fitting counts, reference stations and dry-fit checks. The coordinates use the assembly axes in the overview. Machining coordinates start at the piece minimum. **Fitting locations** marks stations in amber. Verify hole patterns with the actual fittings.
+
+Use **Play**, **Pause**, **Previous**, **Next** or the timeline to review the suggested sequence. **By step** isolates each blank during preparation and shows the pieces already placed during assembly. The motion illustrates placement and does not verify a collision-free path. The guide defers drawer sizing until the surrounding frame can be measured. Check the actual sequence, support, joint access and clamping before assembly.
+
+- In **Buy**, choose the build count and enter the number of individual units in each hardware pack. **Copy shopping list** and **Save shopping list** include rounded pack counts, supplies and tools. Costs use scheduled unit rates before pack rounding. Repeating a build repeats its checked stock allocations. It does not optimize across copies. The original cost tables and stock maps remain per build.
+- **Board layouts** shows each board in slot order with cut lengths, kerf, end trim and offcut. Select a segment or the label beneath it for the specific piece. **Print build guide** includes purchases, a grouped cut list, board layouts and the individual assembly checks. Use the full shop packet for detailed maps, coordinates and assembly plates.
+- **Working on** selects the copy whose progress you are marking. The current step, checks and pack choices stay in this browser for the selected project, build and cut job. Chat is in memory, with a separate thread per part. Offline questions cover size, cuts, tools, machining, assembly and fittings. In Studio, choose a provider and review the request to discuss the selected piece. Selecting a piece never sends a request.
+- The **Templates** download contains [checked compact patterns](templates.md) when the job has scheduled machining and fits within 24 pages. For larger sets, use the individual part command or run `cad templates NAME --compact --all` after checking the page count.
 
 ### When a packet is blocked
 

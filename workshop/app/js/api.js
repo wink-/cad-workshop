@@ -9,8 +9,8 @@ if (location.hash) {
     sessionStorage.removeItem("skills");
   }
   sessionStorage.session = token;
-  const settingsLink = ["?tab=settings", "?tab=keys"].includes(location.search);
-  history.replaceState(null, "", settingsLink ? "/?tab=settings" : "/");
+  // Strip the session fragment while preserving the Studio tab and project.
+  history.replaceState(null, "", location.pathname + location.search);
 }
 
 let authState = hashToken
@@ -264,6 +264,7 @@ export const scope = (p) => ({
 const READ_CACHE_OPS = new Set(["mesh", "assembly-mesh", "packet"]);
 const AUTO_ABORT_OPS = new Set(["preview", "packet"]);
 const WRITE_OPS = new Set([
+  "cut",
   "save",
   "build",
   "assembly-build",

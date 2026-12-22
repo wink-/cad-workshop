@@ -261,6 +261,7 @@ class AppTests(TestCase):
                     "/",
                     "/?tab=settings",
                     "/?tab=keys",
+                    "/?tab=zen&project=test-part&stage=build",
                     "/app.js",
                     "/viewer.js",
                     "/style.css",

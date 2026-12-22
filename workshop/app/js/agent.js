@@ -948,6 +948,7 @@ export function reviewAgentDialog(r, p, { firstTime = false } = {}) {
 
 export async function submitAgent({
   p = null,
+  selectedPiece,
   chat,
   inputEl,
   submitBtn,
@@ -1188,6 +1189,7 @@ export async function submitAgent({
         provider,
         model,
         message: cleanMsg,
+        ...(selectedPiece ? { selected_piece: selectedPiece } : {}),
         history,
         skills: activeSkills,
         review,

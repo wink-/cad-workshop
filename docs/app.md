@@ -41,6 +41,14 @@ Run `cad workspace show` to confirm the [personal workspace](workspaces.md) befo
 
 The side panel edits simple decimal fields and named wall, door, window, level and opening dimensions in supported TOML layouts. For example, in the inch studio plan try `set doors.D1.width to 34`. Use the original input units. Some values such as scale are unitless. Use the editable project master for expressions, arrays of points, new geometry and other schema changes, then refresh and build. Complicated edits can take several seconds.
 
+### Inspect and change a part
+
+In **Design**, pick a body in the canvas or search **Parts**. **Isolate** hides the other bodies until you choose **Show all**. The visible span and minimum are axis-aligned bounds at the displayed pose. The measurement tool reports gaps between bounding boxes. Neither measurement establishes physical clearance.
+
+For explicit wood stock, the inspector exposes literal XYZ values in single-line `size_in`, `size_mm`, `origin_in` and `origin_mm` arrays in named `[[extra_boards]]` or `[[extra_panels]]` tables. Width, depth and height follow assembly X, Y and Z. Enter values directly or select **Change this part** and try `set width to 14` with the offline assistant. The server limits that request to numeric fields of the selected part. **Whole project** clears the scope. Generated parts and formulas stay under their original parameters. Review mating pieces, operations and fittings independently.
+
+Preview, undo, reset and explicit save use the existing checked revision workflow. **Build it** takes the selected stock ID to the matching shop step. **Open in Design** returns to the same revision. Use **Generate checked cut plan** after changing the design. A previous plan cannot supply stock positions for a different revision.
+
 ### Technical vs. Studio render mode
 
 Both **Design** (including **Zen Visual Designer**) and **Motion & live drafts** include a **Technical / Studio render** toggle backed by a pinned, offline [Three.js `0.174.0`](../workshop/app/vendor/VENDOR.md) WebGL 2 PBR renderer served locally under `script-src 'self'` (zero CDN, zero Node.js build step, zero runtime network access).
@@ -78,6 +86,14 @@ Keep outputs under ignored `out/` folders so local captures stay out of Git.
 4. **Build**: Opens the shop-floor **Shop Packet** with interactive checkboxes, Imperial `1/16"` / Metric toggling, cut/panel tables, and live stock recalibration.
 
 For unattended browser QA without `data:`/`blob:` download prompts, follow the [hands-off Zen dogfood playbook](zen-dogfood.md) — prefer the agent's in-app browser when available (launching Studio with `--no-open`), using viewport screenshots plus headless `studio_capture.py`.
+
+### From a prompt to a wood packet
+
+In a new **Designer** draft, describe the size, material, door count, hinge side and number of shelves. For example, try “A plywood wall cabinet with one right-hinged door and two adjustable shelves, 26 inches wide by 13 inches deep by 32 inches high.” The single-bay cabinet uses the wood engine's pin-hole and concealed-hinge schedules. Inspect the assumed stock and back thickness. A wall case has no designed attachment to a particular building.
+
+**Activity** shows reported stages. A versioned sketch is a local concept, distinct from a saved, checked project. The canvas displays generated geometry as it becomes available. **Follow stages** changes the camera when you choose a draft assembly group. **Stop following** hands camera control back to you. **Save & build packet** requests the CAD build and checks, then the stock plan. A failed stock plan can leave a valid CAD revision without layouts. The current packet is generated from checked files on demand.
+
+**Try it** uses measured mesh extents for a space comparison. When geometry supports them, sliders show drawer travel up to the box depth, rotation about an assumed door edge, shelf settings at matched pin-hole levels, and declared wing or flip-top rotations. Opening the relevant door or doors unlocks the shelf positions. **Restart** restores the original pose. None of these operations writes a design change. Verify slides and hinge kinematics, supports, sweep clearance and loading separately. The [structural study](simulation-structural.md) requires a different boundary condition from a shelf on pins.
 
 ### Motion and live drafts
 

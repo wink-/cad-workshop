@@ -34,6 +34,9 @@ _DESIGNER_PATCH_KEYS = frozenset(
         "domain",
         "kind",
         "family",
+        "case_doors",
+        "hinge_side",
+        "wall_case",
         "units",
         "currency",
         "material",
@@ -416,6 +419,25 @@ def _interpret_non_wood_prompt(message: str, spec: dict) -> dict:
     }
 
 
+def _hinge_side(text):
+    """Resolve an explicit hinge location, never a pull location or door swing."""
+    if not re.search(r"\bhinge[ds]?\b", text):
+        return None
+    if re.search(r"\b(?:left|right)\s+(?:or|and)\s+(?:left|right)\b", text):
+        raise ValueError("Choose one hinge side for a single door.")
+    # Prefer the destination in e.g. "move the hinge from left to right".
+    match = re.search(
+        r"\bhinge[ds]?\b(?:\s+(?:the\s+)?(?:door|side))?"
+        r"(?:\s+from\s+(?:the\s+)?(?:left|right)(?:\s+side)?)?"
+        r"(?:\s+(?:to|on|at|onto|toward|towards))?\s+(?:the\s+)?(left|right)\b",
+        text,
+    )
+    if match:
+        return match[1]
+    match = re.search(r"\b(left|right)(?:[ -](?:hand|handed|side))?[ -]hinge[ds]?\b", text)
+    return match[1] if match else None
+
+
 def interpret_prompt(
     message: str,
     current_spec: dict | None = None,
@@ -606,6 +628,36 @@ def interpret_prompt(
         if not explicit_h:
             spec["height_mm"] = None
 
+    case_prompt = re.search(r"\b(?:cabinet|cupboard|wall unit)\b", low)
+    if (case_prompt or "case_doors" in spec) and not explicit_prop_mention and spec["family"] not in _FRAMED_FAMILIES:
+        numbers = dict(zero=0, no=0, one=1, single=1, a=1, an=1, two=2, double=2, three=3, four=4, five=5)
+        def quantity(item, fallback):
+            match = re.search(r"\b(\d+|zero|no|one|single|an?|two|double|three|four|five)\s+"
+                              r"(?:(?:adjustable|hinged|left|right|swinging)[ -]+)*" + item + r"\b", low)
+            if not match:
+                return fallback
+            return int(match[1]) if match[1].isdigit() else numbers[match[1]]
+
+        doors = quantity("doors?", spec.get("case_doors", 2 if re.search(r"\bdoors?\b", low) else 0))
+        if re.search(r"\b(?:open front|open cabinet|without doors|remove (?:the )?doors?)\b", low):
+            doors = 0
+        shelves = quantity("shel(?:f|ves)", spec["rows"]-1 if "case_doors" in spec else 1)
+        wall = bool(re.search(r"\b(?:wall|upper|hanging)\b",low)) or spec.get("wall_case", False)
+        hand = spec.get("hinge_side", "left")
+        requested_side = _hinge_side(low)
+        if requested_side:
+            require(doors == 1, "Choose a single door before setting its hinge side.")
+            hand = requested_side
+            notes.append(f"hinges on the {hand}")
+        spec.update(family="kitchen", cols=1, rows=shelves+1, prop=None, case_doors=doors,
+                    hinge_side=hand, wall_case=wall)
+        if wall:
+            spec.update(casters=False, plinth_mm=0)
+            notes.append("wall case only (mounting and loads unverified)")
+    elif explicit_prop_mention or spec["family"] in _FRAMED_FAMILIES:
+        for key in ("case_doors", "hinge_side", "wall_case"):
+            spec.pop(key, None)
+
     color_changed, color_notes = _apply_color_intent(text, spec)
     if color_changed:
         notes.extend(color_notes)
@@ -628,6 +680,11 @@ def interpret_prompt(
         if spec["prop"]
         else f"{spec['cols']}×{spec['rows']} open bays"
     )
+    if "case_doors" in spec:
+        doors, shelves = spec["case_doors"], spec["rows"] - 1
+        door_desc = f"1 {spec['hinge_side']}-hinged door" if doors == 1 else f"{doors} doors"
+        prop_desc = (f"{door_desc}, "
+                     f"{shelves} adjustable {'shelf' if shelves == 1 else 'shelves'}")
     caster_desc = ", on locking casters" if spec["casters"] else ""
     summary = (
         f"Updated to {prop_desc} in {spec['family']} ({finish_desc}, {app['finish']}{caster_desc}): "
@@ -709,6 +766,7 @@ def _designer_engine_prompt(
         + domain_rule
         + "Domain schemas:\n"
         "- wood: family, units ('in'|'mm'), currency, material, thickness_mm, back_mm, cols, rows, prop, casters (bool), plinth_mm, width_mm, depth_mm, height_mm, appearance ({frame_color, panel_color, accent_color, finish, sheen}), title.\n"
+        "- For one cabinet use family='kitchen', cols=1, rows=shelves+1, prop=null, case_doors=0, 1 or 2, hinge_side='left' or 'right', wall_case (bool). Use no casters or plinth for wall cabinets.\n"
         "- part: domain='part', part ('plate'|'flange'|'spacer'|'standoff'|'coupon'), hardware (e.g. 'M4','M6','M8'), fit ('close'|'normal'|'loose'), units ('mm'|'in'), dimensions ({width_mm, depth_mm, height_mm, pitch_x_mm, pitch_y_mm, corner_mm} for plate), title.\n"
         "- custom: domain='custom', shape_kind ('tray' for hollow enclosures/boxes with walls, 'box' for solid, 'cylinder'), width_mm, depth_mm, height_mm, wall_mm, floor_mm, diameter_mm, units, title.\n"
         "- plan: domain='plan', units ('in'|'mm'), width_mm, depth_mm, wall_thickness_mm, _door_width_mm (optional entry door width in mm), _window_count (optional count of windows), rooms ([{name, at:[x,y]}]), title.\n"

@@ -244,6 +244,25 @@ def _execute_designer_prompt(
         return None
 
     new_spec = interpreted["spec"]
+    if (not use_photoreal and engine_id == "offline" and "case_doors" in new_spec
+            and new_spec == current_spec and re.search(r"\bhinge[ds]?\b", message, re.I)):
+        side = new_spec["hinge_side"]
+        raise ValueError(f"No hinge change applied. The current single-door setting is {side}. "
+                         "Try ‘move the hinge to the left’ or ‘move the hinge to the right’.")
+    concept_id = secrets.token_hex(6)
+    activity = []
+
+    def milestone(phase, text, **detail):
+        activity.append({"phase": phase, "text": text})
+        if emit is not None:
+            emit({"type": "status", "phase": phase, "text": text,
+                  "result": {"draft_id": concept_id, "title": new_spec["title"], **detail}})
+
+    if not use_photoreal:
+        milestone("design", f"{new_spec['title']} · preparing a local geometry preview")
+        if designer.spec_domain(new_spec) == "wood":
+            milestone("stock", f"Assumed stock · {new_spec['material']} {new_spec['thickness_mm']:g} mm"
+                      f" · back {new_spec['back_mm']:g} mm. Verify thickness and tools.")
     if use_photoreal and new_spec == current_spec and (
         folder is not None or is_photoreal_edit
     ):
@@ -259,6 +278,29 @@ def _execute_designer_prompt(
         cache_dir = projects_mod._safe_cache_dir(folder) if folder else None
         preview_res = designer.preview_spec(new_spec, cache_dir=cache_dir)
 
+    if cancel_event is not None and cancel_event.is_set():
+        return None
+    if not use_photoreal and preview_res.get("meshes") and designer.spec_domain(new_spec) == "wood":
+        import tomllib
+        from ..wood import instructions, parse
+        from .inspection import model_info
+
+        source = tomllib.loads(preview_res["toml_preview"])
+        job = parse(source)
+        meshes = preview_res["meshes"]
+        info = model_info(job, meshes)
+        if new_spec.get("wall_case"):
+            info["questions"].append("What wall and attachment system will carry the cabinet? Mounting is unspecified. Have the supports and fasteners reviewed before installation.")
+        # A preview stays with this mesh version. No project is created by a prompt.
+        meshes[0]["draftStudy"] = dict(id=concept_id, **info)
+        milestone("sketch", f"Preview ready · {len(job.pieces)} stock pieces · {len(job.operations)} operations",
+                  meshes=meshes)
+        groups = [{"title": group.title, "ids": [p.id for p in group.pieces]}
+                  for group in instructions._groups(job, source)]
+        milestone("sequence", f"Grouped {len(groups)} draft assembly stages · save and verify for cut layouts")
+        meshes[0]["draftStudy"].update(groups=groups, activity=activity)
+    if cancel_event is not None and cancel_event.is_set():
+        return None
     concept_mode = "grounded3d"
     concept_provider = "grounded3d"
     image_data_url = ref_png or ""
@@ -321,7 +363,6 @@ def _execute_designer_prompt(
         else:
             reply_text = f"Rendered a photorealistic view of {concept_label}."
 
-    concept_id = secrets.token_hex(6)
     concept = {
         "id": concept_id,
         "label": concept_label,
@@ -356,6 +397,7 @@ def _execute_designer_prompt(
         "preview_metrics": preview_res["metrics"],
         "concept": concept,
         "toml_preview": preview_res["toml_preview"],
+        "activity": activity,
         "warnings": warnings,
         "engine": interpreted.get("engine", engine_id),
         "model": interpreted.get("model", engine_model),
@@ -585,6 +627,7 @@ def _handle_designer(session, q, projects_mod):
                     "spec",
                     "name",
                     "concepts",
+                    "create_only",
                     "intake_id",
                     "intake_ids",
                     "units",
@@ -632,7 +675,11 @@ def _handle_designer(session, q, projects_mod):
         with session._project_lock(name):
             target = session.projects / name
             if target.exists() or target.is_symlink() or target.is_junction():
+                require(not q.get("create_only"), "This project name is in use. Choose a new name.")
                 folder = projects_mod.folder_at(session.projects, name)
+                if q.get("digest"):
+                    projects_mod.guard(folder, q)
+                    require(records.read(folder).digest == q["digest"], "Refresh this project first.")
                 records.regular(folder / "design.toml")
                 require(
                     records.kind_of(folder) == domain,

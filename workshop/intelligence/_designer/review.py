@@ -298,6 +298,8 @@ def spec_from_project(folder: Path) -> dict:
         else:
             spec["cols"] = 1
         spec["rows"] = max(1, min(6, int(case_tbl.get("shelves", 1)) + 1))
+        if not frame_bays and case_tbl.get("fronts") == "doors":
+            spec.update(case_doors=case_tbl["doors"], hinge_side=case_tbl["single_hinge"])
     if isinstance(data.get("appearance"), dict):
         norm_app = normalize_appearance(data["appearance"])
         if norm_app:

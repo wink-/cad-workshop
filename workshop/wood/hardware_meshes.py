@@ -664,6 +664,8 @@ def build_hardware_meshes(job) -> list[dict]:
     by_id = {p.id: p for p in job.pieces}
     meshes: list[dict] = []
     for h in job.hardware:
+        if h.is_mounting_fastener:
+            continue
         kind = h.kind.lower()
         start = len(meshes)
         if kind == "caster" and job.casters:

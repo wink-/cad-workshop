@@ -347,6 +347,10 @@ def _consume_agent_challenge(session, q, projects_mod):
             "The project changed before sending. Review again.",
         )
         info = projects_mod.describe(folder)
+        if "selected_piece" in entry:
+            from .inspection import selected_context
+
+            info = selected_context(info, rec, entry["selected_piece"])
     else:
         require(
             not (q.keys() & AGENT_IDENTITY),
@@ -431,6 +435,7 @@ def _handle_agent(session, q, projects_mod, assistant, capabilities, records):
                 "provider",
                 "model",
                 "message",
+                "selected_piece",
                 "history",
                 "skills",
                 "review",
@@ -477,11 +482,15 @@ def _handle_agent(session, q, projects_mod, assistant, capabilities, records):
             "Refresh this project first.",
         )
         info = projects_mod.describe(folder)
+        if "selected_piece" in q:
+            from .inspection import selected_context
+
+            info = selected_context(info, rec, q["selected_piece"])
         project_key = folder.name
         digest = rec.digest
     else:
         require(
-            not (q.keys() & AGENT_IDENTITY),
+            not (q.keys() & AGENT_IDENTITY) and "selected_piece" not in q,
             "Unexpected project identity.",
         )
         info = None
@@ -569,6 +578,8 @@ def _handle_agent(session, q, projects_mod, assistant, capabilities, records):
         "project_key": project_key,
         "digest": digest,
     }
+    if "selected_piece" in q:
+        entry["selected_piece"] = q["selected_piece"]
     if (provider, project_key) in session.agent_consents and not review:
         if provider in agent.SUBSCRIPTION_PROVIDERS:
             return _start_agent_turn(session, entry, info)

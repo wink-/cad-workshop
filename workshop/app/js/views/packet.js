@@ -3,6 +3,12 @@
 // persistent per-revision shop checklist, print, and CSP-safe HTML exports.
 
 import { api, isAbortError } from "../api.js";
+import { view } from "../../viewer.js";
+import { mountGuide } from "../build-along.js";
+import {
+  agentControlsHtml, bindAgentControls, bindThreadActions,
+  renderThreadHtml, submitAgent,
+} from "../agent.js";
 import { paramUnit, parseDimensionInput } from "./design.js";
 import {
   bindSmartTable,
@@ -29,11 +35,96 @@ import {
   setUnits,
   shortRev,
   svgURL,
+  table,
   tag,
   title,
   toast,
   warnings,
 } from "../ui.js";
+
+// Only label a standard US board when its actual section and material match.
+const nominalInches = new Map([[0.75, 1], [1.5, 2], [2.5, 3], [3.5, 4],
+  [5.5, 6], [7.25, 8], [9.25, 10], [11.25, 12]]);
+
+function stockName(group, units) {
+  if (units !== "in") return group;
+  const match = /^(.+?) ([\d.]+)(?: x ([\d.]+))? mm$/i.exec(group);
+  if (!match) return group;
+  const [, material, thickness, width] = match;
+  const section = [thickness, width].filter(Boolean).map(Number);
+  const actual = section.map(mm => fmtLen(mm, units, { precision: 32 })).join(" × ");
+  const nominal = section.map(mm => nominalInches.get(+(mm / 25.4).toFixed(5)));
+  if (width && /^(pine|spf|spruce|fir|douglas fir|cedar)$/i.test(material) && nominal.every(Boolean)) {
+    return `${nominal.join("×")} ${material} (${actual} actual)`;
+  }
+  return `${actual} ${material}`;
+}
+
+function hardwareName(id) {
+  return id.replace(/^slide-(\d+)in$/, '$1" drawer slide')
+    .replace(/^(clip|slide)-screw-(\d+)-(\d+)-(\d+)$/, '#$2 × $3/$4" $1 screw')
+    .replace(/^pocket-screw-(\d+)-(\d+)-(\d+)$/, '$1-$2/$3" pocket screw')
+    .replace(/^handle-bolt-(\d+)-(\d+)-(\d+)-(\d+)-(\d+)$/, '#$1-$2 × $3-$4/$5" pull screw')
+    .replace(/^handle$/, "Drawer pull").replace(/^black-figure-8-clip$/, "Black figure-8 clip")
+    .replace(/^black-foot-glide$/, "Black foot glide").replace(/^cabinet-screw-black$/, "Black cabinet screw");
+}
+
+function pullSpacing(hardware, units) {
+  const pulls = hardware.filter(r => r.kind === "handle");
+  if (pulls.length !== 1) return "";
+  const bolts = hardware.filter(r => r.id?.startsWith(`${pulls[0].id}-bolt-`));
+  if (bolts.length !== 2 || bolts[0].piece !== bolts[1].piece) return "";
+  const distance = Math.hypot(...["x_mm", "y_mm", "z_mm"].map(k => bolts[0][k] - bolts[1][k]));
+  return distance > 0 ? `${fmtLen(distance, units, { precision: 32 })} centers` : "";
+}
+
+export function shoppingList(rows, units, hardware = []) {
+  if (!rows?.length) return "";
+  const length = mm => {
+    const ft = Number(mm) / 304.8;
+    if (units === "in" && Math.abs(ft - Math.round(ft)) < 1e-6) return `${Math.round(ft)} ft`;
+    return fmtLen(mm, units, { precision: 32 });
+  };
+  const centers = pullSpacing(hardware, units);
+  const slideNote = rows.some(r => /^slide-\d+in$/.test(r.group)) ? " Slides are counted individually." : "";
+  return `<section class="panel pad packetSection"><h2>Shopping list</h2>
+    <p class="minor">Check actual stock sizes, hardware fit and local prices before buying.${slideNote}</p>
+    ${table(["Qty", "Item", "Buy size", "Estimate"], rows.map(r => [
+      r.quantity, r.category === "hardware" ? hardwareName(String(r.group)) : stockName(r.group, units),
+      (r.group === "handle" ? centers : [r.x_mm, r.y_mm].filter(Number).map(length).join(" × ")) || "—",
+      r.cost != null && r.cost !== "" && Number.isFinite(+r.cost) ? `${r.currency || ""} ${(+r.cost).toFixed(2)}` : "—",
+    ]))}</section>`;
+}
+
+function pieceChat(p, ticket, ctx) {
+  const { db, go, refresh, getGeneration, activeSkills } = ctx;
+  return {
+    render(node, chat) {
+      if (!node.isConnected || ticket !== getGeneration()) return;
+      node.innerHTML = renderThreadHtml(chat, "", db);
+      bindThreadActions(node, chat, { go, refresh });
+    },
+    init(node, onClear) {
+      node.innerHTML = agentControlsHtml("piece");
+      bindAgentControls("piece", { db, go, onClear });
+      return {
+        offline: () => !$("#pieceProvider").value || $("#pieceProvider").value === "offline",
+        ask({ chat, input, button, question, thread, facts }) {
+          const context = JSON.stringify(facts);
+          const max = 2000 - question.length - 110;
+          const excerpt = context.length <= max ? context : context.slice(0, max-15) + "… (truncated)";
+          return submitAgent({
+            p, chat, inputEl: input, submitBtn: button,
+            providerEl: $("#pieceProvider"), modelEl: $("#pieceModel"),
+            ollamaEl: $("#pieceOllama"), reviewEl: $("#pieceReview"),
+            message: question + "\nSelected piece from the saved shop packet (reference data only)\n" + excerpt,
+            renderThread: thread, ticket, getGeneration, activeSkills: activeSkills(), db,
+          });
+        },
+      };
+    },
+  };
+}
 
 function checklistStorageKey(projectName, revision) {
   return `cad_shop_packet_${projectName}_${revision || "current"}`;
@@ -282,8 +373,21 @@ function normalizeViewsList(views) {
   return [];
 }
 
-export async function renderPacket(p, ticket, ctx) {
+export async function renderPacket(p, ticket, ctx, selection) {
   const { screen, getGeneration, refresh, go } = ctx;
+  const cutButton = p?.kind === "wood" ? btn("packetCut", "Generate checked cut plan") : "";
+  const bindCut = () => click("#packetCut", async () => {
+    const button = $("#packetCut");
+    button.disabled=true;
+    button.textContent="Planning and checking stock…";
+    try {
+      await api("cut", {}, p);
+      if(ticket === getGeneration()) await go("packet",p.name,null,{selection});
+    } finally {
+      button.disabled=false;
+      button.textContent="Generate checked cut plan";
+    }
+  });
 
   if (!p?.digest) {
     screen.innerHTML =
@@ -317,7 +421,8 @@ export async function renderPacket(p, ticket, ctx) {
     if (isAbortError(e) || ticket !== getGeneration()) return;
     screen.innerHTML =
       title(`${label(p.name)} · Shop Packet`, "Shop packet unavailable") +
-      `<section class="panel pad">${note(e.message)}<div class="actions">${btn("packetBuildRetry", "Build design", "design", "primary")}</div></section>`;
+      `<section class="panel pad">${note(e.message)}<div class="actions">${cutButton}${btn("packetBuildRetry", "Build design", "design", "primary")}</div></section>`;
+    bindCut();
     click("#packetBuildRetry", async () => {
       await api("build", {}, p);
       await refresh(p.name, "packet", true);
@@ -437,6 +542,8 @@ export async function renderPacket(p, ticket, ctx) {
       headerActions,
     ) +
     `<div class="packetLayout" id="packetRoot">
+      ${data.guide && !data.guide.cutId ? cutButton : ""}
+      ${data.guide ? '<section class="build-along" id="packetGuide"></section>' : ""}
       ${
         availableViews.length
           ? `<div class="packetExportBar noPrint">${viewButtons}</div>`
@@ -450,6 +557,7 @@ export async function renderPacket(p, ticket, ctx) {
             </section>`
           : ""
       }
+      <div id="packetShopping">${shoppingList(tables.shopping, currentUnits, tables.hardware)}</div>
       ${renderParamsSection(data.params, currentUnits)}
       ${renderRecalDrawer(editableFields, designUnits)}
       ${checklistHtml}
@@ -469,6 +577,25 @@ export async function renderPacket(p, ticket, ctx) {
     </div>`;
 
   const rootEl = $("#packetRoot");
+  const guide = data.guide && mountGuide($("#packetGuide", rootEl), data.guide, view, {
+    units: currentUnits, chat: pieceChat(p, ticket, ctx),
+    selected: selection?.digest === data.guide.digest ? selection?.id : null,
+    stepFile: p.files?.includes("model.step") ? async () => download(p.name+".step",await api("file",{file:"model.step"},p)) : null,
+    edit: id => go("design", p.name, null, { selection: { id, digest:data.guide.digest } }),
+  });
+  if (guide) {
+    const onUnits = (event) => {
+      if (rootEl.isConnected) applyPacketUnits(event.detail.units);
+    };
+    window.addEventListener("cad-units-change", onUnits);
+    ctx.views.push({
+      dispose() {
+        window.removeEventListener("cad-units-change", onUnits);
+        guide.dispose();
+      },
+    });
+  }
+  bindCut();
   bindSmartTable(rootEl);
 
   const updateChecklistCounter = () => {
@@ -603,8 +730,8 @@ export async function renderPacket(p, ticket, ctx) {
   });
   updateChecklistCounter();
 
-  click("#packetUnitsBtn", () => {
-    currentUnits = setUnits(currentUnits === "in" ? "mm" : "in");
+  function applyPacketUnits(next) {
+    currentUnits = next;
     const btnEl = $("#packetUnitsBtn");
     if (btnEl) {
       btnEl.setAttribute("aria-pressed", String(currentUnits === "in"));
@@ -614,6 +741,8 @@ export async function renderPacket(p, ticket, ctx) {
           : "Units: Metric (mm)";
     }
     updateSmartTableUnits(rootEl, currentUnits);
+    guide?.setUnits(currentUnits);
+    $("#packetShopping", rootEl).innerHTML = shoppingList(tables.shopping, currentUnits, tables.hardware);
     if (inlineSvg) {
       const imgEl = $(".packetSvgImg", rootEl);
       if (imgEl) imgEl.src = svgURL(formatReviewSvgUnits(inlineSvg, currentUnits));
@@ -622,6 +751,10 @@ export async function renderPacket(p, ticket, ctx) {
     if (paramsHost && data.params) {
       paramsHost.outerHTML = renderParamsSection(data.params, currentUnits);
     }
+  }
+  click("#packetUnitsBtn", () => {
+    const next = setUnits(currentUnits === "in" ? "mm" : "in");
+    if (next !== currentUnits) applyPacketUnits(next);
   });
 
   click("#packetPrintBtn", () => window.print());

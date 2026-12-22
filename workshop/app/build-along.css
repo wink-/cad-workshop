@@ -1,0 +1,563 @@
+.build-along [data-operation-info] {
+  background: #fff2d9;
+  color: #56351c;
+  border-left: 4px solid #ce641c;
+  padding: 9px 12px;
+  margin: 6px 0;
+}
+.build-along .ga-op-rows {
+  display: grid;
+  gap: 5px;
+  margin-top: 8px;
+}
+.build-along .ga-op-rows button {
+  font-weight: 400;
+  text-align: left;
+}
+.build-along [data-piece-pdf] {
+  margin: 10px 0 4px;
+}
+.build-along svg [data-op] {
+  cursor: pointer;
+}
+.build-along svg :is(.ga-selected-op, [data-op]:hover) {
+  stroke: #164943;
+  stroke-width: 2;
+  fill: #ffbc42;
+}
+.ga-sheet {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 365px;
+  margin: 10px 0;
+}
+.ga-view [data-jump] {
+  max-width: 65%;
+  min-width: 0;
+  flex: 1;
+}
+.ga-view [data-drawing-host] {
+  padding: 12px;
+  background: white;
+}
+.build-along [data-mark-view] {
+  padding: 12px;
+  border: 1px solid var(--ga-line);
+  border-radius: 9px;
+  margin: 6px 0;
+}
+.build-along [data-mark-diagram] {
+  background: radial-gradient(ellipse, #fff, #edf6f4);
+  border-radius: 7px;
+  margin: 10px 0;
+  user-select: none;
+}
+.build-along .ga-orbit {
+  cursor: grab;
+  touch-action: none;
+}
+.build-along .ga-stock-scene {
+  display: block;
+  width: 100%;
+  font-size: 16px;
+  font-weight: 600;
+  text-anchor: middle;
+  fill: #183b37;
+}
+.build-along .ga-stock-scene [data-segment] {
+  cursor: pointer;
+}
+.build-along .ga-stock-scene [data-segment]:hover polygon {
+  stroke: #196960;
+  stroke-width: 2.5;
+}
+.build-along [data-mark-choices] {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(119px, 100%), 1fr));
+  gap: 5px;
+  margin: 8px 0;
+}
+.build-along [data-play-marks] {
+  min-width: 118px;
+  border-color: var(--ga-teal);
+}
+.build-along [data-mark-view] label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-left: auto;
+  font-size: 13px;
+}
+.ga-saw {
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+  gap: 18px;
+}
+.ga-saw > * {
+  min-width: 0;
+}
+.ga-saw [data-linked-cuts] {
+  max-height: 78vh;
+  overflow: auto;
+  position: sticky;
+  top: 10px;
+}
+.build-along :is(.ga-hover, .ga-focus) rect {
+  fill: #ffd487;
+  stroke: #984114;
+}
+.build-along :is(button, tr).ga-hover,
+.build-along tr.ga-hover button {
+  background: #ffebc8;
+}
+@container (max-width:900px) {
+  .ga-saw {
+    display: block;
+  }
+  .ga-saw [data-linked-cuts] {
+    max-height: none;
+    position: static;
+  }
+}
+@media print {
+  .ga-saw {
+    display: block;
+  }
+  .ga-saw [data-linked-cuts],
+  .ga-saw [data-blank-pane] {
+    display: none;
+  }
+  .build-along .ga-saw [data-maps][hidden] {
+    display: block !important;
+  }
+}
+.build-along {
+  --ga-text: #183839;
+  --ga-line: #cddedb;
+  --ga-teal: #00695f;
+  --ga-pale: #eff7f5;
+  font:
+    14px/1.45 system-ui,
+    Segoe UI,
+    sans-serif;
+  color: var(--ga-text);
+  background: #fff;
+  border: 1px solid var(--ga-line);
+  border-radius: 12px;
+  min-width: 0;
+  container-type: inline-size;
+  overflow-wrap: anywhere;
+}
+.build-along * {
+  box-sizing: border-box;
+}
+.build-along [hidden] {
+  display: none !important;
+}
+.build-along h2,
+.build-along h3,
+.build-along h4 {
+  font-family: inherit;
+  color: inherit;
+  letter-spacing: normal;
+  text-transform: none;
+  line-height: 1.25;
+  margin: 0;
+}
+.build-along h2 {
+  font-size: 21px;
+}
+.build-along h3 {
+  font-size: 17px;
+  margin: 12px 0 6px;
+}
+.build-along h4 {
+  font-size: 14px;
+  margin: 14px 0 5px;
+}
+.build-along p {
+  margin: 8px 0;
+  color: inherit;
+}
+.build-along small,
+.build-along .ga-sub {
+  display: block;
+  color: #456263;
+  font-size: 12px;
+}
+.build-along button,
+.build-along select,
+.build-along input:not([type="checkbox"], [type="range"]) {
+  background: white;
+  color: var(--ga-text);
+  border: 1px solid #afc7c2;
+  border-radius: 7px;
+  font: inherit;
+  min-height: 35px;
+  margin: 0;
+  padding: 6px 10px;
+  max-width: 100%;
+}
+.build-along button {
+  font-size: 13px;
+  font-weight: 600;
+  white-space: normal;
+  cursor: pointer;
+  box-shadow: none;
+}
+.build-along button:hover {
+  background: #e5f3f0;
+  color: #005e56;
+}
+.build-along button[aria-pressed="true"],
+.build-along [data-play],
+.build-along button[type="submit"] {
+  color: white;
+  background: var(--ga-teal);
+  border-color: var(--ga-teal);
+}
+.build-along button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.build-along input[type="number"] {
+  width: 85px;
+}
+.build-along input[type="checkbox"] {
+  flex: none;
+  accent-color: var(--ga-teal);
+  height: 17px;
+  width: 17px;
+  margin: 2px 0;
+}
+.build-along .ga-row,
+.ga-top,
+.ga-transport,
+.ga-ask form,
+.ga-slots {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+.build-along .ga-top {
+  justify-content: space-between;
+  padding: 16px 18px 8px;
+}
+.ga-top label {
+  font-size: 13px;
+}
+.build-along .ga-nav {
+  padding: 6px 18px 14px;
+  border-bottom: 1px solid var(--ga-line);
+}
+.build-along [data-pdf] {
+  margin-left: auto;
+}
+.build-along [data-panel] {
+  padding: 15px 18px;
+  min-width: 0;
+}
+.ga-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.32fr) minmax(305px, 1fr);
+  align-items: start;
+  gap: 18px;
+}
+.ga-view,
+.ga-info {
+  min-width: 0;
+}
+.build-along .ga-viewbar {
+  padding: 9px;
+  background: var(--ga-pale);
+  border-radius: 10px 10px 0 0;
+}
+.build-along canvas {
+  display: block;
+  position: static;
+  width: 100%;
+  height: clamp(275px, 40cqw, 515px);
+  background: radial-gradient(ellipse, #fff, #edf6f4);
+  touch-action: none;
+  cursor: grab;
+  border-radius: 0 0 10px 10px;
+}
+.ga-view > small {
+  padding: 6px 0;
+  text-align: center;
+}
+.ga-transport input {
+  flex: 1;
+  min-width: 45px;
+  accent-color: var(--ga-teal);
+  width: auto;
+}
+.ga-progress {
+  font-size: 13px;
+  color: var(--ga-teal);
+  padding: 8px 0;
+  font-variant-numeric: tabular-nums;
+}
+.ga-ask {
+  border-top: 1px solid var(--ga-line);
+}
+.ga-ask form {
+  flex-wrap: nowrap;
+  margin: 9px 0;
+}
+.ga-ask form input {
+  min-width: 0;
+  flex: 1;
+}
+.ga-ask [data-thread] {
+  max-height: 260px;
+  overflow: auto;
+  white-space: pre-line;
+}
+.ga-ask .agentControls {
+  display: flex;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+.ga-ask .agentControls select {
+  flex: 1;
+  min-width: 115px;
+}
+.ga-ask .agentControls button {
+  font-size: 12px;
+}
+.ga-info > label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.ga-info > label select {
+  min-width: 0;
+  flex: 1;
+}
+.ga-info > .ga-row {
+  margin-top: 10px;
+}
+.ga-info .ga-size {
+  font-weight: 650;
+  font-size: 17px;
+  padding: 8px 0;
+  color: var(--ga-teal);
+}
+.ga-info ul {
+  padding-left: 20px;
+  font-size: 13px;
+}
+.ga-info figure {
+  margin: 6px 0;
+  background: #faf9f4;
+  padding: 8px;
+  border-radius: 8px;
+}
+.ga-info figure svg {
+  display: block;
+  max-height: 155px;
+}
+.ga-info figcaption {
+  font-size: 12px;
+}
+.ga-info details {
+  margin: 9px 0;
+  font-size: 13px;
+}
+.ga-info summary {
+  cursor: pointer;
+  color: var(--ga-teal);
+  font-weight: 600;
+}
+.ga-confirm {
+  padding: 10px 12px;
+  background: var(--ga-pale);
+  border-radius: 6px;
+}
+.build-along .ga-check {
+  display: flex;
+  align-items: start;
+  gap: 7px;
+  font-size: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+.ga-check:has(:checked) {
+  color: var(--ga-teal);
+  text-decoration: line-through;
+}
+.ga-scroll {
+  overflow-x: auto;
+}
+.build-along table {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: 13px;
+  color: var(--ga-text);
+}
+.build-along td,
+.build-along th {
+  padding: 7px;
+  border-bottom: 1px solid var(--ga-line);
+  text-align: left;
+  vertical-align: middle;
+  background: white;
+  color: inherit;
+}
+.build-along th {
+  background: var(--ga-pale);
+}
+.ga-board,
+.ga-item {
+  break-inside: avoid;
+  border-top: 1px solid var(--ga-line);
+  padding: 11px 0;
+}
+.ga-board svg {
+  display: block;
+  margin: 5px 0;
+  min-width: 670px;
+}
+.ga-board [data-segment] {
+  cursor: pointer;
+}
+.ga-board [data-segment]:hover rect {
+  fill: #99cfbf;
+}
+.ga-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.ga-item > svg {
+  flex: none;
+}
+.ga-paper-copy {
+  display: none;
+}
+.ga-slots span {
+  margin-right: 6px;
+}
+.ga-pieces {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(240px, 100%), 1fr));
+  gap: 8px;
+}
+.ga-pieces button {
+  text-align: left;
+}
+.ga-paper {
+  break-before: page;
+  padding: 10px 0;
+}
+@container (max-width:780px) {
+  .ga-layout {
+    grid-template-columns: 1fr;
+  }
+  .build-along [data-panel] {
+    padding: 10px;
+  }
+  .build-along [data-pdf] {
+    margin-left: 0;
+  }
+  .ga-view {
+    display: contents;
+  }
+  .ga-info {
+    grid-row: 6;
+  }
+  .ga-layout {
+    gap: 4px;
+  }
+  .ga-ask {
+    grid-row: 7;
+  }
+}
+@container (max-width:430px) {
+  .ga-transport input {
+    order: 4;
+    flex-basis: 100%;
+  }
+  .build-along .ga-nav,
+  .build-along .ga-top {
+    padding: 10px;
+  }
+  .build-along button {
+    min-height: 40px;
+  }
+}
+@media print {
+  .ga-print-guide > [data-panel],
+  .ga-print-guide > p {
+    display: none !important;
+  }
+  .ga-print-guide > .ga-paper-copy {
+    display: block !important;
+  }
+  .ga-print-guide .ga-paper:first-child {
+    break-before: auto;
+  }
+  .build-along {
+    border: 0;
+    display: block;
+    container-type: normal;
+    font-size: 9pt;
+    line-height: 1.32;
+    color: #172a30;
+    print-color-adjust: exact;
+  }
+  .build-along .ga-paper {
+    break-inside: auto;
+  }
+  .build-along .ga-scroll {
+    overflow: visible;
+  }
+  .build-along .ga-board svg {
+    min-width: 0;
+  }
+  .build-along .ga-board,
+  .build-along .ga-item {
+    padding: 6px 0;
+  }
+  .build-along .ga-slots,
+  .build-along table,
+  .build-along small {
+    font-size: 8pt;
+  }
+  .build-along .ga-slots {
+    gap: 2px 6px;
+  }
+  .build-along td,
+  .build-along th {
+    padding: 4px;
+  }
+  .build-along [data-print],
+  .build-along .ga-nav,
+  .build-along .ga-top,
+  .build-along .ga-ask,
+  .build-along [data-panel="0"],
+  .build-along [data-panel="3"],
+  .build-along [data-panel="1"] > .ga-row,
+  .build-along input[type="checkbox"] {
+    display: none !important;
+  }
+  body.ga-print *:not(:has(.build-along), .build-along, .build-along *) {
+    display: none !important;
+  }
+  body.ga-print :is(#app, main, .tab-panel, #screen, .packetLayout, .build-along) {
+    display: block !important;
+    height: auto !important;
+    overflow: visible !important;
+    padding: 0 !important;
+    margin: 0 !important;
+  }
+  body.ga-print .build-along .ga-slots button {
+    font-size: 8pt;
+    border: 0;
+    padding: 0;
+    min-height: 0;
+  }
+}

@@ -49,6 +49,7 @@ def register(sub):
         "--all", action="store_true", help="allow large multi-piece PDF sets"
     )
     p.add_argument("--face", choices=FACES, help="outside face of stock")
+    p.add_argument("--compact", action="store_true", help="index and share machined patterns at 1:1")
     p.add_argument("--paper", choices=PAPERS, type=str.lower, default="a4")
     p.add_argument("--json", action="store_true")
 
@@ -60,6 +61,7 @@ def run(args):
         args.face,
         args.paper,
         all_pages=getattr(args, "all", False),
+        compact=getattr(args, "compact", False),
     )
     if args.json:
         print(json.dumps({**result, "output": str(dest)}, indent=2))
@@ -127,9 +129,12 @@ class Tile:
     v: float
     width: float
     height: float
+    placement: tuple | None = None
 
     @property
     def origin(self):
+        if self.placement is not None:
+            return self.placement
         w, h = self.guide.paper
         return (
             LEFT + (w - LEFT - RIGHT - self.width) / 2,
@@ -492,6 +497,8 @@ def _check_shapes(page, tile):
     # ReportLab draws circles as four cubic arcs. Recheck every quadrant
     # endpoint and the clipping rectangle in physical page coordinates.
     marks = []
+    tiles = tile if isinstance(tile, list) else [tile]
+    clips = []
     clipped = False
     previous = None
     for args, command in iter_ops(page):
@@ -501,24 +508,29 @@ def _check_shapes(page, tile):
                 "Unexpected template scale transform",
             )
         if command in (b"W", b"W*"):
+            require(len(clips) < len(tiles), "Unexpected pattern clip")
+            target = tiles[len(clips)]
             require(
                 previous is not None
-                and math.dist(previous, (*tile.origin, tile.width, tile.height))
+                and math.dist(previous, (*target.origin, target.width, target.height))
                 < 0.005,
                 "Wrong template clip",
             )
             clipped = True
+            clips.append(previous)
+        elif command == b"Q":
+            clipped = False
         elif command == b"c" and clipped:
             marks.append(tuple(float(a) / mm for a in args[-2:]))
         previous = tuple(float(a) / mm for a in args) if command == b"re" else None
     expected = []
-    for op, (x, y, w, h) in tile.visible():
+    for op, (x, y, w, h) in (mark for t in tiles for mark in t.visible()):
         if len(op.size) == 1:
             expected.extend(
                 [(x + w / 2, y + h), (x, y + h / 2), (x + w / 2, y), (x + w, y + h / 2)]
             )
     require(
-        clipped
+        len(clips) == len(tiles)
         and len(expected) == len(marks)
         and all(math.dist(a, b) < 0.005 for a, b in zip(expected, marks)),
         "Incorrect PDF clipping or bore diameter",
@@ -585,10 +597,9 @@ def verify(path, guides):
     }
 
 
-def build(folder, piece=None, face=None, paper="a4", *, all_pages=False):
+def checked_job(rec):
     from . import parse, tables
 
-    rec = records.read(folder)
     require(rec.kind == "wood", "Templates require a built wood project")
     job = parse(rec.data)
     for name, expected in tables(job).items():
@@ -596,7 +607,13 @@ def build(folder, piece=None, face=None, paper="a4", *, all_pages=False):
             rec.files[name] == expected,
             f"Current {name} differs from the build. Rebuild before transferring marks.",
         )
-    guides = layout(job, piece, face, paper, all_pages=all_pages)
+    return job
+
+
+def build(folder, piece=None, face=None, paper="a4", *, all_pages=False, compact=False):
+    rec = records.read(folder)
+    job = checked_job(rec)
+    guides = layout(job, piece, face, paper, all_pages=all_pages or compact)
     dest = folder / "out" / datetime.now(UTC).strftime("templates-%Y%m%d-%H%M%S-%fZ")
     faces = []
     start = 1
@@ -620,8 +637,15 @@ def build(folder, piece=None, face=None, paper="a4", *, all_pages=False):
         stage = Path(tmp) / "templates"
         stage.mkdir()
         pdf = stage / FILES[0]
-        draw(pdf, f"{folder.name}   /   {rec.directory.name}", guides)
-        checks = verify(pdf, guides)
+        title = f"{folder.name}   /   {rec.directory.name}"
+        if compact:
+            from .compact import render
+
+            checks = render(pdf, title, guides, paper, allow_large=all_pages or piece is not None)
+            faces = checks.pop("faces")
+        else:
+            draw(pdf, title, guides)
+            checks = verify(pdf, guides)
         result = {
             **rec.identity(),
             **checks,
@@ -635,5 +659,6 @@ def build(folder, piece=None, face=None, paper="a4", *, all_pages=False):
         (stage / "checks.json").write_text(
             json.dumps(result, indent=2) + "\n", encoding="utf8"
         )
+        require(records.read(folder).identity() == rec.identity(), "Build changed. Retry templates.")
         stage.rename(dest)
     return dest, result

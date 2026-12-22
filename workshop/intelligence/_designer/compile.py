@@ -94,7 +94,7 @@ def compile_spec_to_toml(
     if not layout["framed"]:
         lines.extend(
             [
-                'fronts = "shelves"',
+                'fronts = "doors"' if spec.get("case_doors") else 'fronts = "shelves"',
                 f"plinth_{suf} = {_u(spec['plinth_mm'])}",
                 f"toe_{suf} = {_u(60)}",
             ]
@@ -105,8 +105,8 @@ def compile_spec_to_toml(
             f"back_{suf} = {_u(spec['back_mm'])}",
             f"shelves = {layout['case_shelves']}",
             f"shelf_bottoms_{suf} = []",
-            "doors = 2",
-            'single_hinge = "left"',
+            f"doors = {spec.get('case_doors') or 2}",
+            f'single_hinge = "{spec.get("hinge_side", "left")}"',
             "drawers = 2",
             "drawer_ratios = []",
             'drawer_material = "maple-ply"',
@@ -628,7 +628,7 @@ def preview_spec(spec: dict, cache_dir: Path | None = None) -> dict:
             "warnings": [],
         }
 
-    toml_preview = compile_spec_to_toml("concept-preview", spec, include_appearance=True)
+    toml_preview = compile_spec_to_toml("concept-preview", spec, include_appearance=True, units=spec["units"])
     data = tomllib.loads(toml_preview)
     metrics, findings, meshes, drawing = _preview_wood(data, cache_dir)
     res_dims = resolved_dimensions(spec)

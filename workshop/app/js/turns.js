@@ -16,6 +16,7 @@ export async function pollTurn({
   abortKeyPrefix = op,
   onDelta,
   onStatus,
+  onActivity,
   onDone,
   onCancelled,
   onError,
@@ -54,6 +55,7 @@ export async function pollTurn({
       }
       if (!ev || typeof ev !== "object") continue;
       const evType = String(ev.type || ev.kind || "").toLowerCase();
+      if (evType === "status" && ev.phase) onActivity?.(ev);
       if (
         evType === "status" ||
         evType === "progress" ||

@@ -15,6 +15,7 @@ from workshop import core, cutting, packet, packet_params, wood
 from workshop.buildings import viewer
 from workshop.review import records
 from workshop.wood import instructions_html, params as wood_params, sheet
+from workshop.wood.types import Hardware, Job, Piece
 
 
 class WoodHtmlAndPacketTests(TestCase):
@@ -22,6 +23,26 @@ class WoodHtmlAndPacketTests(TestCase):
         tmp = TemporaryDirectory(prefix="wood packet ")
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
+
+    def test_clip_callouts_count_fittings_without_prescribing_generic_bores(self):
+        rail = Piece("rail", (0, 0, 0), (600, 18, 90), "oak", role="apron")
+        top = Piece("top", (0, 0, 90), (600, 400, 18), "oak", role="top")
+        fittings = [
+            Hardware("clip", "figure-8-clip", "rail", (90, 9, 90), 2),
+            Hardware("s1", "clip-screw", "rail", (90, 9, 90), 0.2),
+            Hardware("s2", "clip-screw", "top", (90, 24, 90), 0.2),
+        ]
+        job = Job(pieces=[rail, top], operations=[], hardware=fittings, steps=[])
+        rail_notes = instructions_html._joinery_callout(
+            job, SimpleNamespace(pieces=[rail]), [], fittings[:2]
+        )
+        self.assertEqual(rail_notes.count('data-mm-vec="90,9"'), 1)
+        self.assertNotIn("19.05 mm", rail_notes)
+        top_notes = instructions_html._joinery_callout(
+            job, SimpleNamespace(pieces=[top]), [], fittings[2:]
+        )
+        self.assertNotIn("Tabletop/shelf clips", top_notes)
+        self.assertIn("2 × clip-screw", list(instructions_html._fitting_labels(fittings)))
 
     def test_html_assembly_guide_deterministic_and_verified(self):
         out_html = self.root / "assembly.html"

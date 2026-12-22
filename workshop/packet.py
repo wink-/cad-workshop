@@ -943,6 +943,47 @@ def _shop_key(bundle):
     return key
 
 
+def _build_guide(bundle, *, paper=False):
+    rec = bundle["rec"]
+    if rec.kind != "wood":
+        return None
+    from .wood import guide
+
+    cut = bundle["cutting"]
+    info = guide.make(
+        rec, None if paper else _read_verified(bundle, "model.html").decode("utf-8-sig"),
+        _read_csv_rows(bundle, "shop.csv"), _read_csv_rows(bundle, "stock.csv"),
+        _read_csv_rows(bundle, "shopping.csv"), cut["report"] if cut else {},
+        include_pdf=not paper,
+    )
+    info["cutId"] = cut["directory"].name if cut else ""
+    return info
+
+
+def _guide_assets(bundle, *, paper=False):
+    data = _build_guide(bundle, paper=paper)
+    if data is None:
+        return "", "", ""
+    app = Path(__file__).parent / "app"
+    css = (app / "build-along.css").read_text(encoding="utf8")
+    viewer = "" if paper else (app / "viewer.js").read_text(encoding="utf8")
+    js = (app / "js" / "build-along.js").read_text(encoding="utf8")
+    raw = json.dumps(data, separators=(",", ":"), allow_nan=False).replace("<", "\\u003c")
+    args = 'null,{print:true,units:units()}' if paper else 'view,{units:units()}'
+    mount = (
+        f'<script type="module">{viewer}\n{js}\n'
+        'const guideRoot=document.getElementById("build-guide");'
+        'const units=()=>document.getElementById("unit-toggle").getAttribute("aria-pressed")==="true"?"in":"mm";'
+        'const data=JSON.parse(document.getElementById("guide-data").textContent);'
+        f'const guide=mountGuide(guideRoot,data,{args});'
+        'document.getElementById("unit-toggle").addEventListener("click",()=>guide.setUnits(units()));'
+        '</script>'
+    )
+    return css, '<div class="build-along" id="build-guide"></div>', (
+        '<script type="application/json" id="guide-data">' + raw + "</script>" + mount
+    )
+
+
 def render_index(bundle, *, csrf_token=None, editable_params=None):
     """Render a self-contained HTML5 build packet page referencing verified local filenames."""
     rec = bundle["rec"]
@@ -955,6 +996,9 @@ def render_index(bundle, *, csrf_token=None, editable_params=None):
     )
 
     tabs = [("overview", "Overview", overview_inner)]
+    guide_css, guide_root, guide_js = _guide_assets(bundle)
+    if guide_root:
+        tabs.append(("build", "Build Along", guide_root))
 
     if "model.html" in allowed:
         tabs.append(
@@ -1073,7 +1117,7 @@ def render_index(bundle, *, csrf_token=None, editable_params=None):
         "<!doctype html><html lang='en'><head><meta charset='utf-8'>"
         "<meta name='viewport' content='width=device-width,initial-scale=1'>"
         f"<title>{escape(bundle['project'])} · CAD Workshop Packet</title>"
-        f"<style>{_PACKET_CSS}</style></head><body>"
+        f"<style>{_PACKET_CSS}{guide_css}</style></head><body>"
         f"<div id='app' data-shop-key='{escape(shop_key)}' data-project='{escape(bundle['project'])}' data-default-units='{default_units}'><header>"
         f"<div class='brand'><div class='brand-top'><span class='pill'>CAD Packet</span><span>{escape(bundle['project'])}</span></div>"
         f"<div class='meta'>{escape(rec.directory.name)} · <span data-mm-size='{dims_attr}'>{escape(dims_str)}</span></div></div>"
@@ -1081,7 +1125,7 @@ def render_index(bundle, *, csrf_token=None, editable_params=None):
         f"{meas_btn}{print_link}"
         f"{unit_btn_html}</div>"
         f"</header>{drawer_html}<main>{tab_panels}</main></div>"
-        f"<script>{_PACKET_JS}</script></body></html>"
+        f"<script>{_PACKET_JS}</script>{guide_js}</body></html>"
     )
 
 
@@ -1233,6 +1277,7 @@ def render_shop_packet(bundle):
     rec = bundle["rec"]
     allowed = bundle["allowed_files"]
     cutting = bundle["cutting"]
+    guide_css, guide_root, guide_js = _guide_assets(bundle, paper=True)
     dims_attr, dims_str, cards_html, alerts, svg_box, brief_box = _overview_parts(bundle)
     overview_html = (
         f'{alerts}<div class="cards">{cards_html}</div>'
@@ -1249,7 +1294,8 @@ def render_shop_packet(bundle):
             cutting_html = (
                 '<div class="print-break"></div>'
                 '<h2 class="section-heading">Cut Plan Maps &amp; Material Balance</h2>'
-                f'<div class="cut-sections" id="shop-cutting">{"".join(sections)}</div>'
+                + ('<p><strong>Single-build reference.</strong> The following stock, prices and fittings apply to one build. Use the purchasing list above for batch totals.</p>' if guide_root else '')
+                + f'<div class="cut-sections" id="shop-cutting">{"".join(sections)}</div>'
             )
 
     shopping_html = ""
@@ -1284,7 +1330,7 @@ def render_shop_packet(bundle):
         "<!doctype html><html lang='en'><head><meta charset='utf-8'>"
         "<meta name='viewport' content='width=device-width,initial-scale=1'>"
         f"<title>{escape(bundle['project'])} · Full Shop Packet</title>"
-        f"<style>{_PACKET_CSS}{_SHOP_PACKET_EXTRA_CSS}</style></head><body>"
+        f"<style>{_PACKET_CSS}{_SHOP_PACKET_EXTRA_CSS}{guide_css}</style></head><body>"
         f"<div id='app' data-shop-key='{escape(shop_key)}' data-project='{escape(bundle['project'])}' data-default-units='{default_units}' data-asm-project='{escape(bundle['project'])}'><header>"
         f"<div class='brand'><div class='brand-top'><span class='pill'>Shop Packet</span><span>{escape(bundle['project'])}</span></div>"
         f"<div class='meta'>{escape(rec.directory.name)} · <span data-mm-size='{dims_attr}'>{escape(dims_str)}</span></div></div>"
@@ -1293,8 +1339,8 @@ def render_shop_packet(bundle):
         f"{unit_btn_html}"
         '<button type="button" id="print-packet-btn" class="unit-btn">Print / Save PDF</button>'
         "</div></header>"
-        f"<main>{overview_html}{shopping_html}{cutting_html}{assembly_html}</main></div>"
-        f"<script>{_SHOP_PACKET_JS}</script></body></html>"
+        f"<main>{overview_html}{guide_root}{shopping_html}{cutting_html}{assembly_html}</main></div>"
+        f"<script>{_SHOP_PACKET_JS}</script>{guide_js}</body></html>"
     )
 
 
@@ -1570,6 +1616,7 @@ def packet_payload(project, bundle=None):
         "panels": _read_csv_rows(bundle, "panels.csv"),
         "cut_list": _read_csv_rows(bundle, "cut-list.csv"),
         "hardware": _read_csv_rows(bundle, "hardware.csv") + _read_csv_rows(bundle, "bores.csv"),
+        "shopping": _read_csv_rows(bundle, "shopping.csv"),
         "keepouts": _extract_keepouts(rec),
         "checklist": _extract_checklist(bundle),
     }
@@ -1589,6 +1636,7 @@ def packet_payload(project, bundle=None):
             "updated": updated,
         },
         "review_svg": review_svg,
+        "guide": _build_guide(bundle),
         "tables": tables,
         "params": params,
         "views": views,
@@ -1706,6 +1754,16 @@ _LIVE_CHECK = r"""
   }
   // Guard the print buttons even between polls.
   document.addEventListener("click", async event => {
+    const action = event.target.closest(".build-along :is([data-guide-print],[data-print],[data-pdf],[data-piece-pdf],[data-txt],[data-clipboard])");
+    if (action && !action.dataset.checkedAction) {
+      event.stopImmediatePropagation();
+      event.preventDefault();
+      if (await check() && action.isConnected) {
+        action.dataset.checkedAction = "yes";
+        try { action.click(); } finally { delete action.dataset.checkedAction; }
+      }
+      return;
+    }
     const button = event.target.closest("#print-packet-btn, #print-btn, [data-print-frame]");
     if (!button) return;
     event.stopImmediatePropagation();

@@ -307,6 +307,7 @@ export async function renderBuildStage(p, ticket, ctx) {
 
   const onUnitsChange = () => {
     if (ticket !== getGeneration() || !packetHost.isConnected) return;
+    if ($("#packetGuide", packetHost)) return; // The guide updates the packet in place.
     renderPacket(p, ticket, zenHostCtx)
       .then(hidePacketUnitBtn)
       .catch((err) => {

@@ -830,6 +830,14 @@ def normalize_spec(raw: dict | None) -> dict:
         f"Unsupported prop {prop!r}.",
     )
     spec["prop"] = prop
+    if "case_doors" in raw:
+        n = raw["case_doors"]
+        require(type(n) is int and n in (0, 1, 2), "Choose zero, one or two cabinet doors.")
+        hand = raw.get("hinge_side", "left")
+        require(hand in ("left", "right"), "Choose a left or right hinge.")
+        require(family not in _FRAMED_FAMILIES and cols == 1 and not prop,
+                "Use one cabinet bay without tote inserts for a door or pin-shelf layout.")
+        spec.update(case_doors=n, hinge_side=hand, wall_case=bool(raw.get("wall_case")))
     spec["casters"] = bool(raw.get("casters", base["casters"]))
     if raw.get("caster_count") is not None:
         cc = raw["caster_count"]
@@ -869,6 +877,10 @@ def normalize_spec(raw: dict | None) -> dict:
 
 
 def _build_title(spec: dict) -> str:
+    if "case_doors" in spec:
+        doors = spec["case_doors"]
+        return ("Wall cabinet" if spec.get("wall_case") else "Cabinet") + (
+            f" · {doors} door{'s' if doors > 1 else ''}" if doors else " · Open")
     cols = spec["cols"]
     rows = spec["rows"]
     prop = spec.get("prop")

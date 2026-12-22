@@ -332,6 +332,8 @@ def _apply_changes(original, before, request):
     )
     raw = original
     fields = dimensions.editable(original, before.data)
+    if before.kind == "wood":
+        fields.update(dimensions.stock_values(original, before.data))
     for key, value in changes.items():
         require(
             key in fields and isinstance(value, str),

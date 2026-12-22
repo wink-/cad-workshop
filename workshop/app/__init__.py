@@ -183,6 +183,10 @@ STATIC = {
     "/js/views/fleet.js": ("js/views/fleet.js", "text/javascript"),
     "/js/views/home.js": ("js/views/home.js", "text/javascript"),
     "/js/views/packet.js": ("js/views/packet.js", "text/javascript"),
+    "/js/build-along.js": ("js/build-along.js", "text/javascript"),
+    "/js/inspection.js": ("js/inspection.js", "text/javascript"),
+    "/inspection.css": ("inspection.css", "text/css"),
+    "/build-along.css": ("build-along.css", "text/css"),
     "/js/views/settings-view.js": ("js/views/settings-view.js", "text/javascript"),
     "/motion.css": ("motion.css", "text/css"),
     "/js/views/motion.js": ("js/views/motion.js", "text/javascript"),
@@ -717,7 +721,12 @@ class Session:
             )
             return info
         if op == "mesh":
-            return {"mesh": p.mesh(rec, q.get("framing") is True)}
+            result = {"mesh": p.mesh(rec, q.get("framing") is True)}
+            if q.get("inspect") is True and rec.kind == "wood":
+                from . import inspection
+
+                result["inspection"] = inspection.describe(rec, result["mesh"])
+            return result
         if op == "file":
             return p.export(folder, q)
         if op == "sheet":
@@ -1206,7 +1215,11 @@ class Handler(BaseHTTPRequestHandler):
                 ):
                     return self.send_data(401, {"error": "Authentication required."})
                 return self._handle_events()
-            if self.path in ("/?tab=settings", "/?tab=keys"):
+            # History navigation writes these routes. Only serve the static shell.
+            if re.fullmatch(
+                r"/\?tab=[a-z-]{1,32}(?:&project=[a-zA-Z0-9][a-zA-Z0-9_-]{0,62})?(?:&stage=[a-z-]{1,32})?",
+                self.path,
+            ):
                 return self._serve_static("/")
             return self._serve_static(self.path)
 

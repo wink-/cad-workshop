@@ -10,6 +10,7 @@ import {
   submitAgent,
 } from "../agent.js";
 import { api, geo, isAbortError } from "../api.js";
+import { bindInspector } from "../inspection.js";
 import { bindEnclosurePlanner } from "../settings.js";
 import {
   bindExports,
@@ -187,7 +188,7 @@ function viewToolsHtml(units) {
     <span class="toolSep" role="separator" aria-orientation="vertical"></span>
     <div class="toolGroup" role="group" aria-label="Camera views">
       <button type="button" id="hero" hidden>Hero</button>
-      ${["Iso", "Top", "Front", "Right"].map((k) => btn(k.toLowerCase(), k)).join("")}
+      ${["Iso", "Top", "Front", "Back", "Right"].map((k) => btn(k.toLowerCase(), k)).join("")}
     </div>
     <span class="toolSep" role="separator" aria-orientation="vertical"></span>
     <div class="toolGroup" role="group" aria-label="Display toggles">
@@ -364,7 +365,7 @@ function bindViewerControls({ getViewer, onUnitsChange, onRenderMode, onExportPn
     }
   };
 
-  for (const key of ["hero", "iso", "top", "front", "right", "in", "out"]) {
+  for (const key of ["hero", "iso", "top", "front", "back", "right", "in", "out"]) {
     click("#" + key, () => actSafe(key));
   }
 
@@ -397,6 +398,7 @@ function bindViewerControls({ getViewer, onUnitsChange, onRenderMode, onExportPn
   click("#measure", () => {
     if (renderMode === "studio") return;
     measureActive = !measureActive;
+    if (measureActive) actSafe("measure-clear");
     actSafe("measure", measureActive);
     $("#measure")?.setAttribute("aria-pressed", String(measureActive));
     if (!measureActive) lastMeasurement = null;
@@ -982,7 +984,7 @@ export async function renderAssemblyDesign(p, ticket, ctx) {
   }
 }
 
-export async function renderDesign(p, ticket, ctx) {
+export async function renderDesign(p, ticket, ctx, selection) {
   const {
     screen,
     db,
@@ -999,6 +1001,16 @@ export async function renderDesign(p, ticket, ctx) {
   const fields = entries(p.parameters),
     plan = p.kind === "plan";
   const units = getUnits(p.units);
+  let checked = null, inspector, scope, lastSaved = true;
+  if (p.kind === "wood") {
+    screen.innerHTML = '<p role="status">Reading checked stock and geometry…</p>';
+    checked = await api("mesh", { inspect: true }, p, { abortKey:"design:mesh" });
+    if (ticket !== getGeneration()) return;
+  }
+  const inspection = checked?.inspection;
+  const stock = entries(inspection?.fields || {});
+  const parameters = {...p.parameters, ...inspection?.fields};
+  let target = selection?.digest === p.digest ? selection?.id : null;
 
   screen.innerHTML =
     title(
@@ -1011,14 +1023,27 @@ export async function renderDesign(p, ticket, ctx) {
  <div class="viewport grid">${!plan ? viewToolsHtml(units) : ""}<div id="object">Generating view…</div>
  ${!plan ? viewerHintHtml() : ""}
  <div class="caption"><span id="size">${size(p, units)}</span>${p.kind === "building" ? btn("frame", "Show framing") : ""}</div></div>
- ${!plan ? '<div id="designMotion" class="cartHost"></div>' + viewerControlsBarHtml() : ""}
+ ${!plan ? '<div id="designMotion" class="cartHost"></div>' + viewerControlsBarHtml() + '<div id="tryScene"></div>' : ""}
  <div class="chat" id="designAgentBar"><div class="row chatHead"><h3>${icon("assistant")} Workshop assistant</h3><span class="grow"></span></div>
  ${agentControlsHtml("design")}
  <div class="chips" id="designChips">${DESIGN_CHIPS.map((c) => `<button type="button" class="chipBtn" data-chip="${esc(c)}">${esc(c)}</button>`).join("")}</div>
  <div id="thread" aria-live="polite"></div>
+ <div id="pieceScope" hidden><span></span><button type="button" class="tinyLink">Whole project</button></div>
  <form id="ask"><input id="question" aria-label="Ask the assistant" autocomplete="off" required maxlength="2000" placeholder="Ask about dimensions or preview a change…"><button class="primary" aria-label="Send">${icon("send")}</button></form>
  </div></div>
- <section class="panel inspector"><h2>Parameters</h2><p>Source values · ${esc(p.units)}</p>
+ <section class="panel inspector">
+ ${plan ? "" : `<section class="partInspect">
+ <h2>Parts</h2>
+ <input type="search" data-search placeholder="Find a part or material" aria-label="Find part">
+ <select data-bodies aria-label="Named parts"></select>
+ <div data-property></div>
+ <div class="row"><button data-isolate>Isolate</button><button data-build>Build it</button><button data-change>Change this part</button></div>
+ <small data-direct></small>
+ <div data-stock-grid>${stock.map(([key,v])=>{
+   const [,id,dim]=key.split(".");
+   return `<label data-stock="${esc(id)}" hidden>${esc(label(dim.replace(/_(mm|in)$/,"")))} · ${esc(paramUnit(key))}<input type="text" inputmode="decimal" aria-label="${esc(key)}" data-key="${esc(key)}" value="${esc(v)}"></label>`;
+ }).join("")}</div></section>`}
+ <h2>Parameters</h2><p>Source values · ${esc(p.units)}</p>
  ${fields.length > 6 ? '<input id="paramFilter" class="paramFilter" type="search" placeholder="Filter parameters…" aria-label="Filter parameters">' : ""}
  ${fields.length ? '<div class="paramUndoBar"><button type="button" id="paramUndo" class="tinyLink" disabled title="Undo parameter edit (Ctrl+Z)">Undo</button><button type="button" id="paramRedo" class="tinyLink" disabled title="Redo parameter edit (Ctrl+Y)">Redo</button></div>' : ""}
  <div class="fields">${
@@ -1077,6 +1102,7 @@ export async function renderDesign(p, ticket, ctx) {
     ? bindViewerControls({
         getViewer: () => viewer,
         onUnitsChange: (u) => {
+          inspector?.units();
           if ($("#size")) {
             $("#size").innerHTML = previewResp
               ? "Preview · " + size(previewResp, u)
@@ -1091,8 +1117,9 @@ export async function renderDesign(p, ticket, ctx) {
     : null;
   if (!plan) bindViewerHint($("#object"));
 
-  function display(models, drawing) {
+  function display(models, drawing, saved = lastSaved) {
     if (ticket !== getGeneration()) return;
+    lastSaved = saved;
     lastModels = models;
     lastDrawing = drawing;
     viewer?.dispose();
@@ -1104,19 +1131,27 @@ export async function renderDesign(p, ticket, ctx) {
     }
     el.innerHTML =
       '<canvas aria-label="3D model. Drag to rotate, shift-drag to pan and scroll to zoom."></canvas>';
+    const bodies = models.map(b=>({...b}));
     viewer = showMesh(
       el.firstChild,
-      models,
+      bodies,
       p.kind,
       true,
       views,
       {
         ...controls?.viewerOpts,
+        onSelect(info) {
+          controls.viewerOpts.onSelect(info);
+          inspector?.selected(info);
+          if (scope && scope !== info?.id) setScope(null);
+        },
         motionHost: $("#designMotion"),
         renderMode: controls?.getRenderMode() || "technical",
       },
     );
     controls?.applyCurrentControlsToViewer();
+    inspector?.attach(bodies, viewer, saved, target);
+    target=null;
   }
 
   if (!plan && controls) {
@@ -1171,7 +1206,7 @@ export async function renderDesign(p, ticket, ctx) {
   async function original(n) {
     const mesh = plan
       ? null
-      : await geo(p, framing, { abortKey: "design:mesh" });
+      : checked?.mesh || await geo(p, framing, { abortKey: "design:mesh" });
     const drawing = plan
       ? await (
           await api("file", { file: "review.svg" }, p, {
@@ -1179,7 +1214,7 @@ export async function renderDesign(p, ticket, ctx) {
           })
         ).text()
       : null;
-    if (n === seq && ticket === getGeneration()) display(mesh, drawing);
+    if (n === seq && ticket === getGeneration()) display(mesh, drawing, true);
   }
 
   click("#frame", async () => {
@@ -1199,7 +1234,7 @@ export async function renderDesign(p, ticket, ctx) {
     }
   });
 
-  const inputs = all(".fields input");
+  const inputs = all(".fields input, [data-stock] input");
   const resetBtns = new Map(
     all(".paramReset").map((b) => [b.dataset.resetKey, b]),
   );
@@ -1303,7 +1338,7 @@ export async function renderDesign(p, ticket, ctx) {
         try {
           const r = await api("project-source", { action: "preview", text }, p);
           if (ticket !== getGeneration()) return;
-          display(r.mesh, r.drawing);
+          display(r.mesh, r.drawing, false);
           if ($("#facts")) $("#facts").innerHTML = facts(r.metrics);
           if ($("#size")) $("#size").innerHTML = "Preview · " + size(r, getUnits());
           if ($("#findings")) $("#findings").innerHTML = warnings(r.findings);
@@ -1368,7 +1403,7 @@ export async function renderDesign(p, ticket, ctx) {
     for (const i of inputs) {
       const k = i.dataset.key;
       const raw = i.value.trim();
-      const savedNum = Number(p.parameters[k]);
+      const savedNum = Number(parameters[k]);
       const rBtn = resetBtns.get(k);
       if (raw === "") {
         i.setAttribute("aria-invalid", "true");
@@ -1376,7 +1411,7 @@ export async function renderDesign(p, ticket, ctx) {
         if (rBtn) rBtn.hidden = false;
         continue;
       }
-      const parsed = parseDimensionInput(raw, p.units);
+      const parsed = parseDimensionInput(raw, k.endsWith("_in") ? "in" : k.endsWith("_mm") ? "mm" : p.units);
       if (parsed === null) {
         i.setAttribute("aria-invalid", "true");
         invalid.push(k);
@@ -1497,6 +1532,10 @@ export async function renderDesign(p, ticket, ctx) {
     const { vals, invalid } = readInputs(),
       n = ++seq;
     const isDirty = !!Object.keys(vals).length || invalid.length > 0;
+    if (isDirty) {
+      lastSaved = false;
+      inspector?.dirty();
+    }
     setDirty(isDirty || isSourceDirty());
     previewResp = null;
     $("#save").disabled = true;
@@ -1538,7 +1577,7 @@ export async function renderDesign(p, ticket, ctx) {
       try {
         const r = await api("preview", { changes: vals }, p);
         if (ticket !== getGeneration() || seq !== n) return;
-        display(r.mesh, r.drawing);
+        display(r.mesh, r.drawing, false);
         preview = r.preview;
         previewResp = r;
         $("#facts").innerHTML = facts(r.metrics);
@@ -1626,7 +1665,7 @@ export async function renderDesign(p, ticket, ctx) {
       const target = inputs.find((i) => i.dataset.key === k);
       if (!target) return;
       recordDiscreteEdit(() => {
-        target.value = String(p.parameters[k]);
+        target.value = String(parameters[k]);
       });
     };
   });
@@ -1634,7 +1673,7 @@ export async function renderDesign(p, ticket, ctx) {
   if ($("#revert")) {
     $("#revert").onclick = () => {
       recordDiscreteEdit(() => {
-        for (const el of inputs) el.value = String(p.parameters[el.dataset.key]);
+        for (const el of inputs) el.value = String(parameters[el.dataset.key]);
       });
     };
   }
@@ -1736,9 +1775,35 @@ export async function renderDesign(p, ticket, ctx) {
   });
   thread();
 
-  const runDesignAsk = (message) =>
+  const setScope=(id)=>{
+    scope=id;
+    $("#pieceScope").hidden=!id;
+    $("#pieceScope span").textContent=id ? "Change · "+id+" · saved source" : "";
+    $("#question").placeholder=id ? "Try “set width to …” or “set origin x to …”" : "Ask about dimensions or preview a change…";
+    $("#question").value="";
+  };
+  $("#pieceScope button").onclick=()=>setScope(null);
+  if (!plan) {
+    inspector=bindInspector($(".partInspect"),{
+      inspection, getUnits,
+      select:i=>viewer?.act("select",i),
+      build:id=>ctx.go("packet",p.name,null,{selection:{id,digest:p.digest}}),
+      change(id){
+        setScope(id);
+        $("#question").focus();
+      },
+      ask(name, text){
+        setScope(null);
+        $("#question").value=("About "+name+" · "+text+"\n").slice(0,800);
+        $("#question").focus();
+      }
+    });
+    views.push(inspector);
+  }
+  const runDesignAsk = (message, selectedPiece) =>
     submitAgent({
       p,
+      selectedPiece,
       chat,
       inputEl: $("#question"),
       submitBtn: $("#ask button"),
@@ -1746,9 +1811,16 @@ export async function renderDesign(p, ticket, ctx) {
       modelEl: $("#designModel"),
       ollamaEl: $("#designOllama"),
       reviewEl: $("#designReview"),
-      message,
+      message: selectedPiece && $("#designProvider").value !== "offline"
+        ? ("Change only the selected part " + selectedPiece + " (source axes X width, Y depth, Z height).\n" + message).slice(0,2000)
+        : message,
       renderThread: thread,
       onChanges: (changesMap) => {
+        if (selectedPiece && (scope !== selectedPiece ||
+            Object.keys(changesMap).some(k => k.split(".")[1] !== selectedPiece))) {
+          toast("Selection changed. No edits applied.");
+          return;
+        }
         const matched = inputs.some((i) =>
           Object.hasOwn(changesMap, i.dataset.key),
         );
@@ -1770,7 +1842,7 @@ export async function renderDesign(p, ticket, ctx) {
 
   $("#ask").onsubmit = task(async (e) => {
     e.preventDefault();
-    await runDesignAsk($("#question").value);
+    await runDesignAsk($("#question").value,scope);
   });
   all("#designChips [data-chip]").forEach((el) => {
     el.onclick = task(() => runDesignAsk(el.dataset.chip));

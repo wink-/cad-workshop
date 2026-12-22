@@ -31,6 +31,14 @@ For an existing workbench named `bench`, use the piece IDs from `panels.csv` or 
 
 The neighboring `checks.json` records the source revision and hashes, face order, first pages, dimensions, tile counts and PDF checksum. Export checks the current schedules against that revision and reopens the PDF to check page boxes, scale bars, stock edges, registration marks, pocket edges, bore centers and diameters. Rebuild after editing the design.
 
+## Compact patterns
+
+Run `cad templates NAME --compact --paper letter` to skip outline-only faces, group matching outside views and place multiple small patterns or tiles on a sheet. For a large set, select a part with `--piece ID` or confirm the page count with `--all`. Omit `--compact` for the original single-tile sheets, including blank outlines.
+
+Look up each piece in the visual index. A pattern may apply to several faces, including opposite faces whose projected marks match. Use the zero corner **for your piece** in the index. The caption on the tile describes the first piece in the group. Multiple tiles can share a page. The index lists their pages in grid order, and the column and row tags identify each tile. **Print at 100%** and verify both bars. Pocket-hole marks are jig references. Confirm the jig, stop and stock thickness separately. Reference-only fitting locations do not generate drill marks.
+
+The compact report records pattern IDs, page assignments and each face's orientation. The export reopens the PDF and checks its physical page sizes, scale bars, clipping rectangles, registration marks, stock outlines, bore diameters and machining lines.
+
 ## Orient each piece
 
 Look straight at the **outside** of the named face. Keep the printed side toward you. The header identifies the directions and the zero corner of the whole face. Coordinates are local to that piece in millimetres. The DXF and `operations.csv` always use increasing U and V from the piece minimum. The printable view reverses the horizontal direction on three faces so that paper can lie directly on the stock.
