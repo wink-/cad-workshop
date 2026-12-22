@@ -9,7 +9,7 @@
     ],
     "PreToolUse": [
       {
-        "matcher": "replace_file_content|write_to_file|multi_replace_file_content|Edit|Write|NotebookEdit|apply_patch|edit_file|write_file",
+        "matcher": "replace_file_content|write_to_file|multi_replace_file_content|apply_patch|edit_file|write_file",
         "hooks": [
           {
             "type": "command",
@@ -21,7 +21,7 @@
     ],
     "PostToolUse": [
       {
-        "matcher": "replace_file_content|write_to_file|multi_replace_file_content|Edit|Write|NotebookEdit|apply_patch|edit_file|write_file",
+        "matcher": "replace_file_content|write_to_file|multi_replace_file_content|apply_patch|edit_file|write_file",
         "hooks": [
           {
             "type": "command",

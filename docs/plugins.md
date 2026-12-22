@@ -40,11 +40,20 @@ If `.cad/venv` is missing, `setup/plugin_mcp.py` exits with code `1` and instruc
 
 ### 1. Antigravity
 
-Install from the local checkout or repository plugin directory:
+Register the initialized checkout directly in `~/.gemini/config/plugins.json` (replace `/path/to/parent` with the directory containing `cad-workshop`):
 
-```sh
-agy plugin install .
+```json
+{
+  "entries": [
+    {
+      "path": "/path/to/parent",
+      "include_only": ["cad-workshop"]
+    }
+  ]
+}
 ```
+
+Avoid running `agy plugin install .` on an initialized checkout: it copies the entire directory into `~/.gemini/config/plugins/`, which fails on the `.cad/venv/bin/python` symlink (and would duplicate extracted desktop apps under `.cad/apps/`). You can validate the plugin manifest offline with `agy plugin validate .`.
 
 Antigravity loads:
 - `.antigravity-plugin/plugin.json` (or `plugin.json`) for plugin metadata, skills (`.agents/skills`), and `assets/logo.svg`.

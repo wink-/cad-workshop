@@ -169,8 +169,13 @@ def detect_package_managers(system: str | None = None) -> dict:
         ready = has["brew"]
         primary = "brew" if ready else None
     elif os_name == "Linux":
-        ready = has["apt_get"] and has["sudo"]
-        primary = "apt-get" if ready else None
+        if has["apt_get"] and has["sudo"]:
+            primary = "apt-get"
+        elif has["pacman"] and has["sudo"]:
+            primary = "pacman"
+        else:
+            primary = None
+        ready = primary is not None
     else:
         ready = False
         primary = None
@@ -196,7 +201,7 @@ def detect_agent_clients(system: str | None = None) -> list[dict]:
         {
             "client": "antigravity",
             "detected": bool(shutil.which("agy")),
-            "command": "agy plugin install .",
+            "command": "register checkout in ~/.gemini/config/plugins.json (see docs/plugins.md)",
         },
         {
             "client": "claude_code",
@@ -216,7 +221,7 @@ def detect_agent_clients(system: str | None = None) -> list[dict]:
     ]
 
 
-def _preview_install_command(app_name: str, system: str) -> str:
+def _preview_install_command(app_name: str, system: str, manager: str | None = None) -> str:
     if app_name == "freecad":
         try:
             asset = freecad.package(apps.APPS["freecad"]["packages"])
@@ -224,7 +229,7 @@ def _preview_install_command(app_name: str, system: str) -> str:
         except (OSError, ValueError, KeyError):
             return f"Install FreeCAD {freecad.FREECAD_VERSION} (SHA-256 verified user-local archive)"
     try:
-        cmd = apps.command_for(apps.APPS[app_name], system)
+        cmd = apps.command_for(apps.APPS[app_name], system, manager=manager)
     except (KeyError, ValueError):
         return f"Install {app_name}"
     sanitized_parts = []
@@ -286,7 +291,10 @@ def _evaluate_profile(
     post_checks = list(spec.post_checks) if spec else []
 
     missing_apps = [app for app in profile_apps if not _app_installed(app)]
-    install_commands = [_preview_install_command(app, system) for app in missing_apps]
+    install_commands = [
+        _preview_install_command(app, system, manager=pkg_managers.get("primary"))
+        for app in missing_apps
+    ]
 
     if not missing_apps:
         return _sanitize_profile_entry(
@@ -347,7 +355,7 @@ def _evaluate_profile(
                 "status": "skip",
                 "reason": (
                     "Required system package manager is unavailable on this OS "
-                    "(need winget on Windows, brew on macOS, or sudo + apt-get on Linux)."
+                    "(need winget on Windows, brew on macOS, or sudo + apt-get/pacman on Linux)."
                 ),
                 "apps": profile_apps,
                 "missing_apps": missing_apps,
@@ -629,6 +637,13 @@ def _default_configure_units(units: str) -> None:
     machine.save(cfg)
 
 
+def _default_refresh(installed_profiles: list[str]) -> None:
+    cfg = machine.load()
+    profiles = list(dict.fromkeys([*cfg["required"], *installed_profiles]))
+    report = core.doctor(profiles, cfg["printer"])
+    capabilities.automatic(capabilities.refresh, report)
+
+
 def apply_setup(
     plan: dict,
     *,
@@ -649,7 +664,6 @@ def apply_setup(
     do_provision = provision_fn or apps.provision
     do_init_ws = init_workspace_fn or (lambda: workspace.init(core.ROOT))
     do_units = configure_units_fn or _default_configure_units
-    do_refresh = refresh_fn or (lambda: capabilities.automatic(capabilities.refresh))
     do_confirm = confirm_fn or (lambda secs: countdown_confirm(secs, stream=out))
 
     workspace_initialized = False
@@ -690,7 +704,10 @@ def apply_setup(
         if confirmed:
             with redirect_stdout(out):
                 do_provision(to_install, True)
-            do_refresh()
+            if refresh_fn is not None:
+                refresh_fn()
+            else:
+                _default_refresh(to_install)
             apps_installed = to_install
         else:
             apps_cancelled = True

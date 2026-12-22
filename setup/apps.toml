@@ -13,6 +13,7 @@ windows = ["Git/cmd/git.exe"]
 winget = "Git.Git"
 brew = ["git"]
 apt = "git"
+pacman = "git"
 
 [apps.freecad]
 commands = ["freecad", "FreeCAD"]
@@ -38,6 +39,7 @@ mac = ["PrusaSlicer*.app/Contents/MacOS/PrusaSlicer"]
 winget = "Prusa3D.PrusaSlicer"
 brew = ["--cask", "prusaslicer"]
 apt = "prusa-slicer"
+pacman = "prusa-slicer"
 
 [apps.librecad]
 commands = ["librecad", "LibreCAD"]
@@ -46,6 +48,7 @@ mac = ["LibreCAD*.app/Contents/MacOS/LibreCAD"]
 winget = "LibreCAD.LibreCAD"
 brew = ["--cask", "librecad"]
 apt = "librecad"
+pacman = "librecad"
 
 [apps.blender]
 commands = ["blender"]
@@ -54,6 +57,7 @@ mac = ["Blender*.app/Contents/MacOS/Blender"]
 winget = "BlenderFoundation.Blender"
 brew = ["--cask", "blender"]
 apt = "blender"
+pacman = "blender"
 
 [apps.kicad]
 commands = ["kicad-cli", "kicad"]
@@ -62,6 +66,7 @@ mac = ["KiCad/KiCad.app/Contents/MacOS/kicad-cli", "KiCad/KiCad.app/Contents/Mac
 winget = "KiCad.KiCad"
 brew = ["--cask", "kicad"]
 apt = "kicad"
+pacman = "kicad"
 
 [apps.ngspice]
 commands = ["ngspice"]
@@ -70,3 +75,4 @@ mac = ["ngspice"]
 winget = "ngspice.ngspice"
 brew = ["ngspice"]
 apt = "ngspice"
+pacman = "ngspice"

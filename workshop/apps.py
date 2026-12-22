@@ -56,7 +56,15 @@ def selected(profiles):
     )
 
 
-def command_for(app, system):
+def linux_package_manager():
+    """Return the first supported Linux package manager found on PATH."""
+    for name in ("apt-get", "pacman"):
+        if shutil.which(name):
+            return name
+    return None
+
+
+def command_for(app, system, manager=None):
     if system == "Windows":
         return [
             "winget",
@@ -82,7 +90,14 @@ def command_for(app, system):
                 str(Path.home() / ".local"),
                 app["npm"],
             ]
-        return ["sudo", "apt-get", "install", "-y", app["apt"]]
+        pkg_mgr = manager or linux_package_manager() or "apt-get"
+        if pkg_mgr == "apt-get":
+            return ["sudo", "apt-get", "install", "-y", app["apt"]]
+        if pkg_mgr == "pacman":
+            if "pacman" not in app:
+                raise ValueError("No pacman package configured for this app.")
+            return ["sudo", "pacman", "-S", "--needed", "--noconfirm", app["pacman"]]
+        raise ValueError(f"No package manager configured for {system}: {pkg_mgr}")
     raise ValueError(f"No package manager configured for {system}")
 
 
