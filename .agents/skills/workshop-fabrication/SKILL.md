@@ -30,12 +30,13 @@ Read AGENTS.md, the project brief and the guide for the requested job. Inspect G
 
 ### Woodshop DFM & Craft Checklist
 
-Before handing off a finished wood design, check both `cad review NAME --json` and `cad cut NAME --json` for woodshop DFM warnings (`NARROW_POCKET_HOLE_PAIR`, `UNFASTENED_WOOD_PART`, `DOUBLE_FRONT_HANDLE_BOLT`, `LOW_YIELD_ORPHAN_STOCK`, `TIGHT_BOARD_END_MARGIN`) and audit `shopping.csv` + `stock.csv`:
+Before handing off a finished wood design, check both `cad review NAME --json` and `cad cut NAME --json` for woodshop DFM warnings (`NARROW_POCKET_HOLE_PAIR`, `UNFASTENED_WOOD_PART`, `DOUBLE_FRONT_HANDLE_BOLT`, `SCREW_ON_GLUE_SEAM`, `POCKET_SCREW_TIP_COLLISION`, `TRAPPED_CROSS_GRAIN_PANEL`, `LOW_YIELD_ORPHAN_STOCK`, `TIGHT_BOARD_END_MARGIN`) and audit `shopping.csv` + `stock.csv`:
 
 - **Consolidate stock widths**: prefer symmetric equal-width glue-ups (e.g. `3 × 1×6` = `16-1/2"` instead of buying an orphan `1×10` for one piece) to cut waste and keep panels flatter.
-- **Hide glue seams & pockets**: orient laminated `1×2` leg seams to the sides so front/back faces stay seamless, face front-rail pocket holes upward (`z+`), and keep case-side pocket holes clear of drawer-slide tracks.
-- **Respect pine splitting & end trim**: use **1 centered pocket screw per end** on `<= 2"` (`1×2`) stock, and set `trim_in = 0.5` (`1/2"` per end) in `src/cutting.toml` on retail boards or rough framing so cuts never rely on exact factory-square ends.
-- **Match fasteners to double fronts & seasonal movement**: itemize `#8-32 × 1-3/4"` (`45 mm`) machine screws whenever a pull bolts through a double-thickness (`1-1/2"`) drawer front, and fasten cross-grain solid tops/shelves with figure-8 clips or slotted fasteners.
+- **Hide glue seams & avoid driving into them**: orient laminated `1×2` leg seams to the sides so front/back faces stay seamless, face front-rail pocket holes upward (`z+`), and keep case-side pocket holes clear of drawer-slide tracks; do not land pocket screws within `3.0 mm` of a same-role glue seam (shift at least `6 mm` / `1/4"` off the seam or use solid stock).
+- **Stagger orthogonal pocket screws**: inside a shared receiving piece (assuming mid-thickness exit and `19.05 mm` / `~3/4"` penetration), stagger crossing pocket screws from different owners by at least `13 mm` (`1/2"`) so tips clear the `6.0 mm` (`1/4"`) collision check.
+- **Respect pine splitting & end trim**: use **1 centered pocket screw per end** on `<= 2"` (`1×2`) stock, and set `trim_in = 0.5` (`1/2"` per end) in `src/cutting.toml` on retail boards or rough framing so cuts never rely on exact factory-square ends. Note `cad cut` automatically balances same-SKU board slack (lifting minimum offcut margin by `>= 3.175 mm` / `1/8"` without increasing purchased length or board count).
+- **Match fasteners to double fronts & seasonal movement**: itemize `#8-32 × 1-3/4"` (`45 mm`) machine screws whenever a pull bolts through a double-thickness (`1-1/2"`) drawer front, and fasten cross-grain solid tops/shelves (`>= 200 mm` wide) with figure-8 clips or slotted fasteners while leaving `1.5–3.0 mm` (`1/16–1/8"`) total expansion slack at corner leg notches (or unglued seams).
 
 ## Moving carts and folding benches
 

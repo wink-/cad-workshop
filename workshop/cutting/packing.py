@@ -163,6 +163,7 @@ def _balance_board_slack(plan, lengths, trim, kerf, min_gain=None):
         return plan
     if min_gain is None:
         min_gain = ticks(3.175)  # 1/8 in
+    require(min_gain > 0, "min_gain must be positive")
     by_id = {}
     for stock in plan:
         for pid, rect, _ in stock.layouts:

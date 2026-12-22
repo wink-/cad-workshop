@@ -134,7 +134,7 @@ def _request(provider, model, prompt, *, max_output=MAX_OUTPUT, images=None):
             text={"format": {"type": "json_object"}},
         )
     if provider == "gemini":
-        # Direct text-only Interactions API. The separate Gemini CLI remains
+        # Direct Interactions API (text or multimodal PNG sheets). The separate Gemini CLI remains
         # restricted to the built-in synthetic drawing cases.
         if b64_images:
             gem_input = [{"type": "text", "text": prompt}]

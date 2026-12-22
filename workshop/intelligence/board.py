@@ -12,6 +12,7 @@ import hashlib
 import http.client
 import io
 import json
+import math
 import re
 import subprocess
 import tomllib
@@ -30,12 +31,13 @@ CONFIG_SCHEMA = "cad-workshop-review-board-config/v1"
 MAX_REVIEWERS = 3
 BOARD_PROMPT_LIMIT = 98_304
 BOARD_ANSWER_LIMIT = 16_384
-BOARD_MAX_OUTPUT = 2_048
+BOARD_MAX_OUTPUT = 4_096
 
 _ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,31}$")
 _PATH_SCRUB_RE = re.compile(
-    r"(?:[A-Za-z]:\\[^\s\"'`]+|/(?:home|Users|tmp|var|etc|opt|mnt|Volumes)/[^\s\"'`]+)"
+    r"(?:[A-Za-z]:[\\/][^\s\"'`]+|/(?:home|Users|root|tmp|var|etc|opt|mnt|Volumes)/[^\s\"'`]+)"
 )
+_PATH_KEY_RE = re.compile(r"(?:^|_)(?:path|paths|file|files|dir|dirs|directory|filepath|filename)(?:$|_)")
 _VERDICTS = ("approve", "revise", "block")
 _CONFIDENCES = ("low", "medium", "high")
 _SEVERITIES = ("high", "medium", "low")
@@ -134,7 +136,7 @@ def _sanitize_value(value, *, max_depth: int = 6):
             key = str(k)
             if any(tok in key.lower() for tok in _SECRET_TOKENS):
                 continue
-            if "path" in key.lower() or "dir" in key.lower() or "file" in key.lower():
+            if _PATH_KEY_RE.search(key.lower()):
                 continue
             out[key] = _sanitize_value(v, max_depth=max_depth - 1)
         return out
@@ -154,7 +156,10 @@ def _parse_csv_rows(raw: bytes | None, *, max_rows: int = 200) -> list[dict]:
                 continue
             try:
                 num = float(v)
-                cleaned[k] = int(num) if num.is_integer() and "." not in v else round(num, 4)
+                if not math.isfinite(num):
+                    cleaned[k] = _scrub(v, limit=120)
+                else:
+                    cleaned[k] = int(num) if num.is_integer() and "." not in v else round(num, 4)
             except ValueError:
                 cleaned[k] = _scrub(v, limit=120)
         if cleaned:
@@ -180,8 +185,21 @@ def _latest_cut_dir(folder: Path) -> Path | None:
     return max(cuts, key=lambda p: p.name) if cuts else None
 
 
+def _read_regular_bytes(path: Path) -> bytes | None:
+    if path.is_file() and not path.is_symlink():
+        return path.read_bytes()
+    return None
+
+
 def _packet_digest(packet: dict) -> str:
-    canonical = json.dumps(packet, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    # Hash visual content by SVG identity so fingerprints match across stations with/without rsvg-convert.
+    for_hash = dict(packet)
+    if isinstance(for_hash.get("visuals"), list):
+        for_hash["visuals"] = [
+            {k: v[k] for k in ("id", "kind", "label", "svg", "sha256") if k in v}
+            for v in for_hash["visuals"]
+        ]
+    canonical = json.dumps(for_hash, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
     return hashlib.sha256(canonical.encode("utf8")).hexdigest()
 
 
@@ -215,20 +233,9 @@ def _build_packet_with_visuals(project: str, *, include_visuals: bool = True, re
             settings_data = {}
         cut_plan = {
             "settings": _sanitize_value(settings_data),
-            "stock": _parse_csv_rows(
-                (cut_dir / "stock.csv").read_bytes() if (cut_dir / "stock.csv").is_file() else None,
-                max_rows=100,
-            ),
-            "shop": _parse_csv_rows(
-                (cut_dir / "shop.csv").read_bytes() if (cut_dir / "shop.csv").is_file() else None,
-                max_rows=200,
-            ),
-            "shopping": _parse_csv_rows(
-                (cut_dir / "shopping.csv").read_bytes()
-                if (cut_dir / "shopping.csv").is_file()
-                else None,
-                max_rows=120,
-            ),
+            "stock": _parse_csv_rows(_read_regular_bytes(cut_dir / "stock.csv"), max_rows=100),
+            "shop": _parse_csv_rows(_read_regular_bytes(cut_dir / "shop.csv"), max_rows=200),
+            "shopping": _parse_csv_rows(_read_regular_bytes(cut_dir / "shopping.csv"), max_rows=120),
         }
 
     visuals: list[board_visuals.VisualSheet] = []
@@ -253,7 +260,7 @@ def _build_packet_with_visuals(project: str, *, include_visuals: bool = True, re
                     off_txt = (
                         f"offcut {off * 1000 / 25.4:.2f} in"
                         if isinstance(off, (int, float)) and not y_mm
-                        else (f"offcut {off:.3f} m²" if isinstance(off, (int, float)) else "")
+                        else (f"offcut {off * 10.7639:.2f} ft²" if isinstance(off, (int, float)) else "")
                     )
                 else:
                     size_txt = (
@@ -261,7 +268,8 @@ def _build_packet_with_visuals(project: str, *, include_visuals: bool = True, re
                         if isinstance(x_mm, (int, float)) and isinstance(y_mm, (int, float))
                         else (f"{x_mm:g} mm" if isinstance(x_mm, (int, float)) else "")
                     )
-                    off_txt = f"offcut {off:.3f}" if isinstance(off, (int, float)) else ""
+                    unit_lbl = "m²" if isinstance(y_mm, (int, float)) else "m"
+                    off_txt = f"offcut {off:.3f} {unit_lbl}" if isinstance(off, (int, float)) else ""
                 stock_meta[sid] = " · ".join(part for part in (grp, size_txt, off_txt) if part)
         visuals = board_visuals.extract_visuals(
             rec.files,
@@ -293,7 +301,7 @@ def _build_packet_with_visuals(project: str, *, include_visuals: bool = True, re
         },
         "revision": {
             "id": rec.directory.name,
-            "design_sha256": rec.identity().get("design_sha256"),
+            "source_sha256": rec.identity().get("source_sha256"),
         },
         "envelope": _sanitize_value(
             {
@@ -741,7 +749,15 @@ def run_board(project: str, *, confirm_send: bool = False, include_visuals: bool
     return report
 
 
-def import_reply(project: str, reviewer_id: str, file_path: Path, *, provider: str = "external", model: str = "imported") -> dict:
+def import_reply(
+    project: str,
+    reviewer_id: str,
+    file_path: Path,
+    *,
+    provider: str = "external",
+    model: str = "imported",
+    include_visuals: bool = True,
+) -> dict:
     """Import one offline/external reviewer JSON reply into the board report."""
     require(
         isinstance(reviewer_id, str) and bool(_ID_RE.match(reviewer_id)),
@@ -751,7 +767,7 @@ def import_reply(project: str, reviewer_id: str, file_path: Path, *, provider: s
         file_path.is_file() and not file_path.is_symlink(),
         "Provide a regular JSON file for import.",
     )
-    packet = build_packet(project)
+    packet = build_packet(project, include_visuals=include_visuals, render_png=False)
     raw = file_path.read_text(encoding="utf8")
     parsed = json.loads(_strip_json_fence(raw))
     if isinstance(parsed, dict) and "fingerprint" in parsed:
@@ -852,6 +868,11 @@ def register(actions) -> None:
     p_import.add_argument("--reviewer-id", required=True)
     p_import.add_argument("--provider", default="external")
     p_import.add_argument("--model", default="imported")
+    p_import.add_argument(
+        "--no-visuals",
+        action="store_true",
+        help="match fingerprint of a text-only (--no-visuals) packet",
+    )
     p_import.add_argument("file", type=Path)
     p_import.add_argument("--json", action="store_true", help="print JSON (default)")
 
@@ -884,5 +905,6 @@ def run(args) -> dict:
             args.file,
             provider=args.provider,
             model=args.model,
+            include_visuals=not getattr(args, "no_visuals", False),
         )
     raise ValueError("Unknown board action.")

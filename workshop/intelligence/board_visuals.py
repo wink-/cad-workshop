@@ -273,7 +273,7 @@ def extract_visuals(
         add("review-ortho", "ortho", "2D orthographic review sheet", _ensure_standalone_svg(review_raw.decode("utf-8-sig", errors="replace")))
 
     # 2. Cut plan maps (from cutting-*/cutting.html)
-    if cut_dir is not None and (cut_dir / "cutting.html").is_file():
+    if cut_dir is not None and (cut_dir / "cutting.html").is_file() and not (cut_dir / "cutting.html").is_symlink():
         cut_html = (cut_dir / "cutting.html").read_text(encoding="utf-8-sig", errors="replace")
         cut_svgs = _extract_svgs(cut_html)
         if cut_svgs:

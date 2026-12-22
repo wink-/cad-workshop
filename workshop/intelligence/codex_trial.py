@@ -67,7 +67,7 @@ def invoke(variant, confirmation):
 
 def plan(prompt, model=MODEL, image=None):
     """A separately authorized turn. Optionally accepts one PNG drawing sheet."""
-    return _turn(prompt, image, model)["raw"]
+    return _turn(prompt, image, model, isolate=True)["raw"]
 
 
 def _text_home():
@@ -87,7 +87,7 @@ def _text_home():
     return str(home)
 
 
-def _turn(prompt, image, model=MODEL):
+def _turn(prompt, image, model=MODEL, *, isolate=False):
     client = shutil.which("codex.exe" if os.name == "nt" else "codex")
     require(client and Path(client).is_absolute(), "Codex executable unavailable.")
     with TemporaryDirectory(prefix="cw-turn-") as tmp:
@@ -111,7 +111,7 @@ def _turn(prompt, image, model=MODEL):
             if key in os.environ
         }
         env.update(TEMP=tmp, TMP=tmp, TMPDIR=tmp)
-        if image is None:
+        if image is None or isolate:
             env["CODEX_HOME"] = _text_home()
         version = subprocess.run(
             [client, "--version"],
@@ -172,7 +172,7 @@ def _turn(prompt, image, model=MODEL):
         if image is not None:
             (cwd / "drawing.png").write_bytes(image)
             args.extend(["--image", "drawing.png"])
-        else:
+        if image is None or isolate:
             args.extend(
                 [
                     "-c",

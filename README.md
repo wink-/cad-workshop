@@ -113,7 +113,7 @@ Open **Settings → API keys** in a personal app session to [save and test keys]
 
 ## Phase 19.1 · Independent design review
 
-Use `./cad ai providers` and `./cad ai plan --project NAME` to inspect local options. Run `./cad ai review --project NAME` for a local measurement comparison, then open **Engineering → Independent design review**. A second reader can check a private offline packet. Only the built-in synthetic drawing is eligible for the experimental Gemini adapter. Paid requests are disabled by default.
+Use `./cad ai providers` and `./cad ai plan --project NAME` to inspect local options. Run `./cad ai review --project NAME` for a local measurement comparison, then open **Engineering → Independent design review**. A second reader can check a private offline packet. For multi-reviewer DFM checks, `cad ai board` runs up to 3 independent reviewers over a compact JSON packet and shop-packet visual sheets with zero workshop skills. It defaults to a dry-run and requires `--confirm-send` for live calls. Only the built-in synthetic drawing is eligible for the experimental Gemini adapter. Paid requests are disabled by default.
 
 [Independent review](docs/independent-review.md) · [Drawing benchmark](docs/drawing-benchmark.md) · [Gemini API CLI](docs/gemini.md) · [Review skill](.agents/skills/workshop-independent-review/SKILL.md)
 

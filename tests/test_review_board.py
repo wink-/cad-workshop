@@ -252,3 +252,38 @@ class ReviewBoardTests(TestCase):
             self.assertEqual(ant["messages"][0]["content"][1]["type"], "image")
             _, opr = edit_providers._request("openrouter", "openai/gpt-5-mini", "hi", images=[png_bytes])
             self.assertEqual(opr["messages"][0]["content"][1]["type"], "image_url")
+
+    def test_sanitize_preserves_domain_keys_and_matches_fingerprints(self):
+        from workshop.intelligence import codex_trial
+
+        sanitized = board._sanitize_value(
+            {
+                "edge_profiles": [{"piece": "top", "direction": "x+"}],
+                "output_path": "should-drop",
+                "work_dir": "should-drop",
+                "source_file": "should-drop",
+            }
+        )
+        self.assertIn("edge_profiles", sanitized)
+        self.assertEqual(sanitized["edge_profiles"][0]["direction"], "x+")
+        self.assertNotIn("output_path", sanitized)
+        self.assertNotIn("work_dir", sanitized)
+        self.assertNotIn("source_file", sanitized)
+
+        pkt_png = board.build_packet("board-demo", include_visuals=True, render_png=True)
+        pkt_svg = board.build_packet("board-demo", include_visuals=True, render_png=False)
+        self.assertEqual(pkt_png["fingerprint"], pkt_svg["fingerprint"])
+        self.assertTrue(pkt_png["revision"]["source_sha256"])
+
+        pkt_text = board.build_packet("board-demo", include_visuals=False, render_png=False)
+        reply_file = self.root / "text-only.json"
+        reply_file.write_text(
+            json.dumps({**_valid_reply(verdict="approve"), "fingerprint": pkt_text["fingerprint"]}),
+            encoding="utf8",
+        )
+        rep = board.import_reply("board-demo", "txt1", reply_file, include_visuals=False)
+        self.assertEqual(rep["board_verdict"], "approve")
+
+        with patch.object(codex_trial, "_turn", return_value={"raw": "{}"}) as mock_turn:
+            codex_trial.plan("hi", image=b"\x89PNG")
+        self.assertTrue(mock_turn.call_args.kwargs.get("isolate"))
