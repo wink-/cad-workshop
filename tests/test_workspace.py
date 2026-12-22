@@ -420,7 +420,7 @@ class PersonalWorkspaceTest(TestCase):
         link_target.mkdir()
         fixtures.link_path(projects_dir / "linked-proj", link_target)
 
-        # 7. Catalog sidecar warning & corrupt SQLite error.
+        # 7. Catalog sidecar warning (skips opening DB), then corrupt SQLite error once clean.
         wal = self.personal / ".cad/catalog.sqlite3-wal"
         wal.write_bytes(b"wal")
         corrupt_db = self.personal / ".cad/catalog.sqlite3"
@@ -437,7 +437,14 @@ class PersonalWorkspaceTest(TestCase):
         self.assertIn(("Bad Name", "invalid_project_name"), by_code)
         self.assertIn(("linked-proj", "linked_path"), by_code)
         self.assertIn((".cad/catalog.sqlite3-wal", "sqlite_sidecar"), by_code)
-        self.assertIn((".cad/catalog.sqlite3", "catalog_error"), by_code)
+        self.assertNotIn((".cad/catalog.sqlite3", "catalog_error"), by_code)
+        self.assertTrue(wal.exists())
+        wal.unlink()
+        result = workspace_check.check(self.root)
+        self.assertIn(
+            (".cad/catalog.sqlite3", "catalog_error"),
+            {(i["target"], i["code"]) for i in result["issues"]},
+        )
         self.assertEqual(result["projects_needing_rebuild"], 1)
         self.assertEqual(result["projects_broken"], 5)
 
@@ -463,3 +470,128 @@ class PersonalWorkspaceTest(TestCase):
         ):
             self.assertEqual(workspace.run(args), 1)
         self.assertFalse(json.loads(stdout.getvalue())["ok"])
+
+    def test_check_git_sync_upload_preflight(self):
+        from workshop import workspace_check
+        from workshop.app import lifecycle
+
+        workspace.init(self.root)
+        # Prepare clean git-sync config and init a git repo inside the temp workspace.
+        self.assertTrue(workspace_check.check(self.root, fix=True, git_sync=True)["ok"])
+        subprocess.check_call(
+            ["git", "-C", str(self.personal), "init", "-q"],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        subprocess.check_call(
+            [
+                "git",
+                "-C",
+                str(self.personal),
+                "remote",
+                "add",
+                "origin",
+                "https://github.com/wink-/cad-workshop.git",
+            ]
+        )
+
+        # 1. Nested .git repo inside a project folder.
+        nested_dir = self.personal / "projects" / "nested-proj"
+        (nested_dir / ".git").mkdir(parents=True)
+        (nested_dir / "design.toml").write_text(
+            'name = "nested-proj"\nkind = "part"\n', encoding="utf-8"
+        )
+
+        # 2. Secret filename (force-check with non-ignored name) and secret content.
+        env_secret = nested_dir / "credentials.json"
+        env_secret.write_text('{"note": "placeholder"}\n', encoding="utf-8")
+        token_value = "ghp_" + ("a" * 24)
+        pem_header = "-----BEGIN " + "RSA " + "PRIVATE KEY-----"
+        cred_url = "https://u" + ":pw@" + "example.org/x"
+        secret_file = self.personal / "projects" / "nested-proj" / "notes.txt"
+        secret_file.write_text(
+            f"{token_value}\n{pem_header}\n{cred_url}\n", encoding="utf-8"
+        )
+
+        # 3. Large & oversized files (using patched thresholds).
+        large_file = self.personal / "projects" / "nested-proj" / "medium.bin"
+        large_file.write_bytes(b"\0" * 1200)
+        huge_file = self.personal / "projects" / "nested-proj" / "huge.bin"
+        huge_file.write_bytes(b"\0" * 2400)
+
+        # 4. OS junk file (remove from .gitignore temporarily to verify warning).
+        ignore_path = self.personal / ".gitignore"
+        orig_ignore = ignore_path.read_text(encoding="utf-8")
+        ignore_path.write_text(
+            orig_ignore.replace(".DS_Store\n", ""), encoding="utf-8"
+        )
+        junk = self.personal / "projects" / "nested-proj" / ".DS_Store"
+        junk.write_bytes(b"junk")
+
+        # 5. Live Studio + SQLite WAL sidecar under --git-sync.
+        cat_db = self.personal / ".cad" / "catalog.sqlite3"
+        cat_wal = self.personal / ".cad" / "catalog.sqlite3-wal"
+        from workshop.catalog import ledger, records as catalog_records
+
+        ledger.load(cat_db, catalog_records.builtin(), events=[])
+        cat_db.touch()
+        cat_wal.write_bytes(b"wal")
+        server_json = self.personal / ".cad" / "server.json"
+        server_json.write_text(
+            json.dumps({"pid": os.getpid(), "birth": 1.0, "port": 8123}),
+            encoding="utf-8",
+        )
+
+        with (
+            patch.object(workspace_check, "_WARN_FILE_BYTES", 1024),
+            patch.object(workspace_check, "_BLOCK_FILE_BYTES", 2048),
+            patch.object(lifecycle, "is_running", return_value=True),
+        ):
+            res = workspace_check.check(self.root, git_sync=True)
+
+        self.assertFalse(res["ok"])
+        self.assertTrue(res["git_upload_checked"])
+        codes = {(i["target"], i["code"], i["severity"]) for i in res["issues"]}
+        self.assertIn(("origin", "public_remote", "error"), codes)
+        self.assertIn(("projects/nested-proj", "nested_git_repo", "error"), codes)
+        self.assertIn(("projects/nested-proj/credentials.json", "secret_file", "error"), codes)
+        self.assertIn(("projects/nested-proj/notes.txt", "secret_detected", "error"), codes)
+        self.assertIn(("projects/nested-proj/medium.bin", "large_file", "warning"), codes)
+        self.assertIn(("projects/nested-proj/huge.bin", "oversized_file", "error"), codes)
+        self.assertIn(("projects/nested-proj/.DS_Store", "os_junk_file", "warning"), codes)
+        self.assertIn((".cad/server.json", "studio_running", "error"), codes)
+        self.assertIn((".cad/catalog.sqlite3-wal", "sqlite_sidecar", "error"), codes)
+        self.assertTrue(cat_wal.exists())
+        # Never echo secret values in messages.
+        all_messages = " ".join(i["message"] for i in res["issues"])
+        self.assertNotIn(token_value, all_messages)
+        self.assertNotIn(cred_url, all_messages)
+
+        # Clean up all blockers and verify private remote passes cleanly.
+        subprocess.check_call(
+            [
+                "git",
+                "-C",
+                str(self.personal),
+                "remote",
+                "set-url",
+                "origin",
+                "https://github.com/example/my-private-cad.git",
+            ]
+        )
+        import shutil
+
+        shutil.rmtree(nested_dir / ".git")
+        env_secret.unlink()
+        secret_file.unlink()
+        large_file.unlink()
+        huge_file.unlink()
+        junk.unlink()
+        cat_wal.unlink(missing_ok=True)
+        cat_db.unlink(missing_ok=True)
+        server_json.unlink()
+        ignore_path.write_text(orig_ignore, encoding="utf-8")
+
+        clean = workspace_check.check(self.root, git_sync=True)
+        self.assertTrue(clean["ok"], clean["issues"])
+        self.assertEqual(clean["issues"], [])

@@ -30,6 +30,17 @@ GIT_SYNC_IGNORE = """\
 /.cad/catalog.sqlite3-journal
 /out/
 /projects/*/out/
+.DS_Store
+Thumbs.db
+desktop.ini
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.kdbx
 """
 
 GIT_SYNC_ATTRIBUTES = """\
@@ -58,6 +69,186 @@ _MACHINE_TRACKED_RE = re.compile(
     r"|projects/[^/]+/out/"
     r")"
 )
+_SENSITIVE_MACHINE_RE = re.compile(r"^\.cad/(?:auth/|cloud_sync)")
+_WARN_FILE_BYTES = 25 * 1024 * 1024
+_BLOCK_FILE_BYTES = 95 * 1024 * 1024
+_TEXT_SCAN_MAX_BYTES = 2 * 1024 * 1024
+_OS_JUNK_NAMES = frozenset({".ds_store", "thumbs.db", "desktop.ini"})
+_SECRET_SUFFIXES = frozenset({".pem", ".key", ".p12", ".pfx", ".kdbx", ".jks"})
+_SECRET_NAMES = frozenset(
+    {"id_rsa", "id_ed25519", "id_ecdsa", ".netrc", "credentials.json", "token.json"}
+)
+_SECRET_PATTERNS = (
+    (
+        "private key header",
+        re.compile(r"-----BEGIN " r"(?:[A-Z0-9]+ )*" r"PRIVATE KEY-----"),
+    ),
+    (
+        "GitHub token",
+        re.compile(r"\b(?:gh[pousr]_|github_pat_)[A-Za-z0-9_]{16,}\b"),
+    ),
+    (
+        "API key",
+        re.compile(r"\bsk-(?:proj-|ant-)[A-Za-z0-9_-]{16,}\b"),
+    ),
+    (
+        "AWS access key",
+        re.compile(r"\bAKIA" r"[0-9A-Z]{16}\b"),
+    ),
+    (
+        "Google API key",
+        re.compile(r"\bAIza[0-9A-Za-z_-]{30,}\b"),
+    ),
+    (
+        "Slack token",
+        re.compile(r"\bxox[baprs]-[A-Za-z0-9-]{10,}\b"),
+    ),
+    (
+        "credentialed URL",
+        re.compile(r"https?://[^\s/:@]+:[^\s/@]+@[^\s/]+"),
+    ),
+)
+_DEFAULT_WALK_SKIP_DIRS = frozenset(
+    {
+        ".git",
+        "out",
+        ".cad/auth",
+        ".cad/cache",
+        ".cad/backups",
+        ".cad/archive",
+        ".cad/cloud_failed",
+    }
+)
+
+
+def _normalize_remote(url: str) -> str:
+    value = url.strip()
+    if value.endswith(".git"):
+        value = value[:-4]
+    value = re.sub(r"^(?:https?|ssh|git)://", "", value, flags=re.IGNORECASE)
+    if "@" in value:
+        # Handle SCP-style git@host:owner/repo as well as user@host/owner/repo.
+        after_at = value.split("@", 1)[1]
+        if ":" in after_at and "/" in after_at.split(":", 1)[1] and not after_at.split(":", 1)[1].startswith("/"):
+            value = after_at.replace(":", "/", 1)
+        elif ":" in after_at and "/" not in after_at.split(":", 1)[0]:
+            value = after_at.replace(":", "/", 1)
+        else:
+            value = after_at
+    return value.rstrip("/").lower()
+
+
+def _is_secret_filename(rel: str) -> bool:
+    name = Path(rel).name
+    lower = name.lower()
+    if lower == ".env" or (
+        lower.startswith(".env.") and lower not in (".env.example", ".env.sample")
+    ):
+        return True
+    if Path(lower).suffix in _SECRET_SUFFIXES:
+        return True
+    return lower in _SECRET_NAMES
+
+
+def _scan_file_for_secrets(path: Path) -> str | None:
+    if path.suffix.lower() == ".sqlite3":
+        return None
+    try:
+        st = path.lstat()
+        if st.st_size > _TEXT_SCAN_MAX_BYTES:
+            return None
+        raw = path.read_bytes()
+    except OSError:
+        return None
+    if b"\0" in raw:
+        return None
+    text = raw.decode("utf-8", errors="ignore")
+    for label, pattern in _SECRET_PATTERNS:
+        if pattern.search(text):
+            return label
+    return None
+
+
+def _is_git_ignored(dest: Path, rel: str) -> bool:
+    try:
+        res = subprocess.run(
+            ["git", "-C", str(dest), "check-ignore", "-q", "--", rel],
+            stderr=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            timeout=10,
+            check=False,
+        )
+        return res.returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+
+
+def _git_upload_candidates(dest: Path, has_git: bool) -> list[tuple[str, Path, bool]]:
+    if has_git:
+        seen: dict[str, bool] = {}
+        for args, tracked in (
+            (["ls-files", "-z"], True),
+            (["ls-files", "--others", "--exclude-standard", "-z"], False),
+        ):
+            try:
+                raw = subprocess.check_output(
+                    ["git", "-C", str(dest), *args],
+                    stderr=subprocess.DEVNULL,
+                    timeout=15,
+                )
+            except (OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired):
+                continue
+            for item in raw.split(b"\0"):
+                if not item:
+                    continue
+                rel = item.decode("utf-8", errors="replace").replace("\\", "/")
+                if rel not in seen or tracked:
+                    seen[rel] = seen.get(rel, False) or tracked
+        return [(rel, dest / rel, is_tracked) for rel, is_tracked in sorted(seen.items())]
+
+    candidates: list[tuple[str, Path, bool]] = []
+    for cur_root, dirnames, filenames in os.walk(dest, followlinks=False):
+        cur_path = Path(cur_root)
+        rel_dir = cur_path.relative_to(dest).as_posix() if cur_path != dest else ""
+        kept_dirs: list[str] = []
+        for d in sorted(dirnames):
+            child = cur_path / d
+            if _is_link(child):
+                continue
+            child_rel = f"{rel_dir}/{d}" if rel_dir else d
+            if (
+                child_rel in _DEFAULT_WALK_SKIP_DIRS
+                or re.fullmatch(r"projects/[^/]+/out", child_rel)
+            ):
+                continue
+            kept_dirs.append(d)
+        dirnames[:] = kept_dirs
+        for fname in sorted(filenames):
+            fpath = cur_path / fname
+            if _is_link(fpath):
+                continue
+            rel = f"{rel_dir}/{fname}" if rel_dir else fname
+            candidates.append((rel, fpath, False))
+    return candidates
+
+
+def _find_nested_git_repos(dest: Path, has_git: bool) -> list[str]:
+    nested: list[str] = []
+    for cur_root, dirnames, filenames in os.walk(dest, followlinks=False):
+        cur_path = Path(cur_root)
+        if cur_path != dest:
+            has_nested_git = ".git" in dirnames or ".git" in filenames
+            if has_nested_git:
+                rel = cur_path.relative_to(dest).as_posix()
+                if not (has_git and _is_git_ignored(dest, rel)):
+                    nested.append(rel)
+                if ".git" in dirnames:
+                    dirnames.remove(".git")
+        else:
+            if ".git" in dirnames:
+                dirnames.remove(".git")
+        dirnames[:] = [d for d in sorted(dirnames) if not _is_link(cur_path / d)]
+    return nested
 
 
 def _sanitize_error(exc: Exception, root: Path) -> str:
@@ -127,7 +318,16 @@ def resolve_target(root: Path, path: Path | None) -> tuple[str, Path]:
         raise
 
 
-def _check_git_sync(dest: Path, *, fix: bool, git_sync: bool, add_issue, add_fixed) -> None:
+def _check_git_sync(
+    dest: Path,
+    app_root: Path,
+    *,
+    fix: bool,
+    git_sync: bool,
+    server_running: bool,
+    add_issue,
+    add_fixed,
+) -> None:
     has_git = (dest / ".git").exists()
     active = git_sync or has_git
     if not active:
@@ -239,27 +439,180 @@ def _check_git_sync(dest: Path, *, fix: bool, git_sync: bool, add_issue, add_fix
                         "Git does not track empty directories; run cad workspace check --fix --git-sync to add .gitkeep.",
                     )
 
+    if server_running:
+        add_issue(
+            "workspace",
+            ".cad/server.json",
+            "error" if (git_sync and (dest / ".cad/catalog.sqlite3").is_file()) else "warning",
+            "studio_running",
+            "Studio is currently running against this workspace; close it before committing or pushing.",
+            False,
+            "Run cad stop so SQLite checkpoints cleanly before committing.",
+        )
+
+    for rel in _find_nested_git_repos(dest, has_git):
+        add_issue(
+            "workspace",
+            rel,
+            "error",
+            "nested_git_repo",
+            f"Nested Git repository inside {rel}/.git would become an empty gitlink when cloned on another computer.",
+            False,
+            "Remove the nested .git folder (after backing up its history if needed) or ignore that folder in .gitignore.",
+        )
+
     if has_git:
+        remotes: list[tuple[str, str]] = []
+        seen_remotes: set[tuple[str, str]] = set()
         try:
-            out = subprocess.check_output(
-                ["git", "-C", str(dest), "ls-files"],
+            remote_out = subprocess.check_output(
+                ["git", "-C", str(dest), "remote", "-v"],
                 stderr=subprocess.DEVNULL,
                 text=True,
-                timeout=15,
+                timeout=10,
             )
+            for line in remote_out.splitlines():
+                parts = line.split()
+                if len(parts) >= 2:
+                    pair = (parts[0], parts[1])
+                    if pair not in seen_remotes:
+                        seen_remotes.add(pair)
+                        remotes.append(pair)
         except (OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired):
-            return
-        for tracked in out.splitlines():
-            norm = tracked.replace("\\", "/")
-            if _MACHINE_TRACKED_RE.match(norm):
+            remotes = []
+
+        app_origin_norm = ""
+        if (app_root / ".git").exists():
+            try:
+                app_url = subprocess.check_output(
+                    ["git", "-C", str(app_root), "remote", "get-url", "origin"],
+                    stderr=subprocess.DEVNULL,
+                    text=True,
+                    timeout=10,
+                ).strip()
+                app_origin_norm = _normalize_remote(app_url)
+            except (OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired):
+                app_origin_norm = ""
+
+        for remote_name, remote_url in remotes:
+            norm_url = _normalize_remote(remote_url)
+            if (app_origin_norm and norm_url == app_origin_norm) or norm_url.endswith(
+                "/wink-/cad-workshop"
+            ):
                 add_issue(
                     "workspace",
-                    norm,
-                    "warning",
-                    "tracked_machine_file",
-                    f"Machine-local or generated file is tracked in Git: {norm}",
+                    remote_name,
+                    "error",
+                    "public_remote",
+                    f"Git remote '{remote_name}' points to the public CAD Workshop application repository.",
                     False,
-                    "Untrack with git rm --cached and update .gitignore.",
+                    "Point origin to a separate PRIVATE repository before pushing.",
+                )
+
+        if git_sync and not remotes:
+            add_issue(
+                "workspace",
+                ".git",
+                "info",
+                "no_git_remote",
+                "No Git remote configured yet.",
+                False,
+                "Create a private repository and run: git remote add origin <private-url>",
+            )
+
+    for rel, full_path, is_tracked in _git_upload_candidates(dest, has_git):
+        if _is_link(full_path):
+            continue
+        try:
+            st = full_path.lstat()
+        except OSError:
+            continue
+        if not os.path.isfile(full_path):
+            continue
+
+        if _MACHINE_TRACKED_RE.match(rel):
+            if _SENSITIVE_MACHINE_RE.match(rel):
+                add_issue(
+                    "workspace",
+                    rel,
+                    "error",
+                    "sensitive_machine_file",
+                    f"Sensitive machine-local file would be uploaded: {rel}",
+                    False,
+                    "Untrack with git rm --cached and ensure it is ignored in .gitignore.",
+                )
+            else:
+                add_issue(
+                    "workspace",
+                    rel,
+                    "warning",
+                    "tracked_machine_file" if is_tracked else "unignored_machine_file",
+                    f"Machine-local or generated file is tracked in Git: {rel}"
+                    if is_tracked
+                    else f"Machine-local or generated file is not ignored by Git: {rel}",
+                    False,
+                    "Untrack with git rm --cached and update .gitignore."
+                    if is_tracked
+                    else "Add this path to .gitignore before committing.",
+                )
+
+        if Path(rel).name.lower() in _OS_JUNK_NAMES:
+            add_issue(
+                "workspace",
+                rel,
+                "warning",
+                "os_junk_file",
+                f"OS metadata file would be committed: {rel}",
+                False,
+                "Delete it or ignore it in .gitignore.",
+            )
+
+        is_secret_file = _is_secret_filename(rel)
+        if is_secret_file:
+            add_issue(
+                "workspace",
+                rel,
+                "error",
+                "secret_file",
+                f"Possible credential or key file would be uploaded: {rel}",
+                False,
+                "Remove or ignore credential files before committing.",
+            )
+
+        size_bytes = st.st_size
+        size_mib = size_bytes / (1024 * 1024)
+        if size_bytes >= _BLOCK_FILE_BYTES:
+            add_issue(
+                "workspace",
+                rel,
+                "error",
+                "oversized_file",
+                f"File is {size_mib:.1f} MiB (exceeds {_BLOCK_FILE_BYTES // (1024 * 1024)} MiB pre-upload limit; GitHub rejects pushes over 100 MiB).",
+                False,
+                "Remove, compress, or ignore this file before committing.",
+            )
+        elif size_bytes >= _WARN_FILE_BYTES:
+            add_issue(
+                "workspace",
+                rel,
+                "warning",
+                "large_file",
+                f"Large file ({size_mib:.1f} MiB) would slow clones and pushes: {rel}",
+                False,
+                "Consider ignoring large raw media/scans or storing them separately.",
+            )
+
+        if not is_secret_file:
+            secret_label = _scan_file_for_secrets(full_path)
+            if secret_label is not None:
+                add_issue(
+                    "workspace",
+                    rel,
+                    "error",
+                    "secret_detected",
+                    f"Possible {secret_label} detected in {rel}.",
+                    False,
+                    "Remove the secret before committing and rotate it if already pushed.",
                 )
 
 
@@ -644,20 +997,22 @@ def check(
     )
 
     # 4. SQLite sidecars.
+    has_sidecars = False
     for sidecar_name in _SQLITE_SIDECARS:
         sidecar = dest / ".cad" / sidecar_name
         if sidecar.exists() or _is_link(sidecar):
+            has_sidecars = True
             add_issue(
                 "workspace",
                 f".cad/{sidecar_name}",
-                "warning",
+                "error" if git_sync else "warning",
                 "sqlite_sidecar",
                 f"SQLite sidecar present: .cad/{sidecar_name}.",
                 False,
                 "Close Studio and CLI tools so SQLite checkpoints cleanly before committing or syncing.",
             )
 
-    # 5. Catalog ledger validation (read-only).
+    # 5. Catalog ledger validation (strictly read-only; skip when WAL/live server present).
     catalog_db = dest / ".cad" / "catalog.sqlite3"
     if _is_link(catalog_db):
         add_issue(
@@ -669,7 +1024,7 @@ def check(
             False,
             "Replace with a regular file.",
         )
-    elif catalog_db.is_file():
+    elif catalog_db.is_file() and not has_sidecars and not server_running:
         from .catalog import ledger, records as catalog_records
 
         try:
@@ -756,8 +1111,16 @@ def check(
                 "Fix the invalid arsenal TOML file.",
             )
 
-    # 8. Git-sync readiness checks.
-    _check_git_sync(dest, fix=fix, git_sync=git_sync, add_issue=add_issue, add_fixed=add_fixed)
+    # 8. Git-sync readiness and pre-upload safety checks.
+    _check_git_sync(
+        dest,
+        app_root,
+        fix=fix,
+        git_sync=git_sync,
+        server_running=server_running,
+        add_issue=add_issue,
+        add_fixed=add_fixed,
+    )
 
     # 9. Project scan.
     machine_cfg = None
@@ -808,6 +1171,7 @@ def check(
 
     return {
         "ok": not any(i["severity"] == "error" for i in issues),
+        "git_upload_checked": git_sync or (dest / ".git").exists(),
         "mode": mode,
         "workspace": str(dest),
         "projects_checked": len(project_rows),

@@ -1,6 +1,6 @@
 # CAD Workshop agent instructions
 
-Run `cad workspace show` to identify the active [personal workspace](docs/workspaces.md), and use `cad workspace check [--fix] [--rebuild] [--git-sync]` to diagnose Studio load issues or prepare a personal workspace for syncing across computers via a private Git repository. Project, local printer and ledger paths refer to that workspace. Keep private data and paths out of the public repository, logs, messages and pull requests.
+Run `cad workspace show` to identify the active [personal workspace](docs/workspaces.md), and use `cad workspace check [--fix] [--rebuild] [--git-sync]` to diagnose Studio load issues or prepare a personal workspace for syncing across computers via a private Git repository. When the user explicitly asks to "commit my workspace" or "sync my workspace", stop Studio if running (`cad stop`), run `cad workspace check --git-sync --json` (use `--fix --git-sync` only for initial setup or safe structural fixes), halt on any error (nested `.git`, secrets, oversized files, public remote, live Studio/SQLite sidecars, or broken projects), and otherwise commit and push only inside the private personal workspace repository (never into the public `cad-workshop` repo); after pulling on another computer, run `cad workspace check --fix` (plus `--rebuild` if desired). Project, local printer and ledger paths refer to that workspace. Keep private data and paths out of the public repository, logs, messages and pull requests.
 
 ## Quick start for agents
 

@@ -11,6 +11,8 @@ CAD Workshop builds real, hash-checked engineering artifacts (STEP, 3MF, STL, GL
 
 Run `./cad workspace show` first (`.\cad.cmd workspace show` on Windows). Verify the intended workspace and preserve changes in both the checkout and any separate project repository. Use `./cad workspace check [--fix] [--rebuild] [--git-sync]` if a workspace or project fails to load in Studio or after syncing across computers. Inspect capabilities before choosing a workflow.
 
+- **"commit my workspace" / "sync my workspace"**: stop Studio if running (`./cad stop`), run `./cad workspace check --git-sync --json` (`--fix --git-sync` only for initial setup or safe structural fixes), halt on any error (nested `.git`, secrets, oversized files, public remote, live Studio/SQLite sidecars, or broken projects), and otherwise commit and push only inside the private personal workspace repository (never into the public `cad-workshop` repo). On the receiving computer, run `git pull` followed by `./cad workspace check --fix` (plus `--rebuild` if desired).
+
 - **CLI**: run `./cad status --json` (or `.\cad.cmd status --json` on Windows).
 - **MCP**: call `station_profile` (available in `./cad mcp --studio` or `--allow-skills`, and configured automatically by the [cross-agent plugin manifests](../../../docs/plugins.md) for Antigravity, OpenAI Codex, and Claude Code).
 

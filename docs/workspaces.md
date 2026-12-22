@@ -55,7 +55,7 @@ Run the workspace scanner before moving or after pulling a private `cad-workshop
 - **Read-only by default**: checks required directories, `.cad/personal.json`, stale `.cad/server.json`, SQLite sidecars, catalog ledger integrity, settings/printer profiles, arsenal TOML files, Git-sync readiness, and every project (`design.toml` syntax, folder-vs-name match, symlinks/junctions, stale locks, and revision status).
 - **`--fix`**: applies safe, non-destructive repairs — recreates missing required directories, creates missing `.cad/personal.json`, removes stale `.cad/server.json` and empty `out/.workshop-save` locks, and rebuilds missing arsenal search indexes. Never rewrites user design files or overwrites a custom `.gitignore`.
 - **`--rebuild`**: rebuilds `Unbuilt` or `Rebuild` projects (for example after pulling editable sources without `out/` or after cross-OS line-ending drift).
-- **`--git-sync`**: verifies or (with `--fix`) writes a private-repo `.gitignore` (keeping `projects/*/out/`, top-level `out/`, and machine-local `.cad/` state untracked), `.gitattributes` (enforcing LF line endings for hashed text files and binary for `.sqlite3`), and `.gitkeep` files in empty required directories.
+- **`--git-sync`**: verifies (or with `--fix`, writes) a private-repo `.gitignore`, `.gitattributes` (enforcing LF line endings for hashed text files and binary for `.sqlite3`), and `.gitkeep` files in empty required directories, and runs pre-upload safety checks for nested `.git/` repos, secrets/credential files, oversized files (warning at 25 MiB, blocking at 95 MiB), running Studio / uncheckpointed SQLite sidecars, OS junk files, and accidental pushes to the public `cad-workshop` remote.
 
 ### One-time Home PC setup (private repo)
 
@@ -72,6 +72,8 @@ Run the workspace scanner before moving or after pulling a private `cad-workshop
 
 ### Daily handoff
 
-1. Close Studio before committing so SQLite closes cleanly, then commit and push `cad-workshop-personal`.
+1. Close Studio before committing so SQLite closes cleanly, run `./cad workspace check --git-sync`, then commit and push `cad-workshop-personal`.
 2. On the other computer, `git pull` in `cad-workshop-personal`.
 3. Run `./cad workspace check` (add `--rebuild` if you want all projects prebuilt, or click **Build design** inside Studio). Keep both machines on compatible `cad-workshop` versions when syncing `.cad/catalog.sqlite3`.
+
+> **Tip:** You can ask an agent to *"commit my workspace"* — it will run `cad stop` if Studio is active, run `cad workspace check --git-sync --json`, stop on any blocker, and commit/push only inside your private personal workspace repo when all checks pass.
