@@ -625,6 +625,7 @@ export function lookupSingleFinish(raw, hexExplicit = "", finishes = DEFAULT_FIN
 }
 
 export function resolveFinishInfo(spec, finishes = DEFAULT_FINISHES, appearance = null) {
+  if (spec?.wood_packet) return null;
   const app = appearance || spec?.appearance || null;
   const frameRaw = app?.frame_color || "";
   const panelRaw = app?.panel_color || "";

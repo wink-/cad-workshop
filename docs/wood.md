@@ -1,5 +1,16 @@
 # Woodworking and cabinetry
 
+### Rough cuts before final sizing
+
+Wood projects can reserve extra length on specific square-ended boards. Set the full rough length in millimeters in the project's `src/cutting.toml`, using the exact board ID.
+
+```toml
+[rough_lengths_mm]
+cap = 933.45
+```
+
+The planner marks the longer blank on the stock. The CAD solid and the finished length in `shop.csv` stay unchanged. Example use cases include glue-ups and end trimming. The rough length must cover the finished board. Kerf and stock-end trim are separate. A Codex wood packet can pick up a printed “rough cut” next to a matching finished length. Check each allowance before using the layout.
+
 Run `./cad example wood` to generate a portable portfolio with 12 projects. On Windows use `.\cad.cmd` in place of `./cad`. Open the printed index locally. Each card links to editable inputs, a 3D model, illustrated assembly instructions, purchase quantities, cut maps and labels. The workbench and four joint examples include full-size paper patterns. Generating the portfolio leaves your projects untouched.
 
 | Start here | What you can change |

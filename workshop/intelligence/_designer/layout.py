@@ -365,6 +365,8 @@ def resolved_dimensions(spec: dict) -> dict:
             "warnings": [],
         }
 
+    if "wood_packet" in spec:
+        return {k: spec[k] for k in ("width_mm", "depth_mm", "height_mm")}
     layout = _compute_layout(spec)
     return {
         "width_mm": layout["width_mm"],
@@ -432,6 +434,8 @@ def spec_dimensions(spec: dict) -> list[dict]:
             ("thickness_mm", "Sheet thickness"),
             ("back_mm", "Back panel thickness"),
         ):
+            if "wood_packet" in spec and key not in res:
+                continue
             val = res.get(key) if key in res else spec.get(key)
             if val is not None:
                 items.append(_dim_entry(key, label, float(val), units, prov_map))
@@ -499,6 +503,8 @@ def apply_dimension_overrides(
     require(isinstance(spec, dict), "Designer spec must be an object.")
     require(isinstance(overrides, dict), "overrides must be an object.")
     cand = copy.deepcopy(normalize_spec(spec))
+    require("wood_packet" not in cand,
+            "Edit the individual stock positions in the saved explicit design.")
     domain = spec_domain(cand)
     if units is not None:
         require(units in ("in", "mm"), "Units must be 'in' or 'mm'.")

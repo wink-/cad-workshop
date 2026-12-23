@@ -36,7 +36,7 @@ def _hardware(rec, items, lines):
 
 
 def _summary(category):
-    return {
+    result = {
         key: category[key]
         for key in (
             "pieces",
@@ -53,6 +53,9 @@ def _summary(category):
             "stock_groups",
         )
     }
+    if "rough_allowance" in category and category["unit"] == "m":
+        result["rough_allowance"] = category["rough_allowance"]
+    return result
 
 
 def budget(rec, cfg, items, rows, boards, sheets):

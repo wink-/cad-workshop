@@ -140,17 +140,19 @@ export async function renderDesignStage(p, ticket, ctx) {
     const draftText = prevInput ? prevInput.value : "";
     const hadInputFocus = Boolean(prevInput && document.activeElement === prevInput);
     const activeDomain = activeDomainOf(state, p);
-    const projectChatOnly = state.projectChatOnly && !state.spec && !state.busy;
+    const packet = state.spec?.wood_packet;
+    const projectChatOnly = !state.busy && ((state.projectChatOnly && !state.spec) || (packet && p?.digest));
     const finishes = state.finishes || DEFAULT_FINISHES;
     const defaultFinishId = getSetting("designer.default_finish", "natural-birch");
     const explicitFinish = resolveFinishInfo(state.spec, finishes);
-    const finishInfo =
+    const finishInfo = packet ? null :
       explicitFinish ||
       (activeDomain === "wood"
         ? lookupSingleFinish(defaultFinishId, "", finishes)
         : null);
     const dimsText = formatSummaryDims(state.spec, state.previewMetrics, p, units);
-    const toteText = state.spec?.case_doors != null ? "" : formatToteSummary(state.spec, state.previewMetrics);
+    const toteText = packet ? `${packet.pieces.length} pieces · ${[...new Set(packet.cuts.map(c => c[3]))].join(" + ")}`
+      : state.spec?.case_doors != null ? "" : formatToteSummary(state.spec, state.previewMetrics);
     const activeConcept =
       state.concepts.find((c) => c.id === state.activeConceptId) ||
       state.concepts[state.concepts.length - 1] ||
@@ -219,7 +221,7 @@ export async function renderDesignStage(p, ticket, ctx) {
     );
 
     const intakeBarHtml = renderIntakeBarHtml({
-      state, att, viewsToBuild, multi, units, configuredVision, visionLabel,
+      state, att, viewsToBuild, multi, units, configuredVision, visionLabel, newProject: !p?.name,
     });
     const { safeRefUrl, html: intakeInsightsHtml } = renderIntakeInsightsHtml({
       state, activeDomain, units,
@@ -479,7 +481,7 @@ export async function renderDesignStage(p, ticket, ctx) {
 
           <div class="zenStageFooter">
             ${!p?.name ? `<input id="zenProjectName" type="text" class="zenProjectNameInput" maxlength="64" placeholder="Project name (optional)" aria-label="Optional project name" value="${esc(state.customName || "")}">` : ""}
-            ${study && !showPhotoreal?`<button type="button" id="zenBuildPacket" ${!canPromote||state.busy?"disabled":""}>Save &amp; build packet</button>`:""}
+            ${study && !showPhotoreal && !(packet && p?.digest)?`<button type="button" id="zenBuildPacket" ${!canPromote||state.busy?"disabled":""}>Save &amp; build packet</button>`:""}
             <button type="button" id="zenPromoteBtn" class="zenPrimaryCta" ${!canPromote || state.busy ? "disabled" : ""}>Form · Fit · Function →</button>
           </div>
         </section>
@@ -1194,16 +1196,29 @@ export async function renderDesignStage(p, ticket, ctx) {
         if (state.busy || !state.stagedAttachment) return;
         const modeVal = btnEl.dataset.intakeStart === "photoreal" ? "photoreal" : "3d";
         state.stagedAttachment.startMode = modeVal;
+        if (modeVal !== "3d") state.stagedAttachment.woodPacket = false;
         state.stagedAttachment.startModeCustomized = true;
         paintShell();
       };
     });
 
+    const packetEl = $("#zenWoodPacket", screen);
+    if (packetEl) packetEl.onchange = () => {
+      if (!att || state.busy) return;
+      att.woodPacket = packetEl.checked;
+      if (att.woodPacket) {
+        att.domainOverride = "wood";
+        att.startMode = "3d";
+        att.startModeCustomized = true;
+      }
+      paintShell();
+    };
     const processingEl = $("#zenVisionChoice", screen);
     if (processingEl) processingEl.onchange = () => {
       if (!att || state.busy) return;
       att.localOnly = processingEl.value === "local";
       if (att.localOnly) {
+        att.woodPacket = false;
         att.startMode = "3d";
         att.startModeCustomized = true;
       }
@@ -1214,6 +1229,10 @@ export async function renderDesignStage(p, ticket, ctx) {
       domainSelEl.onchange = () => {
         if (state.stagedAttachment) {
           state.stagedAttachment.domainOverride = domainSelEl.value || "auto";
+          if (state.stagedAttachment.woodPacket && domainSelEl.value !== "wood") {
+            state.stagedAttachment.woodPacket = false;
+            paintShell();
+          }
         }
       };
     }
@@ -1335,7 +1354,7 @@ export async function renderDesignStage(p, ticket, ctx) {
 
     const promote = async (buildPacket=false) => {
         if(state.busy)return;
-        if (!state.spec && p?.digest) {
+        if ((!state.spec || state.spec.wood_packet) && p?.digest) {
           setZenStage("fff");
           return;
         }

@@ -120,6 +120,7 @@ def process_intake(
     cache_dir: Path | None = None,
     save_reference: bool = True,
     additional_references: list[dict] | None = None,
+    wood_packet: bool = False,
 ) -> dict:
     """Validate an uploaded drawing/photo/PDF, classify domain, extract dimensions, and preview."""
     clean_name, mime, raw = _decode_upload(data_url, mime_type, filename)
@@ -137,7 +138,17 @@ def process_intake(
     provider, v_model = _resolve_vision_config(vision_provider, vision_model, home, demo=demo)
 
     lines: list[str] = []
-    if mime == "application/pdf":
+    require(type(wood_packet) is bool, "Invalid wood packet option.")
+    if wood_packet:
+        from . import _wood_packet
+
+        require(mime == "application/pdf" and provider == "codex" and not demo and mode == "3d"
+                and not additional_references and not calibration and dom_ov in ("wood", "auto"),
+                "Use one wood PDF with Codex vision and Standard 3D in a personal session.")
+        preview_png, pages = _wood_packet.read_packet(raw)
+        dom_ov = "wood"
+        img_w = img_h = 0
+    elif mime == "application/pdf":
         preview_png, img_w, img_h, lines = _extract_pdf(raw, page)
     elif mime == "image/svg+xml":
         preview_png, img_w, img_h, lines = _extract_svg(raw)
@@ -204,7 +215,14 @@ def process_intake(
             )
 
     blob = " ".join([clean_name, prompt or "", *lines]).lower()
-    if domain == "part":
+    if wood_packet:
+        result = _call_vision_provider(
+            provider, v_model, vision_png, _wood_packet.packet_prompt(prompt, pages), timeout=300,
+        )
+        spec, summary = _wood_packet.interpret(result, pages)
+        source_kind = "wood-packet"
+        domain = "wood"
+    elif domain == "part":
         spec, prov_seed, summary = _offline_build_part(blob, lines, callouts, calib, img_w, img_h)
     elif domain in ("profile", "custom"):
         spec, prov_seed, summary = _offline_build_profile_or_custom(
@@ -216,7 +234,7 @@ def process_intake(
         spec, prov_seed, summary = _offline_build_wood(prompt, clean_name, calib, img_w, img_h)
 
     vision_missing = None
-    if provider != "offline":
+    if provider != "offline" and not wood_packet:
         v_prompt = _vision_system_prompt(
             domain=domain,
             prompt=prompt,

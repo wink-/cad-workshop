@@ -768,6 +768,25 @@ def normalize_spec(raw: dict | None) -> dict:
 
     base = default_spec("wood")
     spec = copy.deepcopy(base)
+    if "wood_packet" in raw:
+        from .._wood_packet import normalize_packet, primary_stock
+
+        packet = normalize_packet(raw["wood_packet"], raw.get("units"))
+        material, gauge = primary_stock(packet)
+        scale = 25.4 if raw["units"] == "in" else 1
+        dims = dict(zip(("width_mm", "depth_mm", "height_mm"),
+                        [round(n * scale, 6) for n in packet["overall"]]))
+        require(all(raw.get(k, v) == v for k, v in dims.items()),
+                "Change individual stock sizes and placements in the explicit design.")
+        spec.update(**dims, units=raw["units"], family=packet["family"], wood_packet=packet,
+                    material=material, thickness_mm=round(gauge * scale, 6),
+                    prop=None, cols=1, rows=1, title=_ascii_label(raw.get("title"), 80, "Drawing packet"))
+        spec["dimension_provenance"] = {
+            key: {"provenance": "estimated",
+                  "evidence": f"Codex read page {packet['overall_page']}. Confirm against the original."}
+            for key in dims
+        }
+        return _attach_common_meta(spec, {"intake_id": raw.get("intake_id")})
     family = raw.get("family", base["family"])
     require(
         isinstance(family, str) and family in _WOOD_FAMILIES,

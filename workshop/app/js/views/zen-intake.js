@@ -283,8 +283,9 @@ export function createIntakeController({
     state.busy = true;
     state.intakeBusy = true;
     state.liveStreamText = "";
-    state.liveStatus =
-      att.startMode === "photoreal"
+    state.liveStatus = att.woodPacket
+      ? "Reading all PDF pages with Codex and checking each cut against the proposed layout…"
+      : att.startMode === "photoreal"
         ? `Reading ${title} and rendering photoreal concept…`
         : `Analyzing ${title} for grounded 3D CAD…`;
     paintShell();
@@ -296,6 +297,7 @@ export function createIntakeController({
         filename: att.filename,
         mime_type: att.mimeType,
         data_url: att.dataUrl,
+        ...(att.woodPacket && !att.localOnly ? { wood_packet: true } : {}),
         ...(extras.length
           ? {
               additional_references: extras.map((item) => ({
@@ -521,6 +523,7 @@ export function renderIntakeBarHtml({
   units,
   configuredVision,
   visionLabel,
+  newProject,
 }) {
   if (!att) return "";
   return `<div id="zenIntakeBar" class="zenIntakeBar" aria-label="Staged visual attachment">
@@ -591,7 +594,12 @@ export function renderIntakeBarHtml({
         </label>
         ${
           att.isPdf
-            ? `<span class="zenIntakePdfHint" title="PDF blueprints extract dimension callouts automatically">PDF callouts auto-read</span>`
+            ? newProject && !multi && !att.localOnly && configuredVision === "codex"
+              ? `<label class="zenIntakeDomainWrap" title="Send all pages and their text to Codex to model one furniture item from a cut list. Up to 9 pages.">
+                  <input type="checkbox" id="zenWoodPacket" ${att.woodPacket ? "checked" : ""} ${state.busy ? "disabled" : ""}>
+                  ${att.woodPacket ? "Wood packet · send all pages to Codex" : "Wood packet · all pages"}
+                </label>`
+              : `<span class="zenIntakePdfHint">PDF · first page${!newProject && configuredVision === "codex" ? " · start a new draft for all pages" : ""}</span>`
             : `<button type="button" id="zenCalibrateBtn" class="zenCalibrateBtn${att.calibration ? " isCalibrated" : ""}" ${state.busy ? "disabled" : ""}>${icon("ruler")}<span>${att.calibration ? "Recalibrate" : "Calibrate scale"}</span></button>`
         }
       </div>
@@ -600,6 +608,7 @@ export function renderIntakeBarHtml({
 }
 
 export function renderIntakeInsightsHtml({ state, activeDomain, units }) {
+  const packet = state.spec?.wood_packet;
   const safeRefUrl = safeReferenceUrl(state.referencePreviewUrl);
   const intakeDims = Array.isArray(state.intakeMeta?.dimensions)
     ? state.intakeMeta.dimensions
@@ -629,7 +638,7 @@ export function renderIntakeInsightsHtml({ state, activeDomain, units }) {
             : ""
         }
         ${
-          missingDims.length
+          missingDims.length && !packet
             ? `<span class="zenMissingNote" title="${esc(missingDims.join(", "))}">${missingDims.length} dimension${missingDims.length === 1 ? "" : "s"} need review</span>`
             : ""
         }
@@ -653,7 +662,18 @@ export function renderIntakeInsightsHtml({ state, activeDomain, units }) {
         : ""
     }
     ${
-      intakeDims.length
+      packet
+        ? `<details class="zenPacketReview"><summary>Check ${packet.cuts.length} cut rows · ${packet.pieces.length} pieces · ${packet.pages} PDF pages</summary>
+            <p>Quantities are for one item. Dimensions are in ${packet.units === "in" ? "inches" : "millimeters"}. Verify printed callouts, cut-last parts and hardware. Pocket locations use jig defaults. Check the PDF for other drilling and edge details.</p>
+            <table><thead><tr><th>Page</th><th>Part</th><th>Qty</th><th>Stock</th><th>Finished size</th><th>Rough length</th></tr></thead>
+            <tbody>${packet.cuts.map(([name, page, qty, material, stock, ...size], i) =>
+              `<tr><td>${esc(page)}</td><td>${esc(name)}</td><td>${esc(qty)}</td><td>${esc(material)} · ${esc(stock)}</td>
+                <td>${esc(size.join(" × "))}</td><td>${esc(packet.rough?.[i] ?? "—")}</td></tr>`).join("")}</tbody></table>
+            <strong>Model notes · unverified</strong>
+            <ul>${(packet.assumptions || []).map(note => `<li>${esc(note)}</li>`).join("")}</ul>
+            <p>Save to edit individual boards or ask about a piece in Build Along. To change the interpretation, attach the PDF again with corrected instructions.</p>
+          </details>`
+        : intakeDims.length
         ? `<section class="zenConfirmDims" id="zenConfirmDims" aria-label="Confirm dimensions">
             <div class="zenConfirmHead">
               <div class="zenConfirmTitleRow">

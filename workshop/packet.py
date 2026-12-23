@@ -949,6 +949,36 @@ def _shop_key(bundle):
     return key
 
 
+def _piece_advisories(findings):
+    """Link checked review evidence to part IDs without parsing translated prose."""
+    notes = {}
+
+    def add(keys, message):
+        for key in keys:
+            notes.setdefault(key, set()).add(message)
+
+    for finding in findings:
+        code, evidence = finding["code"], finding["evidence"]
+        if code == "UNFASTENED_WOOD_PART":
+            add(evidence["pieces"], "No modeled connection found. Confirm how this piece attaches.")
+        elif code == "NARROW_POCKET_HOLE_PAIR":
+            for item in evidence:
+                add([item["piece"]], "Crowded pocket holes on " + item["face"] + ". Check jig spacing and edge margins before drilling.")
+        elif code == "DOUBLE_FRONT_HANDLE_BOLT":
+            for item in evidence:
+                add([item["front"], item["subfront"]], "Check pull bolt length through both layers of the drawer front.")
+        elif code == "SCREW_ON_GLUE_SEAM":
+            for item in evidence:
+                add([item["owner"], *item["receiving_pair"]], "Check the pocket screw path near the glue seam.")
+        elif code == "POCKET_SCREW_TIP_COLLISION":
+            for item in evidence:
+                add([item["receiving"], *item["owners"]], "Check intersecting pocket screw paths before drilling.")
+        elif code == "TRAPPED_CROSS_GRAIN_PANEL":
+            for item in evidence:
+                add([*item["boards"], *item["legs"]], "Check clearance at the notches for seasonal wood movement.")
+    return notes
+
+
 def _build_guide(bundle, *, paper=False):
     rec = bundle["rec"]
     if rec.kind != "wood":
@@ -963,6 +993,10 @@ def _build_guide(bundle, *, paper=False):
         include_pdf=not paper,
     )
     info["cutId"] = cut["directory"].name if cut else ""
+    notes = _piece_advisories(bundle["info"]["findings"])
+    for part in info["parts"]:
+        if part["id"] in notes:
+            part["advisories"] = sorted(notes[part["id"]])
     if cut and not paper:
         by_stock = {b["stock"]: b for b in info["boards"]}
         for stock, uid, axis, x, y, w, h, bounds in cut["passes"]:

@@ -1613,6 +1613,28 @@ dialog.zenImageReview { width:min(940px,94vw); max-height:94dvh; }
   font-size: 11.5px;
   color: #8c5a13;
 }
+.zenPacketReview {
+  margin-top: 8px;
+  padding: 10px;
+  max-height: 340px;
+  overflow: auto;
+  font-size: 13px;
+  line-height: 1.55;
+}
+.zenPacketReview summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.zenPacketReview table {
+  width: 100%;
+  margin-bottom: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.zenPacketReview th, .zenPacketReview td {
+  text-align: left;
+  padding: 4px 8px;
+  border-bottom: 1px solid #889b9638;
+}
 .zenConfirmDims {
   display: grid;
   gap: 8px;

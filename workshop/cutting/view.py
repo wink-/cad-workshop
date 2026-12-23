@@ -415,6 +415,10 @@ def labels(name, report, stocks, rows, items, *, default_units=None):
             elif report["kind"] == "wood":
                 w_mm = dim(r.w)
                 spec = f'<span data-mm-val="{w_mm}">{w_mm} mm</span> long · square ends'
+                if float(w_mm) > float(src["long_mm"]) + .001:
+                    final = escape(str(src["long_mm"]))
+                    spec = (f'<span data-mm-val="{w_mm}">{w_mm} mm</span> rough · '
+                            f'<span data-mm-val="{final}">{final} mm</span> finished')
                 detail = escape(src["role"])
             else:
                 w_mm = dim(r.w)

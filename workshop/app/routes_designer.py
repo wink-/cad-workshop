@@ -165,6 +165,8 @@ def _prepare_designer_prompt(session, q, projects_mod):
         current_spec = designer.normalize_spec(q["spec"])
     elif current_spec is None:
         current_spec = designer.default_spec()
+    require(not current_spec.get("wood_packet"),
+            "Save the wood packet and use the selected-piece assistant or edit its explicit boards.")
 
     return {
         "message": message,
@@ -521,12 +523,14 @@ def _handle_designer(session, q, projects_mod):
                     "image_provider",
                     "image_model",
                     "page",
+                    "wood_packet",
                 }
                 | AGENT_IDENTITY
             ),
             "Unexpected designer intake options.",
         )
         proj_name = q.get("project") or q.get("name")
+        require(not (proj_name and q.get("wood_packet")), "Start a new draft to read a wood packet.")
         project_folder = None
         cache_dir = None
         if proj_name:
@@ -546,6 +550,7 @@ def _handle_designer(session, q, projects_mod):
             image_provider=q.get("image_provider"),
             image_model=q.get("image_model"),
             page=q.get("page", 1),
+            wood_packet=q.get("wood_packet", False),
             project_folder=project_folder,
             home=session.home,
             demo=session.demo,
@@ -701,6 +706,7 @@ def _handle_designer(session, q, projects_mod):
         with session._project_lock(name):
             target = session.projects / name
             if target.exists() or target.is_symlink() or target.is_junction():
+                require("wood_packet" not in spec, "Save a wood packet as a new project.")
                 require(not q.get("create_only"), "This project name is in use. Choose a new name.")
                 folder = projects_mod.folder_at(session.projects, name)
                 if q.get("digest"):

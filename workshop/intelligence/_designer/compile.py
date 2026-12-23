@@ -29,6 +29,10 @@ def compile_spec_to_toml(
     if units not in ("mm", "in"):
         raise ValueError(f"Unsupported units {units!r}; expected 'mm' or 'in'.")
     spec = normalize_spec(spec)
+    if "wood_packet" in spec:
+        from .._wood_packet import packet_source
+
+        return packet_source(name, spec["wood_packet"], units)
     layout = _compute_layout(spec)
     app = spec["appearance"]
     imperial = units == "in"
@@ -376,6 +380,14 @@ def scaffold_project(
     (folder / "design.toml").write_text(
         compile_for_domain(name, norm, units=units), encoding="utf-8"
     )
+    packet = norm.get("wood_packet")
+    if packet:
+        from .._wood_packet import cutting_source
+
+        settings = cutting_source(packet)
+        if settings:
+            (folder / "src").mkdir(exist_ok=True)
+            (folder / "src" / "cutting.toml").write_text(settings, encoding="utf8")
     return folder
 
 
@@ -631,6 +643,11 @@ def preview_spec(spec: dict, cache_dir: Path | None = None) -> dict:
     toml_preview = compile_spec_to_toml("concept-preview", spec, include_appearance=True, units=spec["units"])
     data = tomllib.loads(toml_preview)
     metrics, findings, meshes, drawing = _preview_wood(data, cache_dir)
+    if "wood_packet" in spec:
+        return {"meshes": meshes, "metrics": metrics, "findings": findings,
+                "drawing": drawing, "toml_preview": toml_preview,
+                "warnings": ["Check rough allowances, stock, cut-last parts and fittings against the drawing.",
+                             "Pocket-hole centers use jig defaults. Other drilling and edge work are not modeled."]}
     res_dims = resolved_dimensions(spec)
     metrics = {
         **metrics,

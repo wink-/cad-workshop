@@ -105,6 +105,7 @@ def options(folder, overrides, *, kind=None):
             allowed = (
                 set(cfg.keys())
                 | {"sheet_sizes_mm", "board_trim_mm", "sheet_trim_mm"}
+                | ({"rough_lengths_mm"} if kind == "wood" else set())
                 | set(_CUTTING_IN_KEYS)
             )
             require(not (user.keys() - allowed), "Unexpected cutting settings")
@@ -123,6 +124,13 @@ def options(folder, overrides, *, kind=None):
             cfg["prices"] = {}
             cfg.update(converted)
     cfg.update(overrides)
+    if "rough_lengths_mm" in cfg:
+        rough = cfg["rough_lengths_mm"]
+        require(kind == "wood" and isinstance(rough, dict), "Expected a wood rough-length table.")
+        for uid, length in rough.items():
+            core.valid_name(uid)
+            require(type(length) in (float, int) and 0 < length <= 10000,
+                    f"Invalid rough length for {uid}.")
     require(type(cfg["rotate"]) is bool, "rotate must be true or false")
     require(
         isinstance(cfg["currency"], str) and re.fullmatch("[A-Z]{3}", cfg["currency"]),
@@ -232,10 +240,17 @@ def schedule(rec, cfg, *, sheet=None):
             extra = 0
             if rec.kind == "building" and row.get("role") == "rafter":
                 extra = math.ceil(depth * Decimal(str(rec.report["pitch"])) / 12)
-            piece = Piece(uid, group, ticks(row["long_mm"]) + extra)
+            finished = ticks(row["long_mm"])
+            if rec.kind == "wood" and uid in cfg.get("rough_lengths_mm", {}):
+                extra = ticks(cfg["rough_lengths_mm"][uid]) - finished
+                require(extra >= 0, f"Rough blank shorter than the finished board {uid}.")
+            piece = Piece(uid, group, finished + extra)
             unit = price(cfg["board_per_m3"]) * face * depth / (1000 * TICKS) ** 2
         groups[group].append(piece)
         rates[group] = price(cfg["prices"][group]) if group in cfg["prices"] else unit
+    if rec.kind == "wood" and not is_sheet:
+        require(set(cfg.get("rough_lengths_mm", {})) <= items.keys(),
+                "Unknown board in rough_lengths_mm. Check the cut list IDs.")
     require(groups or rec.kind == "wood", "Empty cut schedule")
     if rec.kind == "building":
         takeoff = {
@@ -296,6 +311,7 @@ class _Plan:
 def _plan(rec, cfg, sheet):
     """Keep the board and sheet material balances in their native units."""
     items, groups, rates = schedule(rec, cfg, sheet=sheet)
+    allowance = "rough_allowance" if cfg.get("rough_lengths_mm") else "plumb_allowance"
     trim = ticks(
         cfg.get("sheet_trim_mm" if sheet else "board_trim_mm", cfg["trim_mm"]),
         zero=True,
@@ -354,7 +370,7 @@ def _plan(rec, cfg, sheet):
             "unit",
             "gross",
             "used",
-            "plumb_allowance",
+            allowance,
             "trim",
             "kerf",
             "offcuts",
@@ -430,7 +446,7 @@ def _plan(rec, cfg, sheet):
                 "unit": units,
                 "gross": s.w * s.h / divisor,
                 "used": scheduled / divisor,
-                "plumb_allowance": (s.used - scheduled) / divisor,
+                allowance: (s.used - scheduled) / divisor,
                 "trim": (s.w * s.h - s.inner.area) / divisor,
                 "kerf": sum(r.area for r in s.cuts) / divisor,
                 "offcuts": sum(r.area for r in s.offcuts) / divisor,
@@ -459,7 +475,7 @@ def _plan(rec, cfg, sheet):
         "used": amount(used),
         "utilization_percent": round(100 * used / gross, 2) if gross else None,
         "unused": amount(gross - used),
-        "plumb_allowance": amount(reserved - used),
+        allowance: amount(reserved - used),
         "kerf_loss": amount(sum(r.area for s in stock for r in s.cuts)),
         "trim_loss": amount(sum(s.w * s.h - s.inner.area for s in stock)),
         "offcuts": amount(sum(r.area for s in stock for r in s.offcuts)),
@@ -722,6 +738,16 @@ def combine(folders, *, output=None, kerf_mm=None, trim_mm=None, exclude_materia
     }
     cfg = options(folders[0], flags, kind="wood")
     combined_rec = _CombinedRecord(recs, exclude_materials=exclude_materials)
+    rough = {}
+    for rec in recs:
+        entries = options(rec.folder, flags, kind="wood").get("rough_lengths_mm", {})
+        if entries:
+            materials = {row["id"]: row["material"] for row in rec.table("cut-list.csv")}
+            require(entries.keys() <= materials.keys(), "Unknown board in rough_lengths_mm.")
+            rough.update({f"{rec.folder.name}/{uid}": length for uid, length in entries.items()
+                          if materials[uid].strip().lower() not in combined_rec._excluded})
+    if rough or "rough_lengths_mm" in cfg:
+        cfg["rough_lengths_mm"] = rough
     files, report = layouts(combined_rec, cfg)
     report.update(
         overrides=flags,

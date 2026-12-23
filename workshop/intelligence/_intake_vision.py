@@ -138,6 +138,8 @@ def _call_vision_provider(
     model: str | None,
     png_bytes: bytes,
     prompt_text: str,
+    *,
+    timeout: int = VISION_TIMEOUT_S,
 ) -> dict:
     if provider in agent.SUBSCRIPTION_PROVIDERS:
         agent._validate_model(provider, model)
@@ -152,8 +154,10 @@ def _call_vision_provider(
                 prompt_text,
                 model=model,
                 image_png=png_bytes,
-                timeout=VISION_TIMEOUT_S,
+                timeout=timeout,
             )
+        except TimeoutError:
+            raise ValueError(f"{name} vision timed out. Retry with fewer pages or a simpler drawing.") from None
         except engines.VisionUnavailable:
             raise
         except (OSError, ValueError, RuntimeError, subprocess.SubprocessError):

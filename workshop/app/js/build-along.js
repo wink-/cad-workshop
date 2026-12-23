@@ -207,6 +207,7 @@ export function mountGuide(root, data, view, options = {}) {
     const { board, cut } = pos;
     return (
       `${board.stock} / slot ${cut.slot} · ${board.label} · ${size(board)} · X ${dim(cut.x_mm)}` +
+      (cut.long_mm && +cut.x_span_mm > +cut.long_mm + 0.001 ? ` · rough ${dim(cut.x_span_mm)} → finished ${dim(cut.long_mm)}` : "") +
       (cut.y_mm ? `, Y ${dim(cut.y_mm)}${cut.rotated_90 === "yes" ? " · rotated 90°" : ""}` : "")
     );
   }
@@ -214,6 +215,9 @@ export function mountGuide(root, data, view, options = {}) {
     const steps = [
       `Match ${p.id} to ${p.material}. Check the actual stock, mark the reference faces and label the cut. Finished size ${dims(p.stock)}.`,
     ];
+    const blank = positions.get(p.id)?.cut;
+    if (blank?.long_mm && +blank.x_span_mm > +blank.long_mm + 0.001)
+      steps.unshift(`Rough cut ${dim(blank.x_span_mm)}. Trim to ${dim(blank.long_mm)} at final sizing.`);
     if (p.hold)
       steps.unshift("Cut to final size only after checking the opening, slide clearances and mating parts.");
     if (p.ops.some((o) => o.kind === "pocket-hole"))
@@ -1017,6 +1021,7 @@ export function mountGuide(root, data, view, options = {}) {
       <div>${esc(p.material)} · ${esc(stockText(p))}</div>
       ${pose !== "mark" && showStations && p.hardware.length ? `<small>Amber markers show this part’s scheduled stations. Check hole patterns against real fittings.</small>` : ""}
       <p>${esc(fittingStep ? p.cue : prepare(p))}</p>
+      ${(p.advisories || []).map((message) => `<p class="ga-advisory"><strong>Review</strong> · ${esc(message)}</p>`).join("")}
       ${p.gaps ? `<p><strong>${esc(reveal(p))}</strong></p>` : ""}
       <div class="ga-confirm">${check("step/" + copy + "/" + step, fittingStep ? "Dry fit and clearances checked" : "Stock and face layout checked")}</div>
       <h4>Tools</h4>${esc(tools(p).join(" · "))}

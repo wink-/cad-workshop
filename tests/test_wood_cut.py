@@ -67,6 +67,17 @@ class WoodCut(unittest.TestCase):
         self.rec = sample(self.folder)
         self.cfg = cutting.options(self.folder, {})
 
+    def test_rough_lengths_only_extend_known_boards(self):
+        files, report = cutting.layouts(self.rec, self.cfg | {"rough_lengths_mm": {"rail": 1020}})
+        board = next(row for row in data(files, "shop.csv") if row["id"] == "rail")
+        self.assertEqual(float(board["long_mm"]), 1000)
+        self.assertEqual(float(board["x_span_mm"]), 1020)
+        self.assertAlmostEqual(report["boards"]["rough_allowance"], 0.02)
+        self.assertIn(b"rough", files["labels.html"])
+        for uid, length in (("top", 1000), ("missing", 2000), ("rail", 999)):
+            with self.subTest(uid=uid), self.assertRaises(ValueError):
+                cutting.layouts(self.rec, self.cfg | {"rough_lengths_mm": {uid: length}})
+
     def test_shopping_and_wood_balance(self):
         files, r = cutting.layouts(self.rec, self.cfg)
         self.assertEqual(set(files), set(cutting.WOOD_FILES))

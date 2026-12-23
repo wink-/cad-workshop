@@ -112,6 +112,12 @@ offsets_in = [0.4, 1.1]
         self.assertNotIn("leg-l", unfastened)
         self.assertNotIn("leg-r", unfastened)
 
+        parts = packet._build_guide(packet.collect(proj), paper=True)["parts"]
+        by_id = {part["id"]: part.get("advisories", []) for part in parts}
+        self.assertIn("Crowded pocket holes", by_id["rail-front"][0])
+        self.assertIn("No modeled connection", by_id["floating-back"][0])
+        self.assertEqual(by_id["leg-l"], [])
+
         # Now fix all DFM issues: single centered pocket hole on 1x2 rail,
         # pocket holes on floating-back, and figure-8 clips on top-a (top-b is edge-glued).
         fixed_toml = bad_toml.replace("offsets_in = [0.4, 1.1]", "offsets_in = [0.75]") + """
@@ -135,6 +141,8 @@ at_in = [4.0, 0.375, 23.25]
         codes_fixed = {f["code"] for f in desc_fixed["findings"]}
         self.assertNotIn("NARROW_POCKET_HOLE_PAIR", codes_fixed)
         self.assertNotIn("UNFASTENED_WOOD_PART", codes_fixed)
+        parts = packet._build_guide(packet.collect(proj), paper=True)["parts"]
+        self.assertFalse(any(part.get("advisories") for part in parts))
 
     def test_cutting_low_yield_orphan_stock_tight_margin_and_packet_alert(self):
         # 1x10 orphan (single 20" board from 48" blank = 41.7% yield)

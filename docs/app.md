@@ -203,6 +203,16 @@ In Zen Stage 1, you can start directly from visual references alongside or witho
 
 Under **Settings → Workspace**, **Load subscription models at startup** opts into model discovery for the configured chat, CAD and vision subscriptions. This setting defaults to off. Discovery skips demo sessions and cached lists. It sends no prompts or drawings and leaves each selected model in place.
 
+### Read a woodworking packet with Codex
+
+Start a **New draft**, choose Codex for **Vision & Blueprint Reading**, then attach one PDF. **Wood packet · all pages** sends a numbered overview and extracted text from all pages to Codex when you choose **Build**. Leave it unchecked for the usual single-page read. Packet mode accepts up to nine pages, 24,000 bytes of extracted text and 64 pieces. Use one rectangular-stock furniture assembly per draft. For a set, the review and quantities cover one item.
+
+Expand **Check cut rows** and compare the quantities, stock sizes, units and rough lengths with the original. Studio checks the proposed pieces against the extracted rows and rejects duplicate IDs, overlapping blanks and a mismatched overall envelope. A consistent interpretation can still misread a drawing. The model notes are unverified. Confirm all placement assumptions and check the final assembly against the source.
+
+**Save & build packet** creates an explicit wood project with the source PDF attached. Use Design or Build Along for questions about saved pieces. Edit individual boards in the project master. Overall resizing through Designer is unavailable for explicit boards. The local cut planner uses configured stock lengths and trim. The resulting layout and assembly groups can differ from the PDF. The pocket-hole markers use the jig defaults. Review straight holes, recesses, edge treatments, fittings and actual clearances separately.
+
+Build Along shows joinery advisories from the checked revision on the relevant pieces during preparation and fitting. Review the full shop packet for project-wide warnings.
+
 ## Studio Home, machine badges & built-in agent
 
 At the top of **Projects**, the Studio Header Strip pairs two passive panels with your project grid, while the left-rail station indicator links directly to **Fleet**:
