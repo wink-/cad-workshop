@@ -610,11 +610,8 @@ def checked_job(rec):
     return job
 
 
-def build(folder, piece=None, face=None, paper="a4", *, all_pages=False, compact=False):
-    rec = records.read(folder)
-    job = checked_job(rec)
-    guides = layout(job, piece, face, paper, all_pages=all_pages or compact)
-    dest = folder / "out" / datetime.now(UTC).strftime("templates-%Y%m%d-%H%M%S-%fZ")
+def face_index(guides):
+    """Match draw()'s page order for a PDF with one tile per sheet."""
     faces = []
     start = 1
     for g in guides:
@@ -633,6 +630,14 @@ def build(folder, piece=None, face=None, paper="a4", *, all_pages=False, compact
             }
         )
         start += g.rows * g.cols
+    return faces
+
+
+def build(folder, piece=None, face=None, paper="a4", *, all_pages=False, compact=False):
+    rec = records.read(folder)
+    job = checked_job(rec)
+    guides = layout(job, piece, face, paper, all_pages=all_pages or compact)
+    dest = folder / "out" / datetime.now(UTC).strftime("templates-%Y%m%d-%H%M%S-%fZ")
     with TemporaryDirectory(dir=dest.parent) as tmp:
         stage = Path(tmp) / "templates"
         stage.mkdir()
@@ -646,6 +651,7 @@ def build(folder, piece=None, face=None, paper="a4", *, all_pages=False, compact
         else:
             draw(pdf, title, guides)
             checks = verify(pdf, guides)
+            faces = face_index(guides)
         result = {
             **rec.identity(),
             **checks,

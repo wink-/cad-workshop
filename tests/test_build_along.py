@@ -355,4 +355,10 @@ for(const [i,s] of slots.entries()){
             path = self.home / "one-piece.pdf"
             path.write_bytes(base64.b64decode(file["pdf"]))
             self.assertEqual(len(PdfReader(path).pages), file["pages"])
+            self.assertEqual(file["overlap_mm"], templates.OVERLAP)
+            self.assertEqual(file["faces"], templates.face_index(guides))
+            for row in file["faces"]:
+                header = PdfReader(path).pages[row["first_page"] - 1].extract_text()
+                self.assertIn(row["face"].upper() + " face", header)
+                self.assertIn("lower right" if row["reverse_u"] else "lower left", header)
             templates.verify(path, guides)

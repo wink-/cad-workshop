@@ -205,6 +205,8 @@ Run `./cad example wood` or `.\cad.cmd example wood` to build a local portfolio 
 
 For [drawers with different depths](docs/furniture.md#mix-slide-lengths-in-one-drawer-stack), set one slide length per drawer from bottom to top. In an inch project, `slide_length_in = [20, 20, 18]` gives the top drawer a shorter box and rails. A single value still sets the whole stack.
 
+In **Shop Packet → Build Along**, select a machined piece and download its [full-size paper template](docs/templates.md#print-one-piece-from-studio). Print the PDF at 100%, check both scale bars and align the registration marks to transfer the layout onto the wood.
+
 [Start a wood project](docs/wood.md) · [Furniture](docs/furniture.md) · [Joinery](docs/joinery.md) · [Cut planning and costs](docs/wood-cutting.md) · [Templates](docs/templates.md) · [Hardware arsenal](docs/arsenal.md)
 
 ## Phase 8 · Reverse engineering

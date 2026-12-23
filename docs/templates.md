@@ -2,6 +2,18 @@
 
 `cad templates` makes a local PDF from the latest checked wood revision. It sends nothing to a printer. The marks use the same piece IDs, dimensions, faces and cutting depths as the stock and operations schedules.
 
+## Print one piece from Studio
+
+1. Open **Shop Packet → Build Along** and choose a **Piece**. In the 3D workbench you can also click the piece on the mat.
+2. Under **Tools**, select **Full-size template** to download a 1:1 PDF of that piece's machined faces. **How to print and transfer** lists the pages, tile grid and zero corner for each face. The page count is the number of sheets at actual size.
+3. Print one sheet on the indicated paper at **Actual size (100%)**. Turn off **Fit to page** and mirroring. Measure both 100 mm bars before printing the rest. If either is off, correct the settings and repeat.
+4. Group sheets by piece and face. A three-page PDF could be three tiles across one face or patterns for separate faces. For example, **C1/3 R1/1** is the leftmost of three tiles in one row. [Join matching tiles](#check-scale-and-join-tiles) using the crosses and 12 mm overlap.
+5. Lay the paper printed side up on the named outside face. Match the zero corner, check the stock edges and verify a known distance. Transfer each mark once. Pocket-hole marks locate the jig. Confirm the setup on scrap.
+
+For a whole project, **Templates** downloads a [combined PDF](#compact-patterns) with its own index and page numbers. Use the full-size patterns for transfer. The index sketches, screen drawings and **Print build guide** pages are for reference.
+
+If a PDF is too large to embed, the piece panel shows a local `cad templates` command. Pieces without machining have no individual download. Use [the command line](#select-the-work) for a blank outline. After a design change, rebuild and match the revision on the new PDF to the current packet.
+
 ## Start with a small sample
 
 Choose an unused name. On Windows use `.\cad.cmd` in place of `./cad`.

@@ -103,6 +103,8 @@ def _piece_pdfs(guides, folder, title):
         templates.verify(path, faces)
         files[uid] = {
             "pages": sum(g.cols * g.rows for g in faces),
+            "faces": templates.face_index(faces),
+            "overlap_mm": templates.OVERLAP,
             "pdf": base64.b64encode(path.read_bytes()).decode("ascii"),
         }
     return files

@@ -964,6 +964,26 @@ export function mountGuide(root, data, view, options = {}) {
     }
         ${profiles.length ? `<h4>Edge profiles</h4><ul>${profiles.map((s) => `<li>${esc(s)}</li>`).join("")}</ul>` : ""}`;
   }
+  function paperTemplate(p, file) {
+    const faces = file.faces || [];
+    const tiled = faces.some((f) => f.columns * f.rows > 1);
+    const pages = faces.map((f) => {
+      const last = f.first_page + f.columns * f.rows - 1;
+      const range = last === f.first_page ? `Page ${last}` : `Pages ${f.first_page}–${last}`;
+      const grid = `${f.columns} × ${f.rows}`;
+      const zero = f.reverse_u ? "lower right" : "lower left";
+      return `<div>${esc(range)} · ${esc(face(f.face))} · ${esc(grid)} · zero at ${zero}</div>`;
+    });
+    return `<div class="ga-row"><button type="button" data-piece-pdf>Full-size template · ${file.pages} ${file.pages === 1 ? "page" : "pages"} (${esc(templates.paper)})</button></div>
+      <small>Downloads a 1:1 PDF. Print at Actual size (100%). Both scale bars must measure 100 mm.</small>
+      <details data-transfer><summary>How to print and transfer</summary>
+        ${pages.join("")}
+        <p>Turn off Fit to page and mirroring. Print one test sheet and measure both bars before continuing.</p>
+        ${tiled ? `<p>Use the column and row labels. Join only tiles for the same face. Align both crosses in the ${esc(file.overlap_mm)} mm overlap, tape the seam and count each mark once.</p>` : ""}
+        <p>Keep the printed side facing you. Match the face and zero corner to the stock and check a known distance before marking.</p>
+        ${p.ops.some((op) => op.kind === "pocket-hole") ? "<p>Pocket-hole marks locate the jig. Check its angle and stop on scrap.</p>" : ""}
+      </details>`;
+  }
   function refreshStep(animate = false) {
     $("[data-jump]").value = String(stages.filter((s) => order.indexOf(s.i) <= position()).at(-1).i);
     redrawStock();
@@ -1000,12 +1020,7 @@ export function mountGuide(root, data, view, options = {}) {
       ${p.gaps ? `<p><strong>${esc(reveal(p))}</strong></p>` : ""}
       <div class="ga-confirm">${check("step/" + copy + "/" + step, fittingStep ? "Dry fit and clearances checked" : "Stock and face layout checked")}</div>
       <h4>Tools</h4>${esc(tools(p).join(" · "))}
-      ${
-        pieceFile?.pdf
-          ? `<div class="ga-row"><button type="button" data-piece-pdf>Full-size template · ${pieceFile.pages} ${pieceFile.pages === 1 ? "page" : "pages"} (${esc(templates.paper)})</button></div>
-        <small>Print at 100%. Check both scale bars before transfer.</small>`
-          : ""
-      }
+      ${pieceFile?.pdf ? paperTemplate(p, pieceFile) : ""}
       ${operationControls(p, machine)}
       ${patterns.length ? "<h4>Combined template index</h4>" : ""}
       ${patterns.map((r) => `<div>${esc(r.pattern + " · " + face(r.face) + " · pages " + [...new Set(r.pages)].join(", "))}</div>`).join("")}
