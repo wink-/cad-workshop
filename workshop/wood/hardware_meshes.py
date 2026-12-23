@@ -608,8 +608,19 @@ def _router_plate_mesh(h) -> dict:
     )
 
 
-def _door_hinge_mesh(h) -> dict:
+def _door_hinge_mesh(h, cup=None) -> dict:
     hx, hy, hz = h.at
+    if cup is not None:
+        # The concealed fitting's linkage isn't specified. Only illustrate the
+        # scheduled cup inside the door, measured inwards from the back face.
+        diameter, depth = cup.size[0], cup.depth
+        mesh = cylinder_mesh(
+            h.id, _fmt_detail(h.id, "hinge cup only", diameter, depth, diameter),
+            (hx, hy - depth / 2, hz), diameter / 2, depth, axis=1, sides=32,
+            color=_BRASS_COLOR,
+        )
+        mesh["hingeCup"] = True
+        return mesh
     barrel = cylinder_mesh("barrel", "", (hx, hy - 50.8, hz), 6.0, 101.6, axis=1, sides=10)
     leaf = box_mesh("leaf", "", (hx - 3.0, hy - 50.8, hz - 25.0), (6.0, 101.6, 50.0))
     return combine_meshes(
@@ -662,6 +673,8 @@ def _bolt_mesh(h) -> dict:
 def build_hardware_meshes(job) -> list[dict]:
     """Build pure-Python hardware meshes for viewer_meshes (never touches STEP/verify)."""
     by_id = {p.id: p for p in job.pieces}
+    cups = {(o.piece, o.id): o for o in job.operations
+            if o.kind == "hinge-cup" and o.face == "y+"}
     meshes: list[dict] = []
     for h in job.hardware:
         if h.is_mounting_fastener:
@@ -701,7 +714,7 @@ def build_hardware_meshes(job) -> list[dict]:
         elif "router" in kind and "plate" in kind:
             meshes.append(_router_plate_mesh(h))
         elif kind == "hinge":
-            meshes.append(_door_hinge_mesh(h))
+            meshes.append(_door_hinge_mesh(h, cups.get((h.piece, h.id + "-cup"))))
         elif "switch" in kind:
             meshes.extend(_switch_meshes(h))
         elif "bolt" in kind:

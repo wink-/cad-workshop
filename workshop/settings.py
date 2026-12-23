@@ -139,6 +139,12 @@ SETTINGS_SCHEMA: dict[str, dict] = {
         "allowed_engines": list(VISION_ENGINES),
         "description": "AI engine and model for vision and blueprint reading.",
     },
+    "designer.auto_connect": {
+        "category": "designer",
+        "type": "boolean",
+        "default": False,
+        "description": "Load model lists for configured subscriptions at Studio startup. No prompts or designs are sent.",
+    },
     "designer.default_start_mode": {
         "category": "designer",
         "type": "string",

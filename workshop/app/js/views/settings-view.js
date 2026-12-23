@@ -612,6 +612,7 @@ export async function renderSettings(ticket, ctx, initialSection = "workspacePre
   const PREF_KEY_LABELS = {
     "units.display_units": "Display units",
     "units.imperial_precision": "Imperial fraction precision",
+    "designer.auto_connect": "Load subscription models at startup",
     "designer.default_start_mode": "Default start mode",
     "designer.default_finish": "Default finish",
     "designer.show_props": "Show tote & keep-out props",

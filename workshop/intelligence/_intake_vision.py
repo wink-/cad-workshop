@@ -123,7 +123,10 @@ def _vision_system_prompt(
         "- Convert inches to mm using 25.4.\n"
         "- For part: spec_fields has part ('plate'|'flange'|'spacer'|'standoff'|'coupon'), hardware ('M4','M6',...), fit, dimensions.\n"
         "- For custom: spec_fields has shape_kind ('tray'|'box'|'cylinder'), width_mm, depth_mm, height_mm, wall_mm, floor_mm, holes_mm.\n"
-        "- For wood: spec_fields has family ('shelves'|'workbench'|'garage'|'cabinet'|...), cols, rows, prop ('tote-27gal'|'tote-17gal'|'tote-12gal'|null), width_mm, depth_mm, height_mm, casters, appearance.\n"
+        "- For wood: spec_fields has family ('shelves'|'workbench'|'garage'|'kitchen'|...), cols, rows, prop ('tote-27gal'|'tote-17gal'|'tote-12gal'|null), casters, appearance. "
+        "Use the same keys in spec_fields and dimensions: width_mm, depth_mm, height_mm (overall), thickness_mm (sheet), back_mm (back panel), plinth_mm.\n"
+        "- For one cabinet use family='kitchen', cols=1, rows=interior shelf count + 1, prop=null, case_doors=0, 1 or 2, hinge_side='left' or 'right' as viewed from the front, wall_case (boolean). "
+        "Report uncertain hardware and mounting details in missing_dimensions. Do not count hinges as doors.\n"
         "- For plan: spec_fields has width_mm, depth_mm, wall_thickness_mm, rooms.\n"
         "Hints:\n"
         + json.dumps(hints, allow_nan=False, separators=(",", ":"))
@@ -340,6 +343,39 @@ def _sanitize_part_fit(raw_fit: object, fallback: str = "normal") -> str:
     return fallback
 
 
+_WOOD_DIMENSION_ALIASES = {"panel_thickness_mm": "thickness_mm", "back_thickness_mm": "back_mm"}
+_WOOD_DIMENSIONS = ("width_mm", "depth_mm", "height_mm", "thickness_mm", "back_mm", "plinth_mm")
+
+
+def _read_cabinet(fields: dict, cand: dict) -> None:
+    """Translate a single-bay drawing into the same cabinet spec used by Designer."""
+    doors = fields.get("case_doors", fields.get("door_count"))
+    require(type(doors) is int and doors in (0, 1, 2),
+            "Specify zero, one or two hinged cabinet doors in the drawing notes.")
+    require(type(fields.get("cols", 1)) is int and fields.get("cols", 1) == 1
+            and fields.get("prop") in (None, "", "none"),
+            "A cabinet drawing needs one bay and no tote inserts.")
+    if doors and fields.get("door_type"):
+        require(str(fields["door_type"]).lower() in ("hinged", "swing", "swinging"),
+                "Only hinged cabinet doors are supported.")
+    shelves = fields.get("adjustable_shelves")
+    rows = fields.get("rows")
+    if type(shelves) is int:
+        require(rows is None or rows == shelves + 1, "Conflicting shelf counts in the drawing.")
+        rows = shelves + 1
+    require(type(rows) is int and 1 <= rows <= 6,
+            "Specify a cabinet with zero to five interior shelves.")
+    side = str(fields.get("hinge_side") or "").strip().lower()
+    require(doors != 1 or side in ("left", "right"),
+            "Specify the single door hinge side as viewed from the front.")
+    wall_named = str(fields.get("family")).strip().lower() in ("wall cabinet", "wall_cabinet")
+    wall = fields.get("wall_case", fields.get("wall_mounted", wall_named))
+    require(isinstance(wall, bool), "Specify whether the cabinet is wall mounted.")
+    cand.update(family="kitchen", cols=1, rows=rows, prop=None, case_doors=doors,
+                hinge_side=side if doors == 1 else "left", wall_case=wall,
+                casters=False, plinth_mm=0.0)
+
+
 def _reconcile_vision_payload(
     vision_obj: dict,
     *,
@@ -404,22 +440,21 @@ def _reconcile_vision_payload(
                 cand["prop"] = None
         elif isinstance(prop_raw, str) and prop_raw.strip().lower() in designer.PROP_PRESETS:
             cand["prop"] = prop_raw.strip().lower()
+        if ("case_doors" in fields or "door_count" in fields
+                or str(fam_raw).strip().lower() in ("cabinet", "wall cabinet", "wall_cabinet")):
+            _read_cabinet(fields, cand)
         if "casters" in fields and isinstance(fields["casters"], bool):
             cand["casters"] = fields["casters"]
         if "caster_count" in fields and isinstance(fields["caster_count"], (int, float)) and type(fields["caster_count"]) is not bool:
             cc_val = int(round(float(fields["caster_count"])))
             cand["caster_count"] = min((4, 6, 8), key=lambda c: abs(c - cc_val))
-        for num_key, lo, hi in (
-            ("thickness_mm", 15.0, 30.0),
-            ("back_mm", 3.0, 20.0),
-            ("plinth_mm", 0.0, 300.0),
-            ("width_mm", 200.0, 10000.0),
-            ("depth_mm", 200.0, 10000.0),
-            ("height_mm", 200.0, 10000.0),
-        ):
+        for num_key in (*_WOOD_DIMENSION_ALIASES, *_WOOD_DIMENSIONS):
             nv = fields.get(num_key)
             if isinstance(nv, (int, float)) and type(nv) is not bool and math.isfinite(float(nv)):
-                cand[num_key] = max(lo, min(hi, float(nv)))
+                # normalize_spec enforces bounds. Never silently resize a printed callout.
+                key = _WOOD_DIMENSION_ALIASES.get(num_key, num_key)
+                if prov_seed.get(key, {}).get("provenance") != "measured":
+                    cand[key] = float(nv)
         if "appearance" in fields:
             _sanitize_wood_appearance(fields.get("appearance"), cand)
     else:
@@ -449,7 +484,16 @@ def _reconcile_vision_payload(
             val = item.get("value_mm")
             if not isinstance(k, str) or not k.strip():
                 continue
-            if isinstance(val, (int, float)) and type(val) is not bool and math.isfinite(float(val)) and float(val) > 0:
+            if domain == "wood":
+                k = _WOOD_DIMENSION_ALIASES.get(k, k)
+                if k not in _WOOD_DIMENSIONS or type(val) not in (int, float) or not math.isfinite(val):
+                    continue
+                if prov.get(k, {}).get("provenance") == "measured":
+                    if item.get("provenance") == "measured":
+                        require(cand.get(k) == val, f"Conflicting measurements for {k}. Check the drawing.")
+                    continue
+                cand[k] = float(val)
+            elif isinstance(val, (int, float)) and type(val) is not bool and math.isfinite(float(val)) and float(val) > 0:
                 if domain == "part" and k in cand.get("dimensions", {}):
                     cand["dimensions"][k] = float(val)
                 elif k in cand:
@@ -459,6 +503,9 @@ def _reconcile_vision_payload(
             if k not in prov or prov[k]["provenance"] != "measured":
                 prov[k] = {"provenance": p_val, "evidence": ev}
 
+    if domain == "wood" and cand.get("wall_case"):
+        require(not cand.get("casters") and not cand.get("plinth_mm"),
+                "A wall-mounted cabinet cannot include casters or a plinth.")
     if domain == "plan":
         cand["_rebuild_rect_walls"] = True
     if prov:

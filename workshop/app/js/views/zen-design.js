@@ -765,6 +765,21 @@ export async function renderDesignStage(p, ticket, ctx) {
       }
       if (res?.preview_metrics) state.previewMetrics = res.preview_metrics;
 
+      if (state.intakeMeta && res?.spec) {
+        if (res.spec.intake_id && res.spec.intake_id === state.intakeMeta.intake_id) {
+          if (Array.isArray(res.dimensions)) {
+            state.intakeMeta = {
+              ...state.intakeMeta, dimensions: res.dimensions, units: res.spec.units,
+              summary: res.reply || state.intakeMeta.summary,
+            };
+          }
+        } else {
+          state.intakeMeta = null;
+          state.referencePreviewUrl = "";
+          state.referenceViews = [];
+          state.showReferenceCard = false;
+        }
+      }
       if (res?.concept) {
         const isPhotoRes =
           safeImageUrl(res.concept.image_data_url) &&
@@ -773,9 +788,9 @@ export async function renderDesignStage(p, ticket, ctx) {
           ...res.concept,
           ...(isPhotoRes ? {} : { image_data_url: "" }),
           spec: cloneSpec(state.spec),
-          intake_meta: null,
-          reference_preview_url: "",
-          reference_views: [],
+          intake_meta: cloneJson(state.intakeMeta, null),
+          reference_preview_url: state.referencePreviewUrl || "",
+          reference_views: cloneJson(state.referenceViews, []),
           ...(Array.isArray(res?.preview_meshes) && res.preview_meshes.length
             ? {
                 preview_meshes: res.preview_meshes,
@@ -1050,9 +1065,19 @@ export async function renderDesignStage(p, ticket, ctx) {
           inp.focus();
           return;
         }
-        overrides[k] = Number(mmVal.toFixed(3));
+        // An untouched inch display can be rounded by several microns. Keep
+        // the drawing value and evidence when another field is edited.
+        const prior = state.intakeMeta?.dimensions?.find(d => d.key === k);
+        if (prior && inp.value === inp.defaultValue) {
+          if (prior.provenance === "estimated") overrides[k] = prior.value_mm;
+        } else {
+          overrides[k] = Number(mmVal.toFixed(3));
+        }
       }
-      if (!Object.keys(overrides).length) return;
+      if (!Object.keys(overrides).length) {
+        toast("No dimensions changed.");
+        return;
+      }
 
       const beforeSnap = captureSnapshot(state);
       state.busy = true;
@@ -1067,7 +1092,7 @@ export async function renderDesignStage(p, ticket, ctx) {
             action: "apply_dimensions",
             spec: state.spec,
             overrides,
-            units,
+            units: state.spec.units || units,
           },
           null,
           { abortKey: "zen:apply_dims" },
@@ -1086,7 +1111,11 @@ export async function renderDesignStage(p, ticket, ctx) {
             : state.intakeMeta?.dimensions || [];
           const nextMissing = Array.isArray(res?.missing_dimensions)
             ? res.missing_dimensions
-            : nextDims.filter((d) => d && d.provenance === "estimated");
+            : [
+                ...(state.intakeMeta?.missing_dimensions || [])
+                  .filter(item => !nextDims.some(d => d.key === item?.key)),
+                ...nextDims.filter(d => d && d.provenance === "estimated"),
+              ];
           state.intakeMeta = {
             ...(state.intakeMeta || {}),
             dimensions: nextDims,
@@ -1097,6 +1126,17 @@ export async function renderDesignStage(p, ticket, ctx) {
         if (state.previewMeshes?.length) {
           state.viewMode = "3d";
           if (state.visualMode === "photoreal") state.visualMode = "grounded3d";
+          const id = state.previewMeshes[0]?.draftStudy?.id;
+          if (id) {
+            state.concepts.push({
+              id, mode: "3d", label: state.spec.title, image_data_url: "",
+              spec: cloneSpec(state.spec), intake_meta: cloneJson(state.intakeMeta, null),
+              reference_preview_url: state.referencePreviewUrl || "",
+              reference_views: cloneJson(state.referenceViews, []),
+              preview_meshes: state.previewMeshes, preview_metrics: state.previewMetrics,
+            });
+            state.activeConceptId = state.pendingThumbConceptId = id;
+          }
         }
         state.messages.push({
           role: "assistant",

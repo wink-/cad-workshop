@@ -226,7 +226,7 @@ export function createIntakeController({
       state.visualMode = "photoreal";
     } else {
       const cadConcept = {
-        id: `${conceptIdPrefix}-${Date.now()}`,
+        id: state.previewMeshes?.[0]?.draftStudy?.id || `${conceptIdPrefix}-${Date.now()}`,
         mode: "3d",
         label: conceptLabel,
         image_data_url: "",
@@ -248,7 +248,7 @@ export function createIntakeController({
       : null;
     state.messages.push({
       role: "assistant",
-      text: summaryText,
+      text: [summaryText, ...(res?.preview_meshes?.[0]?.draftStudy?.questions || [])].join("\n\n"),
       ...(includeSwatch ? { swatch } : {}),
       warnings: Array.isArray(res?.warnings) ? res.warnings : [],
     });
@@ -617,7 +617,8 @@ export function renderIntakeInsightsHtml({ state, activeDomain, units }) {
   const measuredCount = intakeDims.filter(
     (d) => d?.provenance === "measured",
   ).length;
-  const estimatedCount = Math.max(0, intakeDims.length - measuredCount);
+  const revisedCount = intakeDims.filter(d => d?.provenance === "revised").length;
+  const estimatedCount = Math.max(0, intakeDims.length - measuredCount - revisedCount);
   const html = `<div class="zenIntakeInsights" id="zenIntakeInsights">
     <div class="zenRefBar">
       <div class="zenRefMeta">
@@ -657,7 +658,7 @@ export function renderIntakeInsightsHtml({ state, activeDomain, units }) {
             <div class="zenConfirmHead">
               <div class="zenConfirmTitleRow">
                 <strong>Confirm dimensions</strong>
-                <span class="zenConfirmCounts">${measuredCount} measured · ${estimatedCount} estimated</span>
+                <span class="zenConfirmCounts">${measuredCount} measured · ${estimatedCount} estimated${revisedCount ? ` · ${revisedCount} revised` : ""}</span>
               </div>
               <button type="button" id="zenApplyDimsBtn" class="zenApplyDimsBtn" ${state.busy ? "disabled" : ""}>Apply dims</button>
             </div>
@@ -674,7 +675,7 @@ export function renderIntakeInsightsHtml({ state, activeDomain, units }) {
                   return `<div class="zenDimChip">
                     <div class="zenDimChipTop">
                       <span class="zenDimLabel">${esc(dim?.label || dim?.key || "Dimension")}</span>
-                      <span class="zenProvBadge ${isMeasured ? "isMeasured" : "isEstimated"}" title="${esc(evText)}">${isMeasured ? "Measured" : "Estimated"}</span>
+                      <span class="zenProvBadge ${isMeasured ? "isMeasured" : "isEstimated"}" title="${esc(evText)}">${isMeasured ? "Measured" : dim?.provenance === "revised" ? "Revised" : "Estimated"}</span>
                     </div>
                     <div class="zenDimInputRow">
                       <input type="number" step="any" min="0.01" class="zenDimInput" data-dim-key="${esc(dim?.key || "")}" value="${esc(valStr)}" aria-label="${esc(dim?.label || dim?.key || "Dimension")} (${esc(units)})" ${state.busy ? "disabled" : ""}>

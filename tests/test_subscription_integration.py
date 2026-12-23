@@ -360,6 +360,78 @@ class SubscriptionIntegrationTests(TestCase):
         self.assertFalse(client.http_errors)
         self.assertFalse(client.exceptions)
 
+    def test_blueprint_chat_and_manual_revision_keep_their_own_dimensions(self):
+        from PIL import Image
+        from workshop.app import studio_capture as capture
+
+        browser = capture.find_browser()
+        if not browser:
+            self.skipTest("No Chrome or Edge installed")
+        calls = []
+
+        def reply(engine, prompt, *, model=None, image_png=None, **kwargs):
+            calls.append((engine, bool(image_png)))
+            if image_png:
+                result = {
+                    "domain": "wood", "units": "mm",
+                    "spec_fields": {"family": "kitchen", "rows": 2, "case_doors": 1,
+                                    "hinge_side": "left", "wall_case": True},
+                    "dimensions": [{"key": k, "value_mm": v, "provenance": "measured"}
+                                   for k, v in (("width_mm", 720), ("depth_mm", 340),
+                                                ("height_mm", 810), ("thickness_mm", 18), ("back_mm", 6))],
+                }
+            else:
+                result = {"reply": "Revised.", "spec_patch": {"width_mm": 760, "hinge_side": "right"}}
+            return {"text": json.dumps(result), "model": model, "cancelled": False}
+
+        self.enterContext(self._patch_engines(run_turn_fn=reply))
+        session, server, _ = self._start_server()
+        role = {"engine": "codex", "model": "gpt-5.3-codex"}
+        settings.update({"ai_roles.design_vision": role, "ai_roles.design_chat": role,
+                         "units.display_units": "in", "designer.auto_connect": True}, root=self.home)
+        image = self.home / "drawing.png"
+        Image.new("RGB", (100, 100), "white").save(image)
+        profile = self.home / "browser"
+        profile.mkdir()
+        _, bootstrap, proc, client, _ = capture._open_cdp_session(self.home / "demo", profile, browser)
+        self.addCleanup(capture._close_cdp_session, bootstrap, proc, client)
+        js, wait = client.evaluate, client.wait_for
+        client.send("Page.navigate", {"url": f"http://{server.host}/?tab=zen#{session.secret}"})
+        wait("!!document.querySelector('#zenSwitch')")
+        js("""(() => {
+          const select = document.querySelector('#zenSwitch');
+          select.value = '';
+          select.dispatchEvent(new Event('change', {bubbles:true}));
+        })()""")
+        wait("!!document.querySelector('#zenProjectName') && !!document.querySelector('#zenFileInput')")
+        doc = client.send("DOM.getDocument", {"depth": 0})
+        node = client.send("DOM.querySelector", {"nodeId": doc["root"]["nodeId"], "selector": "#zenFileInput"})
+        client.send("DOM.setFileInputFiles", {"nodeId": node["nodeId"], "files": [str(image)]})
+        wait("document.querySelector('#zenVisionChoice')?.title.includes('Codex')")
+        self.assertFalse(calls)
+        for index, message in enumerate(("Model this cabinet.", "Right hinge, 760 mm wide."), 1):
+            js("""(() => {
+              const field = document.querySelector('#zenChatInput');
+              field.value = """ + json.dumps(message) + """;
+              field.dispatchEvent(new Event('input', {bubbles:true}));
+              field.form.requestSubmit();
+            })()""")
+            wait(f"document.querySelectorAll('.zenConceptCard').length === {index} && !!document.querySelector('#zenBuildPacket:enabled')", timeout=25)
+        self.assertEqual(calls, [("codex", True), ("codex", False)])
+        js("""(() => {
+          document.querySelector('[data-dim-key="depth_mm"]').value = '14';
+          document.querySelector('#zenApplyDimsBtn').click();
+        })()""")
+        wait("document.querySelectorAll('.zenConceptCard').length === 3", timeout=20)
+        for i, side in enumerate(("left", "right", "right")):
+            js(f"document.querySelectorAll('.zenConceptCard')[{i}].click()")
+            self.assertIn(side, js("document.querySelector('#draftTry [data-motion]').innerText"))
+            self.assertEqual(js("document.querySelector('.zenProvBadge').textContent"),
+                             "Revised" if i else "Measured")
+            self.assertTrue(js("!!document.querySelector('#zenToggleRefBtn')"))
+            self.assertEqual(js("document.querySelector('[data-dim-key=depth_mm]').value"),
+                             "14" if i == 2 else "13.386")
+
     def test_small_wood_project_keeps_chat_without_inventing_a_designer_spec(self):
         self.enterContext(self._patch_engines(run_turn_fn=lambda *args, **kwargs: self.fail("Unexpected turn")))
         session, server, _ = self._start_server()

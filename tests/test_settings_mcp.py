@@ -32,7 +32,7 @@ class SettingsCoreTests(TestCase):
 
     def test_defaults_and_schema_info(self):
         all_schema = settings.schema_info()
-        self.assertEqual(len(all_schema), 18)
+        self.assertEqual(len(all_schema), 19)
         keys = [item["key"] for item in all_schema]
         self.assertEqual(len(keys), len(set(keys)))
         self.assertEqual(set(keys), set(settings.SETTINGS_SCHEMA))
@@ -58,6 +58,7 @@ class SettingsCoreTests(TestCase):
         self.assertEqual(desc["settings"]["units.display_units"], "in")
         self.assertEqual(desc["settings"]["units.imperial_precision"], 16)
         self.assertEqual(desc["settings"]["designer.default_finish"], "natural-birch")
+        self.assertFalse(desc["settings"]["designer.auto_connect"])
         self.assertEqual(desc["settings"]["printing.default_printer_profile"], "generic-pla")
         self.assertFalse((self.ws / ".cad" / "settings.json").exists())
 
@@ -72,6 +73,7 @@ class SettingsCoreTests(TestCase):
             {"wood.default_trim_mm": False},
             # Numbers rejected as booleans
             {"designer.show_props": 1},
+            {"designer.auto_connect": "true"},
             {"viewer.show_edges": 0},
             {"viewer.show_keepouts": "true"},
             {"viewer.show_hardware": None},
@@ -251,10 +253,12 @@ class SettingsCoreTests(TestCase):
             with self.subTest(provider=provider):
                 role = {"engine": provider, "model": model}
                 settings.update(
-                    {"ai_roles.design_vision": role, "ai_roles.design_chat": role},
+                    {"ai_roles.design_vision": role, "ai_roles.design_chat": role,
+                     "designer.auto_connect": True},
                     root=self.ws,
                 )
                 saved = settings.load(self.ws)
+                self.assertTrue(saved["designer.auto_connect"])
                 expected = "gemini-helium" if provider == "gemini" else model
                 for key in ("ai_roles.design_vision", "ai_roles.design_chat"):
                     self.assertEqual(

@@ -2,6 +2,7 @@
 
 import {
   getAgentState,
+  preloadSubscriptionModels,
   setAgentState,
   syncAgentControls,
 } from "./js/agent.js";
@@ -443,6 +444,9 @@ async function refreshStudioMeta() {
       if (ticket !== metaGeneration || !agent) return;
       setAgentState(agent);
       syncChatControls();
+      preloadSubscriptionModels(agent).then(changed => {
+        if (changed && ticket === metaGeneration) syncChatControls();
+      });
     }),
   ]);
 }

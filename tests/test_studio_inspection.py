@@ -112,6 +112,17 @@ class InspectionTests(TestCase):
             swing = inspection.model_info(job, meshes)["scenarios"][0]
             self.assertEqual(swing["degrees"], 90 * direction)
             self.assertIn(leaf.id, swing["members"])
+            for cup in cups:
+                key = cup.id.removesuffix("-cup")
+                self.assertIn(key, swing["members"])
+                mesh = next(m for m in meshes if m["id"] == key)
+                self.assertTrue(mesh["hingeCup"])
+                xs, ys, zs = zip(*mesh["points"])
+                self.assertAlmostEqual(max(xs) - min(xs), cup.size[0])
+                self.assertAlmostEqual((max(xs) + min(xs))/2, leaf.origin[0] + cup.uv[0])
+                self.assertAlmostEqual((max(zs) + min(zs))/2, leaf.origin[2] + cup.uv[1])
+                self.assertAlmostEqual(max(ys), leaf.origin[1] + leaf.size[1])
+                self.assertAlmostEqual(min(ys), max(ys) - cup.depth)
 
     def test_no_pin_motion_without_matching_drilling(self):
         spec = designer.interpret_prompt("A cabinet with two doors and one shelf")["spec"]

@@ -19,6 +19,7 @@ export const FALLBACK_DEFAULTS = {
   "ai_roles.enclosure_edit": { engine: "offline", model: null, models: {} },
   "ai_roles.design_image": { engine: "grounded3d", model: null },
   "ai_roles.design_vision": { engine: "offline", model: null },
+  "designer.auto_connect": false,
   "designer.default_start_mode": "3d",
   "designer.default_finish": "natural-birch",
   "designer.show_props": true,
@@ -105,6 +106,13 @@ export const FALLBACK_SCHEMA = [
     type: "object",
     default: { engine: "offline", model: null },
     description: "Engine and model for drawing & blueprint vision inspection.",
+  },
+  {
+    key: "designer.auto_connect",
+    category: "designer",
+    type: "bool",
+    default: false,
+    description: "Load model lists for configured subscriptions at Studio startup. No prompts or designs are sent.",
   },
   {
     key: "designer.default_start_mode",

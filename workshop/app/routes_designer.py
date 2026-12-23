@@ -182,6 +182,33 @@ def _prepare_designer_prompt(session, q, projects_mod):
     }
 
 
+def _attach_wood_study(spec, meshes, *, source=None, concept_id=None, activity=None, milestone=None):
+    """Give drawing, dimension and chat previews the same piece and motion data."""
+    import tomllib
+    from ..intelligence import designer
+    from ..wood import instructions, parse
+    from .inspection import model_info
+
+    if not meshes or designer.spec_domain(spec) != "wood":
+        return
+    if source is None:
+        source = designer.compile_spec_to_toml("concept-preview", spec, units=spec["units"])
+    data = tomllib.loads(source)
+    job = parse(data)
+    info = model_info(job, meshes)
+    if spec.get("wall_case"):
+        info["questions"].append("What wall and attachment system will carry the cabinet? Mounting is unspecified. Have the supports and fasteners reviewed before installation.")
+    study = meshes[0]["draftStudy"] = dict(id=concept_id or secrets.token_hex(6), **info)
+    if milestone:
+        milestone("sketch", f"Preview ready · {len(job.pieces)} stock pieces · {len(job.operations)} operations",
+                  meshes=meshes)
+    groups = [{"title": group.title, "ids": [p.id for p in group.pieces]}
+              for group in instructions._groups(job, data)]
+    if milestone:
+        milestone("sequence", f"Grouped {len(groups)} draft assembly stages · save and verify for cut layouts")
+    study.update(groups=groups, activity=activity or [])
+
+
 def _execute_designer_prompt(
     session, ctx, projects_mod, *, emit=None, cancel_event=None
 ):
@@ -244,6 +271,17 @@ def _execute_designer_prompt(
         return None
 
     new_spec = interpreted["spec"]
+    drawing_revision = bool(current_spec and current_spec.get("intake_id")
+                            and current_spec.get("intake_id") == new_spec.get("intake_id"))
+    if drawing_revision:
+        previous = {d["key"]: d["value_mm"] for d in designer.spec_dimensions(current_spec)}
+        for dim in designer.spec_dimensions(new_spec):
+            key = dim["key"]
+            if key in previous and previous[key] != dim["value_mm"]:
+                new_spec.setdefault("dimension_provenance", {})[key] = {
+                    "provenance": "revised",
+                    "evidence": f"Changed in chat from {previous[key]:g} mm. Verify before fabrication.",
+                }
     if (not use_photoreal and engine_id == "offline" and "case_doors" in new_spec
             and new_spec == current_spec and re.search(r"\bhinge[ds]?\b", message, re.I)):
         side = new_spec["hinge_side"]
@@ -280,25 +318,9 @@ def _execute_designer_prompt(
 
     if cancel_event is not None and cancel_event.is_set():
         return None
-    if not use_photoreal and preview_res.get("meshes") and designer.spec_domain(new_spec) == "wood":
-        import tomllib
-        from ..wood import instructions, parse
-        from .inspection import model_info
-
-        source = tomllib.loads(preview_res["toml_preview"])
-        job = parse(source)
-        meshes = preview_res["meshes"]
-        info = model_info(job, meshes)
-        if new_spec.get("wall_case"):
-            info["questions"].append("What wall and attachment system will carry the cabinet? Mounting is unspecified. Have the supports and fasteners reviewed before installation.")
-        # A preview stays with this mesh version. No project is created by a prompt.
-        meshes[0]["draftStudy"] = dict(id=concept_id, **info)
-        milestone("sketch", f"Preview ready · {len(job.pieces)} stock pieces · {len(job.operations)} operations",
-                  meshes=meshes)
-        groups = [{"title": group.title, "ids": [p.id for p in group.pieces]}
-                  for group in instructions._groups(job, source)]
-        milestone("sequence", f"Grouped {len(groups)} draft assembly stages · save and verify for cut layouts")
-        meshes[0]["draftStudy"].update(groups=groups, activity=activity)
+    if not use_photoreal:
+        _attach_wood_study(new_spec, preview_res["meshes"], source=preview_res["toml_preview"],
+                           concept_id=concept_id, activity=activity, milestone=milestone)
     if cancel_event is not None and cancel_event.is_set():
         return None
     concept_mode = "grounded3d"
@@ -393,6 +415,7 @@ def _execute_designer_prompt(
     return {
         "reply": reply_text,
         "spec": new_spec,
+        **({"dimensions": designer.spec_dimensions(new_spec)} if drawing_revision else {}),
         "preview_meshes": preview_res["meshes"],
         "preview_metrics": preview_res["metrics"],
         "concept": concept,
@@ -529,6 +552,7 @@ def _handle_designer(session, q, projects_mod):
             demo_store=session.demo_intake_files,
             cache_dir=cache_dir,
         )
+        _attach_wood_study(res["spec"], res["preview_meshes"])
         session.guard_workspace()
         return res
 
@@ -579,12 +603,14 @@ def _handle_designer(session, q, projects_mod):
         if q.get("name"):
             folder = projects_mod.folder_at(session.projects, q["name"])
             cache_dir = projects_mod._safe_cache_dir(folder)
-        return designer.apply_dimension_overrides(
+        res = designer.apply_dimension_overrides(
             q.get("spec"),
             q.get("overrides"),
             units=q.get("units"),
             cache_dir=cache_dir,
         )
+        _attach_wood_study(res["spec"], res["preview_meshes"])
+        return res
 
     if action == "prompt":
         ctx = _prepare_designer_prompt(session, q, projects_mod)

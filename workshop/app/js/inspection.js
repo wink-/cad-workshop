@@ -33,6 +33,7 @@ export function mountTry(host, bodies, scenarios, viewer, units, onPose = () => 
   const $ = (sel) => host.querySelector(sel);
   const base = bodies.map((b) => b.points);
   const actual = bodies.filter((b) => !["keepout", "prop"].includes(b.role));
+  const includesHardware = actual.some(b => b.role === "hardware");
   const rows = scenarios.map((s) => ({ ...s, ids: new Set(s.members), value: 0 }));
   let frame = 0;
   const lengths = (v) => v.map((x) => fmtLen(x, units())).join(" × ");
@@ -54,7 +55,8 @@ export function mountTry(host, bodies, scenarios, viewer, units, onPose = () => 
   const factor = () => (units() === "in" ? 25.4 : 1);
   const update = () => {
     const span = bounds(actual).span;
-    $("[data-span]").textContent = "Overall · " + lengths(span);
+    $("[data-span]").textContent =
+      (includesHardware ? "With illustrated hardware · " : "Overall · ") + lengths(span);
     $("[data-unit]").textContent = units();
     const delta = space - span[+$("[data-axis]").value];
     $("[data-margin]").textContent =

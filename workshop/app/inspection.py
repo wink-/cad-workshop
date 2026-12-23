@@ -101,7 +101,7 @@ def model_info(job, mesh):
                 h = fittings.get(m.get("cartHardware", {}).get("id", key))
                 if h and h.piece in moving and (s["kind"] == "flip" or
                         s["kind"] == "drawer" and not h.kind.startswith("slide") or
-                        s["kind"] == "door" and "hinge" not in h.kind):
+                        s["kind"] == "door" and ("hinge" not in h.kind or m.get("hingeCup"))):
                     s["members"].append(key)
             if m.get("role") in ("keepout", "prop") and any(
                     key == kid or key.startswith(kid + "-") for kid in s.get("keepouts", ())):

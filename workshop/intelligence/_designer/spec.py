@@ -111,7 +111,7 @@ def _normalize_provenance_map(raw: object) -> dict | None:
         if not isinstance(k, str) or not k.strip() or not isinstance(v, dict):
             continue
         prov = v.get("provenance")
-        if prov not in ("measured", "estimated"):
+        if prov not in ("measured", "estimated", "revised"):
             continue
         ev = str(v.get("evidence") or "")[:240]
         out[k.strip()[:64]] = {"provenance": prov, "evidence": ev}

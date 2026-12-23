@@ -401,7 +401,7 @@ def _dim_entry(
     meta = prov_map.get(key) if isinstance(prov_map, dict) else None
     prov = (
         meta["provenance"]
-        if isinstance(meta, dict) and meta.get("provenance") in ("measured", "estimated")
+        if isinstance(meta, dict) and meta.get("provenance") in ("measured", "estimated", "revised")
         else default_prov
     )
     ev = meta["evidence"] if isinstance(meta, dict) and meta.get("evidence") else default_evidence

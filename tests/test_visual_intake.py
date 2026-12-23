@@ -630,6 +630,22 @@ class VisualIntakeUnitTests(TestCase):
         self.assertEqual(w_res["spec"]["appearance"]["frame_color"], "slate-blue")
         self.assertEqual(w_res["spec"]["appearance"]["panel_color"], "warm-oak")
 
+    def test_cabinet_drawing_rejects_unsupported_or_conflicting_features(self):
+        def read(**fields):
+            return intake._reconcile_vision_payload(
+                {"domain": "wood", "spec_fields": {"family": "kitchen", "rows": 2,
+                 "case_doors": 1, "hinge_side": "right", "wall_case": True, **fields}},
+                domain_override="auto", fallback_domain="wood", base_spec=None, prov_seed={},
+            )
+
+        spec, _ = read()
+        self.assertEqual((spec["cols"], spec["prop"], spec["hinge_side"]), (1, None, "right"))
+        for change in ({"case_doors": 3}, {"case_doors": True}, {"rows": 7}, {"cols": 2},
+                       {"hinge_side": "unclear"}, {"adjustable_shelves": 3}, {"back_mm": 1},
+                       {"door_type": "sliding"}, {"casters": True}, {"plinth_mm": 50}):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                read(**change)
+
     def test_upload_validation_rejects_bad_inputs(self):
         # Animated WebP rejected
         anim_url = "data:image/webp;base64," + base64.b64encode(_make_animated_webp_bytes()).decode("ascii")
@@ -706,6 +722,52 @@ class VisualIntakeHttpTests(TestCase):
         raw = _make_png_bytes(120, 100, color)
         return {"filename": "image.png", "mime_type": "image/png",
                 "data_url": "data:image/png;base64," + base64.b64encode(raw).decode("ascii")}
+
+    def test_drawing_to_cabinet_motion_and_chat_keeps_evidence_with_its_revision(self):
+        session, server = self._start_server(demo=False)
+        drawing = {
+            "domain": "wood", "units": "mm",
+            "spec_fields": {"family": "cabinet", "door_count": 1, "hinge_side": "left",
+                            "wall_mounted": True, "adjustable_shelves": 1},
+            "dimensions": [
+                {"key": key, "value_mm": value, "provenance": "measured", "evidence": str(value)}
+                for key, value in (("width_mm", 650), ("height_mm", 800), ("depth_mm", 350),
+                                   ("panel_thickness_mm", 19), ("back_thickness_mm", 5),
+                                   ("case_doors", 2), ("rows", 4), ("wall_case", 3))
+            ],
+        }
+        with patch.object(intake, "_call_vision_provider", return_value=drawing):
+            code, first = self._post(server, session, {
+                "op": "designer", "action": "intake", **self._view((10, 20, 30)),
+                "vision_provider": "codex", "domain_override": "wood",
+            })
+        self.assertEqual(code, 200, first.get("error"))
+        spec = first["spec"]
+        self.assertEqual((spec["family"], spec["rows"], spec["case_doors"]), ("kitchen", 2, 1))
+        self.assertIs(spec["wall_case"], True)
+        self.assertEqual((spec["thickness_mm"], spec["back_mm"]), (19, 5))
+        self.assertEqual([d["provenance"] for d in first["dimensions"]], ["measured"] * 5)
+        study = first["preview_meshes"][0]["draftStudy"]
+        self.assertIn("case-door-left", study["pieces"])
+        self.assertTrue(study["groups"])
+        self.assertTrue(any("attachment" in q for q in study["questions"]))
+        code, revised = self._post(server, session, {
+            "op": "designer", "action": "prompt", "spec": spec,
+            "message": "Move the hinge to the right side. Make it 700 mm wide.",
+        })
+        self.assertEqual(code, 200, revised.get("error"))
+        self.assertEqual(revised["spec"]["intake_id"], first["intake_id"])
+        dims = {d["key"]: d for d in revised["dimensions"]}
+        self.assertEqual(dims["width_mm"]["value_mm"], 700)
+        self.assertEqual(dims["width_mm"]["provenance"], "revised")
+        self.assertEqual(dims["back_mm"]["provenance"], "measured")
+        self.assertIn("case-door-right", revised["preview_meshes"][0]["draftStudy"]["pieces"])
+        code, edited = self._post(server, session, {
+            "op": "designer", "action": "apply_dimensions", "spec": revised["spec"],
+            "overrides": {"height_mm": 840},
+        })
+        self.assertEqual(code, 200, edited.get("error"))
+        self.assertIn("case-door-right", edited["preview_meshes"][0]["draftStudy"]["pieces"])
 
     def test_multiple_views_one_concept_and_all_originals(self):
         session, server = self._start_server(demo=False)

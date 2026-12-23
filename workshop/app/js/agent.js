@@ -426,6 +426,21 @@ export function getAgentState() {
   return agentState;
 }
 
+// Discovery only. Never send a design or replace a saved role during startup.
+export async function preloadSubscriptionModels(state) {
+  if (!state || state.demo || getSetting("designer.auto_connect") !== true) return;
+  const configured = new Set(["design_chat", "studio_cad", "design_vision"]
+    .map(role => getRoleConfig(role).engine));
+  const pending = (state.engines || []).filter(eng =>
+    configured.has(eng.id) && isSubscriptionEngine(eng) && eng.installed && eng.ready &&
+    !eng.models?.length && !getCachedProbedModels(eng.id).models.length);
+  await Promise.allSettled(pending.map(async eng => {
+    const res = await probeProviderModels(eng.id);
+    if (agentState === state && res?.ok) cacheProbedModels(eng.id, res);
+  }));
+  return pending.length > 0;
+}
+
 export function fallbackAgentState(db) {
   const ollamaDefault = db?.model || "qwen3:4b";
   return {

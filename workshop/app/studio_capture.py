@@ -313,11 +313,15 @@ def _open_cdp_session(
 
     threading.Thread(target=_pump_stderr, daemon=True).start()
     while time.monotonic() < deadline:
-        if port_file.is_file():
+        try:
             parts = port_file.read_text(encoding="utf-8").splitlines()
-            if parts and parts[0].strip().isdigit():
-                ws_base = int(parts[0].strip())
-                break
+        except (FileNotFoundError, PermissionError):
+            # Chrome briefly holds an exclusive write lock on Windows.
+            # Keep listening on stderr and retry within the existing deadline.
+            parts = []
+        if parts and parts[0].strip().isdigit():
+            ws_base = int(parts[0].strip())
+            break
         for line in stderr_lines:
             m = re.search(r"ws://127\.0\.0\.1:(\d+)/", line)
             if m:
@@ -329,7 +333,7 @@ def _open_cdp_session(
             raise RuntimeError(f"Browser exited early ({proc.returncode}): {''.join(stderr_lines[-8:])}")
         time.sleep(0.1)
     if ws_base is None:
-        proc.terminate()
+        _close_cdp_session(server, proc, None)
         raise RuntimeError(f"Browser DevTools endpoint not ready: {''.join(stderr_lines[-8:])}")
 
     req = urllib.request.Request(f"http://127.0.0.1:{ws_base}/json/list")
