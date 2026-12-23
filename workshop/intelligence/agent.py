@@ -496,6 +496,7 @@ def _summarize_project(project_info):
             "revision": project_info.get("revision", ""),
             "revision_count": len(project_info.get("revisions") or []),
             "parameters": project_info.get("parameters") or {},
+            **({"joinery": project_info["joinery"]} if project_info.get("joinery") else {}),
             "metrics": project_info.get("metrics") or {},
             "findings": findings,
             "assumptions": project_info.get("assumptions") or {},
@@ -756,6 +757,20 @@ def prepare(
         for row in history
     ]
     instruction = _system_instruction(project_info is not None)
+    if project_info and project_info.get("joinery"):
+        instruction += (
+            " For a requested joinery revision, instead of changes you can return one top-level "
+            "'joinery' object: {\"pockets\":{pattern_id:[absolute offsets]},"
+            "\"screws\":[[piece,receiver,entry_face,clearance_diameter,gauge_number,length,"
+            "[[u,v],...],optional_pilot_pair]]}. Use only decimal numbers in project units. "
+            "Omit the optional [pilot_diameter,pilot_depth] unless specified. "
+            "Stock rows are [id,x,y,z,sizeX,sizeY,sizeZ]. Pocket rows are [pattern_id,piece,face,edge,count]. "
+            "List changed patterns only. Offsets run from the minimum on the axis other than face and edge. "
+            "Straight screw entry faces are x-/x+/y-/y+/z-/z+ on the first piece. UV are distances from "
+            "its minimum on the two remaining axes in XYZ order. Use one row per touching pair. "
+            "The bore passes through the first piece into a flush joint, with the screw tip inside the receiver. "
+            "Only add new joints. Do not duplicate existing joints or change stock. Flag assumptions."
+        )
 
     chosen = None
     for level in range(5):
@@ -1135,6 +1150,12 @@ def parse_reply(raw, project_info=None):
                     valid_changes[key] = num_str
             if valid_changes:
                 result["changes"] = valid_changes
+
+    if "joinery" in data and project_info and project_info.get("joinery"):
+        if not isinstance(data["joinery"], dict) or data.get("changes") or data.get("create_project"):
+            return {"reply": "Request joinery separately from dimension or project changes."}
+        result["joinery"] = data["joinery"]
+        result.setdefault("reply", "Joinery proposed. Review the checked preview before saving.")
 
     if "create_project" in data:
         cp = _validate_create_project(data.get("create_project"))

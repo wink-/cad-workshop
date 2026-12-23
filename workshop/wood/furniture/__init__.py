@@ -9,6 +9,7 @@ from .. import params, solids
 from ..appearance import normalize_appearance
 from ..hardware_meshes import caster_collar_width
 from ..types import EdgeProfile, FlipTop, Hardware, Job, Keepout, Op, Piece, Wing
+from . import joints
 from .cases import cabinet, feet
 from .frame import caster_blocks, frame
 from .stock import PRICES, Builder
@@ -1381,6 +1382,7 @@ def settings(data):
         "flip_tops": [],
         "edge_profiles": [],
         "pocket_holes": [],
+        "screw_joints": [],
         "notches": [],
         "grooves": [],
         "wings": [],
@@ -2003,6 +2005,7 @@ def parse(data: dict) -> Job:
         styles = [data["case"]["fronts"]]
         cabinet(b, "case", styles[0], (0, 0, z0 + z), (w, d, h - z0 - z))
     _apply_extras(b, data)
+    joints.apply(b.job, data["screw_joints"])
     if data["cart_motion"] is not None:
         require(
             data.get("frame") == "explicit" and not data["wings"],

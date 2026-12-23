@@ -147,6 +147,11 @@ export function mountGuide(root, data, view, options = {}) {
   function fitting(h) {
     return h.name + (h.length ? " · " + dim(h.length) : "");
   }
+  function connections(p) {
+    return (p.connections || []).map((j) =>
+      `${j.quantity} × #${j.gauge} × ${dim(j.length)} through ${j.piece} (${face(j.face)}) into ${j.receiver}`
+    );
+  }
   function related(p) {
     if (p.role !== "drawer-front") return [];
     const prefix = p.id.replace(/-front$/, "");
@@ -427,7 +432,8 @@ export function mountGuide(root, data, view, options = {}) {
           ) => `<article class="ga-item">${sketch(p)}<div><strong>${i + 1}. ${esc(p.name)} · ${esc(dims(p.stock))}</strong>
         <small>${esc(p.id)} · ${esc(stockText(p))}</small>
         ${p.hold ? "<b>Check the opening before final sizing. </b>" : ""}${esc(p.cue)} ${esc(reveal(p))}
-        <div>${esc(details(p).join(" / "))}</div><div>${esc(fasteners(p).join(" · "))}</div></div></article>`,
+        <div>${esc(details(p).join(" / "))}</div><div>${esc(fasteners(p).join(" · "))}</div>
+        <div>${esc(connections(p).join(" · "))}</div></div></article>`,
         )
         .join("")}
       <p>Before use, verify actual hardware, connections, movement, stability, load capacity and anchorage.</p></div>`;
@@ -864,6 +870,7 @@ export function mountGuide(root, data, view, options = {}) {
       stock: dims(p.stock),
       allocation: stockText(p),
       stage: step < n ? "Make" : "Assemble",
+      ...(p.connections ? { connections: connections(p) } : {}),
       task: step < n ? prepare(p) : p.cue,
       reveal: reveal(p),
       fittings: fasteners(p),
@@ -1023,6 +1030,8 @@ export function mountGuide(root, data, view, options = {}) {
       <div>${esc(p.material)} · ${esc(stockText(p))}</div>
       ${pose !== "mark" && showStations && p.hardware.length ? `<small>Amber markers show this part’s scheduled stations. Check hole patterns against real fittings.</small>` : ""}
       <p>${esc(fittingStep ? p.cue : prepare(p))}</p>
+      ${p.connections ? `<h4>Screw joints</h4>${connections(p).map((s) => `<div>${esc(s)}</div>`).join("")}
+        <small>Check actual seating, pilot sizes and clearance. ${p.connections.some(j => !j.priced) ? "Some screw prices are missing." : ""}</small>` : ""}
       ${(p.advisories || []).map((message) => `<p class="ga-advisory"><strong>Review</strong> · ${esc(message)}</p>`).join("")}
       ${p.gaps ? `<p><strong>${esc(reveal(p))}</strong></p>` : ""}
       <div class="ga-confirm">${check("step/" + copy + "/" + step, fittingStep ? "Dry fit and clearances checked" : "Stock and face layout checked")}</div>

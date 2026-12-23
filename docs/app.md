@@ -41,6 +41,12 @@ Run `cad workspace show` to confirm the [personal workspace](workspaces.md) befo
 
 The side panel edits simple decimal fields and named wall, door, window, level and opening dimensions in supported TOML layouts. For example, in the inch studio plan try `set doors.D1.width to 34`. Use the original input units. Some values such as scale are unitless. Use the editable project master for expressions, arrays of points, new geometry and other schema changes, then refresh and build. Complicated edits can take several seconds.
 
+### Preview joinery from chat
+
+In **Design**, choose **Whole project** and ask the assistant to revise pocket-hole spacing or add screw joints. For an explicit wood assembly with up to 64 parts and 64 pocket patterns, the request includes the stock positions, sizes, pattern IDs and existing screw pairs. Review the outgoing request before sending it. Part-only chat stays scoped to the selected part.
+
+Give the entry face, receiving piece, screw gauge and length, clearance diameter, and locations. Include pilot diameter and depth when known. The assistant can propose new straight joints and replace literal pocket counts or offsets in separate tables. Use a separate request for dimension changes. Studio checks the proposal and opens a source preview. Review the exact edits and findings before choosing **Save source**, or choose **Revert**. Regenerate the cut plan in **Shop Packet** when the saved revision changes.
+
 ### Inspect and change a part
 
 In **Design**, pick a body in the canvas or search **Parts**. **Isolate** hides the other bodies until you choose **Show all**. The visible span and minimum are axis-aligned bounds at the displayed pose. The measurement tool reports gaps between bounding boxes. Neither measurement establishes physical clearance.

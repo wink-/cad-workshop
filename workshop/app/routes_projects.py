@@ -79,13 +79,16 @@ def _handle_project_manage(session, q):
 def _handle_project_source(session, q):
     action = q.get("action")
     require(
-        isinstance(action, str) and action in ("read", "preview", "save"),
-        "Choose a source action (read, preview, or save).",
+        isinstance(action, str) and action in ("read", "preview", "save", "joinery"),
+        "Choose a source action (read, joinery, preview, or save).",
     )
     base_fields = {"op", "action", "name", "sha", "revision", "digest", "intent_sha"}
     if action == "read":
         allowed = base_fields
         required_base = {"op", "action", "name", "sha", "revision"}
+    elif action == "joinery":
+        allowed = base_fields | {"plan"}
+        required_base = {"op", "action", "name", "sha", "revision", "digest", "plan"}
     elif action == "preview":
         allowed = base_fields | {"text"}
         required_base = {"op", "action", "name", "sha", "revision", "text"}
@@ -102,6 +105,10 @@ def _handle_project_source(session, q):
         folder = projects.folder_at(session.projects, name)
         if action == "read":
             return projects.read_source(folder, q)
+        if action == "joinery":
+            from .joinery import propose
+            require(isinstance(q["digest"], str) and q["digest"], "Choose a checked revision.")
+            return propose(projects.guard(folder, q), q["plan"])
         if action == "preview":
             return projects.preview_source(folder, q, session.config)
         info = projects.save_source(folder, q, session.config)

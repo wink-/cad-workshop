@@ -62,6 +62,7 @@ function stockName(group, units) {
 
 function hardwareName(id) {
   return id.replace(/^slide-(\d+)in$/, '$1" drawer slide')
+    .replace(/^wood-screw-no-(\d+)$/, '#$1 wood screw')
     .replace(/^(clip|slide)-screw-(\d+)-(\d+)-(\d+)$/, '#$2 × $3/$4" $1 screw')
     .replace(/^pocket-screw-(\d+)-(\d+)-(\d+)$/, '$1-$2/$3" pocket screw')
     .replace(/^handle-bolt-(\d+)-(\d+)-(\d+)-(\d+)-(\d+)$/, '#$1-$2 × $3-$4/$5" pull screw')

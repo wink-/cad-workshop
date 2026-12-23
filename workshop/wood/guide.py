@@ -40,6 +40,9 @@ def human(value):
 
 
 def hardware_name(kind):
+    screw = re.fullmatch(r"wood-screw-no-(\d+)", kind)
+    if screw:
+        return f"#{screw[1]} wood screw"
     slide = re.fullmatch(r"slide-(\d+)in", kind)
     if slide:
         return slide[1] + '" drawer slide'
@@ -170,6 +173,14 @@ def _opening(p, pieces):
 
 def make(rec, model, shop, stock, shopping, cut_report, *, include_pdf=True):
     job = templates.checked_job(rec)
+    from .params import normalize
+    connections = defaultdict(list)
+    for joint in normalize(rec.data).get("screw_joints", []):
+        for key in ("piece", "receiver"):
+            connections[joint[key]].append(dict(
+                piece=joint["piece"], receiver=joint["receiver"], face=joint["face"],
+                quantity=len(joint["points_mm"]), length=joint["length_mm"],
+                gauge=joint["gauge"], priced="unit_cost" in joint))
     hardware = defaultdict(list)
     ops = defaultdict(list)
     profiles = defaultdict(list)
@@ -202,6 +213,8 @@ def make(rec, model, shop, stock, shopping, cut_report, *, include_pdf=True):
                           origin=p.origin, size=p.size, stock=stock_size, gaps=_opening(p, job.pieces),
                           material=p.material, grain=p.grain, cue=_cue(p,job), hold=hold,
                           ops=ops[p.id], profiles=profiles[p.id], hardware=hardware[p.id]))
+        if connections[p.id]:
+            parts[-1]["connections"] = connections[p.id]
     require(len(parts)==len(job.pieces) and len({p["id"] for p in parts})==len(parts),
             "Assembly sequence does not cover every part.")
     places = defaultdict(list)

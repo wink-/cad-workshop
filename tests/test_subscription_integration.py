@@ -301,6 +301,52 @@ class SubscriptionIntegrationTests(TestCase):
             self.assertEqual(len(seen_calls), 1)
             self.assertIn("plate-one", seen_calls[0]["prompt"])
 
+    def test_design_joinery_chat_previews_before_explicit_save(self):
+        from tests.test_joinery_chat import PLAN, SOURCE
+        from workshop.app import studio_capture as capture
+
+        browser = capture.find_browser()
+        if not browser:
+            self.skipTest("No Chrome or Edge installed")
+        calls = []
+
+        def reply(engine, prompt, *, model=None, **kwargs):
+            calls.append(prompt)
+            return {"text": json.dumps({"reply": "Check spacing.", "joinery": PLAN}),
+                    "model": model, "cancelled": False}
+
+        self.enterContext(self._patch_engines(run_turn_fn=reply))
+        session, server, _ = self._start_server()
+        folder = session.projects / "frame"
+        (folder / "out").mkdir(parents=True)
+        (folder / "src").mkdir()
+        source = folder / "design.toml"
+        source.write_bytes(SOURCE)
+        wood.build(folder)
+        settings.update({"ai_roles.studio_cad": {"engine": "codex", "model": "gpt-5.3-codex"}}, root=self.home)
+        profile = self.home / "browser"
+        profile.mkdir()
+        _, bootstrap, proc, c, _ = capture._open_cdp_session(self.home / "demo", profile, browser)
+        self.addCleanup(capture._close_cdp_session, bootstrap, proc, c)
+        c.send("Page.navigate", {"url": f"http://{server.host}/?tab=design&project=frame#{session.secret}"})
+        c.wait_for("document.querySelector('#designProvider')?.value === 'codex'", timeout=30)
+        c.evaluate("""(() => {
+          document.querySelector('#question').value = 'Change the pocket holes and screw the cap to the end.';
+          document.querySelector('#ask').requestSubmit();
+        })()""")
+        c.wait_for("!!document.querySelector('dialog[open] #sendAgent')")
+        self.assertFalse(calls)
+        c.evaluate("document.querySelector('#sendAgent').click()")
+        c.wait_for("!!document.querySelector('#sourceDrawer[open] #sourceSaveBtn:enabled')", timeout=45)
+        self.assertIn('"joinery"', calls[0])
+        self.assertIn('[[screw_joints]]', c.evaluate("document.querySelector('#sourceEditor').value"))
+        self.assertEqual(source.read_bytes(), SOURCE)
+        c.evaluate("document.querySelector('#sourceSaveBtn').click()")
+        c.wait_for("!!document.querySelector('#sourceDrawer:not([open])')", timeout=45)
+        self.assertIn(b"[[screw_joints]]", source.read_bytes())
+        self.assertFalse(c.exceptions)
+        self.assertFalse(c.http_errors)
+
     def test_packet_direct_open_resolves_codex_and_reviews_piece_context(self):
         """A slow station probe must not strand the piece chat on Offline."""
         from workshop.app import studio_capture as capture

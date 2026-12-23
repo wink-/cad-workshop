@@ -1,5 +1,6 @@
 """Studio agent, subscription engine probe, and async turn control routes."""
 
+import re
 import secrets
 import sys
 import threading
@@ -347,6 +348,8 @@ def _consume_agent_challenge(session, q, projects_mod):
             "The project changed before sending. Review again.",
         )
         info = projects_mod.describe(folder)
+        if entry.get("joinery"):
+            info["joinery"] = True
         if "selected_piece" in entry:
             from .inspection import selected_context
 
@@ -436,6 +439,7 @@ def _handle_agent(session, q, projects_mod, assistant, capabilities, records):
                 "model",
                 "message",
                 "selected_piece",
+                "allow_joinery",
                 "history",
                 "skills",
                 "review",
@@ -559,6 +563,11 @@ def _handle_agent(session, q, projects_mod, assistant, capabilities, records):
             )
     else:
         require(isinstance(model, str), "Choose a valid model ID.")
+    if (q.get("allow_joinery") is True and info and info.get("kind") == "wood" and "selected_piece" not in q
+            and rec.data.get("frame") == "explicit"
+            and re.search(r"\b(?:joinery|joints?|screws?|pockets?|fasten(?:ers?|ing)?)\b", message, re.I)):
+        from .joinery import context
+        info["joinery"] = context(rec)
     prepared = agent.prepare(
         provider,
         model,
@@ -576,6 +585,7 @@ def _handle_agent(session, q, projects_mod, assistant, capabilities, records):
         "provider_name": prepared["provider_name"],
         "payload": prepared["payload"],
         "project_key": project_key,
+        "joinery": bool(info and info.get("joinery")),
         "digest": digest,
     }
     if "selected_piece" in q:

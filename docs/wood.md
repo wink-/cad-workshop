@@ -1,5 +1,26 @@
 # Woodworking and cabinetry
 
+### Straight screw joints
+
+Use a separate `[[screw_joints]]` table for each pair of touching pieces. The following example assumes a 19 mm cap sitting flush on a rail. Both points must land within the receiving rail.
+
+```toml
+[[screw_joints]]
+id = "cap-to-rail"
+piece = "cap"
+receiver = "rail"
+face = "z+"
+diameter_mm = 5
+gauge = 8
+length_mm = 35
+points_mm = [[30, 12], [180, 12]]
+pilot_mm = [3, 15]
+```
+
+The entry face belongs to the first piece. Measure point coordinates from its minimum corner along the two remaining axes in XYZ order. The clearance hole passes through this piece. The optional pilot pair specifies diameter and depth in the receiver, starting at the contact face. Use the corresponding `_in` fields for an inch master. Add a `unit_cost` for pricing. Omitted prices contribute zero to the estimate.
+
+Workshop checks stock contact, nominal penetration, point placement and intersections with scheduled cuts and other straight screw paths. For generated pocket screws, review uses the declared edge and a mid-thickness exit assumption. Manually placed pocket hardware without a matching pattern still uses an estimated exit. Confirm jig angles, head recesses, actual screw engagement, pilot sizes, grain movement and load requirements separately. The drawing and the motion guide cannot establish joint strength.
+
 ### Rough cuts before final sizing
 
 Wood projects can reserve extra length on specific square-ended boards. Set the full rough length in millimeters in the project's `src/cutting.toml`, using the exact board ID.

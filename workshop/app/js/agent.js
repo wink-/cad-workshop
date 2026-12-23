@@ -976,6 +976,7 @@ export async function submitAgent({
   referenceText = "",
   renderThread,
   onChanges,
+  onJoinery,
   ticket,
   getGeneration,
   activeSkills,
@@ -1054,6 +1055,7 @@ export async function submitAgent({
     if (ticket === getGeneration() && r.changes && onChanges) {
       onChanges(r.changes);
     }
+    if (ticket === getGeneration() && r.joinery && onJoinery) onJoinery(r.joinery);
   };
 
   const pushError = (err) => {
@@ -1208,6 +1210,7 @@ export async function submitAgent({
         // Keep current packet facts in the reviewed request, out of the
         // visible question and the history attached to subsequent turns.
         message: cleanMsg + referenceText,
+        ...(onJoinery && p?.kind === "wood" ? { allow_joinery: true } : {}),
         ...(selectedPiece ? { selected_piece: selectedPiece } : {}),
         history,
         skills: activeSkills,

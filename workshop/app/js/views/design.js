@@ -1324,7 +1324,7 @@ export async function renderDesign(p, ticket, ctx, selection) {
         sourcePreviewText = "";
         if (sourceSaveBtn) sourceSaveBtn.disabled = true;
         sourceRevertBtn.disabled = true;
-        setDirty(Object.keys(readInputs().vals).length > 0);
+        change();
         setSourceStatus("Reverted to saved design.toml.");
       };
     }
@@ -1337,7 +1337,7 @@ export async function renderDesign(p, ticket, ctx, selection) {
         setSourceStatus("Validating and previewing source…");
         try {
           const r = await api("project-source", { action: "preview", text }, p);
-          if (ticket !== getGeneration()) return;
+          if (ticket !== getGeneration() || sourceEditor.value !== text) return;
           display(r.mesh, r.drawing, false);
           if ($("#facts")) $("#facts").innerHTML = facts(r.metrics);
           if ($("#size")) $("#size").innerHTML = "Preview · " + size(r, getUnits());
@@ -1800,6 +1800,29 @@ export async function renderDesign(p, ticket, ctx, selection) {
     });
     views.push(inspector);
   }
+  async function previewJoinery(plan) {
+    const busy = () => sourceLoading || isSourceDirty() || scope ||
+      readInputs().invalid.length || Object.keys(changes()).length ||
+      (sourceLoaded && (sourceEditor.readOnly || sourcePreviewBtn.disabled));
+    const conflict = "Keep your pending edits. Finish them and select Whole project to preview joinery.";
+    if (busy()) return toast(conflict);
+    try {
+      const r = await api("project-source", { action: "joinery", plan }, p);
+      if (ticket !== getGeneration()) return;
+      if (busy()) return toast(conflict);
+      loadedSource = r.original.replace(/\r\n?/g, "\n");
+      sourceLoaded = true;
+      sourceDrawer.open = true;
+      sourceEditor.value = r.text;
+      sourceEditor.dispatchEvent(new Event("input"));
+      sourceDrawer.scrollIntoView({ block: "nearest" });
+      await sourcePreviewBtn.onclick();
+      if (ticket === getGeneration() && sourcePreview && sourceEditor.value === sourcePreviewText)
+        setSourceStatus(r.summary + " · Preview ready · Unsaved", "good");
+    } catch (e) {
+      if (ticket === getGeneration() && !isAbortError(e)) toast("Joinery preview failed. " + e.message);
+    }
+  }
   const runDesignAsk = (message, selectedPiece) =>
     submitAgent({
       p,
@@ -1815,6 +1838,7 @@ export async function renderDesign(p, ticket, ctx, selection) {
         ? ("Change only the selected part " + selectedPiece + " (source axes X width, Y depth, Z height).\n" + message).slice(0,2000)
         : message,
       renderThread: thread,
+      onJoinery: selectedPiece ? null : previewJoinery,
       onChanges: (changesMap) => {
         if (selectedPiece && (scope !== selectedPiece ||
             Object.keys(changesMap).some(k => k.split(".")[1] !== selectedPiece))) {

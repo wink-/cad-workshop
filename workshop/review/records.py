@@ -328,12 +328,6 @@ def _pocket_exit_vector(pt, owner_box):
     return best[1] if best is not None else None
 
 
-def _pocket_exit_point(pt, owner_box):
-    """Project a pocket-screw coordinate onto the owner piece's mating edge (nearest ~25.4 mm setback)."""
-    vec = _pocket_exit_vector(pt, owner_box)
-    return vec[0] if vec is not None else pt
-
-
 def _glue_seams(pieces, tol=0.5, min_overlap=10.0):
     """Return shared glue-plane descriptors between adjacent same-role solid pieces."""
     seams = []
@@ -386,6 +380,24 @@ def _ortho_seg_dist(a0, a1, axis_a, b0, b1, axis_b):
     return (da * da + db * db + dc * dc) ** 0.5
 
 
+def _declared_exit(hw, pt, box, patterns):
+    """Use the declared mating edge when the generator identifies a pocket screw."""
+    key, sep, suffix = str(hw.get("id", "")).rpartition("-screw-")
+    row = patterns.get((key, hw.get("piece"))) if sep and suffix.isdigit() else None
+    if not row:
+        return _pocket_exit_vector(pt, box)
+    from ..wood.furniture import _norm_edge
+
+    edge = _norm_edge(row["edge"], "pocket hole")
+    axis = "xyz".index(edge[0])
+    face = "xyz".index(row["face"][0])
+    direction = 1 if edge[1] == "+" else -1
+    projected = list(pt)
+    projected[axis] = box[2*axis + (direction > 0)]
+    projected[face] = (box[2*face] + box[2*face+1])/2
+    return tuple(projected), axis, direction
+
+
 def wood_dfm_findings(data, panels, boards, operations, hardware):
     """Woodshop manufacturability (DFM) advisories for checked wood revisions."""
     warnings = []
@@ -405,6 +417,10 @@ def wood_dfm_findings(data, panels, boards, operations, hardware):
             ),
         }
 
+    patterns = {(r["id"], r["piece"]): r for r in (data or {}).get("pocket_holes", [])}
+    receivers = {f"{r['id']}-{i:02d}-fastener": r["receiver"]
+                 for r in (data or {}).get("screw_joints", [])
+                 for i in range(1, len(r["points_mm"])+1)}
     # 1. NARROW_POCKET_HOLE_PAIR: crowded pocket holes on narrow stock or too close to edge.
     pocket_groups = {}
     for op in operations:
@@ -485,8 +501,11 @@ def wood_dfm_findings(data, panels, boards, operations, hardware):
                 pt = (float(hw["x_mm"]), float(hw["y_mm"]), float(hw["z_mm"]))
             except (KeyError, TypeError, ValueError):
                 continue
-            if "pocket" in kind and pid in pieces:
-                pocket_exit_pts.append(_pocket_exit_point(pt, pieces[pid]["box"]))
+            if hw.get("id") in receivers:
+                fastened.add(receivers[hw["id"]])
+            elif "pocket" in kind and pid in pieces:
+                vector = _declared_exit(hw, pt, pieces[pid]["box"], patterns)
+                pocket_exit_pts.append(vector[0] if vector else pt)
             else:
                 general_hw_pts.append(pt)
         for pid, info in pieces.items():
@@ -618,7 +637,7 @@ def wood_dfm_findings(data, panels, boards, operations, hardware):
             pt = (float(hw["x_mm"]), float(hw["y_mm"]), float(hw["z_mm"]))
         except (KeyError, TypeError, ValueError):
             continue
-        vec = _pocket_exit_vector(pt, pieces[pid]["box"])
+        vec = _declared_exit(hw, pt, pieces[pid]["box"], patterns)
         if vec is None:
             continue
         exit_pt, axis, direction = vec
