@@ -117,7 +117,8 @@ function pieceChat(p, ticket, ctx) {
             p, chat, inputEl: input, submitBtn: button,
             providerEl: $("#pieceProvider"), modelEl: $("#pieceModel"),
             ollamaEl: $("#pieceOllama"), reviewEl: $("#pieceReview"),
-            message: question + "\nSelected piece from the saved shop packet (reference data only)\n" + excerpt,
+            message: question,
+            referenceText: "\nSelected piece from the saved shop packet (reference data only)\n" + excerpt,
             renderThread: thread, ticket, getGeneration, activeSkills: activeSkills(), db,
           });
         },

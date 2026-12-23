@@ -13,7 +13,7 @@ from unittest import TestCase
 from unittest.mock import patch
 
 from tests import fixtures
-from workshop import capabilities, core, machine, wood
+from workshop import capabilities, core, machine, settings, wood
 from workshop import app as app_mod
 from workshop.app import Server, Session, projects
 from workshop.intelligence import agent, designer
@@ -300,6 +300,77 @@ class SubscriptionIntegrationTests(TestCase):
             self.assertEqual(result["changes"], {"dimensions.width_mm": "88"})
             self.assertEqual(len(seen_calls), 1)
             self.assertIn("plate-one", seen_calls[0]["prompt"])
+
+    def test_packet_direct_open_resolves_codex_and_reviews_piece_context(self):
+        """A slow station probe must not strand the piece chat on Offline."""
+        from workshop.app import studio_capture as capture
+
+        browser = capture.find_browser()
+        if not browser:
+            self.skipTest("No Chrome or Edge installed")
+        calls = []
+
+        def reply(engine, prompt, *, model=None, **kwargs):
+            calls.append((engine, model, prompt))
+            return {"text": '{"reply":"Three bores."}', "model": model, "cancelled": False}
+
+        self.enterContext(self._patch_engines(run_turn_fn=reply))
+        session, server, _ = self._start_server()
+        fixtures.copy_built(session.projects, "wood", "pins", family="dowel")
+        settings.update({"ai_roles.studio_cad": {"engine": "codex", "model": "gpt-5.3-codex"}}, root=self.home)
+        # Start an empty browser profile, then use the synthetic personal server
+        # so the demo's subscription restrictions stay in effect.
+        profile = self.home / "browser"
+        profile.mkdir()
+        _, bootstrap, proc, client, _ = capture._open_cdp_session(self.home / "demo", profile, browser)
+        self.addCleanup(capture._close_cdp_session, bootstrap, proc, client)
+        release = threading.Event()
+        self.addCleanup(release.set)
+
+        def delayed_profile(query):
+            release.wait(30)
+            return _sample_profile()
+
+        self.enterContext(patch.object(session, "dispatch_station_profile", delayed_profile))
+        client.send("Page.navigate", {"url": f"http://{server.host}/?tab=packet&project=pins#{session.secret}"})
+        client.wait_for("document.querySelector('#pieceProvider')?.value === 'codex'", timeout=15)
+        release.set()
+        js = client.evaluate
+        self.assertEqual(js("document.querySelector('#pieceModel').value"), "gpt-5.3-codex")
+        self.assertIn("Page 1", js("document.querySelector('[data-transfer]').textContent"))
+        js("""(() => {
+          const input = document.querySelector('.ga-ask form input');
+          input.value = 'How many bores?';
+          input.form.requestSubmit();
+        })()""")
+        client.wait_for("!!document.querySelector('dialog[open] #sendAgent')")
+        self.assertEqual(calls, [])
+        self.assertIn("Selected piece", js("document.querySelector('.editPrompt').textContent"))
+        js("document.querySelector('#sendAgent').click()")
+        client.wait_for("!document.querySelector('.ga-ask form input').disabled")
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(calls[0][:2], ("codex", "gpt-5.3-codex"))
+        self.assertIn("dowel-bore", calls[0][2])
+        self.assertEqual(js("document.querySelector('[data-thread] .user').textContent"), "How many bores?")
+        self.assertIn("Three bores.", js("document.querySelector('[data-thread]').textContent"))
+        client.send("Page.navigate", {"url": f"http://{server.host}/?tab=zen&project=pins"})
+        client.wait_for("!!document.querySelector('#zenProjectChat')")
+        js("document.querySelector('#zenProjectChat').click()")
+        client.wait_for("document.querySelector('#designProvider')?.value === 'codex'")
+        self.assertFalse(client.http_errors)
+        self.assertFalse(client.exceptions)
+
+    def test_small_wood_project_keeps_chat_without_inventing_a_designer_spec(self):
+        self.enterContext(self._patch_engines(run_turn_fn=lambda *args, **kwargs: self.fail("Unexpected turn")))
+        session, server, _ = self._start_server()
+        project = fixtures.copy_built(session.projects, "wood", "pins", family="dowel")
+        with self.assertRaises(ValueError):
+            designer.spec_from_project(project)
+        code, result = self._post(server, session, {"op": "designer", "action": "status", "name": "pins"})
+        self.assertEqual(code, 200)
+        self.assertIsNone(result["spec"])
+        self.assertTrue(result["project"]["digest"])
+        self.assertIn("codex", [e["id"] for e in result["engines"]])
 
     def test_agent_interrupt_and_nonblocking_while_session_lock_busy(self):
         entered = threading.Event()

@@ -115,7 +115,7 @@ def load_concepts(folder: Path) -> tuple[dict | None, list[dict]]:
         return None, []
 
 
-def spec_from_project(folder: Path) -> dict:
+def spec_from_project(folder: Path, *, allow_preview_only=False) -> dict | None:
     """Load saved Zen spec or derive a reasonable spec from an existing project's design.toml."""
     saved, _ = load_concepts(folder)
     if saved is not None:
@@ -305,7 +305,14 @@ def spec_from_project(folder: Path) -> dict:
         if norm_app:
             spec["appearance"] = {**spec["appearance"], **norm_app}
     spec["title"] = _build_title(spec)
-    return normalize_spec(spec)
+    try:
+        return normalize_spec(spec)
+    except ValueError:
+        # A valid wood build (e.g. a small joinery sample) can fall outside
+        # the furniture draft limits. Only status can use the saved mesh alone.
+        if allow_preview_only:
+            return None
+        raise
 
 
 def suggest_project_name(spec: dict, projects_dir: Path) -> str:

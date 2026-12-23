@@ -444,7 +444,7 @@ def _handle_designer(session, q, projects_mod):
         if q.get("name"):
             folder = projects_mod.folder_at(session.projects, q["name"])
             proj_info = projects_mod.describe(folder)
-            spec = designer.spec_from_project(folder)
+            spec = designer.spec_from_project(folder, allow_preview_only=bool(proj_info.get("digest")))
             _, concepts = designer.load_concepts(folder)
             if proj_info.get("kind") == "plan":
                 try:

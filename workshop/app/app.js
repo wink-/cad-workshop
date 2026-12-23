@@ -413,28 +413,38 @@ function removeView(v) {
   if (idx !== -1) views.splice(idx, 1);
 }
 
-function syncStudioMetaUI() {
+function syncStationUI() {
   renderStationRail(db, go);
   if (tab === "home") {
     if ($("#capStrip")) renderCapStrip(db, go);
-    if ($("#homeProvider")) syncAgentControls("home", { db, go });
-  } else if (tab === "design") {
-    if ($("#designProvider")) syncAgentControls("design", { db, go });
   } else if (tab === "engineering" || tab === "manufacturing") {
     renderAdaptBanner(tab === "engineering" ? "simulation" : "manufacturing", db, go);
   }
 }
 
+function syncChatControls() {
+  // Build Along can mount in either Shop Packet or Zen's Build tab.
+  for (const prefix of ["home", "design", "piece"]) {
+    if ($("#" + prefix + "Provider")) syncAgentControls(prefix, { db, go });
+  }
+}
+
 async function refreshStudioMeta() {
   const ticket = ++metaGeneration;
-  const [profileRes, agentRes] = await Promise.all([
-    api("station-profile", {}, null, { global: true }).catch(() => null),
-    api("agent", { action: "options" }, null, { global: true }).catch(() => null),
+  // The hardware probe can outlast chat discovery. Update the mounted controls
+  // without remounting the packet, switching pieces, or losing a draft question.
+  await Promise.all([
+    api("station-profile", {}, null, { global: true }).catch(() => null).then((profile) => {
+      if (ticket !== metaGeneration) return;
+      if (profile) setStationProfile(profile);
+      syncStationUI();
+    }),
+    api("agent", { action: "options" }, null, { global: true }).catch(() => null).then((agent) => {
+      if (ticket !== metaGeneration || !agent) return;
+      setAgentState(agent);
+      syncChatControls();
+    }),
   ]);
-  if (ticket !== metaGeneration) return;
-  if (profileRes) setStationProfile(profileRes);
-  if (agentRes) setAgentState(agentRes);
-  syncStudioMetaUI();
 }
 
 function syncZenTabBar() {
@@ -926,13 +936,7 @@ onSettingsChange(({ changedKeys }) => {
       go("packet", current.name);
     }
   }
-  if (rolesChanged) {
-    if (tab === "home" && $("#homeProvider")) {
-      syncAgentControls("home", { db, go });
-    } else if (tab === "design" && $("#designProvider")) {
-      syncAgentControls("design", { db, go });
-    }
-  }
+  if (rolesChanged) syncChatControls();
 });
 
 initCopyDelegation();

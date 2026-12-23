@@ -353,6 +353,21 @@ The monitor is read-only. Use `cad jobs list` to review the queue from the termi
 
 ## Assistant and privacy
 
+### Connect Studio chat to Codex
+
+Open a personal Studio session with `cad start`. In **Settings → Subscriptions**, load the models available through your local Codex ChatGPT sign-in. In **Model roles**, choose Codex and a listed model for each chat you use.
+
+| Role | Where it applies |
+| --- | --- |
+| Visual Design & Ideation | Designer prompts and revisions. A faster conversational model suits frequent changes. |
+| CAD Edits & Engineering Q&A | Project chat, Design and Build Along. Choose a model suited to interpreting dimensions and proposing edits. |
+
+**Build Along** opens under **Shop Packet** and the **Build** tab. Select a piece or a face operation, then ask a question. For example, “Which face is this bore on, and how far is its center from the edge?” **Review prompt** shows the selected piece, current step and available operation details before sending. Each piece keeps its own conversation while the guide is open. Use **Open in Design** to preview edits and review them before saving.
+
+If a checked wood model falls outside Designer's draft limits, **Open Design chat** takes you to the saved project. Its Build tab remains available. Demo sessions and standalone HTML packets keep subscription chat off. The [paper template](templates.md#print-one-piece-from-studio) downloads locally without a model request.
+
+### Choose what to send
+
 The default **Offline commands** mode runs locally without sending data to any model. On **Projects**, it can propose vetted starter templates (`create_project`) that require an explicit **Create & build** click. In **Design**, it supports dimension lookups, review findings, revision history, enabled skill guidance, single or multi-parameter edits (`set width to 88`, `make width 10 mm wider`), and `machine recommend` queries. Type `help` for examples. Questions refer to the saved revision. Proposed parameter edits only populate the preview—you decide whether to save.
 
 For open-ended conversation on **Projects**, **Design**, or **Zen Designer**, select **Subscription AI Engines** (**OpenCode ACP** or **Codex App Server**, which run inside empty read-only temporary sandboxes, refuse all reverse tool/filesystem/permission requests, support live **Stop** cancellation, and stay disabled in `--demo` — see the [Studio agent plan](studio-agent-plan.md)), a **BYO-key cloud provider** (**OpenAI**, **Google Gemini**, **Anthropic**, or **OpenRouter** using a key saved in **Settings → API keys**), or **Local Ollama** (`127.0.0.1:11434`, verified `model:tag`; you can also pass `--model MODEL` on launch to default to Ollama). Before sending to an unconsented provider (or whenever **Review prompt** is checked), the Studio opens **Review AI request** showing the provider, model, context summary (`mode`, project, skills, history turns, prompt byte size), and a collapsible prompt preview:

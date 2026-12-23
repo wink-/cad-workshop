@@ -140,6 +140,7 @@ export async function renderDesignStage(p, ticket, ctx) {
     const draftText = prevInput ? prevInput.value : "";
     const hadInputFocus = Boolean(prevInput && document.activeElement === prevInput);
     const activeDomain = activeDomainOf(state, p);
+    const projectChatOnly = state.projectChatOnly && !state.spec && !state.busy;
     const finishes = state.finishes || DEFAULT_FINISHES;
     const defaultFinishId = getSetting("designer.default_finish", "natural-birch");
     const explicitFinish = resolveFinishInfo(state.spec, finishes);
@@ -368,7 +369,7 @@ export async function renderDesignStage(p, ticket, ctx) {
               }
             </div>
             ${
-              !hasMessages
+              !hasMessages && !projectChatOnly
                 ? `<p>Shape proportions, storage capacity, hardware, and finish — or drop an image, sketch, or PDF.</p>`
                 : ""
             }
@@ -430,6 +431,8 @@ export async function renderDesignStage(p, ticket, ctx) {
                         </div>
                       </article>`
                     : "")
+                : projectChatOnly
+                ? `<div class="zenThreadEmpty"><p>This project has a checked model but does not fit the Designer draft format. Use Design for project questions and edits, or Build for individual pieces.</p></div>`
                 : `<div class="zenThreadEmpty">
                     <p>Tell me what you're making, or attach a photo, sketch, screenshot, or PDF drawing.</p>
                     <div class="zenStarterChips" aria-label="Starter ideas">
@@ -442,7 +445,9 @@ export async function renderDesignStage(p, ticket, ctx) {
             }
           </div>
 
-          <form id="zenChatForm" class="zenComposer">
+          ${projectChatOnly ? `<div class="zenComposer">
+            <button type="button" class="zenPrimaryCta" id="zenProjectChat">Open Design chat</button>
+          </div>` : `<form id="zenChatForm" class="zenComposer">
             ${intakeBarHtml}
             <input type="file" multiple id="zenFileInput" class="visually-hidden" accept="image/png,image/jpeg,image/webp,application/pdf,image/svg+xml,.png,.jpg,.jpeg,.webp,.pdf,.svg">
             <label for="zenChatInput" class="visually-hidden">Describe your design or ask for a change</label>
@@ -470,7 +475,7 @@ export async function renderDesignStage(p, ticket, ctx) {
                 <button type="submit" id="zenSendBtn" class="zenSendBtn" ${state.busy ? "disabled" : ""}>${icon("send")}<span>${state.intakeBusy ? "Analyzing…" : att ? (multi ? `Build from ${viewsToBuild.length}` : "Build") : editingPhotoreal ? "Edit photo" : "Send"}</span></button>
               </div>
             </div>
-          </form>
+          </form>`}
 
           <div class="zenStageFooter">
             ${!p?.name ? `<input id="zenProjectName" type="text" class="zenProjectNameInput" maxlength="64" placeholder="Project name (optional)" aria-label="Optional project name" value="${esc(state.customName || "")}">` : ""}
@@ -483,6 +488,12 @@ export async function renderDesignStage(p, ticket, ctx) {
 
     applySwatchColors(screen);
 
+    click("#zenProjectChat", async () => {
+      await go("design", p.name);
+      const question = $("#question", screen);
+      if (question && !question.value && draftText) question.value = draftText;
+      question?.focus();
+    }, screen);
     const restoredInput = $("#zenChatInput", screen);
     if (restoredInput) {
       if (draftText && !restoredInput.value) restoredInput.value = draftText;
@@ -1527,6 +1538,7 @@ export async function renderDesignStage(p, ticket, ctx) {
       state.props = Array.isArray(statusRes.props) ? statusRes.props : [];
       syncZenRolesFromPrefs(state);
       if (firstLoad && sameProject) {
+        state.projectChatOnly = Boolean(p?.digest && statusRes.spec === null);
         if (statusRes.spec && !state.spec) state.spec = statusRes.spec;
         if (
           p?.name &&

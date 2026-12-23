@@ -631,7 +631,9 @@ export function syncAgentControls(prefix, { db, go }) {
           `${subName} is not connected on this computer.`;
         hintEl.innerHTML = `${esc(msg)} <button type="button" class="linkBtn" data-jump="keys" data-section="subEnginesCard">Open Subscriptions</button>`;
       } else if (!pInfo?.models?.length) {
-        hintEl.innerHTML = `Subscription route · Click Load models to choose a ${esc(subName)} model, or manage defaults in <button type="button" class="linkBtn" data-jump="keys" data-section="modelRolesCard">Settings</button>`;
+        const saved = agentPrefs.models[selId];
+        const route = saved ? `${subName} · ${saved}` : `${subName} · Subscription default`;
+        hintEl.innerHTML = `${esc(route)} · Load models to change. <button type="button" class="linkBtn" data-jump="keys" data-section="modelRolesCard">Settings</button>`;
       } else {
         hintEl.innerHTML = `Subscription route · ${esc(pInfo.detail || "Isolated read-only turn via your local subscription login.")} <button type="button" class="linkBtn" data-jump="keys" data-section="subEnginesCard">Settings</button>`;
       }
@@ -714,11 +716,10 @@ export function bindAgentControls(prefix, { onClear, db, go }) {
               row.ready = true;
             }
           }
-          const picked =
-            agentPrefs.models[provId] ||
-            res.default_model ||
-            modelIdOf(res.models?.[0]) ||
-            null;
+          if (!providerEl.isConnected || providerEl.value !== provId) return;
+          const ids = (res.models || []).map(modelIdOf).filter(Boolean);
+          const preferred = agentPrefs.models[provId];
+          const picked = ids.includes(preferred) ? preferred : res.default_model || ids[0];
           if (picked) {
             agentPrefs.models[provId] = picked;
             setRoleConfig("studio_cad", provId, picked);
@@ -957,6 +958,7 @@ export async function submitAgent({
   ollamaEl,
   reviewEl,
   message,
+  referenceText = "",
   renderThread,
   onChanges,
   ticket,
@@ -1188,7 +1190,9 @@ export async function submitAgent({
         action: "prepare",
         provider,
         model,
-        message: cleanMsg,
+        // Keep current packet facts in the reviewed request, out of the
+        // visible question and the history attached to subsequent turns.
+        message: cleanMsg + referenceText,
         ...(selectedPiece ? { selected_piece: selectedPiece } : {}),
         history,
         skills: activeSkills,
