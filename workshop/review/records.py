@@ -418,6 +418,15 @@ def wood_dfm_findings(data, panels, boards, operations, hardware):
         }
 
     patterns = {(r["id"], r["piece"]): r for r in (data or {}).get("pocket_holes", [])}
+    if (data or {}).get("pending_slides"):
+        owners = {h["id"]: h["piece"] for h in hardware}
+        pending = [dict(slide=r["slide"], moving=owners[r["slide"]], support=r["support"])
+                   for r in data["pending_slides"]]
+        warnings.append(finding(
+            "SLIDE_PATTERN_PENDING", "hardware", pending,
+            "Slide mounting holes are pending. Confirm hole positions for both slide members, "
+            "pilot diameter and depth against the actual hardware before drilling.",
+        ))
     receivers = {f"{r['id']}-{i:02d}-fastener": r["receiver"]
                  for r in (data or {}).get("screw_joints", [])
                  for i in range(1, len(r["points_mm"])+1)}

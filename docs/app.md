@@ -47,6 +47,10 @@ In **Design**, choose **Whole project** and ask the assistant to revise pocket-h
 
 Give the entry face, receiving piece, screw gauge and length, clearance diameter, and locations. Include pilot diameter and depth when known. The assistant can propose new straight joints and replace literal pocket counts or offsets in separate tables. Use a separate request for dimension changes. Studio checks the proposal and opens a source preview. Review the exact edits and findings before choosing **Save source**, or choose **Revert**. Regenerate the cut plan in **Shop Packet** when the saved revision changes.
 
+For a recessed screw head, identify the existing joint and specify counterbore diameter and depth on its entry face. Studio retains the existing clearance centers and rechecks screw reach from the seat. For a two-layer bar pull, give the existing pull, backing piece, horizontal or vertical spacing, through diameter and bolt length. Studio locates the pair from the saved pull center and checks both layers. The preview includes the affected joint and fitting IDs.
+
+If slide drilling details are missing, ask to mark each slide pending against its fixed support. Each drawer side and its support then carry a reminder in Build Along and selected-piece chat. The pending record creates no holes or fasteners. Clear it in the source only after checking the actual mounting pattern. See [hardware fields](wood.md#pulls-and-slide-patterns).
+
 ### Inspect and change a part
 
 In **Design**, pick a body in the canvas or search **Parts**. **Isolate** hides the other bodies until you choose **Show all**. The visible span and minimum are axis-aligned bounds at the displayed pose. The measurement tool reports gaps between bounding boxes. Neither measurement establishes physical clearance.

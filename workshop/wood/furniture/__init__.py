@@ -1383,6 +1383,8 @@ def settings(data):
         "edge_profiles": [],
         "pocket_holes": [],
         "screw_joints": [],
+        "pull_mounts": [],
+        "pending_slides": [],
         "notches": [],
         "grooves": [],
         "wings": [],
@@ -2005,7 +2007,8 @@ def parse(data: dict) -> Job:
         styles = [data["case"]["fronts"]]
         cabinet(b, "case", styles[0], (0, 0, z0 + z), (w, d, h - z0 - z))
     _apply_extras(b, data)
-    joints.apply(b.job, data["screw_joints"])
+    screw_paths = joints.apply(b.job, data["screw_joints"])
+    joints.fittings(b.job, data["pull_mounts"], data["pending_slides"], screw_paths)
     if data["cart_motion"] is not None:
         require(
             data.get("frame") == "explicit" and not data["wings"],

@@ -153,11 +153,16 @@ export function mountGuide(root, data, view, options = {}) {
     );
   }
   function related(p) {
-    if (p.role !== "drawer-front") return [];
+    const mounts = p.hardware.filter((h) => ["handle", "pull", "handle-vertical"].includes(h.kind));
+    if (!mounts.length && p.role !== "drawer-front") return [];
     const prefix = p.id.replace(/-front$/, "");
     return parts
-      .filter((a) => a !== p && a.id.startsWith(prefix + "-") && a.role.startsWith("drawer"))
-      .flatMap((a) => a.hardware.filter((h) => /handle-bolt|cabinet-screw/.test(h.kind)));
+      .filter((a) => a !== p)
+      .flatMap((a) => a.hardware.filter((h) =>
+        h.kind === "handle-bolt"
+          ? mounts.some((m) => h.id.startsWith(m.id + "-bolt-"))
+          : p.role === "drawer-front" && a.id.startsWith(prefix + "-") && a.role.startsWith("drawer") &&
+            /handle-bolt|cabinet-screw/.test(h.kind)));
   }
   function fasteners(p) {
     const items = [...p.hardware, ...related(p)];
@@ -249,11 +254,11 @@ export function mountGuide(root, data, view, options = {}) {
             ? section[1] + " " + actual
             : r.label + " (" + actual + " actual)";
       }
-      if (r.group === "handle") {
+      if (["handle", "pull", "handle-vertical"].includes(r.group)) {
         const spacings = [
           ...new Set(
             parts
-              .filter((p) => p.role === "drawer-front")
+              .filter((p) => p.hardware.some((h) => h.kind === r.group))
               .flatMap((p) => fasteners(p).filter((v) => v.includes("pull centers"))),
           ),
         ];
@@ -871,6 +876,7 @@ export function mountGuide(root, data, view, options = {}) {
       allocation: stockText(p),
       stage: step < n ? "Make" : "Assemble",
       ...(p.connections ? { connections: connections(p) } : {}),
+      ...(p.advisories ? { review: p.advisories } : {}),
       task: step < n ? prepare(p) : p.cue,
       reveal: reveal(p),
       fittings: fasteners(p),
@@ -880,7 +886,7 @@ export function mountGuide(root, data, view, options = {}) {
       await assistant.ask({ chat, input, button: form.querySelector("button"), question, thread, facts });
       return;
     }
-    const answers = [];
+    const answers = [...(facts.review || [])];
     if (facts.selectedOperation) answers.push(facts.selectedOperation + " · " + facts.location);
     if (/size|dimension|cut|length|width|thick|stock|board|material|where/i.test(question))
       answers.push(p.material + " · " + facts.stock + ". " + facts.allocation);

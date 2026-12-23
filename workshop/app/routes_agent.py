@@ -565,7 +565,8 @@ def _handle_agent(session, q, projects_mod, assistant, capabilities, records):
         require(isinstance(model, str), "Choose a valid model ID.")
     if (q.get("allow_joinery") is True and info and info.get("kind") == "wood" and "selected_piece" not in q
             and rec.data.get("frame") == "explicit"
-            and re.search(r"\b(?:joinery|joints?|screws?|pockets?|fasten(?:ers?|ing)?)\b", message, re.I)):
+            and re.search(r"\b(?:joinery|joints?|screws?|pockets?|fasten(?:ers?|ing)?|"
+                          r"counterbores?|recess(?:es)?|pulls?|handles?|slides?)\b", message, re.I)):
         from .joinery import context
         info["joinery"] = context(rec)
     prepared = agent.prepare(

@@ -961,6 +961,9 @@ def _piece_advisories(findings):
         code, evidence = finding["code"], finding["evidence"]
         if code == "UNFASTENED_WOOD_PART":
             add(evidence["pieces"], "No modeled connection found. Confirm how this piece attaches.")
+        elif code == "SLIDE_PATTERN_PENDING":
+            for item in evidence:
+                add([item["moving"], item["support"]], finding["action"])
         elif code == "NARROW_POCKET_HOLE_PAIR":
             for item in evidence:
                 add([item["piece"]], "Crowded pocket holes on " + item["face"] + ". Check jig spacing and edge margins before drilling.")

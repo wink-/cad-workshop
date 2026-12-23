@@ -105,3 +105,4 @@ class Job:
     cart_motion: dict | None = None
     flip_tops: list[FlipTop] = field(default_factory=list)
     edge_profiles: list[EdgeProfile] = field(default_factory=list)
+    pull_mounts: dict[str, tuple[str, float]] = field(default_factory=dict)

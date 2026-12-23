@@ -44,6 +44,21 @@ def local(piece, op):
     return axis, other, sign, lo, direction
 
 
+def counterbore_core(op, ops):
+    """Find the exact concentric through cut paired with this recessed seat."""
+    cores = [cut for cut in ops if cut.piece == op.piece and cut.kind == "screw-clearance" and
+             cut.id + "-recess" == op.id and cut.face == op.face and cut.uv == op.uv
+             and cut.depth > op.depth and cut.size[0] < op.size[0]]
+    require(len(cores) == 1, f"Missing matching clearance bore for {op.id}")
+    return cores[0].size[0]
+
+
+def bore_volume(op, ops):
+    # Count the through cylinder once, then only the annulus down to the seat.
+    core = counterbore_core(op, ops) if op.kind == "counterbore" else 0
+    return pi * (op.size[0] ** 2 - core ** 2) * op.depth / 4
+
+
 def _op_box(piece, op):
     """Piece-local [0, size] bounding box for a machining operation."""
     axis = AXES.index(op.face[0])
@@ -852,10 +867,17 @@ def verify(path, job, data):
             for op in ops:
                 a, other, s, origin, _ = local(p, op)
                 if not has_routed and len(op.size) == 1:
-                    expected -= (pi * op.size[0] ** 2 / 4) * op.depth
+                    expected -= bore_volume(op, bore_ops)
                 elif len(op.size) == 2:
                     for i, k in enumerate(other):
                         origin[k] += op.size[i] / 2
+                if op.kind == "counterbore":
+                    # Probing the centre would also pass with just the through hole.
+                    origin[other[0]] += (op.size[0] + counterbore_core(op, bore_ops)) / 4
+                    below = list(origin)
+                    below[a] += s * (op.depth + min(0.1, (p.size[a] - op.depth) / 2))
+                    clf.Perform(gp_Pnt(*below), 1e-6)
+                    require(clf.State() == TopAbs_IN, f"Missing counterbore seat in STEP at {op.id}")
                 origin[a] += s * op.depth / 2
                 clf.Perform(gp_Pnt(*origin), 1e-6)
                 require(

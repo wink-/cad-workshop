@@ -769,7 +769,15 @@ def prepare(
             "Straight screw entry faces are x-/x+/y-/y+/z-/z+ on the first piece. UV are distances from "
             "its minimum on the two remaining axes in XYZ order. Use one row per touching pair. "
             "The bore passes through the first piece into a flush joint, with the screw tip inside the receiver. "
-            "Only add new joints. Do not duplicate existing joints or change stock. Flag assumptions."
+            "Only add new screws. Do not duplicate existing joints or change stock. Flag assumptions. "
+            "Optional joinery keys: counterbores is an object mapping existing joint IDs to [diameter,depth] "
+            "on the joint entry face at every saved clearance hole, pulls is a list of "
+            "[handle_id,backing_piece,spacing_axis_x_or_z,center_spacing,diameter,bolt_length] "
+            "for a Y- pull through two layers. pending_slides is a list of [slide_id,fixed_support_piece] "
+            "to record missing slide patterns without drilling. existing_joints rows are "
+            "[id,piece,receiver,entry_face,hole_count,diameter,has_counterbore]. fittings rows are "
+            "[id,piece,kind,x,y,z]. Do not infer missing dimensions, pilot sizes or mounting locations. "
+            "Only use supplied dimensions. Omit unused keys."
         )
 
     chosen = None

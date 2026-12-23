@@ -4,7 +4,7 @@ import time
 import tomllib
 from collections import Counter
 from dataclasses import replace
-from math import pi, prod
+from math import prod
 
 from .. import intent
 from ..parts.catalog import require
@@ -345,7 +345,7 @@ def _preview_wood(data, cache_dir):
         else:
             piece_vol = prod(p.size)
         for op in bore_ops:
-            piece_vol -= (pi * op.size[0] ** 2 / 4) * op.depth
+            piece_vol -= wood_solids.bore_volume(op, bore_ops)
         net_wood += piece_vol
 
         size_label = " × ".join(f"{v:.2f}" for v in p.size)

@@ -63,6 +63,7 @@ function stockName(group, units) {
 function hardwareName(id) {
   return id.replace(/^slide-(\d+)in$/, '$1" drawer slide')
     .replace(/^wood-screw-no-(\d+)$/, '#$1 wood screw')
+    .replace(/^handle-bolt$/, 'Pull bolt')
     .replace(/^(clip|slide)-screw-(\d+)-(\d+)-(\d+)$/, '#$2 × $3/$4" $1 screw')
     .replace(/^pocket-screw-(\d+)-(\d+)-(\d+)$/, '$1-$2/$3" pocket screw')
     .replace(/^handle-bolt-(\d+)-(\d+)-(\d+)-(\d+)-(\d+)$/, '#$1-$2 × $3-$4/$5" pull screw')
@@ -70,8 +71,8 @@ function hardwareName(id) {
     .replace(/^black-foot-glide$/, "Black foot glide").replace(/^cabinet-screw-black$/, "Black cabinet screw");
 }
 
-function pullSpacing(hardware, units) {
-  const pulls = hardware.filter(r => r.kind === "handle");
+function pullSpacing(hardware, units, kind) {
+  const pulls = hardware.filter(r => r.kind === kind);
   if (pulls.length !== 1) return "";
   const bolts = hardware.filter(r => r.id?.startsWith(`${pulls[0].id}-bolt-`));
   if (bolts.length !== 2 || bolts[0].piece !== bolts[1].piece) return "";
@@ -86,13 +87,15 @@ export function shoppingList(rows, units, hardware = []) {
     if (units === "in" && Math.abs(ft - Math.round(ft)) < 1e-6) return `${Math.round(ft)} ft`;
     return fmtLen(mm, units, { precision: 32 });
   };
-  const centers = pullSpacing(hardware, units);
+  const buySize = (r) => ["handle", "pull", "handle-vertical"].includes(r.group)
+    ? pullSpacing(hardware, units, r.group)
+    : [r.x_mm, r.y_mm].filter(Number).map(length).join(" × ");
   const slideNote = rows.some(r => /^slide-\d+in$/.test(r.group)) ? " Slides are counted individually." : "";
   return `<section class="panel pad packetSection"><h2>Shopping list</h2>
     <p class="minor">Check actual stock sizes, hardware fit and local prices before buying.${slideNote}</p>
     ${table(["Qty", "Item", "Buy size", "Estimate"], rows.map(r => [
       r.quantity, r.category === "hardware" ? hardwareName(String(r.group)) : stockName(r.group, units),
-      (r.group === "handle" ? centers : [r.x_mm, r.y_mm].filter(Number).map(length).join(" × ")) || "—",
+      buySize(r) || "—",
       r.cost != null && r.cost !== "" && Number.isFinite(+r.cost) ? `${r.currency || ""} ${(+r.cost).toFixed(2)}` : "—",
     ]))}</section>`;
 }

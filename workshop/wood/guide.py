@@ -12,6 +12,7 @@ from ..parts.catalog import require
 
 _NAMES = {
     "handle": "Pull",
+    "handle-bolt": "Pull bolt",
     "handle-bolt-8-32-1-3-4": '#8-32 × 1-3/4" pull bolt',
     "clip-screw-6-5-8": '#6 × 5/8" clip screw',
     "slide-screw-8-5-8": '#8 × 5/8" slide screw',

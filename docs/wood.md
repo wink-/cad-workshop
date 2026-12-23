@@ -21,6 +21,30 @@ The entry face belongs to the first piece. Measure point coordinates from its mi
 
 Workshop checks stock contact, nominal penetration, point placement and intersections with scheduled cuts and other straight screw paths. For generated pocket screws, review uses the declared edge and a mid-thickness exit assumption. Manually placed pocket hardware without a matching pattern still uses an estimated exit. Confirm jig angles, head recesses, actual screw engagement, pilot sizes, grain movement and load requirements separately. The drawing and the motion guide cannot establish joint strength.
 
+Add `counterbore_mm = [12, 4]` to the example joint for a 12 mm diameter recess 4 mm deep at each existing point. Both diameters share the same entry face and zero. The clearance depth still spans the whole piece. Screw reach starts at the seat, so this example leaves 15 mm of the cap under the head and gives 20 mm of nominal penetration. Confirm the actual head and tip geometry and the receiver thickness. The STEP check probes the ring around the clearance hole and the floor below it.
+
+### Pulls and slide patterns
+
+These examples refer to existing hardware and stock IDs. The pull center must lie on the front Y− face and the backing must touch the opposite face. Use `axis = "x"` for horizontal or `"z"` for vertical. Spacing is center to center. Use the matching `_in` keys on inch projects.
+
+```toml
+[[pull_mounts]]
+handle = "bar"
+backing = "inner"
+axis = "x"
+spacing_mm = 96
+diameter_mm = 5
+length_mm = 44
+
+[[pending_slides]]
+slide = "runner"
+support = "side"
+```
+
+A pull mount adds two through holes to each layer and two unpriced bolts to the backing. Check the hardware template and thread engagement separately. Only the post centers in the viewer come from the specified spacing. The bar shape is illustrative.
+
+Each pending slide links its moving piece and fixed support for review. Cleat attachment holes are separate from slide mounting holes. Obtain the hole locations for both members, pilot diameters and depths before drilling. The pending entry creates no machining or screws.
+
 ### Rough cuts before final sizing
 
 Wood projects can reserve extra length on specific square-ended boards. Set the full rough length in millimeters in the project's `src/cutting.toml`, using the exact board ID.

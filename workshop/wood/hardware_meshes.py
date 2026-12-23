@@ -473,7 +473,7 @@ def _latch_mesh(h) -> dict:
     )
 
 
-def _handle_mesh(h, by_id: dict | None = None) -> dict:
+def _handle_mesh(h, by_id: dict | None = None, mount=None) -> dict:
     cx, cy, cz = h.at
     piece = by_id.get(h.piece) if by_id else None
     vertical = "vertical" in h.kind.lower() or (
@@ -481,6 +481,25 @@ def _handle_mesh(h, by_id: dict | None = None) -> dict:
         and piece.role == "door"
         and piece.size[2] > piece.size[0]
     )
+    if mount:
+        # The post centres are measured. The rest of the bar remains illustrative.
+        axis, spacing = mount
+        vertical = axis == "z"
+        k = 2 if vertical else 0
+        posts = []
+        for sign in (-1, 1):
+            point = [cx - 6, cy - 20, cz - 6]
+            point[k] = h.at[k] + sign * spacing / 2 - 5
+            sizes = [12, 20, 12]
+            sizes[k] = 10
+            posts.append(box_mesh(f"post-{sign}", "", tuple(point), tuple(sizes)))
+        start = [cx - 6, cy - 28, cz - 6]
+        start[k] = h.at[k] - spacing / 2 - 5
+        size = [12, 8, 12]
+        size[k] = spacing + 10
+        bar = box_mesh("bar", "", tuple(start), tuple(size))
+        return combine_meshes(h.id, f"{h.id} / illustrative pull, {spacing:g} mm centers",
+                              [*posts, bar], role="hardware", color=_HANDLE_COLOR, offset=(0, 0, 0))
     if vertical:
         post_b = box_mesh("post-b", "", (cx - 6.0, cy - 20.0, cz - 50.0), (12.0, 20.0, 10.0))
         post_t = box_mesh("post-t", "", (cx - 6.0, cy - 20.0, cz + 40.0), (12.0, 20.0, 10.0))
@@ -702,7 +721,7 @@ def build_hardware_meshes(job) -> list[dict]:
         elif "latch" in kind:
             meshes.append(_latch_mesh(h))
         elif "handle" in kind or "pull" in kind:
-            meshes.append(_handle_mesh(h, by_id))
+            meshes.append(_handle_mesh(h, by_id, job.pull_mounts.get(h.id)))
         elif "knob" in kind:
             meshes.append(_knob_mesh(h))
         elif "slide" in kind:
