@@ -229,6 +229,10 @@ export function processPlayer(root, { dim, face, details, select, drawFit, scene
     frame = 0;
     updateButton();
   }
+  function advance() {
+    if (selected + 1 < count) select(selected + 1, true);
+    else next();
+  }
   function play() {
     if (!paint) return;
     if (fraction === 1) seek(0);
@@ -243,8 +247,7 @@ export function processPlayer(root, { dim, face, details, select, drawFit, scene
       if (t === 1) frame = 0;
       seek(t);
       if (t < 1) frame = requestAnimationFrame(tick);
-      else if (selected + 1 < count) select(selected + 1, true);
-      else next();
+      else advance();
     }
     frame = requestAnimationFrame(tick);
     button.textContent = "Pause";
@@ -255,7 +258,7 @@ export function processPlayer(root, { dim, face, details, select, drawFit, scene
     seek(slider.value / 1000);
   };
   selectBox.onchange = () => select(+selectBox.value, false);
-  function show(state, part, layout, delta) {
+  function show(state, part, layout, delta, animateTools) {
     pause();
     host.replaceChildren();
     controls.hidden = !state;
@@ -278,7 +281,8 @@ export function processPlayer(root, { dim, face, details, select, drawFit, scene
       context.pass = pass;
       choices = passes.map((p) => `${layout.board.stock} · Pass ${p.i + 1} · ${p.axis}`);
       title = `${layout.board.stock} · Slot ${layout.target.cut.slot} · ${layout.sheet ? "Sheet" : "Board"}`;
-      note = `${pass.axis} pass · ${dim(pass.axis === "X" ? pass.w : pass.h)} · kerf strip ${dim(pass.axis === "X" ? pass.h : pass.w)}. Check trim, grain and saw setup. Tool and speed are illustrative.`;
+      note = `${pass.axis} pass · ${dim(pass.axis === "X" ? pass.w : pass.h)} · kerf strip ${dim(pass.axis === "X" ? pass.h : pass.w)}. Check trim, grain and saw setup.`;
+      if (animateTools) note += " Tool and speed are illustrative.";
       const diagram = cutDiagram(host, layout, pass, dim);
       paint = (t) => diagram(Math.min(1, Math.max(0, (t - 0.12) / 0.76)));
       duration = 3600;
@@ -315,7 +319,16 @@ export function processPlayer(root, { dim, face, details, select, drawFit, scene
     selectBox.hidden = !count;
     get("[data-motion-title]").textContent = title;
     get("[data-motion-note]").textContent = note;
-    get("[data-motion-transport]").hidden = !paint;
+    // A single measured view needs no workbench, particles or animation frames.
+    const diagramOnly = !animateTools && mode !== "fit";
+    get("[data-motion-transport]").hidden = diagramOnly || !paint;
+    if (diagramOnly) {
+      scene(null);
+      paint(1);
+      paint = null;
+      host.querySelectorAll("[data-saw], [data-blade-at], [data-bit]").forEach((el) => el.remove());
+      return;
+    }
     scene(context);
     if (paint) seek(fraction);
     else onFrame(1);
@@ -324,6 +337,7 @@ export function processPlayer(root, { dim, face, details, select, drawFit, scene
     show,
     pause,
     play,
+    advance,
     get animated() {
       return !!paint;
     },

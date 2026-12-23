@@ -91,6 +91,7 @@ export function mountGuide(root, data, view, options = {}) {
     saved = JSON.parse(localStorage.getItem(key)) || {};
   } catch {}
   let units = options.units || data.units;
+  let animateTools = saved.animateTools === true;
   let count = Number.isInteger(saved.count) && saved.count > 0 && saved.count <= 100 ? saved.count : 1;
   const packs = buys.map((r, i) => Math.min(10000, Math.max(1, Math.floor(Number(saved.packs?.[i]) || 1))));
   const done = new Set(Array.isArray(saved.done) ? saved.done : []);
@@ -113,7 +114,7 @@ export function mountGuide(root, data, view, options = {}) {
     viewer;
   const save = () => {
     try {
-      localStorage.setItem(key, JSON.stringify({ count, copy, step, packs, done: [...done] }));
+      localStorage.setItem(key, JSON.stringify({ count, copy, step, packs, done: [...done], animateTools }));
     } catch {}
   };
   function dim(value) {
@@ -466,6 +467,7 @@ export function mountGuide(root, data, view, options = {}) {
         <button type="button" data-motion="drill">Drill</button>
         <button type="button" data-motion="fit">Fit piece</button>
         <button type="button" data-diagram hidden>Diagram</button>
+        <label><input type="checkbox" data-tool-motion ${animateTools ? "checked" : ""}> Animate cuts &amp; drilling</label>
        </div>
        <div data-process-view hidden></div>
        <canvas aria-label="3D assembly. Select a piece or use the piece menu." tabindex="0"></canvas>
@@ -586,7 +588,7 @@ export function mountGuide(root, data, view, options = {}) {
     $("[data-bench]").setAttribute("aria-pressed", String(shown));
     $("[data-bench]").disabled = unavailable;
     $("[data-movie]").disabled = unavailable;
-    $("[data-diagram]").hidden = !motion || unavailable;
+    $("[data-diagram]").hidden = !motion || !context || unavailable;
     $("[data-diagram]").textContent = benchEnabled ? "Diagram" : "3D view";
     if (shown) $("[data-reset]").disabled = false;
     $("[data-orbit-hint]").hidden = shown || canvas.hidden;
@@ -1044,7 +1046,7 @@ export function mountGuide(root, data, view, options = {}) {
     const delta = pose === "stage" && fittingStep ? approach(parts, step % n) : null;
     if (pose === "mark" || (motion && motion.mode !== "fit")) cancelAnimationFrame(frame);
     else renderScene(animate, delta);
-    player.show(motion, p, stockLayout(positions.get(p.id), p), delta);
+    player.show(motion, p, stockLayout(positions.get(p.id), p), delta, animateTools);
     if (drawing) redrawStock();
   }
   function startMotion(mode, choice, run = !reduce, k = step % n) {
@@ -1061,7 +1063,11 @@ export function mountGuide(root, data, view, options = {}) {
     go(k + (mode === "fit" ? n : 0), "stage", false, !!tour, { mode, index });
     if (run) {
       if (player.animated) player.play();
-      else if (tour) dwell = setTimeout(nextClip, 2400 / speed());
+      else if (tour)
+        dwell = setTimeout(() => {
+          if (!root.isConnected || document.hidden) stop();
+          else player.advance();
+        }, 2400 / speed());
     }
   }
   function go(i, mode = "stage", animate = true, keep = false, nextMotion = null) {
@@ -1317,6 +1323,14 @@ export function mountGuide(root, data, view, options = {}) {
   root.addEventListener("change", (e) => {
     const el = e.target,
       d = el.dataset;
+    if ("toolMotion" in d) {
+      animateTools = el.checked;
+      if (motion && motion.mode !== "fit") {
+        // Switching views during a tour must not leave a second advance pending.
+        clearTimeout(dwell);
+        startMotion(motion.mode, motion.index, !!tour || !reduce);
+      }
+    }
     if ("check" in d) {
       if (el.checked) done.add(d.check);
       else done.delete(d.check);

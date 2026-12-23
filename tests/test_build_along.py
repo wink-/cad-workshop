@@ -228,6 +228,24 @@ for(const [i,s] of slots.entries()){
         })()"""))
         self.assertTrue(client.evaluate("""(() => {
           const g = s => document.querySelector('#packetGuide ' + s);
+          const tools = g('[data-tool-motion]');
+          if (tools.checked) return false;
+          g('[data-motion="cut"]').click();
+          if (!Number(g('[data-kerf]').getAttribute('width')) || g('[data-saw]')) return false;
+          g('[data-motion="drill"]').click();
+          const pass = g('[data-pass]');
+          if (pass.options.length < 2) return false;
+          pass.value = "1";
+          pass.dispatchEvent(new Event('change'));
+          if (!Number(g('[data-bore]').getAttribute('height')) || g('[data-bit]') ||
+              !g('[data-workbench]').hidden || !g('[data-motion-transport]').hidden ||
+              !g('[data-diagram]').hidden || g('[data-process-view]').hidden ||
+              performance.getEntriesByType("resource").some(r=>r.name.includes("shop-world.js"))) return false;
+          tools.click();
+          return g('[data-pass]').value === "1" && !!g('[data-bit]') && !g('[data-motion-transport]').hidden;
+        })()"""))
+        self.assertTrue(client.evaluate("""(() => {
+          const g = s => document.querySelector('#packetGuide ' + s);
           const seek = value => {
             const range = g('[data-motion-time]');
             range.value = value;
@@ -271,6 +289,9 @@ for(const [i,s] of slots.entries()){
           if (!g('[data-workbench]').hidden || !g('[data-bit]')) return false;
           g('[data-diagram]').click();
           if (g('[data-motion-time]').value !== '500') return false;
+          g('[data-tool-motion]').click();
+          if (!g('[data-workbench]').hidden || g('[data-bit]') ||
+              !Number(g('[data-bore]').getAttribute('height'))) return false;
           g('[data-bench]').click();
           return canvas === g('[data-workbench] canvas') && canvas.dataset.scene === 'bench'
             && !g('[data-check]').checked;
