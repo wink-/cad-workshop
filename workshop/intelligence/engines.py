@@ -45,6 +45,9 @@ MAX_TURN_TEXT_BYTES = 256 * 1024
 TURN_EXPIRY_SECONDS = 180.0
 MAX_RESPONSE_TEXT_BYTES = 64 * 1024
 MAX_LINE_BYTES = 1024 * 1024
+# An inline reference can be echoed in a notification. Allow for the base64
+# representation of Studio's 12 MiB upload only when the exact image matches.
+MAX_IMAGE_ECHO_BYTES = 16 * 1024 * 1024
 VERSION_TIMEOUT_SECONDS = 5.0
 
 _VERSION_RE = re.compile(r"(?<![0-9.])(\d+\.\d+(?:\.\d+)*(?:[-+][A-Za-z0-9.-]+)?)\b")
@@ -440,6 +443,7 @@ class JsonRpcStdioClient:
         self._stderr_thread: threading.Thread | None = None
         self._stderr_lines: deque[str] = deque(maxlen=32)
         self._closed = False
+        self._image_echo = b""
         self.malformed_lines = 0
         self.refused_requests: list[str] = []
 
@@ -499,15 +503,34 @@ class JsonRpcStdioClient:
         except (OSError, ValueError):
             pass
 
+    def expect_image_echo(self, encoded: str) -> None:
+        """Allow the submitted image once per line, without widening the JSON limit."""
+        self._image_echo = encoded.encode("ascii") if len(encoded) <= MAX_IMAGE_ECHO_BYTES else b""
+
     def _read_stdout(self) -> None:
         proc = self._proc
         if proc is None or proc.stdout is None:
             return
         try:
             while True:
-                raw = proc.stdout.readline(MAX_LINE_BYTES)
+                raw = proc.stdout.readline(MAX_LINE_BYTES + 1)
                 if not raw:
                     break
+                if len(raw) > MAX_LINE_BYTES:
+                    # The first read can already be pending when the image is
+                    # submitted. Read the allowance after that read completes.
+                    echo = self._image_echo
+                    if echo:
+                        if not raw.endswith(b"\n"):
+                            raw += proc.stdout.readline(len(echo))
+                        raw = raw.replace(echo, b"", 1)
+                    if len(raw) > MAX_LINE_BYTES:
+                        # Drain the rest as one record. A suffix is never an
+                        # independent response, even if it looks like JSON.
+                        while raw and not raw.endswith(b"\n"):
+                            raw = proc.stdout.readline(MAX_LINE_BYTES)
+                        self.malformed_lines += 1
+                        continue
                 line = raw.decode("utf-8", errors="replace").strip()
                 if not line:
                     continue
@@ -697,6 +720,7 @@ class JsonRpcStdioClient:
                 thread.join(timeout=1.0)
         self._stdout_thread = None
         self._stderr_thread = None
+        self._image_echo = b""
         self._cleanup_temp()
 
 

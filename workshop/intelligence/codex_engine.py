@@ -329,9 +329,12 @@ class CodexAppServerClient(_BaseStdioEngineClient):
             }
             if image_png is not None:
                 encoded = base64.b64encode(image_png).decode("ascii")
+                self._rpc.expect_image_echo(encoded)
                 turn_params["input"].append(
                     {"type": "image", "url": f"data:image/png;base64,{encoded}"}
                 )
+            else:
+                self._rpc.expect_image_echo("")
             if model:
                 turn_params["model"] = model
             turn_res = self._rpc.request(

@@ -310,7 +310,12 @@ while True:
             if isinstance(item, dict) and item.get("type") == "text":
                 prompt_text += item.get("text", "")
 
-        if "MALFORMED" in prompt_text:
+        if "LARGE_ECHO" in prompt_text:
+            for event in ("item/started", "item/completed"):
+                send({{"method": event, "params": {{"item": {{"type": "userMessage", "content": params["input"]}}}}}})
+            send({{"method":"item/completed","params":{{"item":{{"id":"agent","type":"agentMessage","text":"Read both"}}}}}})
+            send({{"method": "turn/completed", "params": {{"turn": {{"status": "completed"}}}}}})
+        elif "MALFORMED" in prompt_text:
             sys.stdout.write("{{broken_json\\n")
             sys.stdout.flush()
             send({{"jsonrpc": "2.0", "method": "item/agentMessage/delta", "params": {{"itemId": "m1", "delta": "Codex "}}}})
@@ -920,6 +925,32 @@ class CodexAppServerSubprocessTests(TestCase):
 
 
 class VisionTransportTests(TestCase):
+    def test_oversize_record_is_drained_without_dispatching_json_suffix(self):
+        from io import BytesIO
+
+        rpc = engines.JsonRpcStdioClient(["unused"])
+        rpc.expect_image_echo("Q" * 200)
+        suffix = b'{"method":"suffix"}\n'
+        record = b"x" * (engines.MAX_LINE_BYTES + 201) + suffix
+        repeated = b'{"method":"repeat","params":"' + b"Q" * 400 + b"x" * engines.MAX_LINE_BYTES + b'"}\n'
+        rpc._proc = Mock(stdout=BytesIO(record + repeated + b'{"method":"next"}\n'))
+        rpc._read_stdout()
+        self.assertEqual(rpc.malformed_lines, 2)
+        self.assertEqual(rpc._notifications.get_nowait(), ("notification", "next", None))
+        self.assertEqual(rpc._notifications.get_nowait(), ("eof", None, None))
+        rpc._proc = None
+        rpc.close()
+        self.assertEqual(rpc._image_echo, b"")
+
+    def test_codex_large_inline_image_echo_is_one_record(self):
+        with TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            script = _write_mock_codex_script(base, base / "trace.jsonl")
+            with codex_engine.CodexAppServerClient([sys.executable, str(script)]) as client:
+                result = client.run_turn("LARGE_ECHO", image_png=b"X" * 1_250_000, timeout=15)
+                self.assertEqual(result["text"], "Read both")
+                self.assertEqual(client.malformed_lines, 0)
+
     def test_image_inputs_and_read_only_boundaries(self):
         for provider, write_script, method, field, image in (
             (
