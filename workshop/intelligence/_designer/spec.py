@@ -9,11 +9,14 @@ import tomllib
 
 from ... import core
 from ...parts.catalog import require
+from .wood_evidence import color_request
 from ...wood.appearance import (
     FINISH_PRESETS,
     PROP_PRESETS,
+    _WOOD_TONE_PRESETS,
     normalize_appearance,
     parse_color_phrase,
+    material_tone,
 )
 
 SUPPORTED_DOMAINS = ("wood", "part", "custom", "profile", "plan")
@@ -50,6 +53,7 @@ _REAR_CLR_MM = 14.0
 _BOTTOM_CLR_MM = 2.0
 _TOP_CLR_MM = 50.0
 _MIN_CLR_MM = 2.0
+_CASTER_HEIGHT_MM = 100.0
 
 
 def _fmt_num(val: float) -> str:
@@ -578,7 +582,9 @@ def _build_rect_plan_geometry(
     rooms_in: list | None = None,
     *,
     door_width_mm: float | None = None,
+    door_count: int = 1,
     window_count: int = 1,
+    window_width_mm: float | None = None,
 ) -> dict:
     h = t / 2.0
     walls = [
@@ -594,56 +600,53 @@ def _build_rect_plan_geometry(
     side_len = d - 2.0 * h
     desired_door_w = float(door_width_mm) if door_width_mm is not None and math.isfinite(float(door_width_mm)) and float(door_width_mm) > 0 else 914.4
     door_w = min(desired_door_w, max(600.0, south_len * 0.45)) if door_width_mm is not None else min(914.4, max(600.0, south_len * 0.28))
-    if south_len > door_w + 2.0 * t + 100.0 and d - 2.0 * t > door_w + 150.0:
+    if door_count and south_len > door_count * door_w + 2.0 * t + 100.0 and d - 2.0 * t > door_w + 150.0:
+        offset = max(t + 50.0, (south_len - door_w) * 0.25)
+        if door_count == 2:
+            offset = (south_len - 2 * door_w) / 3
+            require(offset > t, "Increase the plan width to space two entry doors.")
         doors.append(
             {
                 "id": "D1",
                 "wall": "south",
-                "offset_mm": round(max(t + 50.0, (south_len - door_w) * 0.25), 3),
+                "offset_mm": round(offset, 3),
                 "width_mm": round(door_w, 3),
                 "height_mm": 2032.0,
                 "hinge": "start",
                 "swing": "left",
             }
         )
+        if door_count == 2:
+            doors.append(dict(doors[0], id="D2", offset_mm=round(south_len - offset - door_w, 3)))
     target_wins = max(0, min(6, int(window_count)))
     win_candidates = [
         ("north", north_len),
         ("east", side_len),
         ("west", side_len),
     ]
+    # Try each free wall before pairing windows on a wall. Reserve room for
+    # wall ends and between openings. Never shrink an explicit window width.
+    by_wall = {}
+    for count in (1, 2):
+        for wall_id, wall_len in win_candidates:
+            if sum(n for n, _ in by_wall.values()) >= target_wins:
+                break
+            available = (wall_len - (count + 1) * (t + 50.0)) / count
+            win_w = window_width_mm or min(1219.2, max(500.0, wall_len * 0.35), available)
+            if win_w <= available and (window_width_mm or win_w >= 500.0):
+                by_wall[wall_id] = (count, win_w)
     for wall_id, wall_len in win_candidates:
-        if len(windows) >= target_wins:
-            break
-        win_w = min(1219.2, max(500.0, wall_len * 0.35))
-        if wall_len > win_w + 2.0 * t + 100.0:
-            windows.append(
-                {
-                    "id": f"W{len(windows) + 1}",
-                    "wall": wall_id,
-                    "offset_mm": round((wall_len - win_w) * 0.5, 3),
-                    "width_mm": round(win_w, 3),
-                    "height_mm": 1219.2,
-                    "sill_mm": 914.4,
-                }
-            )
-    if target_wins > len(windows) and north_len > 2.0 * (600.0 + t + 50.0):
-        # Fallback: fit two side-by-side windows on north wall when side walls are too short.
-        windows = []
-        win_w = min(914.4, (north_len - 3.0 * t - 200.0) / 2.0)
-        if win_w >= 450.0:
-            gap = (north_len - 2.0 * win_w) / 3.0
-            for idx in range(min(2, target_wins)):
-                windows.append(
-                    {
-                        "id": f"W{idx + 1}",
-                        "wall": "north",
-                        "offset_mm": round(gap + idx * (win_w + gap), 3),
-                        "width_mm": round(win_w, 3),
-                        "height_mm": 1219.2,
-                        "sill_mm": 914.4,
-                    }
-                )
+        count, win_w = by_wall.get(wall_id, (0, 0))
+        gap = (wall_len - count * win_w) / (count + 1)
+        for idx in range(count):
+            windows.append({
+                "id": f"W{len(windows) + 1}",
+                "wall": wall_id,
+                "offset_mm": round(gap + idx * (win_w + gap), 3),
+                "width_mm": round(win_w, 3),
+                "height_mm": 1219.2,
+                "sill_mm": 914.4,
+            })
     room_name = "Main Space"
     if isinstance(rooms_in, list) and rooms_in and isinstance(rooms_in[0], dict):
         room_name = _ascii_label(rooms_in[0].get("name", ""), 28, "Main Space")
@@ -701,17 +704,26 @@ def _normalize_plan_spec(raw: dict) -> dict:
             pass
 
     door_width_hint = raw.get("_door_width_mm")
+    door_count_hint = raw.get("_door_count")
+    if door_count_hint is not None:
+        require(type(door_count_hint) is int and 0 <= door_count_hint <= 2,
+                "The rectangular starter takes zero, one or two entry doors.")
     window_count_hint = raw.get("_window_count")
+    window_width = raw.get("_window_width_mm")
+    if window_width is not None:
+        window_width = _finite_num(window_width, "Window width", 1.0, 100_000.0)
     geom = _build_rect_plan_geometry(
         w,
         d,
         t,
         rooms if isinstance(rooms, list) else None,
+        door_count=door_count_hint if door_count_hint is not None else 1,
         door_width_mm=float(door_width_hint) if isinstance(door_width_hint, (int, float)) and type(door_width_hint) is not bool else None,
+        window_width_mm=window_width,
         window_count=int(window_count_hint) if isinstance(window_count_hint, (int, float)) and type(window_count_hint) is not bool else 1,
     )
     if (isinstance(doors, list) and doors) or (isinstance(windows, list) and windows):
-        if door_width_hint is None and window_count_hint is None:
+        if all(k is None for k in (door_width_hint, door_count_hint, window_width, window_count_hint)):
             rect_walls = geom["walls"]
             try:
                 from ...plans import model as plans_model
@@ -751,12 +763,73 @@ def _normalize_plan_spec(raw: dict) -> dict:
     return _attach_common_meta(out, raw)
 
 
+def _program_spec(raw, base):
+    """An explicit assembly has no implicit case, sheet, rack or hardware."""
+    from ...wood.program import DIMENSIONS, resolve
+
+    require(not any(raw.get(k) for k in ("casters", "caster_count", "prop", "plinth_mm",
+                                        "frame_bays", "case_doors", "case_drawers", "wall_case")),
+            "Place all pieces in wood_program. Remove template options and unmodeled hardware.")
+    material = raw.get("material", "wood")
+    layout = resolve(raw["wood_program"], material).checked()
+    spec = {**base, "family": "workshop", "material": material, "prop": None, "cols": 1,
+            "rows": 1, "wood_program": copy.deepcopy(raw["wood_program"]),
+            "piece_count": len(layout.pieces)}
+    spec["units"] = raw.get("units", raw["wood_program"]["units"])
+    # Use the actual common section when the primary stock has a single
+    # thickness in the native family range. Individual blanks remain authoritative.
+    thicknesses = {min(p.size) for p in layout.fixed if p.material == material}
+    if len(thicknesses) == 1 and 15 <= min(thicknesses) <= 30:
+        spec["thickness_mm"] = min(thicknesses)
+    require(spec["units"] in ("mm", "in"), "Choose mm or in for the display units.")
+    currency = raw.get("currency", base["currency"])
+    require(isinstance(currency, str) and currency.isascii() and currency.isalpha() and len(currency) == 3,
+            "Use a three-letter currency code.")
+    spec["currency"] = currency.upper()
+    for key, actual in zip(DIMENSIONS, layout.size_mm):
+        if raw.get(key) is not None:
+            wanted = _finite_num(raw[key], key, 25, 10000)
+            require(abs(wanted - actual) <= 0.001,
+                    f"The pieces span {actual:g} mm in {key[:-3]}. The requested {wanted:g} mm "
+                    "requires changing the piece sizes or positions.")
+        spec[key] = actual
+    app = normalize_appearance(raw.get("appearance")) or {}
+    from ...wood.appearance import check_targets
+
+    check_targets(layout.pieces, app)
+    palette = ("frame_color", "panel_color", "accent_color")
+    if not set(app).intersection(palette) or app.get("color_source") == "material":
+        tone = material_tone(material)
+        for key, stock in (("frame_color", "board"), ("panel_color", "sheet")):
+            tones = [material_tone(p.material) for p in layout.pieces if p.stock == stock]
+            app[key] = next((c for c in tones if c), None) or tone or base["appearance"][key]
+        if not any(p.stock == "sheet" for p in layout.pieces):
+            app["panel_color"] = app["frame_color"]
+        if not any(p.stock == "board" for p in layout.pieces):
+            app["frame_color"] = app["panel_color"]
+        app.update(accent_color=app["panel_color"], color_source="material")
+    elif any(key in app for key in palette):
+        tone = material_tone(material)
+        if app.get("frame_color") == app.get("panel_color") and app.get("frame_color"):
+            app.setdefault("accent_color", app["frame_color"])
+        for key in palette:
+            app.setdefault(key, tone or app.get("panel_color") or app.get("frame_color") or app.get("accent_color"))
+    spec["appearance"] = normalize_appearance({**base["appearance"], **app})
+    title = raw.get("title")
+    spec["title"] = title.strip()[:80] if isinstance(title, str) and title.strip() else _build_title(spec)
+    return _attach_common_meta(spec, raw)
+
+
 def normalize_spec(raw: dict | None) -> dict:
     """Validate and normalize a Zen Designer spec dictionary across supported domains."""
     if raw is None:
         return default_spec("wood")
     require(isinstance(raw, dict), "Designer spec must be an object.")
     domain = spec_domain(raw)
+    if "wood_program" in raw:
+        require(domain == "wood", "Wood programs require the wood domain.")
+        require("wood_packet" not in raw, "Choose one layout source, wood_program or wood_packet.")
+        return _program_spec(raw, default_spec("wood"))
     if domain == "part":
         return _normalize_part_spec(raw)
     if domain == "profile":
@@ -849,15 +922,43 @@ def normalize_spec(raw: dict | None) -> dict:
         f"Unsupported prop {prop!r}.",
     )
     spec["prop"] = prop
-    if "case_doors" in raw:
-        n = raw["case_doors"]
+    bays = raw.get("frame_bays")
+    if bays is not None:
+        require(family in _FRAMED_FAMILIES and not prop, "Bay layouts require a frame without tote inserts.")
+        require(
+            isinstance(bays, list) and len(bays) == cols
+            and all(b in ("open", "drawers", "shelves", "lower-shelf", "doors") for b in bays),
+            "Give one bay per column, left to right, using open, drawers, shelves, lower-shelf or doors.",
+        )
+        spec["frame_bays"] = list(bays)
+    if "case_doors" in raw or "case_drawers" in raw or bays is not None:
+        n = raw.get("case_doors", 2 if bays and "doors" in bays else 0)
+        drawers = raw.get("case_drawers", 2 if bays and "drawers" in bays else 0)
         require(type(n) is int and n in (0, 1, 2), "Choose zero, one or two cabinet doors.")
+        require(type(drawers) is int and 0 <= drawers <= 8, "Choose up to eight drawers per stack.")
         hand = raw.get("hinge_side", "left")
         require(hand in ("left", "right"), "Choose a left or right hinge.")
-        require(family not in _FRAMED_FAMILIES and cols == 1 and not prop,
-                "Use one cabinet bay without tote inserts for a door or pin-shelf layout.")
-        spec.update(case_doors=n, hinge_side=hand, wall_case=bool(raw.get("wall_case")))
-    spec["casters"] = bool(raw.get("casters", base["casters"]))
+        wall = raw.get("wall_case", False)
+        require(type(wall) is bool, "Wall mounting must be true or false.")
+        if bays:
+            require(not wall, "A framed design cannot be a wall cabinet.")
+            require(bool(n) == ("doors" in bays) and bool(drawers) == ("drawers" in bays),
+                    "Match the door and drawer counts to the selected bays.")
+        else:
+            require(family not in _FRAMED_FAMILIES and cols == 1 and not prop,
+                    "Use one cabinet bay without tote inserts for a door or pin-shelf layout.")
+            require(not (drawers and (n or rows > 1)),
+                    "A single cabinet can hold a drawer stack or shelves with optional doors. "
+                    "Use separate frame bays for both.")
+        spec.update(case_doors=n, hinge_side=hand, wall_case=wall)
+        if drawers:
+            spec["case_drawers"] = drawers
+    spec["casters"] = raw.get("casters", base["casters"])
+    require(type(spec["casters"]) is bool, "Casters must be true or false.")
+    if spec.get("wall_case"):
+        require(not spec["casters"] and not spec["plinth_mm"], "Remove casters and the plinth for a wall cabinet.")
+    if "drawer_mm" in raw:
+        spec["drawer_mm"] = _finite_num(raw["drawer_mm"], "Drawer stock", 11, 20)
     if raw.get("caster_count") is not None:
         cc = raw["caster_count"]
         require(type(cc) is int and cc in (4, 6, 8), "Caster count must be 4, 6, or 8.")
@@ -896,6 +997,14 @@ def normalize_spec(raw: dict | None) -> dict:
 
 
 def _build_title(spec: dict) -> str:
+    if "wood_program" in spec:
+        return f"Wood assembly · {spec['piece_count']} pieces"
+    if spec.get("frame_bays"):
+        return f"{spec['family'].title()} · " + " / ".join(b.replace("-", " ") for b in spec["frame_bays"])
+    if spec.get("case_drawers"):
+        return f"Cabinet · {spec['case_drawers']} drawers"
+    if spec["family"] == "shelves" and not spec.get("prop") and spec["cols"] == 1:
+        return f"Bookcase · {spec['rows'] - 1} shelves"
     if "case_doors" in spec:
         doors = spec["case_doors"]
         return ("Wall cabinet" if spec.get("wall_case") else "Cabinet") + (
@@ -922,7 +1031,7 @@ def _color_for_phrase(phrase: str) -> tuple[str, str] | None:
 
 def _apply_color_intent(message: str, spec: dict) -> tuple[bool, list[str]]:
     """Parse whole-unit or split frame/shelf/accent finish updates from message."""
-    low = message.lower()
+    low = color_request(message.lower())
     app = copy.deepcopy(spec["appearance"])
     notes: list[str] = []
     changed = False
@@ -976,7 +1085,7 @@ def _apply_color_intent(message: str, spec: dict) -> tuple[bool, list[str]]:
 
     if split_hits:
         if all(
-            app.get(k) in ("natural-birch", "warm-oak", "walnut", "pine")
+            app.get(k) in _WOOD_TONE_PRESETS
             for k in ("frame_color", "panel_color")
         ):
             app["finish"] = "clear-coat"
@@ -1004,8 +1113,9 @@ def _apply_color_intent(message: str, spec: dict) -> tuple[bool, list[str]]:
                 app["frame_color"] = preset
                 app["panel_color"] = preset
                 app["accent_color"] = preset
-                if preset in ("natural-birch", "warm-oak", "walnut", "pine"):
-                    app["finish"] = "stained" if preset in ("warm-oak", "walnut") else "clear-coat"
+                if preset in _WOOD_TONE_PRESETS:
+                    app["finish"] = ("stained" if preset in ("warm-oak", "walnut")
+                                     or re.search(r"\bstain(?:ed)?\b", low) else "clear-coat")
                 else:
                     app["finish"] = "painted-matte" if "matte" in low else "painted-satin"
                 notes.append(f"finish {preset}")
@@ -1025,5 +1135,7 @@ def _apply_color_intent(message: str, spec: dict) -> tuple[bool, list[str]]:
             app["finish"] = "painted-satin"
         changed = True
 
+    if changed and any(app.get(k) != spec["appearance"].get(k) for k in ("frame_color", "panel_color", "accent_color")):
+        app.pop("color_source", None)
     spec["appearance"] = normalize_appearance(app) or spec["appearance"]
     return changed, notes

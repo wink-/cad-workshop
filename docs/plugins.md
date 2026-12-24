@@ -103,6 +103,10 @@ To connect any standard MCP client directly without a plugin wrapper, generate t
 
 On Windows PowerShell use `.\cad.cmd mcp --studio --config`. In `--studio` mode, read-only project review (`list_revisions`, `describe_revision`, `review_revision`, `compare_revisions`) and interactive MCP Apps 3D preview (`get_3d_preview`) are available for any active workspace project via a validated `project` parameter, while `get_preview`, `list_jobs`, `ai_review_summary`, and write actions remain excluded unless configured explicitly for a single project (`./cad mcp NAME --config`).
 
+For [wood code mode](wood-program.md), call `get_skill` with `{"name":"fabrication"}` and dry-run the proposed boards, panels and drawers with `check_wood_program`. Pass `program`, optional `material`, `appearance`, `board_trim_mm` and `include_parts`. Inspect the dimensions, cuts, unconnected ends and named layout issues. This read-only tool needs no provider or project access.
+
+For one named project, `cad mcp NAME --allow-skills --allow-preview --config` also exposes `preview_wood_program`. It builds and checks an isolated copy with the project's stock settings and saved requirements. `include_mesh` requests 3D bodies. To enable explicit creation or replacement of this one wood master, add `--allow-wood-write`. The resulting `save_wood_program` tool requires the same `document` and `preview_sha256`. The flag excludes workspace mode and is independent of `--allow-actions`. Keep client configuration private.
+
 ### Optional Designer session
 
 Use `./cad mcp --studio --allow-designer --config` or `.\cad.cmd mcp --studio --allow-designer --config` to generate a separate configuration for [Designer drafts and motion studies](zen-motion.md). This grants access to workspace drafts, evidence summaries, offline edits, motion controls and staged builds. Keep the generated configuration local. It grants no master save or provider access. Existing configurations stay unchanged.

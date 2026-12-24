@@ -6,7 +6,7 @@ from .appearance import resolve_piece_color
 from .instructions import _fmt_in, _is_imperial
 
 
-def sheet(job, d):
+def sheet(job, d, *, legacy_palette=False):
     w, depth, h = [d[k + "_mm"] for k in ("width", "depth", "height")]
     imperial = _is_imperial(d)
 
@@ -105,7 +105,7 @@ def sheet(job, d):
                 color = "#d0dcdf"
             stroke_color = ink
             if use_appearance and p.role != "caster-block":
-                rgb = resolve_piece_color(p, appearance)
+                rgb = resolve_piece_color(p, appearance, legacy_palette=legacy_palette)
                 if rgb is not None:
                     r, g, b_val = rgb
                     color = f"#{round(r * 255):02x}{round(g * 255):02x}{round(b_val * 255):02x}"

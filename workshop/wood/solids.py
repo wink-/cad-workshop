@@ -261,6 +261,10 @@ def body(p, ops, edge_profiles=()):
             part.is_valid and len(part.solids()) == 1,
             f"Edge profile {prof.id} invalidated {p.id}",
         )
+    # OCC can return a single-solid compound after routing. STEP attaches
+    # the style to the actual solid, so discard only that redundant wrapper.
+    if part.shape_type == "Compound":
+        (part,) = part.solids()
     part.label = p.id
     part.color = Color(
         "burlywood"
@@ -527,7 +531,7 @@ def viewer_meshes(job, parts, bounds):
     from OCP.TopTools import TopTools_IndexedMapOfShape
 
     from ..exchange import tessellate_shape
-    from .appearance import resolve_piece_color
+    from .appearance import resolve_piece_finish
     from .hardware_meshes import (
         build_hardware_meshes,
         build_keepout_silhouette_meshes,
@@ -602,7 +606,7 @@ def viewer_meshes(job, parts, bounds):
             delta[1] -= span[1] * 0.36
         if p.id.startswith("top"):
             delta[2] += span[2] * 0.28
-        piece_color = resolve_piece_color(p, getattr(job, "appearance", None))
+        finish = resolve_piece_finish(p, getattr(job, "appearance", None))
         entry = {
             "id": p.id,
             "detail": f"{p.id}  /  {p.role}  ·  {size} mm · {p.material} · {len(ops)} operations",
@@ -612,8 +616,7 @@ def viewer_meshes(job, parts, bounds):
             "role": role,
             "offset": delta,
         }
-        if piece_color is not None:
-            entry["color"] = piece_color
+        entry.update(finish)
         meshes.append(entry)
     attach_cart_motion(job, meshes)
     for k in job.keepouts:
@@ -725,13 +728,17 @@ def _flipped_viewer_meshes(job, meshes):
 
 
 def write(stage, job, data):
-    from build123d import Compound, export_step
+    from build123d import Color, Compound, export_step
+    from .appearance import linear_rgb, resolve_piece_color
     from ..buildings.viewer import page
     from .instructions import _is_imperial
 
     groups = features(job)
     prof_groups = _profile_groups(job)
     parts = [body(p, groups[p.id], prof_groups[p.id]) for p in job.pieces]
+    for p, part in zip(job.pieces, parts):
+        if color := resolve_piece_color(p, job.appearance):
+            part.color = Color(*linear_rgb(color))
     require(
         export_step(
             Compound(label="Woodwork", children=parts),
@@ -804,6 +811,11 @@ def verify(path, job, data):
 
     root = import_step(path)
     parts = {part.label: part for part in root.children}
+    from .appearance import linear_rgb, resolve_piece_color
+
+    check_colors = job.appearance and (data.get("requirements") or
+                                       {"materials", "parts"}.intersection(job.appearance))
+    verified_colors = 0
     require(
         len(root.solids()) == len(job.pieces) == len(parts)
         and set(parts) == {p.id for p in job.pieces}
@@ -836,6 +848,10 @@ def verify(path, job, data):
     boxes = {}
     for p in job.pieces:
         part = parts[p.id]
+        if check_colors and (rgb := resolve_piece_color(p, job.appearance)):
+            require(part.color is not None and dist(tuple(part.color)[:3], linear_rgb(rgb)) < .0001,
+                    f"Incorrect STEP finish for {p.id}")
+            verified_colors += 1
         limits = part.bounding_box()
         boxes[p.id] = limits
         ops = groups[p.id]
@@ -1127,4 +1143,10 @@ def verify(path, job, data):
         result.update(keepouts=len(job.keepouts), keepout_clashes=0)
     if verified_wing_brackets:
         result["verified_wing_brackets"] = verified_wing_brackets
+    if data.get("requirements"):
+        from . import requirements
+
+        result["requirements"] = requirements.verify(job, data, boxes=boxes)
+    if verified_colors:
+        result["verified_colors"] = verified_colors
     return result

@@ -491,11 +491,52 @@ def wood_dfm_findings(data, panels, boards, operations, hardware):
 
     # 2. UNFASTENED_WOOD_PART: explicit-frame pieces with no modeled joinery or structural hardware.
     if (data or {}).get("frame") == "explicit" and pieces:
+        from ..wood.connections import end_message, joint_groups, missing_ends, needs_review
+        from ..wood.types import Piece
+
         fastened = set()
+        connections = (data or {}).get("connections", [])
+        provisional = []
+        for joint in connections:
+            if needs_review(joint):
+                provisional.append(joint["id"])
+            # A proposed or unquantified joint has a named pair. Its approval
+            # and purchase status is separate from a missing connection.
+            if needs_review(joint) or joint["kind"] == "glue":
+                fastened.update((joint["piece"], joint["mate"]))
+        if provisional:
+            warnings.append(finding(
+                "UNCONFIRMED_CONNECTION", "joinery", {"connections": provisional},
+                "Verify proposed joints and missing quantities or fastener lengths before drilling or purchasing.",
+            ))
+        rows = [*connections, *data.get("pocket_holes", [])]
+        rows.extend({"piece": j["piece"], "mate": j["receiver"]} for j in data.get("screw_joints", []))
+        if rows:
+            subassemblies = [group for group in joint_groups(pieces, rows) if len(group) > 1]
+            if len(subassemblies) > 1:
+                warnings.append(finding(
+                    "SEPARATE_WOOD_ASSEMBLIES", "joinery", {"groups": subassemblies},
+                    "The named joints leave separate subassemblies. Check how they connect.",
+                ))
+        # Use actual dimensions from the checked schedules, including legacy
+        # explicit projects without compiled requirement tables.
+        axes = {r["id"]: r["axes"] for r in data.get("extra_boards", []) if "axes" in r}
+        stock = []
+        for pid, info in pieces.items():
+            order = tuple(sorted(range(3), key=info["spans"].__getitem__, reverse=True))
+            stock.append(Piece(pid, info["box"][::2], info["spans"], "", "board",
+                               tuple(axes.get(pid, order)), role=info["role"]))
+        ends = missing_ends(stock, rows)
+        if ends:
+            warnings.append(finding(
+                "MISSING_END_ATTACHMENT", "joinery", {"ends": ends, "count": len(ends)},
+                " ".join(end_message(item) for item in ends[:4])
+                + " Verify bearing or another support where an end is intentionally free.",
+            ))
         for op in operations:
             pid = op.get("piece")
             kind = str(op.get("kind") or "").strip().lower()
-            if pid in pieces and kind not in _NON_JOINING_OP_KINDS:
+            if pid in pieces and kind not in _NON_JOINING_OP_KINDS and kind not in ("joint-pilot", "dowel-bore"):
                 fastened.add(pid)
         pocket_exit_pts = []
         general_hw_pts = []
@@ -504,6 +545,11 @@ def wood_dfm_findings(data, panels, boards, operations, hardware):
             if not _is_structural_hardware(kind):
                 continue
             pid = hw.get("piece")
+            if hw.get("mate") in pieces and pid in pieces:
+                # A named fastener connects just this pair. A nearby board or
+                # a crossing rail must not inherit the same hardware station.
+                fastened.update((pid, hw["mate"]))
+                continue
             if pid in pieces:
                 fastened.add(pid)
             try:
@@ -513,8 +559,13 @@ def wood_dfm_findings(data, panels, boards, operations, hardware):
             if hw.get("id") in receivers:
                 fastened.add(receivers[hw["id"]])
             elif "pocket" in kind and pid in pieces:
-                vector = _declared_exit(hw, pt, pieces[pid]["box"], patterns)
-                pocket_exit_pts.append(vector[0] if vector else pt)
+                group, sep, number = str(hw.get("id", "")).rpartition("-screw-")
+                pocket = patterns.get((group, pid)) if sep and number.isdigit() else None
+                if pocket and pocket.get("mate") in pieces:
+                    fastened.add(pocket["mate"])
+                else:
+                    vector = _declared_exit(hw, pt, pieces[pid]["box"], patterns)
+                    pocket_exit_pts.append(vector[0] if vector else pt)
             else:
                 general_hw_pts.append(pt)
         for pid, info in pieces.items():
@@ -545,7 +596,7 @@ def wood_dfm_findings(data, panels, boards, operations, hardware):
         while changed:
             changed = False
             for pid, info in pieces.items():
-                if pid in fastened or info["role"] not in _GLUE_GROUP_ROLES:
+                if connections or pid in fastened or info["role"] not in _GLUE_GROUP_ROLES:
                     continue
                 for other_id in list(fastened):
                     other = pieces[other_id]
@@ -974,6 +1025,18 @@ def describe(r):
             "geometry": "Stock and operation coordinates in mm. Verify local face orientations.",
             "unresolved": rep["status"],
         }
+        targets = rep["checks"].get("requirements", {})
+        for gap in targets.get("gaps", []):
+            result["features"]["gap." + gap["id"]] = gap
+            if "warning" in gap:
+                warnings.append(finding("ESTIMATED_WOOD_GAP", gap["id"], gap, gap["warning"]))
+        for level in targets.get("levels", []):
+            result["features"]["levels." + level["id"]] = level
+        if targets:
+            metrics["checked_gaps"] = len(targets.get("gaps", []))
+            metrics["checked_joints"] = targets.get("joints", 0)
+            metrics["checked_cut_rows"] = targets.get("cut_rows", 0)
+            metrics["checked_materials"] = targets.get("materials", 0)
         warnings.extend(
             shop_findings(
                 "wood",

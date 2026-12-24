@@ -173,6 +173,33 @@ def explicit_stage_for(role: str) -> tuple[int, int]:
     return EXPLICIT_ROLE_ORDER.get(role, (5, 0))
 
 
+def connected_order(job):
+    """Order receiver groups before the members that fasten into them.
+
+    Keep the existing five stages for the printed overview. A closed frame
+    can have reciprocal dependencies, so retain a stable dry-fit order there.
+    """
+    if not getattr(job, "connections", ()):
+        return {}
+    by_id = {p.id: p.role for p in job.pieces}
+    after = {role: set() for role in by_id.values()}
+    for joint in job.connections:
+        a, b = by_id[joint["piece"]], by_id[joint["mate"]]
+        if a != b:
+            after[a].add(b)
+    priority = {**EXPLICIT_ROLE_ORDER, "board": (1, 2), "post": (1, 3), "slat": (2, 6),
+                "picket": (2, 6), "batten": (2, 6), "cap": (3, 0)}
+    rank = {role: (*priority.get(role, (5, 0)), role) for role in after}
+    result = {}
+    while len(result) < len(after):
+        remaining = after.keys() - result.keys()
+        ready = [r for r in remaining if not (after[r] & remaining)]
+        role = min(ready or remaining, key=rank.get)
+        stage = max([rank[role][0], *(result[r][0] for r in after[role] if r in result)])
+        result[role] = (stage, len(result))
+    return result
+
+
 def _groups(job, data):
     """Use the same stage sequence as the furniture generator, within each stage by bay."""
     if data["family"] in joints.FAMILIES:
@@ -186,11 +213,12 @@ def _groups(job, data):
     wing_ids = {w.piece for w in job.wings} | {w.cleat for w in job.wings if w.cleat}
     groups = defaultdict(list)
     cases = defaultdict(list)
+    order = connected_order(job)
     for p in job.pieces:
         if p.id in wing_ids or p.role in ("wing", "wing-cleat"):
             key = (8, 0, "Folding wings")
         elif data.get("frame") == "explicit":
-            stage, sub = explicit_stage_for(p.role)
+            stage, sub = order.get(p.role, explicit_stage_for(p.role))
             if p.role == "drawer-box":
                 prefix = re.sub(r"-(bottom|left|right|fb-front|fb-back)$", "", p.id)
                 key = (stage, sub, f"{prefix} box")
@@ -216,6 +244,8 @@ def _groups(job, data):
                 key = (3, 0, drawer)
             elif p.role == "door":
                 key = (4, 0, label + " doors")
+            elif p.role == "shelf" and p.id.endswith("-lower-shelf"):
+                key = (5, 0, label + " lower shelf")
             elif p.role == "shelf":
                 key = (5, 0, label + " shelves")
             else:
@@ -231,10 +261,17 @@ def _groups(job, data):
             context = [p for p in job.pieces if p.role == "rail"]
         elif stage in (4, 5) and data.get("frame") != "explicit":
             key = pieces[0].id[:6] if pieces[0].id.startswith("bay-") else "case"
-            context = cases[key]
+            if pieces[0].id.endswith("-lower-shelf"):
+                context = [p for p in job.pieces if p.id.startswith(key + "-support-")]
+            else:
+                context = cases[key]
         step_num = min(stages.index(stage) + 2, len(job.steps))
         for start in range(0, len(pieces), 9):
             section = pieces[start : start + 9]
+            if order and stage != 8:
+                selected = {p.id for p in section}
+                backing = {r["mate"] for r in job.connections if r["piece"] in selected}
+                context = [p for p in job.pieces if p.id in backing - selected]
             name = title + (f"  /  {start // 9 + 1}" if len(pieces) > 9 else "")
             plates.append(Plate(name, step_num, section, context))
     return plates
@@ -577,6 +614,21 @@ def _pins(c, job, data, plot):
         _polygon(c, front, plot, "#FFE1A5", INK, 0.16)
 
 
+def _palette(job, piece, context):
+    """Share the finished surface colors between the print and interactive guides."""
+    if piece in context:
+        return SHADE
+    if getattr(job, "appearance", None):
+        from .appearance import resolve_piece_color
+
+        if rgb := resolve_piece_color(piece, job.appearance):
+            return tuple("#" + "".join(f"{round(v * 255 * shade):02x}" for v in rgb)
+                         for shade in (.74, .88, 1.0))
+    if piece.stock == "board":
+        return BOARD
+    return PAINT if piece.role in ("door", "drawer-front", "top", "shelf", "rail") else WOOD
+
+
 def _diagram(c, job, data, plate, labels, panel):
     active = plate.pieces if plate else job.pieces
     context = plate.context if plate else []
@@ -622,15 +674,7 @@ def _diagram(c, job, data, plate, labels, panel):
     anchors = {}
     for face, polygon in _visible(faces):
         piece = pieces_by_id[face.part]
-        palette = (
-            SHADE
-            if piece in context
-            else BOARD
-            if piece.stock == "board"
-            else PAINT
-            if piece.role in ("door", "drawer-front", "top", "shelf", "rail")
-            else WOOD
-        )
+        palette = _palette(job, piece, context)
         _polygon(
             c,
             polygon,

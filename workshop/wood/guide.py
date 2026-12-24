@@ -65,6 +65,8 @@ def _sequence(job, data):
 
 
 def _cue(p, job):
+    if p.role == "rail" and not any(o.piece == p.id and o.kind == "pocket-hole" for o in job.operations):
+        return "Check the rail height and the faces that meet the adjoining pieces."
     if p.role.startswith("drawer") and p.role != "drawer-front":
         if p.id.endswith("-bottom") and any(o.kind == "groove" and o.piece.startswith(
                 p.id.removesuffix("bottom")) for o in job.operations):
@@ -187,7 +189,8 @@ def make(rec, model, shop, stock, shopping, cut_report, *, include_pdf=True):
     profiles = defaultdict(list)
     for h in job.hardware:
         hardware[h.piece].append(dict(id=h.id, kind=h.kind, at=h.at, name=hardware_name(h.kind),
-                                      length=h.length_mm))
+                                      length=h.length_mm, mate=h.mate, face=h.face, basis=h.basis,
+                                      diameter=h.diameter_mm))
     for op in job.operations:
         ops[op.piece].append(asdict(op))
     for profile in job.edge_profiles:
@@ -210,9 +213,14 @@ def make(rec, model, shop, stock, shopping, cut_report, *, include_pdf=True):
         stock_size = [p.size[i] for i in p.axes]
         if p.stock == "board":
             stock_size[1:] = sorted(stock_size[1:], reverse=True)
+        glue = [r["mate"] for r in job.connections if r["piece"] == p.id and r["kind"] == "glue"]
+        cue = _cue(p, job) + (" Check glue joints with " + ", ".join(glue) + "." if glue else "")
+        for joint in job.connections:
+            if joint["piece"] == p.id and joint.get("quantity_unknown"):
+                cue += f' Confirm {joint["kind"]} count and placement into {joint["mate"]}.'
         parts.append(dict(id=p.id, name=human(p.id), role=p.role, group=group,
                           origin=p.origin, size=p.size, stock=stock_size, gaps=_opening(p, job.pieces),
-                          material=p.material, grain=p.grain, cue=_cue(p,job), hold=hold,
+                          material=p.material, grain=p.grain, cue=cue, hold=hold,
                           ops=ops[p.id], profiles=profiles[p.id], hardware=hardware[p.id]))
         if connections[p.id]:
             parts[-1]["connections"] = connections[p.id]

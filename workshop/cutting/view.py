@@ -440,8 +440,10 @@ def labels(name, report, stocks, rows, items, *, default_units=None):
     return "\n".join(bits) + f"<script>{_CUT_JS}</script></body></html>"
 
 
-def render_mixed(name, report, stocks, rows, items, shopping, *, default_units=None):
+def render_mixed(name, report, stocks, rows, items, shopping, *, default_units=None, legacy=False):
     code = report["currency"]
+    unpriced = 0 if legacy else report.get("unpriced_hardware", 0)
+    heading = "Partial estimate" if unpriced else "Estimated total"
     bits = [
         HEAD,
         """<style>
@@ -454,16 +456,17 @@ def render_mixed(name, report, stocks, rows, items, shopping, *, default_units=N
         _toolbar("Print", report.get("revision", ""), project=name, default_units=default_units),
         f"""<header><b>CAD Workshop &nbsp; / &nbsp; Woodworking</b><h1>{escape(name)}</h1>
     <small>{escape(report["revision"])} · <span data-unit-note="1">Dimensions in millimetres</span> · Diagrams for reference</small>
-    <aside><span>Estimated total<strong>{code} {report["estimated_cost"]:,.2f}</strong></span>""",
+    <aside><span>{heading}<strong>{code} {report["estimated_cost"]:,.2f}</strong></span>""",
     ]
     for key, title, qty in (
         ("board", "Boards", report["boards"]["stock_count"]),
         ("sheet", "Sheets", report["sheets"]["stock_count"]),
         ("hardware", "Hardware", report["hardware_count"]),
     ):
-        bits.append(
-            f"<span>{title} · {qty}<strong>{report['costs'][key]:,.2f}</strong></span>"
-        )
+        value = f"{report['costs'][key]:,.2f}"
+        if key == "hardware" and unpriced:
+            value = f"{unpriced} unpriced"
+        bits.append(f"<span>{title} · {qty}<strong>{value}</strong></span>")
     bits.append(f"""</aside><p>{report["assumptions"]}</p>
     <nav><a href="shopping.csv">Shopping list</a><a href="labels.html">Print {report["pieces"]} labels</a>
     <a href="shop.csv">Cut schedule</a><a href="stock.csv">Stock rates</a><a href="offcuts.csv">Offcuts</a></nav>
@@ -483,6 +486,9 @@ def render_mixed(name, report, stocks, rows, items, shopping, *, default_units=N
         )
         rate = row["unit_cost"]
         displayed = f"{rate:.2f}" if rate == round(rate, 2) else str(rate)
+        amount = f"{row['cost']:.2f}"
+        if row["rate_source"] == "unpriced":
+            displayed, amount = "Unpriced", "—"
         caption = row["category"]
         if row["rate_source"] in ("board_per_m3", "sheet_each"):
             caption += " · fallback rate"
@@ -497,7 +503,7 @@ def render_mixed(name, report, stocks, rows, items, shopping, *, default_units=N
         )
         bits.append(
             f"<tr><td>{group_html}<br><small>{caption}</small></td>"
-            f"<td>{size_cell}</td><td>{row['quantity']}</td><td>{displayed}</td><td>{row['cost']:.2f}</td></tr>"
+            f"<td>{size_cell}</td><td>{row['quantity']}</td><td>{displayed}</td><td>{amount}</td></tr>"
         )
     bits.append(f"""</tbody></table></section><section><h2>Material balance</h2>
     <small><span data-mm-val="{report["trim_mm"]}">{report["trim_mm"]} mm</span> trim per edge or end · <span data-mm-val="{report["kerf_mm"]}">{report["kerf_mm"]} mm</span> kerf · Hatching shows offcuts.</small>""")

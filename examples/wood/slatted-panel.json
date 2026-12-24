@@ -1,0 +1,21 @@
+{
+  "units": "mm",
+  "params": {"width": 800, "height": 500, "slat": 80},
+  "stock": {"rail": [35, 55]},
+  "parts": [
+    {
+      "id": "face", "role": "slat",
+      "at": [0, 0, 0], "size": ["=slat", 20, "=height"],
+      "count": 6, "end": ["=width-slat", 0, 0]
+    },
+    {
+      "id": "back", "role": "rail",
+      "at": [0, 20, 30], "stock": "rail", "axes": "xyz", "length": "=width",
+      "count": 2, "end": [0, 20, "=height-85"]
+    }
+  ],
+  "cuts": [
+    {"qty": 6, "size": [500, 80, 20]},
+    {"qty": 2, "size": [800, 55, 35]}
+  ]
+}

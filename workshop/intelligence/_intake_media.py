@@ -454,7 +454,8 @@ def attach_intake_to_project(
     return dest
 
 
-def _reference_sheet(primary_png: bytes, extras: list[dict], total_bytes: int) -> tuple[bytes, list[tuple[str, str, bytes]]]:
+def _reference_sheet(primary_png: bytes, extras: list[dict], total_bytes: int, *,
+                     text_views: list[tuple[int, list[str]]] | None = None) -> tuple[bytes, list[tuple[str, str, bytes]]]:
     """Validate every secondary view before saving. Only the first view has a scale."""
     from PIL import Image, ImageDraw, ImageOps
 
@@ -462,7 +463,9 @@ def _reference_sheet(primary_png: bytes, extras: list[dict], total_bytes: int) -
     count = 1 + len(extras)
     columns = math.ceil(math.sqrt(count))
     rows = math.ceil(count / columns)
-    size = 1920 // columns
+    # Keep fine print legible in the frequent photo + plan case, within the
+    # pixel budget of the existing four-view sheet. Do not upscale small inputs.
+    size = 1280 if count == 2 else 1920 // columns
     sheet = Image.new("RGB", (size * columns, size * rows), (244, 246, 245))
     draw = ImageDraw.Draw(sheet)
     references: list[tuple[str, str, bytes]] = []
@@ -493,12 +496,15 @@ def _reference_sheet(primary_png: bytes, extras: list[dict], total_bytes: int) -
         name, mime, raw = _decode_upload(item["data_url"], item["mime_type"], item["filename"])
         total_bytes += len(raw)
         require(total_bytes <= MAX_UPLOAD_BYTES, "Choose up to 12 MiB of references per build.")
+        lines = []
         if mime == "application/pdf":
-            png = _extract_pdf(raw, 1)[0]
+            png, _, _, lines = _extract_pdf(raw, 1)
         elif mime == "image/svg+xml":
-            png = _extract_svg(raw)[0]
+            png, _, _, lines = _extract_svg(raw)
         else:
             png = _validate_raster_and_png(raw, mime)[0]
+        if lines and text_views is not None:
+            text_views.append((index + 1, [line[:200] for line in lines[:100]]))
         tile(index, png)
         references.append((name, mime, raw))
     buf = io.BytesIO()

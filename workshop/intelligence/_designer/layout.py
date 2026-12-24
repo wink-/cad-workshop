@@ -10,6 +10,7 @@ from ...parts.catalog import require
 from .spec import (
     PROP_PRESETS,
     _BOTTOM_CLR_MM,
+    _CASTER_HEIGHT_MM,
     _FRAMED_FAMILIES,
     _FRONT_CLR_MM,
     _MIN_CLR_MM,
@@ -24,6 +25,20 @@ from .spec import (
 def _compute_layout(spec: dict) -> dict:
     """Compute exact outer dimensions, bay/tier clearances, extra_panels, and keepouts."""
     spec = normalize_spec(spec)
+    if "wood_program" in spec:
+        from ...wood.program import DIMENSIONS, resolve
+
+        layout = resolve(spec["wood_program"], spec["material"]).checked()
+        return {
+            **{k: spec[k] for k in DIMENSIONS},
+            "pieces": layout.fixed, "drawer_stacks": layout.drawers, "pocket_holes": layout.pockets,
+            "purchase": layout.purchase, "connections": layout.joints,
+            "requirements": layout.requirements,
+            "edge_profiles": layout.profiles,
+            "framed": False, "keepouts": [], "bay_clear_w_mm": None, "tier_clear_h_mm": None,
+            "side_clearance_mm": None, "top_clearance_mm": None, "rear_clearance_mm": None,
+            "warnings": layout.warnings,
+        }
     family = spec["family"]
     cols = spec["cols"]
     rows = spec["rows"]
@@ -42,6 +57,8 @@ def _compute_layout(spec: dict) -> dict:
         prop_label = ""
 
     if family in _FRAMED_FAMILIES:
+        bays = spec.get("frame_bays") or ["shelves"] * cols
+        open_frame = all(bay == "open" for bay in bays)
         narrow = 38.1
         wide = 88.9
         inset = 25.4
@@ -52,7 +69,7 @@ def _compute_layout(spec: dict) -> dict:
         min_cab_w = max(
             200.0, (tote_w + 2.0 * _MIN_CLR_MM + 2.0 * t) if prop else 200.0
         )
-        min_span = min_cab_w + 2.0 * clr
+        min_span = 150.0 if open_frame else min_cab_w + 2.0 * clr
         auto_cab_w = max(
             200.0,
             (tote_w + 2.0 * _SIDE_CLR_MM + 2.0 * t) if prop else (360.0 + 2.0 * t),
@@ -105,6 +122,8 @@ def _compute_layout(spec: dict) -> dict:
         min_cab_h = max(160.5, (rows + 1) * t + rows * min_tier_h)
         auto_h = z_cab + auto_cab_h + 2.0 * clr + wide + t
         min_h = z_cab + min_cab_h + 2.0 * clr + wide + t + 0.5
+        if open_frame:
+            min_h = z0 + 150.5 + wide + t
         if spec["height_mm"] is not None:
             if spec["height_mm"] < min_h - 1e-3:
                 warnings.append(
@@ -118,7 +137,7 @@ def _compute_layout(spec: dict) -> dict:
 
         rail_z = h - t - wide
         cab_h = rail_z - z_cab - 2.0 * clr
-        tier_clear_h = (cab_h - (rows + 1) * t) / rows
+        tier_clear_h = rail_z - z0 if open_frame else (cab_h - (rows + 1) * t) / rows
         posts = [inset] + [w * i / cols - wide / 2 for i in range(1, cols)] + [w - inset - wide]
         clear_spans = [posts[i + 1] - posts[i] - wide for i in range(cols)]
         body_d = d - 2.0 * inset - back_mm
@@ -159,8 +178,8 @@ def _compute_layout(spec: dict) -> dict:
             "back_mm": back_mm,
             "case_z_mm": z_cab,
             "case_h_mm": cab_h,
-            "case_shelves": rows - 1,
-            "bay_clear_w_mm": round(min(clear_spans) - 2.0 * clr - 2.0 * t, 3),
+            "case_shelves": rows - 1 if "shelves" in bays or "doors" in bays else 0,
+            "bay_clear_w_mm": round(min(clear_spans) - (0 if open_frame else 2.0 * clr + 2.0 * t), 3),
             "tier_clear_h_mm": round(tier_clear_h, 3),
             "side_clearance_mm": round(min(side_clrs), 3) if side_clrs else 0.0,
             "top_clearance_mm": round(tier_clear_h - tote_h - _BOTTOM_CLR_MM, 3) if prop else 0.0,
@@ -172,7 +191,7 @@ def _compute_layout(spec: dict) -> dict:
                 "thickness_mm": narrow,
                 "width_mm": wide,
                 "inset_mm": inset,
-                "bays": ["shelves"] * cols,
+                "bays": bays,
                 "top_sections": 2 if cols % 2 == 0 else 1,
                 "lower_rail_z_mm": sill,
             },
@@ -242,6 +261,8 @@ def _compute_layout(spec: dict) -> dict:
     if cols == 1:
         case_shelves = rows - 1
     else:
+        # Keep shared contact faces coincident through compilation. Rounding each
+        # part to 0.0001 mm here changes stock such as 23/32 in (18.25625 mm).
         case_shelves = 0
         for c in range(1, cols):
             div_x = t + c * bay_clear_w + (c - 1) * t
@@ -252,8 +273,8 @@ def _compute_layout(spec: dict) -> dict:
                     "role": "divider",
                     "grain": "height",
                     "axes": [1, 2, 0],
-                    "origin_mm": [round(div_x, 4), 0.0, round(case_z + t, 4)],
-                    "size_mm": [round(t, 4), round(body, 4), round(case_h - 2.0 * t, 4)],
+                    "origin_mm": [div_x, 0.0, case_z + t],
+                    "size_mm": [t, body, case_h - 2.0 * t],
                 }
             )
         for c in range(cols):
@@ -267,8 +288,8 @@ def _compute_layout(spec: dict) -> dict:
                         "role": "shelf",
                         "grain": "width",
                         "axes": [0, 1, 2],
-                        "origin_mm": [round(bay_x0, 4), 0.0, round(shelf_z, 4)],
-                        "size_mm": [round(bay_clear_w, 4), round(body, 4), round(t, 4)],
+                        "origin_mm": [bay_x0, 0.0, shelf_z],
+                        "size_mm": [bay_clear_w, body, t],
                     }
                 )
 
@@ -417,7 +438,7 @@ def _dim_entry(
     }
 
 
-def spec_dimensions(spec: dict) -> list[dict]:
+def spec_dimensions(spec: dict, *, for_prompt: bool = False) -> list[dict]:
     """Return structured dimension items with provenance for any domain spec."""
     spec = normalize_spec(spec)
     domain = spec_domain(spec)
@@ -430,15 +451,27 @@ def spec_dimensions(spec: dict) -> list[dict]:
         for key, label in (
             ("width_mm", "Overall width"),
             ("depth_mm", "Overall depth"),
-            ("height_mm", "Overall height"),
+            ("height_mm", "Wood height" if for_prompt and spec["casters"] else "Overall height"),
             ("thickness_mm", "Sheet thickness"),
             ("back_mm", "Back panel thickness"),
+            ("drawer_mm", "Drawer stock thickness"),
+            ("plinth_mm", "Plinth height"),
         ):
             if "wood_packet" in spec and key not in res:
+                continue
+            if "wood_program" in spec and key not in ("width_mm", "depth_mm", "height_mm"):
+                continue
+            if key == "drawer_mm" and not (for_prompt and spec.get("case_drawers")):
+                continue
+            if key == "plinth_mm" and not (for_prompt and spec.get("plinth_mm")):
                 continue
             val = res.get(key) if key in res else spec.get(key)
             if val is not None:
                 items.append(_dim_entry(key, label, float(val), units, prov_map))
+        if for_prompt and spec["casters"]:
+            items.append(_dim_entry("caster_height_mm", "Mounted caster height", _CASTER_HEIGHT_MM, units, prov_map))
+            items.append(_dim_entry("finished_height_mm", "Height with casters",
+                                    res["height_mm"] + _CASTER_HEIGHT_MM, units, prov_map))
     elif domain == "part":
         labels_map = {
             "width_mm": "Width",
@@ -487,7 +520,30 @@ def spec_dimensions(spec: dict) -> list[dict]:
             ("wall_thickness_mm", "Wall thickness"),
         ):
             items.append(_dim_entry(key, label, float(spec[key]), units, prov_map))
+        if for_prompt:
+            for feature in ("door", "window"):
+                widths = {item["width_mm"] for item in spec[feature + "s"]}
+                if len(widths) == 1:
+                    items.append(_dim_entry(f"_{feature}_width_mm", feature.title() + " width", widths.pop(), units, prov_map))
     return items
+
+
+def set_program_size(candidate, key, value):
+    """Change a driving overall parameter. Revalidation checks every affected cut."""
+    from ...wood.program import DIMENSIONS
+
+    require(key in DIMENSIONS, "Confirm overall width, depth or height for a wood assembly.")
+    require(type(value) in (int, float) and 25 <= value <= 10000, "Give an overall size from 25 to 10000 mm.")
+    if abs(value - candidate[key]) <= 0.001:
+        return
+    program = candidate["wood_program"]
+    param = key.removesuffix("_mm")
+    scale = 25.4 if program["units"] == "in" else 1.0
+    old = program.get("params", {}).get(param)
+    require(type(old) in (float, int) and abs(old * scale - candidate[key]) <= 0.001,
+            f"Change the piece layout to revise the {param}. Stock sizes are fixed.")
+    program["params"][param] = value / scale
+    candidate[key] = value
 
 
 def apply_dimension_overrides(
@@ -531,7 +587,10 @@ def apply_dimension_overrides(
             f"Dimension {key} must be positive.",
         )
 
-        if domain == "wood":
+        if domain == "wood" and "wood_program" in cand:
+            set_program_size(cand, key, val)
+            prov[key] = {"provenance": "measured", "evidence": "Confirmed by user"}
+        elif domain == "wood":
             if key in ("cols", "rows"):
                 cand[key] = max(1, min(8 if key == "cols" else 6, int(round(val))))
             elif key in ("width_mm", "depth_mm", "height_mm", "thickness_mm", "back_mm", "plinth_mm"):

@@ -78,16 +78,8 @@ def _convert_cutting_in(key, val):
     return [_scale_cutting_in(item, nested=(key == "sheet_sizes_in")) for item in val]
 
 
-def options(folder, overrides, *, kind=None):
-    design = folder / "design.toml"
-    design_units = None
-    if design.is_file():
-        design_data = tomllib.loads(
-            records.regular(design).read_text(encoding="utf-8-sig")
-        )
-        if kind is None:
-            kind = design_data.get("kind")
-        design_units = design_data.get("units")
+def default_options(kind, design_units):
+    """Use the same raw-stock allowances in the program check and the shop planner."""
     defaults = DEFAULTS.with_name("wood.toml") if kind == "wood" else DEFAULTS
     cfg = tomllib.loads(defaults.read_text(encoding="utf8"))
     if kind == "wood" and design_units == "in":
@@ -97,6 +89,20 @@ def options(folder, overrides, *, kind=None):
             sheet_size_mm=[2438.4, 1219.2],
             board_lengths_mm=[2438.4, 3048.0, 3657.6],
         )
+    return cfg
+
+
+def options(folder, overrides, *, kind=None, combined=None):
+    design = folder / "design.toml"
+    design_data = {}
+    available = None
+    if design.is_file():
+        design_data = tomllib.loads(
+            records.regular(design).read_text(encoding="utf-8-sig")
+        )
+        if kind is None:
+            kind = design_data.get("kind")
+    cfg = default_options(kind, design_data.get("units"))
     src = folder / "src"
     if src.exists() or src.is_symlink():
         path = records.regular(src, True) / "cutting.toml"
@@ -123,6 +129,7 @@ def options(folder, overrides, *, kind=None):
             # Custom base rates must not inherit sample per-group prices.
             cfg["prices"] = {}
             cfg.update(converted)
+            available = converted.get("board_lengths_mm")
     cfg.update(overrides)
     if "rough_lengths_mm" in cfg:
         rough = cfg["rough_lengths_mm"]
@@ -159,6 +166,34 @@ def options(folder, overrides, *, kind=None):
     for n in sizes + lengths:
         require(type(n) in (int, float), "Stock dimensions must be numbers")
         ticks(n)
+    if kind == "wood":
+        from ..wood import params, stock_plan
+
+        def limits(data, sections=None):
+            if not data.keys() & {"board_lengths_in", "board_lengths_mm", "board_rules"}:
+                return {}
+            plan = stock_plan.read(params.normalize(data))
+            if sections is not None and "board_rules" in plan:
+                plan["board_rules"] = [rule for rule in plan["board_rules"]
+                                       if tuple(rule["section_mm"]) in sections]
+            return stock_plan.restrict(plan, overrides.get("board_lengths_mm", available))
+
+        if combined is None:
+            cfg.update(limits(design_data))
+        else:
+            # The lead shop supplies prices, trim and actual availability.
+            # Its design-specific restrictions belong only to its own pieces.
+            sections = defaultdict(set)
+            for row in combined.table("cut-list.csv"):
+                name = row["id"].partition("/")[0]
+                sections[name].add(tuple(sorted((float(row["face_mm"]), float(row["depth_mm"])))))
+            plans = {}
+            for rec in combined._recs:
+                name = rec.folder.name
+                if name in sections and (plan := limits(rec.data, sections[name])):
+                    plans[name] = plan
+            if plans:
+                cfg["project_board_plans"] = plans
     if "sheet_sizes_mm" in cfg:
         extra = cfg["sheet_sizes_mm"]
         require(
@@ -308,6 +343,39 @@ class _Plan:
         self.remnants.extend(other.remnants[1:])
 
 
+def _board_lots(parts, row, cfg, trim):
+    """Share stock only across compatible purchase lists for the same material and section."""
+    section = tuple(sorted((ticks(row["face_mm"]), ticks(row["depth_mm"]))))
+
+    def choices(plan):
+        allowed = plan.get("board_lengths_mm", [])
+        for rule in plan.get("board_rules", []):
+            if tuple(map(ticks, rule["section_mm"])) == section:
+                allowed = rule["lengths_mm"]
+                break
+        return tuple(sorted(set(map(ticks, allowed))))
+
+    defaults = choices(cfg)
+    plans = cfg.get("project_board_plans")
+    if not plans:
+        yield parts, defaults
+        return
+    permitted = {name: choices(plan) for name, plan in plans.items()}
+    lots = defaultdict(list)
+    for piece in parts:
+        project = piece.id.partition("/")[0]
+        lots[permitted.get(project, ())].append(piece)
+    # Unrestricted pieces can use another project's permitted lengths. The
+    # sample lengths are a fallback, never an implicit supplier restriction.
+    constrained = [set(lengths) for lengths in lots if lengths]
+    common = set.intersection(*constrained) if constrained else set(defaults)
+    if common and max(common) >= max(p.w for p in parts) + 2 * trim:
+        yield parts, sorted(common)
+    else:
+        for lengths, lot in sorted(lots.items()):
+            yield lot, lengths or defaults
+
+
 def _plan(rec, cfg, sheet):
     """Keep the board and sheet material balances in their native units."""
     items, groups, rates = schedule(rec, cfg, sheet=sheet)
@@ -333,10 +401,11 @@ def _plan(rec, cfg, sheet):
                 sizes=sheet_candidates,
             )
         else:
-            lengths = sorted(set(map(ticks, cfg["board_lengths_mm"])))
-            result = packing.boards(
-                parts, lengths, trim, kerf, search=rec.kind == "wood"
-            )
+            result = []
+            for lot, lengths in _board_lots(parts, items[parts[0].id], cfg, trim):
+                boards = packing.boards(lot, lengths, trim, kerf, search=rec.kind == "wood")
+                require(all(board.w in lengths for board in boards), "Unexpected board length in cut plan.")
+                result.extend(boards)
         packing.verify(result, parts, kerf, cfg["rotate"])
         stock.extend(result)
     units = "m2" if sheet else "m"
@@ -559,7 +628,7 @@ def dfm_warnings(rows, shop_rows):
     return warnings
 
 
-def layouts(rec, cfg, *, passes=None):
+def layouts(rec, cfg, *, passes=None, legacy_prices=False):
     files = {}
     default_units = (
         "in"
@@ -591,6 +660,7 @@ def layouts(rec, cfg, *, passes=None):
             plan.items,
             shopping[1:],
             default_units=default_units,
+            legacy=legacy_prices,
         )
     else:
         plan, report = _plan(rec, cfg, rec.kind == "cabinet")
@@ -664,6 +734,7 @@ class _CombinedRecord:
         self.excluded_panels = 0
         self.excluded_boards = 0
         kept_pieces = set()
+        pending = []
         currency = recs[0].data.get("currency")
         for rec in recs:
             require(
@@ -693,10 +764,18 @@ class _CombinedRecord:
                 pref_piece = prefix + row["piece"]
                 if pref_piece not in kept_pieces:
                     continue
+                if row.get("mate"):
+                    row = dict(row, mate=prefix + row["mate"])
+                    if row["mate"] not in kept_pieces:
+                        continue
                 self._tables["hardware.csv"].append(
                     dict(row, id=prefix + row["id"], piece=pref_piece)
                 )
+            pending.extend(r for r in rec.data.get("connections", []) if r.get("count") == "unknown"
+                           and prefix + r["piece"] in kept_pieces and prefix + r["mate"] in kept_pieces)
         self.data = {"currency": currency, "units": recs[0].data.get("units", "mm")}
+        if pending:
+            self.data["connections"] = pending
         self.report = {}
         self.sources = [
             {
@@ -736,8 +815,8 @@ def combine(folders, *, output=None, kerf_mm=None, trim_mm=None, exclude_materia
         for k, v in {"kerf_mm": kerf_mm, "trim_mm": trim_mm}.items()
         if v is not None
     }
-    cfg = options(folders[0], flags, kind="wood")
     combined_rec = _CombinedRecord(recs, exclude_materials=exclude_materials)
+    cfg = options(folders[0], flags, kind="wood", combined=combined_rec)
     rough = {}
     for rec in recs:
         entries = options(rec.folder, flags, kind="wood").get("rough_lengths_mm", {})
@@ -812,6 +891,13 @@ def verify_plan(rec, dest, previous, cfg, *, passes=None):
     """Replay the exact inputs just read, including any one-time allowances."""
     files, report = layouts(rec, cfg, passes=passes)
     report.update(overrides=previous["overrides"], sha256={k: records.sha(v) for k, v in files.items()})
+    if rec.kind == "wood" and report.get("unpriced_hardware") and (
+        previous.get("sha256", {}).get("cutting.html") != report["sha256"]["cutting.html"]
+    ):
+        # Old checkouts displayed unpriced fasteners as zero in the header.
+        # Replay that precise header for earlier byte-checked plans only.
+        files, _ = layouts(rec, cfg, legacy_prices=True)
+        report["sha256"]["cutting.html"] = records.sha(files["cutting.html"])
     require(previous == report, "Cutting report changed")
     _verify(dest, files, report)
     return report

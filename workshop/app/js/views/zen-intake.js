@@ -85,6 +85,14 @@ export function createIntakeController({
       .then(async () => {
         if (ticket !== getGeneration()) return;
         const current = stagedViews();
+        if (batch.some((file) => /\.json$/i.test(file.name))) {
+          if (batch.length !== 1 || current.length) {
+            throw Error("Open one wood layout separately from the photo references.");
+          }
+          await openWoodLayout(batch[0]);
+          // A submit queued during a file read must not turn into an AI request.
+          return false;
+        }
         if (current.length + batch.length > 12) {
           throw Error("Choose up to 12 references.");
         }
@@ -249,9 +257,57 @@ export function createIntakeController({
     state.messages.push({
       role: "assistant",
       text: [summaryText, ...(res?.preview_meshes?.[0]?.draftStudy?.questions || [])].join("\n\n"),
+      woodCuts: res?.preview_metrics?.wood_cuts,
       ...(includeSwatch ? { swatch } : {}),
       warnings: Array.isArray(res?.warnings) ? res.warnings : [],
     });
+  };
+
+  const openWoodLayout = async (file) => {
+    if (file.size > 80 * 1024) throw Error("Choose a layout with up to 64 KiB of wood program data.");
+    let data;
+    try {
+      data = JSON.parse(await file.text());
+    } catch {
+      throw Error("Choose a wood layout saved as UTF-8 JSON.");
+    }
+    if (ticket !== getGeneration() || state.busy) return;
+    const program = data?.wood_program ?? data;
+    if (!Array.isArray(program?.parts) || !["mm", "in"].includes(program.units)) {
+      throw Error("A wood program needs units and a list of parts.");
+    }
+    const spec = { kind: "wood", wood_program: program };
+    if (data.wood_program) {
+      const keys = ["title", "material", "appearance", "units"];
+      if (data.kind !== "wood" || Object.keys(data).some((k) => ![...keys, "kind", "wood_program"].includes(k))) {
+        throw Error("Open a saved wood layout or a standalone wood program.");
+      }
+      for (const k of keys) if (Object.hasOwn(data, k)) spec[k] = data[k];
+    }
+    const before = captureSnapshot(state);
+    state.busy = state.intakeBusy = true;
+    state.liveStatus = "Checking the wood layout locally…";
+    paintShell();
+    try {
+      // This route only validates data and generates local geometry. No
+      // vision provider, reference upload, or project save is involved.
+      const res = await api("designer", { action: "apply_dimensions", spec, overrides: {} },
+        null, { abortKey: "zen:apply_dims" });
+      if (ticket !== getGeneration()) return;
+      if (!res.spec?.wood_program || !res.preview_meshes?.length) throw Error("The layout has no preview.");
+      state.referenceViews = [];
+      state.referencePreviewUrl = "";
+      state.showReferenceCard = false;
+      applyIntakeResult(res, before, {
+        conceptIdPrefix: "wood",
+        conceptLabel: res.spec.title,
+        summaryText: "Opened locally · " + res.spec.title + " · " + res.spec.piece_count + " wood pieces.",
+        intakeMeta: { domain: "wood", source_kind: "wood_layout", dimensions: res.dimensions, missing_dimensions: [] },
+      });
+    } finally {
+      resetBusyFlags(state);
+      if (ticket === getGeneration()) paintShell();
+    }
   };
 
   const runIntake = async (att, promptText = "") => {
@@ -289,6 +345,17 @@ export function createIntakeController({
         ? `Reading ${title} and rendering photoreal concept…`
         : `Analyzing ${title} for grounded 3D CAD…`;
     paintShell();
+
+    const started = performance.now();
+    const progress = state.liveStatus;
+    const clock = visionProvider === "offline" ? null : setInterval(() => {
+      if (ticket !== getGeneration() || !state.intakeBusy) return;
+      const seconds = Math.floor((performance.now() - started) / 1000);
+      const elapsed = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+      state.liveStatus = `${progress} ${elapsed} elapsed`;
+      const bubble = $("#zenLiveBubbleText", screen);
+      if (bubble) bubble.textContent = state.liveStatus;
+    }, 1000);
 
     try {
       const params = {
@@ -380,6 +447,7 @@ export function createIntakeController({
         toast(err.message || "Visual intake failed.");
       }
     } finally {
+      if (clock !== null) clearInterval(clock);
       resetBusyFlags(state);
       if (ticket === getGeneration()) {
         paintShell();

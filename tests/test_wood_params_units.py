@@ -629,6 +629,9 @@ class StockPresetTests(TestCase):
         self.assertNotIn("hardware", dado)
 
     def test_stock_preset_warnings(self):
+        solid = dict(units="in", thickness_in=0.75, frame="explicit", material="pine")
+        self.assertEqual(stock_preset_warnings(solid), [])
+        self.assertIn("23/32", stock_preset_warnings(dict(solid, extra_panels=[dict(material="ply")]))[0])
         # Advisory fires for nominal 3/4 in. with no preset, "", or us-ply-nominal.
         for base in (
             {"units": "in", "thickness_in": 0.75},

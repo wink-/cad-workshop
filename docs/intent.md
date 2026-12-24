@@ -36,6 +36,8 @@ Run these commands with a new project name. The first check at 90 mm is expected
 
 Run `cad intent list` to discover supported numeric fields for the actual revision. Verify feature IDs and units after topology changes. The project units describe the source. STEP and fields ending in _mm use millimeters. For example, a 40 inch opening corresponds to 1016 mm. A roof pitch of 5 means 5 in 12. The checker never guesses units.
 
+For [named wood programs](wood-program.md), native `requirements` retain the supplied gap targets, tier counts, cut schedule and attachment patterns. These survive compilation independently of `intent.json`. Examples of recorded measurements include `feature.gap.lower.actual_mm`, `feature.levels.slat.count` and `feature.levels.slat.clearances_mm.0`. Use IDs from the current revision. A project preview checks both kinds of evidence before offering a save.
+
 ## Example clearance rule
 
 For a centered 90 mm board with two equal housing walls, free space on one side equals half the case width minus the wall thickness and 45 mm. This example expects a custom design called enclosure with a parameter named wall. Use the actual project name and kind.

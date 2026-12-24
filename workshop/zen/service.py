@@ -33,7 +33,8 @@ DOMAINS = designer.SUPPORTED_DOMAINS
 SCHEMA = {
     "list": ("List local Designer drafts and current digests.", {}, []),
     "create": (
-        "Create a separate offline design concept. Optionally use a folding table or custom joint assembly.",
+        "Create a separate offline design concept. For custom rectangular stock, use kind wood and "
+        "spec.wood_program from check_wood_program. Also supports folding tables and joint assemblies.",
         {
             "kind": choice(*DOMAINS, "folding", "assembly"),
             "prompt": TEXT,
@@ -81,7 +82,8 @@ SCHEMA = {
         ["transcript"],
     ),
     "revise": (
-        "Revise an offline concept by prompt, spec, dimensions, or inch folding parameters. Map parameter names to caption IDs using bindings.",
+        "Revise an offline concept by prompt, spec, dimensions, or inch folding parameters. For a new "
+        "board layout send a complete spec.wood_program. Map parameter names to caption IDs using bindings.",
         {
             "prompt": TEXT,
             "spec": OBJ,
@@ -423,7 +425,8 @@ def prepare(path, d, h, home, config, guard):
             else:
                 spec = d["spec"]
                 kind = d["kind"]
-                folder = designer.scaffold_project(kind, name, base, spec)
+                units = spec["units"] if "wood_program" in spec else "mm"
+                folder = designer.scaffold_project(kind, name, base, spec, units=units)
                 designer.save_concepts(folder, spec, [])
                 projects.build(folder, config)
                 rec = records.read(folder)
@@ -531,10 +534,16 @@ def accept(path, d, h, home, guard):
         else:
             require(
                 (stage / "design.toml").read_text(encoding="utf8")
-                == designer.compile_for_domain(d["name"], d["spec"]),
+                == designer.compile_for_domain(d["name"], d["spec"], units=(
+                    d["spec"]["units"] if "wood_program" in d["spec"] else "mm"
+                )),
                 "Design changed.",
             )
-            records.read(stage)
+            rec = records.read(stage)
+            if "wood_program" in d["spec"]:
+                from ..intelligence._designer.review import record_program_source
+
+                record_program_source(stage, rec)
         require(not os.path.lexists(dest), "Destination changed.")
         if guard:
             guard()

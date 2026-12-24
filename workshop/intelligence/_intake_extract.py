@@ -401,17 +401,16 @@ def _offline_build_wood(
     img_h: int,
 ) -> tuple[dict, dict[str, dict], str]:
     hint = (prompt or "").strip() or f"Design {Path(filename).stem.replace('-', ' ').replace('_', ' ')}"
-    res = designer.interpret_prompt(hint, designer.default_spec("wood"))
+    # The reference can supply the object even when the text only names a dimension.
+    # Don't give a filename or a furniture starter the status of a measured brief.
+    res = designer.interpret_prompt(hint, designer.default_spec("wood"), allow_domain_switch=False, fresh=False)
     spec = res["spec"]
-    prov: dict[str, dict] = {}
-    if spec.get("width_mm"):
-        prov["width_mm"] = {"provenance": "measured", "evidence": "Specified in prompt"}
-    if spec.get("depth_mm"):
-        prov["depth_mm"] = {"provenance": "measured", "evidence": "Specified in prompt"}
-    if spec.get("height_mm"):
-        prov["height_mm"] = {"provenance": "measured", "evidence": "Specified in prompt"}
-    if calibration and not prov:
-        prov["width_mm"] = {"provenance": "measured", "evidence": f"Calibrated from {calibration['span_mm']:g} mm span"}
+    prov = spec.pop("dimension_provenance", {})
+    if not (prompt or "").strip():
+        prov = {}
+    if calibration and "width_mm" not in prov:
+        # Two points set the scale of the reference, not the object's endpoints.
+        prov["width_mm"] = {"provenance": "estimated", "evidence": "Assumed 80% of the calibrated image width"}
         spec["width_mm"] = max(300.0, round(calibration["mm_per_px"] * img_w * 0.8, 1))
     if prov:
         spec["dimension_provenance"] = prov

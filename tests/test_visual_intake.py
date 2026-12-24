@@ -294,6 +294,25 @@ class VisualIntakeUnitTests(TestCase):
             self.assertNotIn("private", str(error.exception))
             get_key.assert_not_called()
 
+    def test_detailed_reference_budget_and_safe_vision_failures(self):
+        for exc, expected in (
+            (TimeoutError("private"), "timed out"),
+            (engines.JsonRpcError(-1, "private"), "rejected"),
+            (RuntimeError("private"), "did not complete"),
+            (engines.VisionUnavailable("Sign in to Codex with ChatGPT to read images."), "Sign in"),
+        ):
+            with (
+                self.subTest(cause=type(exc).__name__),
+                patch.object(engines, "run_engine_turn", side_effect=exc) as turn,
+                self.assertRaisesRegex(ValueError, expected) as caught,
+            ):
+                intake._call_vision_provider("codex", None, _make_png_bytes(), "Read both views.")
+            self.assertEqual(turn.call_count, 1)
+            self.assertEqual(turn.call_args.kwargs["timeout"], 180)
+            self.assertNotIn("private", str(caught.exception))
+            if not isinstance(exc, engines.VisionUnavailable):
+                self.assertNotRegex(str(caught.exception).lower(), r"sign[ -]in")
+
     def test_sanitize_wood_appearance_normalizes_finish_and_sheen_aliases(self):
         cases = [
             ({"finish": "paint", "sheen": "semi-gloss"}, "painted-satin", "satin"),

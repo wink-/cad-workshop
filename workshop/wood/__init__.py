@@ -55,6 +55,14 @@ def parse(data) -> Job:
 
     web_issues = solids.check_fastener_web(job)
     require(not web_issues, "; ".join(web_issues))
+    if "requirements" in data:
+        from . import requirements
+
+        requirements.verify(job, data)
+    if job.appearance:
+        from .appearance import check_targets
+
+        check_targets(job.pieces, job.appearance)
     return job
 
 
@@ -72,11 +80,20 @@ def table(header, rows):
 
 def _hardware_table(hardware, *, lengths):
     header = "id kind piece x_mm y_mm z_mm unit_cost"
+    joined = any(h.mate for h in hardware)
+    if lengths:
+        header += " length_mm"
+    if joined:
+        header += " mate face diameter_mm basis"
     rows = []
     for h in hardware:
         row = (h.id, h.kind, h.piece, *h.at, h.unit_cost)
-        rows.append((*row, h.length_mm) if lengths else row)
-    return table(header + (" length_mm" if lengths else ""), rows)
+        if lengths:
+            row += (h.length_mm,)
+        if joined:
+            row += (h.mate, h.face, h.diameter_mm, h.basis)
+        rows.append(row)
+    return table(header, rows)
 
 
 def tables(job):
@@ -236,19 +253,29 @@ def report(folder, job, d):
         if (
             name == "hardware.csv"
             and actual != blob
+            and not job.connections
             and not isinstance(d.get("hardware", {}).get("slide_length_mm"), list)
         ):
             # Saved single-length revisions predate the optional length column.
             blob = _hardware_table(job.hardware, lengths=False)
         require(actual == blob, f"Incorrect schedule {name}")
-    require(
-        (folder / "review.svg").read_bytes() == sheet(job, d),
-        "Incorrect review drawing",
-    )
+    actual = (folder / "review.svg").read_bytes()
+    if actual != sheet(job, d):
+        # Old revisions colored all boards as frame stock, even on slatted shelves.
+        # Reproduce the complete historical drawing. The recorded hash still applies.
+        require(
+            job.appearance and not d.get("requirements")
+            and not {"parts", "materials"}.intersection(job.appearance)
+            and actual == sheet(job, d, legacy_palette=True),
+            "Incorrect review drawing",
+        )
     checks = solids.verify(folder / "model.step", job, d)
     checks.update(drawing.verify(folder / "machining.dxf", job))
     checks.update(instructions.verify(folder / "assembly.pdf", job, d))
     checks.update(instructions_html.verify(folder / "assembly.html", job, d))
+    if job.connections:
+        checks.update(connected_faces=len(job.connections),
+                      connection_stations=sum(r["count"] for r in job.connections))
     result = dict(
         kind="wood",
         family=d["family"],
@@ -270,8 +297,15 @@ def report(folder, job, d):
 
 
 def build(folder, *, out=None):
+    from . import requirements
+
+    def checked_inputs(project, paper, scale):
+        raw, job, data = inputs(project, paper, scale)
+        requirements.check_history(project, data)
+        return raw, job, data
+
     return revisions.publish(
-        folder, "wood", inputs, draw, report, FILES, None, None, out
+        folder, "wood", checked_inputs, draw, report, FILES, None, None, out
     )
 
 

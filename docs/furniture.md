@@ -159,7 +159,8 @@ The starter uses 18 mm birch plywood over measured 38.1 × 88.9 mm framing. Two 
 
 Set the top-level `material` and `thickness_mm` for the tops, cases, doors and drawer faces. Under `[frame]`, set the lumber material, narrow `thickness_mm`, wide `width_mm`, perimeter `inset_mm` and elevation of the bottom of each storage support in `lower_rail_z_mm`.
 
-- List one to eight `bays` from left to right. Choose `"drawers"`, `"open"` for an empty span, `"shelves"` for an open-front case or `"doors"` for a hinged case. The storage settings below apply to each bay of its type.
+- List one to eight `bays` from left to right. Choose `"drawers"`, `"open"` for an empty span, `"lower-shelf"` for a single board on the two support rails, `"shelves"` for an open-front case or `"doors"` for a hinged case. The storage settings below apply to each bay of its type.
+- A `"lower-shelf"` bay leaves the sides and back open. Its shelf uses the top material and thickness. Confirm the span, load and attachment to the rails before cutting.
 - Use a `top_sections` count that divides the bay count evenly. Cross rails run under the seams, at both ends and at each bay midpoint. A case sits on front and rear lower rails with 2 mm clearance at each post and 4 mm above.
 - To put the knee space on the left of a desk, change its frame to `bays = ["open", "drawers"]`. Recheck the drawer and knee clearance before cutting.
 

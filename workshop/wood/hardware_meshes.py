@@ -689,6 +689,30 @@ def _bolt_mesh(h) -> dict:
     )
 
 
+def _connection_mesh(h):
+    """Illustrative head and a length-true shank. Unsized fasteners have no invented shaft."""
+    axis = "xyz".index(h.face[0])
+    sign = 1 if h.face[1] == "-" else -1
+    radius = (h.diameter_mm or 4.0) / 2
+    detail = f"{h.id} / {h.kind} · {h.piece} to {h.mate}"
+    detail += f" · {h.length_mm:g} mm" if h.length_mm else " · length unknown"
+    detail += " · proposed" if h.basis == "proposed" else ""
+    if h.kind == "dowel":
+        return cylinder_mesh(h.id, detail, h.at, radius, h.length_mm, axis=axis, sides=12,
+                             color=[.70, .49, .28])
+    def center(distance):
+        return [x + (sign * distance if i == axis else 0) for i, x in enumerate(h.at)]
+
+    # Keep the illustrated head flush with the entry surface, apart from
+    # a small drawing offset so its top does not flicker against the stock.
+    head = min(1.2, radius * .5, (h.length_mm or 5) / 2)
+    parts = [cylinder_mesh("head", "", center(head / 2 - .05), radius * 1.9, head, axis=axis, sides=12)]
+    if h.length_mm:
+        parts.append(cylinder_mesh("shaft", "", center(h.length_mm / 2), radius,
+                                   h.length_mm, axis=axis, sides=10))
+    return combine_meshes(h.id, detail + " · illustrative", parts, color=_BOLT_COLOR)
+
+
 def build_hardware_meshes(job) -> list[dict]:
     """Build pure-Python hardware meshes for viewer_meshes (never touches STEP/verify)."""
     by_id = {p.id: p for p in job.pieces}
@@ -700,7 +724,9 @@ def build_hardware_meshes(job) -> list[dict]:
             continue
         kind = h.kind.lower()
         start = len(meshes)
-        if kind == "caster" and job.casters:
+        if h.mate and h.face:
+            meshes.append(_connection_mesh(h))
+        elif kind == "caster" and job.casters:
             meshes.extend(_caster_meshes(h, job.casters))
         elif kind == "caster" and job.cart_motion:
             meshes.extend(_caster_meshes(h, job.cart_motion))

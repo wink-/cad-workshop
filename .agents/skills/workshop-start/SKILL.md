@@ -33,6 +33,7 @@ Check active workspace projects first (`list_projects` over MCP or `./cad worksp
 | KiCad PCB inspection, enclosures, IPC-2221 traces & circuits | `custom` / `cad electronics` | `workshop-electronics` |
 | Traced or measured 2D outlines extruded to 3D + DXF | `profile` | `workshop-fabrication` / `workshop-capture` |
 | Adjustable shelving cabinets with panel drilling | `cabinet` | `workshop-fabrication` |
+| Custom wood, slats, frames, drawer furniture or cut-list references | `wood check` → `wood preview NAME` / MCP `check_wood_program` → `preview_wood_program` | `workshop-fabrication` → Wood code mode |
 | Workbenches, desks, furniture & two-piece wood joinery | `wood --family <family>` | `workshop-fabrication` |
 | Orthogonal 2D floor plans, doors, room routes & PDFs | `plan --units in\|mm` | `workshop-plans` |
 | Single-storey framed sheds & small buildings | `building [--from-plan PLAN]` | `workshop-buildings` |

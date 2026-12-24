@@ -19,6 +19,7 @@ import {
   toast,
 } from "../ui.js";
 import { openMotion } from "./motion.js";
+import { bindParts, cutSize, partsHtml, purchaseHtml, refreshCutUnits } from "./zen-parts.js";
 import { openCalibrationDialog } from "./zen-calibration.js";
 import { openZenEngineDialog } from "./zen-engine-dialog.js";
 import {
@@ -39,6 +40,8 @@ import {
   DOMAIN_LABELS,
   engineDisplayName,
   enginePillLabel,
+  formatDimInputVal,
+  formatFileSize,
   formatRichText,
   formatSummaryDims,
   formatToteSummary,
@@ -65,6 +68,37 @@ import {
   visibleLiveText,
   zenIcon,
 } from "./zen-state.js";
+
+function promptDimensions(readings) {
+  if (!readings?.length) return "";
+  const specified = readings.filter((d) => d.specified);
+  const assumed = readings.filter((d) => !d.specified);
+  const group = (title, items) => items.length ? `
+    <strong>${title}</strong>
+    <dl>${items.map((d) => `<dt>${esc(d.label)}</dt><dd>${esc(d.display)}</dd>`).join("")}</dl>` : "";
+  return `<details class="zenTomlDetails zenPromptDims">
+    <summary>Dimensions · ${specified.length} specified, ${assumed.length} assumed</summary>
+    ${group("From your prompt", specified)}
+    ${group("Assumptions to check", assumed)}
+  </details>`;
+}
+
+function woodCuts(cuts, units) {
+  if (!cuts?.rows?.length || cuts.contacts == null) return "";
+  const n = cuts.rows.reduce((sum, row) => sum + row.qty, 0);
+  const rows = cuts.rows.map((row) => {
+    return `<dt>${esc(row.qty)} × ${esc(label(row.role))}</dt><dd>${cutSize(row.size_mm, units)}<br>${esc(row.material)}</dd>`;
+  }).join("");
+  return `<details class="zenTomlDetails zenPromptDims zenWoodCuts">
+    <summary>Cut list · ${esc(n)} ${n === 1 ? "piece" : "pieces"}</summary>
+    ${purchaseHtml(cuts, units)}
+    <dl>${rows}</dl>
+    ${cuts.hardware?.length ? "<strong>Hardware</strong><dl>" + cuts.hardware.map(r =>
+      `<dt>${esc(r.qty)} × ${esc(label(r.role))}</dt><dd>${r.length_mm ? cutSize([r.length_mm], units) :
+        (r.basis ? "Length to confirm" : "")}${r.basis === "proposed" ? " · Proposed" : ""}</dd>`).join("") + "</dl>" : ""}
+    <small>${cuts.compared ? "Sizes and counts match the transcribed cut list. " : ""}${esc(cuts.contacts)} face contacts. Verify joints and actual stock.</small>
+  </details>`;
+}
 
 export async function renderDesignStage(p, ticket, ctx) {
   const { screen, views, getGeneration, removeView, setCurrentProject, setZenStage, go } = ctx;
@@ -171,6 +205,8 @@ export async function renderDesignStage(p, ticket, ctx) {
       : "";
     const canPhotorealView = Boolean(activeImage);
     const showPhotoreal = state.viewMode === "photoreal" && canPhotorealView;
+    const cuts = !showPhotoreal && !state.busy && shown?.length && !shown[0].cartLayouts
+      ? state.previewMetrics?.wood_cuts : null;
     const editingPhotoreal = isPhotorealChatActive(state, activePhotorealConcept);
     const canUndo = state.undoStack.length > 0 && !state.busy;
     const canRedo = state.redoStack.length > 0 && !state.busy;
@@ -270,7 +306,7 @@ export async function renderDesignStage(p, ticket, ctx) {
                     : ""
                 }
                 ${
-                  photorealReady
+                  photorealReady && canPromote
                     ? `<button type="button" id="zenRenderRealisticBtn" class="zenRenderBtn" title="${esc(photoBtnTitle)}" ${state.busy ? "disabled" : ""}>${icon("assistant")}<span>${esc(renderBtnText)}</span></button>`
                     : ""
                 }
@@ -286,7 +322,7 @@ export async function renderDesignStage(p, ticket, ctx) {
                     : `<div class="zenCanvasEmpty">
                         ${icon("design")}
                         <h2>${state.busy?"Preparing the model…":"Drop anything or describe your build"}</h2>
-                        <p>${state.busy?"Waiting for generated geometry.":"Drop or paste photos, sketches, screenshots or PDF drawings here."}</p>
+                        <p>${state.busy?"Waiting for generated geometry.":"Drop photos, drawings, PDFs or a .wood.json layout here. You can also paste an image."}</p>
                       </div>`
               }
               <output id="draftAction" hidden></output>
@@ -326,7 +362,7 @@ export async function renderDesignStage(p, ticket, ctx) {
               ? `<div class="zenConceptStripWrap">
                   <div class="zenConceptStripHead">
                     <span>Concept history</span>
-                    <small>${state.concepts.length} versions</small>
+                    <small>${state.concepts.length} ${state.concepts.length === 1 ? "version" : "versions"}</small>
                   </div>
                   <div class="zenConceptStrip" id="zenConceptStrip" role="list">
                     ${state.concepts
@@ -372,11 +408,17 @@ export async function renderDesignStage(p, ticket, ctx) {
             </div>
             ${
               !hasMessages && !projectChatOnly
-                ? `<p>Shape proportions, storage capacity, hardware, and finish — or drop an image, sketch, or PDF.</p>`
+                ? `<p>Give the width × depth × height and units. Include stock, hardware or clearances that matter.</p>`
                 : ""
             }
           </div>
 
+          ${cuts?.rows?.length ? `
+            <div class="zenViewSwitch zenPartsSwitch" role="group" aria-label="Design details">
+              <button type="button" data-wood-tab="chat" aria-pressed="true">Chat</button>
+              <button type="button" data-wood-tab="parts" aria-pressed="false">Parts · ${esc(state.previewMetrics.pieces)}</button>
+            </div>
+            ${partsHtml(cuts, units, state.spec)}` : ""}
           <div class="zenThread" id="zenThread" aria-live="polite">
             ${
               hasMessages
@@ -403,6 +445,8 @@ export async function renderDesignStage(p, ticket, ctx) {
                               : ""
                           }
                           <div class="zenMsgText">${formatRichText(msg.text)}</div>
+                          ${promptDimensions(msg.readings)}
+                          ${woodCuts(msg.woodCuts, units)}
                           ${
                             swatch
                               ? `<div class="zenMsgSwatch">${renderSwatchDotsHtml(swatch)}<span>${esc(swatch.label)}</span></div>`
@@ -436,9 +480,9 @@ export async function renderDesignStage(p, ticket, ctx) {
                 : projectChatOnly
                 ? `<div class="zenThreadEmpty"><p>This project has a checked model but does not fit the Designer draft format. Use Design for project questions and edits, or Build for individual pieces.</p></div>`
                 : `<div class="zenThreadEmpty">
-                    <p>Tell me what you're making, or attach a photo, sketch, screenshot, or PDF drawing.</p>
+                    <p>${p?.name ? "Describe a change to this design." : "Try a starting design or attach a reference."}</p>
                     <div class="zenStarterChips" aria-label="Starter ideas">
-                      ${STARTER_CHIPS.map(
+                      ${(p?.name ? [] : STARTER_CHIPS).map(
                         (chip) =>
                           `<button type="button" class="zenChip" data-zen-chip="${esc(chip)}" ${state.busy ? "disabled" : ""}>${esc(chip)}</button>`,
                       ).join("")}
@@ -451,7 +495,7 @@ export async function renderDesignStage(p, ticket, ctx) {
             <button type="button" class="zenPrimaryCta" id="zenProjectChat">Open Design chat</button>
           </div>` : `<form id="zenChatForm" class="zenComposer">
             ${intakeBarHtml}
-            <input type="file" multiple id="zenFileInput" class="visually-hidden" accept="image/png,image/jpeg,image/webp,application/pdf,image/svg+xml,.png,.jpg,.jpeg,.webp,.pdf,.svg">
+            <input type="file" multiple id="zenFileInput" class="visually-hidden" accept="image/png,image/jpeg,image/webp,application/pdf,image/svg+xml,.png,.jpg,.jpeg,.webp,.pdf,.svg,.json">
             <label for="zenChatInput" class="visually-hidden">Describe your design or ask for a change</label>
             <textarea id="zenChatInput" rows="2" maxlength="2000" placeholder="${esc(composerPlaceholder)}" spellcheck="true" ${state.busy ? "disabled" : ""}></textarea>
             <span class="zenComposerHint" id="zenComposerStatus" role="status">${esc(state.liveStatus || (state.busy ? "Updating design…" : idleHint))}</span>
@@ -521,7 +565,9 @@ export async function renderDesignStage(p, ticket, ctx) {
       if (canvas && shown?.length && !showPhotoreal) {
         const renderMode = state.renderMode === "studio" ? "studio" : "technical";
         const bodies=shown.map(b=>({...b}));
+        let parts;
         viewer = showMesh(canvas, bodies, activeDomain || "wood", true, views, {
+          onSelect: (info) => parts?.selectPart(info),
           motionHost: $("#zenCartMotion", screen),
           units,
           zen: true,
@@ -530,6 +576,7 @@ export async function renderDesignStage(p, ticket, ctx) {
           preserveDrawingBuffer: true,
         });
         if (viewer) {
+          if (cuts?.rows?.length) parts = bindParts(screen, cuts, bodies, viewer, renderMode === "studio", state.spec);
           if (renderMode !== "studio") {
             viewer.act?.("edges", Boolean(getSetting("viewer.show_edges", true)));
           }
@@ -542,6 +589,7 @@ export async function renderDesignStage(p, ticket, ctx) {
             const group=$("#draftGroup"), btn=$("#followDraft");
             if(group){
               const focus=()=>{
+                parts?.reset();
                 const step=steps[group.value];
                 const marker=$("#draftAction");
                 marker.hidden=!step;
@@ -760,6 +808,10 @@ export async function renderDesignStage(p, ticket, ctx) {
       fallbackText = "",
       beforeSnap = null,
     ) => {
+      if (res?.no_design) {
+        state.messages.push({ role: "assistant", text: res.reply, warnings: res.warnings || [] });
+        return;
+      }
       if (beforeSnap) pushUndoSnapshot(state, beforeSnap);
       if (res?.spec) state.spec = res.spec;
       if (Array.isArray(res?.preview_meshes) && res.preview_meshes.length) {
@@ -830,6 +882,8 @@ export async function renderDesignStage(p, ticket, ctx) {
           fallbackText ||
           "Updated design preview.",
         swatch,
+        readings: res?.readings,
+        woodCuts: res?.preview_metrics?.wood_cuts,
         toml: res?.toml_preview || "",
         warnings: res?.warnings || [],
       });
@@ -906,16 +960,11 @@ export async function renderDesignStage(p, ticket, ctx) {
           : null;
         if (ticket !== getGeneration()) return;
 
-        const defaultFinish = getSetting("designer.default_finish", "natural-birch");
-        const initialSpec =
-          !state.spec && !p?.name && defaultFinish && defaultFinish !== "natural-birch"
-            ? { appearance: { frame_color: defaultFinish, panel_color: defaultFinish } }
-            : state.spec;
         const payload = {
           action: "start_prompt",
           message: trimmed,
           ...(p?.name ? { name: p.name } : {}),
-          ...(initialSpec ? { spec: initialSpec } : {}),
+          ...(state.spec ? { spec: state.spec } : {}),
           mode: effectiveMode,
           engine: activeEngine,
           ...(activeModel ? { engine_model: activeModel } : {}),
@@ -1050,7 +1099,11 @@ export async function renderDesignStage(p, ticket, ctx) {
         state.liveStreamText = "";
         if (ticket === getGeneration()) {
           paintShell();
-          $("#zenChatInput", screen)?.focus();
+          const composer = $("#zenChatInput", screen);
+          if (composer && !state.spec && !composer.value) {
+            composer.value = trimmed;
+          }
+          composer?.focus();
         }
       }
     };
@@ -1073,7 +1126,9 @@ export async function renderDesignStage(p, ticket, ctx) {
         if (prior && inp.value === inp.defaultValue) {
           if (prior.provenance === "estimated") overrides[k] = prior.value_mm;
         } else {
-          overrides[k] = Number(mmVal.toFixed(3));
+          const original = state.spec.wood_program ? state.spec[k] : null;
+          overrides[k] = original != null && inp.value === formatDimInputVal(original, units)
+            ? original : Number(mmVal.toFixed(3));
         }
       }
       if (!Object.keys(overrides).length) {
@@ -1143,6 +1198,7 @@ export async function renderDesignStage(p, ticket, ctx) {
         state.messages.push({
           role: "assistant",
           text: res?.summary || "Updated dimensions and rebuilt 3D model.",
+          woodCuts: res?.preview_metrics?.wood_cuts,
           warnings: Array.isArray(res?.warnings) ? res.warnings : [],
         });
         toast("Dimensions applied and 3D rebuilt.");
@@ -1458,8 +1514,11 @@ export async function renderDesignStage(p, ticket, ctx) {
       if (dimsText) dimsEl.textContent = dimsText;
     }
     if (prevUnits !== units) {
+      refreshCutUnits(screen, units);
       for (const inp of all("#zenConfirmDims .zenDimInput[data-dim-key]", screen)) {
-        const mmVal = parseDimInputToMm(inp.value, prevUnits);
+        const exact = state.spec?.[inp.dataset.dimKey];
+        const mmVal = exact != null && inp.value === formatDimInputVal(exact, prevUnits)
+          ? exact : parseDimInputToMm(inp.value, prevUnits);
         if (mmVal !== null) {
           inp.value = formatDimInputVal(mmVal, units);
         }
@@ -1598,7 +1657,7 @@ export async function renderDesignStage(p, ticket, ctx) {
       syncZenRolesFromPrefs(state);
       if (firstLoad && sameProject) {
         state.projectChatOnly = Boolean(p?.digest && statusRes.spec === null);
-        if (statusRes.spec && !state.spec) state.spec = statusRes.spec;
+        if (p?.name && statusRes.spec && !state.spec) state.spec = statusRes.spec;
         if (
           p?.name &&
           Array.isArray(statusRes.concepts) &&

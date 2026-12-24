@@ -302,7 +302,7 @@ def _preview_cabinet(data, cache_dir):
     return metrics, records.shop_findings("cabinet", data, records.CABINET_CONCEPT), meshes, None
 
 
-def _preview_wood(data, cache_dir):
+def _preview_wood(data, cache_dir, *, include_cuts=False):
     from .. import wood
     from ..wood import instructions as wood_instructions
     from ..wood import params as wood_params
@@ -459,6 +459,10 @@ def _preview_wood(data, cache_dir):
         "height_mm": d["height_mm"],
         "net_wood_mm3": net_wood_mm3,
     }
+    if include_cuts:
+        from ..wood.program import hardware_rows, stock_rows
+
+        metrics["wood_cuts"] = {"rows": stock_rows(job.pieces), "hardware": hardware_rows(job.hardware)}
     findings = records.shop_findings(
         "wood",
         d,

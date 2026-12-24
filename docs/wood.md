@@ -1,5 +1,7 @@
 # Woodworking and cabinetry
 
+For a custom arrangement of boards, start with [wood code mode](wood-program.md). The [display stand walkthrough](wood-program.md#preview-and-save-one-project-without-studio) covers checking a layout, previewing the actual stock plan and saving a reviewed project from the command line.
+
 ### Straight screw joints
 
 Use a separate `[[screw_joints]]` table for each pair of touching pieces. The following example assumes a 19 mm cap sitting flush on a rail. Both points must land within the receiving rail.
@@ -61,6 +63,7 @@ Run `./cad example wood` to generate a portable portfolio with 12 projects. On W
 | Start here | What you can change |
 | --- | --- |
 | [Furniture and storage](furniture.md) | Kitchen, garage and workshop cabinets, shelving, tables, a desk, a bench and the garage workbench. Set measured stock, dimensions, bay contents and fittings. |
+| [Wood code mode](wood-program.md) | Compose individual boards, panels and moving drawers in Python or JSON. Compare counts to a cut list before drafting. |
 | [Joinery](joinery.md) | Adjust the clearances and mating dimensions in a two-piece dado, rabbet, dowel or mortise-and-tenon sample. |
 | [Stock and budget](wood-cutting.md) | Enter sheet sizes, available board lengths, prices, trim and kerf. Review quantities, offcuts and costs. |
 | [Paper templates](templates.md) | Select a stock piece and face, paper size and tile layout. Check scale and alignment before transfer. |
@@ -153,6 +156,25 @@ A new workbench is **144 × 30 × 36 in** in the closed position. Editable lengt
 Use scrap to check actual material thickness, joinery, pilot holes and hardware fit. The four joint families are adjustable test assemblies. A furniture preset still needs suitable connections for its frame, backs, drawer boxes and supports. Confirm fasteners, anchorage, bracing, load limits, stability, drawer travel and door swing for the installation. The drawings and cut maps have no machine instructions.
 
 ## Finishes (`[appearance]`) and 3D tote props
+
+For mixed materials, set an individual finish by exact species name or expanded part ID. Each more specific field overrides the corresponding general value. The material schedule remains the source of the wood species.
+
+```toml
+[appearance.materials.ash]
+color = "#282c2f"
+finish = "stained"
+sheen = "matte"
+
+[appearance.materials.oak]
+color = "#d6b576"
+finish = "clear-coat"
+sheen = "satin"
+
+[appearance.parts.front-01]
+sheen = "matte"
+```
+
+The assembly guide, review drawing, local model, STEP and 3D previews use the resolved part colors. The GLB export converts display colors to linear factors and maps sheen to roughness. Colors are illustrative. Check the real finish on an offcut.
 
 Wood designs accept an optional `[appearance]` table in `design.toml` (`frame_color`, `panel_color`, `accent_color`, `finish`, `sheen`) using named presets (`natural-birch`, `warm-oak`, `walnut`, `pine`, `white`, `off-white`, `light-gray`, `charcoal`, `matte-black`, `blue`, `slate-blue`, `navy`, `cobalt-blue`, `teal`, `sage-green`, `forest-green`, `terracotta`, `red`, `yellow`) or `#RRGGBB` hex colors, with `finish` in `natural`, `painted-matte`, `painted-satin`, `stained`, or `clear-coat`. Keep-outs whose ID or label references `tote`, `bin`, or `crate` (including `27-gal`, `17-gal`, and `12-gal` storage totes) render inside their `[[keepouts]]` bounds as solid-shaded black-body / yellow-lid props in the 3D Studio viewer while remaining toggleable via **Keep-outs** / **Props**.
 

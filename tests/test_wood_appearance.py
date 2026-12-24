@@ -16,7 +16,10 @@ from workshop.wood.types import Job, Keepout, Piece
 
 class AppearanceUnitTests(TestCase):
     def test_finish_and_prop_presets_contract(self):
-        self.assertEqual(len(appearance.FINISH_PRESETS), 19)
+        self.assertEqual(len(appearance.FINISH_PRESETS), 23)
+        for species in ("ash", "cedar", "poplar", "maple"):
+            self.assertEqual(appearance.parse_color_phrase(species)[0], species)
+            self.assertEqual(appearance.normalize_appearance({"preset": species})["finish"], "natural")
         self.assertEqual(appearance.FINISH_PRESETS["natural-birch"], "#d9be96")
         self.assertEqual(appearance.FINISH_PRESETS["slate-blue"], "#4b6b88")
         self.assertEqual(appearance.FINISH_PRESETS["matte-black"], "#22252a")

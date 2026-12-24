@@ -11,6 +11,12 @@ A single woodworking job can include lumber, sheet goods and hardware. Start fro
 
 Open **cutting.html** in the returned `projects/workbench/out/cutting-…Z/` folder (or view it inside `cad view workbench`). The purchase table links each board or sheet number to its layout. Open **labels.html** to print one sticker per workpiece. Both pages work offline and include standalone **Units: Imperial (in)** / **Metric (mm)** switching synced via `localStorage` (`cad_workshop_units`) and `cad-units` messages, formatting cuts in `1/16"` tape-measure fractions (`in`, `ft`, `ft²`) while keeping underlying CSV schedules in exact millimetres.
 
+## Follow the plan's stock lengths
+
+Studio saves purchase restrictions in the explicit frame's `design.toml`. For example, an inch design with `board_lengths_in = [96]` only allows eight-foot lumber. A metric design uses `board_lengths_mm`. Section limits go in `[[board_rules]]` with `section_in = [1.5, 3.5]` and `lengths_in = [96]`, or their metric equivalents. Enter the actual cross section in either order. Each section's list must fit within the global list when both are set.
+
+Plan limits take precedence over the sample sizes. If the local `src/cutting.toml` also lists available lengths, the planner uses only lengths common to both lists. If these conflict or a cut cannot fit with the selected trim, check the supply and allowances. The planner cannot silently substitute a longer board. Confirm each row in `stock.csv` and the quantities in `shopping.csv`. A screw joint whose count is unknown stays in the assembly guide and has no purchase quantity.
+
 ## Why the units stay separate
 
 The planner reserves the full square-ended length of each board blank and the full rectangle of each panel. Holes, housings and other later operations do not reduce purchasing quantities. Lumber groups use material and actual section. Panel groups use material and thickness. A board-only or sheet-only design uses the same workflow.
@@ -55,6 +61,7 @@ When building a matched suite of wood projects (for example, a wall system plus 
 ```
 
 - All listed projects must be checked `wood` revisions sharing the same currency; stock settings (`kerf`, `trim`, sheet/board sizes, prices) come from the first project's `src/cutting.toml`.
+- Each design keeps its purchase limits. Identical material and section can share boards of a length allowed by both projects. If the lists do not overlap, the planner buys separate lengths. An explicit supplier list in the first project's settings still applies across the whole order. Excluded materials do not constrain purchases.
 - Piece and hardware IDs are prefixed as `{project}/{id}` across `cutting.html`, `labels.html`, `shop.csv`, and `shopping.csv` so cut stickers never collide.
 - Repeat `--exclude-material MATERIAL` (case-insensitive) to omit reference-only layers (such as existing wall sheathing) from purchasing totals; hardware bound exclusively to excluded pieces is omitted automatically.
 - `checks.json` records `combined_projects` provenance, `excluded_materials`, `excluded_panels`, and `excluded_boards`. Pass `--output DIR` to choose a custom destination; otherwise output is written under the first project's `out/cutting-combined-…Z/`.

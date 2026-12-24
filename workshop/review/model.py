@@ -27,6 +27,7 @@ def bodies(rec, assembled=False, framing=False):
         ], rec.identity()
     if rec.kind == "wood":
         from ..wood import parse, solids
+        from ..wood.appearance import resolve_piece_finish
 
         require(not framing, "Framing requires a building project")
         # Match verified geometry by placement, independent of STEP entity order.
@@ -46,7 +47,9 @@ def bodies(rec, assembled=False, framing=False):
             require(len(hits) == 1, f"Cannot identify STEP piece {piece.id}")
             index = hits[0]
             boxes.pop(index)
-            items.append(assembly.Item(piece.id, step_list.pop(index), piece.role))
+            finish = resolve_piece_finish(piece, job.appearance)
+            items.append(assembly.Item(piece.id, step_list.pop(index), piece.role,
+                                       finish={"material": piece.material, **finish}))
         require(not step_list, "Unexpected stock in STEP assembly")
         return items, rec.identity()
     if rec.kind == "cabinet":
@@ -103,6 +106,7 @@ def mesh(item, brep=False, *, linear=0.04, angular=0.12, relative=True, decimals
         faces=[list(f) for f in faces],
         edges=[],
         role=item_role(item.source),
+        **(getattr(item, "finish", None) or {}),
         **data,
     )
 
@@ -255,12 +259,18 @@ def _glb_bodies(rec, *, assembled=False, framing=False):
     for item in items:
         entry = mesh(item)
         role = "clash" if item.name in bad else entry["role"]
+        appearance = {"color": _role_color(role, rec.kind)}
+        if rec.kind == "wood" and "color" in entry and role != "clash":
+            from ..wood.appearance import linear_rgb
+
+            appearance.update(color=linear_rgb(entry["color"]), metallic=0.0,
+                              roughness={"matte": .65, "satin": .42, "gloss": .23}.get(entry.get("sheen"), .55))
         payload.append(
             {
                 "name": entry["id"],
                 "points": entry["points"],
                 "faces": entry["faces"],
-                "color": _role_color(role, rec.kind),
+                **appearance,
                 "role": role,
             }
         )

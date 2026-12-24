@@ -312,7 +312,10 @@ def _convert_in_to_mm(obj):
                     )
         converted = {}
         for key, val in obj.items():
-            if key.endswith("_in"):
+            if key == "appearance":
+                # Material and part IDs may end in "_in". Finishes have no lengths.
+                converted[key] = val
+            elif key.endswith("_in"):
                 converted[key[:-3] + "_mm"] = _scale_in_to_mm(val, key)
             else:
                 converted[key] = _convert_in_to_mm(val)
@@ -331,6 +334,14 @@ def stock_preset_warnings(raw_data: dict) -> list[str]:
     preset = raw_data.get("stock_preset")
     if preset not in (None, "", "us-ply-nominal"):
         return []
+    # An explicit solid-wood frame can use 3/4" boards with no plywood at all.
+    if not preset and raw_data.get("frame") == "explicit" and raw_data.get("material") in (
+        "pine", "cedar", "fir", "oak", "maple", "walnut", "cherry", "poplar", "spruce",
+        "ash", "white-oak", "red-oak", "beech", "hickory", "teak",
+    ):
+        parts = [*raw_data.get("extra_boards", []), *raw_data.get("extra_panels", [])]
+        if all(isinstance(p, dict) and "ply" not in str(p.get("material", "")).lower() for p in parts):
+            return []
 
     t_in = raw_data.get("thickness_in")
     uses_nominal_three_quarter = (
@@ -352,9 +363,8 @@ def stock_preset_warnings(raw_data: dict) -> list[str]:
         return []
 
     return [
-        'Nominal "3/4 in." (19.05 mm) plywood thickness detected, but big-box '
-        '"3/4 in." plywood typically measures 23/32 in. (18.26 mm); verify actual '
-        'thickness with calipers and consider setting stock_preset = "us-ply-23-32".'
+        'If you are using 3/4" plywood, check the actual thickness with calipers. '
+        'For 23/32" stock, consider setting stock_preset = "us-ply-23-32".'
     ]
 
 
@@ -395,7 +405,11 @@ def normalize(data: dict) -> dict:
     else:
         merged_params = preset_env
     env = resolve_params(merged_params) if merged_params else {}
+    # Independent targets cannot follow the same parameters as the edited geometry.
+    targets = out.pop("requirements", None)
     out = _eval_formulas(out, env)
+    if targets is not None:
+        out["requirements"] = _eval_formulas(targets, {})
 
     units = out.get("units", "mm")
     if out.get("kind") == "wood":

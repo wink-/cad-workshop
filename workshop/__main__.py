@@ -19,6 +19,7 @@ ROOT_EPILOG = """Quick start:
   ./cad settings list [--json]     Inspect or change personal workspace preferences
 
 Common workflows:
+  ./cad wood preview NAME --json   Verify proposed JSON from stdin against this project
   ./cad build <name> --json        Build exports and checks for a local project
   ./cad assembly <name>            Inspect a native SolidCraft assembly or component layout
   ./cad validate <name> --json     Validate geometry, drawings, and intent targets
@@ -69,6 +70,7 @@ _LAZY_MODULES = {
     "stack": "workshop.stack",
     "sync": "workshop.sync",
     "templates": "workshop.wood.templates",
+    "wood": "workshop.wood.program_cli",
     "variants": "workshop.variants",
     "vet": "workshop.vet",
     "workspace": "workshop.workspace",
@@ -96,6 +98,7 @@ _ADDON_MODULES = {
     "print-profiles": "manufacturing",
     "import-ifc": "architectural_exchange",
     "templates": "templates",
+    "wood": "wood",
     "capture": "capture",
     "dimensions": "capture",
     "capture-check": "capture",
@@ -155,6 +158,7 @@ _COMMAND_HELP = {
     "print-profiles": "list available 3D print profiles",
     "import-ifc": "import an IFC building model into a project",
     "templates": "generate full-size 1:1 woodworking templates for a project",
+    "wood": "check, compile, preview or save a project from a wood program",
     "capture": "reconstruct geometry from photos, scans, or drawings",
     "dimensions": "extract calibrated dimensions from references",
     "capture-check": "check capture evidence against target geometry",
@@ -209,7 +213,7 @@ _ROOT_HELP_GROUPS = (
     ),
     (
         "Create & Build",
-        ("new", "build", "validate", "example", "parts", "hardware", "custom", "capture"),
+        ("new", "build", "validate", "example", "parts", "hardware", "wood", "custom", "capture"),
     ),
     (
         "Review & Shop Packet",
@@ -247,6 +251,7 @@ _ALL_COMMAND_GROUPS = (
             "capture",
             "dimensions",
             "capture-check",
+            "wood",
             "templates",
             "import-ifc",
         ),

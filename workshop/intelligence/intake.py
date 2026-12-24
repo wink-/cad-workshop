@@ -9,6 +9,9 @@ from pathlib import Path
 
 from ..parts.catalog import require
 from . import agent, designer
+from ._designer.measurements import read_dimensions
+from ._designer.wood_evidence import apply_photo_tone
+from ._designer.wood_prompt import check_program_request, needs_program
 from ._intake_extract import (
     _classify_domain,
     _extract_callouts,
@@ -82,15 +85,20 @@ def _run_vision_pass(
     spec: dict,
     summary: str,
     prov_seed: dict[str, dict],
+    source_prompt: str = "",
+    source_drawing: str = "",
+    detailed: bool = False,
 ) -> tuple[dict, str, str, float, object]:
     """Invoke the configured vision provider and reconcile its payload into spec."""
-    vision_obj = _call_vision_provider(provider, model, vision_png, v_prompt)
+    vision_obj = _call_vision_provider(provider, model, vision_png, v_prompt, detailed=detailed)
     spec, summary = _reconcile_vision_payload(
         vision_obj,
         domain_override=dom_ov,
         fallback_domain=domain,
         base_spec=spec,
         prov_seed=prov_seed,
+        source_prompt=source_prompt,
+        source_drawing=source_drawing,
     )
     domain = designer.spec_domain(spec)
     if isinstance(vision_obj.get("confidence"), (int, float)):
@@ -156,9 +164,10 @@ def process_intake(
         preview_png, img_w, img_h = _validate_raster_and_png(raw, mime)
 
     extras: list[tuple[str, str, bytes]] = []
+    text_views = []
     vision_png = preview_png
     if additional_references:
-        vision_png, extras = _reference_sheet(preview_png, additional_references, len(raw))
+        vision_png, extras = _reference_sheet(preview_png, additional_references, len(raw), text_views=text_views)
     ref_preview_data_url = "data:image/png;base64," + base64.b64encode(vision_png).decode("ascii")
     calib = _parse_calibration(calibration, img_w, img_h)
 
@@ -179,6 +188,10 @@ def process_intake(
         traced=traced,
         calibration=calib,
     )
+    drawing = "\n".join([*lines, *(line for _, view in text_views for line in view)])
+    member_layout = needs_program("\n".join([clean_name.replace("-", " ").replace("_", " "), prompt or "", drawing]))
+    if member_layout and dom_ov == "auto":
+        domain = "wood"
 
     intake_id = f"intake-{secrets.token_hex(6)}"
     ext = _EXT_FOR_MIME[mime]
@@ -222,6 +235,16 @@ def process_intake(
         spec, summary = _wood_packet.interpret(result, pages)
         source_kind = "wood-packet"
         domain = "wood"
+    elif domain == "wood" and member_layout:
+        require(provider != "offline", "This needs a board-by-board layout. Choose a vision engine or supply a wood program.")
+        # Keep only explicitly named overall sizes. Running the cabinet solver
+        # here could reject valid small builds or invent a measured rack.
+        spec = designer.default_spec("wood")
+        stated = read_dimensions(prompt or "", spec, components=True)
+        prov_seed = {k: {"provenance": "measured", "evidence": "Specified in the prompt"}
+                     for k in stated.values if k not in stated.assumed and k in ("width_mm", "depth_mm", "height_mm")}
+        spec.update({k: stated.values[k] for k in prov_seed})
+        summary = "Wood components"
     elif domain == "part":
         spec, prov_seed, summary = _offline_build_part(blob, lines, callouts, calib, img_w, img_h)
     elif domain in ("profile", "custom"):
@@ -242,13 +265,16 @@ def process_intake(
             lines=lines,
             callouts=callouts,
             calibration=calib,
+            text_views=text_views,
         )
         if extras:
             v_prompt += (
                 f"\nThe sheet contains {len(intake_ids)} numbered views of one design. "
                 "Use all views to reconcile the objects and their relationships. "
                 "The first view is primary. Each view is independently resized. "
-                "Use only explicit dimensions and supplied calibration evidence. "
+                "Inspect the small labels in every cut diagram and assembly note for stock lengths, "
+                "material, joinery and fastener counts. Only printed sizes and calibration are measurements. "
+                "Use same-view ratios for unmeasured placement and label them estimates. "
                 "Do not apply a pixel scale across views. Report conflicts as unknowns."
             )
         if mode == "photoreal" and provider not in agent.SUBSCRIPTION_PROVIDERS:
@@ -264,8 +290,13 @@ def process_intake(
                     spec=spec,
                     summary=summary,
                     prov_seed=prov_seed,
+                    source_prompt=prompt or "",
+                    source_drawing=drawing,
+                    detailed=member_layout or bool(extras),
                 )
             except ValueError as exc:
+                if member_layout:
+                    raise
                 warnings.append(f"Vision pre-pass skipped for Photoreal render ({exc})")
         else:
             spec, summary, domain, confidence, vision_missing = _run_vision_pass(
@@ -279,12 +310,42 @@ def process_intake(
                 spec=spec,
                 summary=summary,
                 prov_seed=prov_seed,
+                source_prompt=prompt or "",
+                source_drawing=drawing,
+                detailed=member_layout or bool(extras),
             )
 
+    if "wood_program" in spec and prompt:
+        # A neutral filename may route first to a mechanical or custom preview.
+        # Re-read the user's overall dimensions in the actual domain instead of
+        # relying on that provisional template or an inferred image proportion.
+        stated = read_dimensions(prompt, spec, components=True)
+        for key, value in stated.values.items():
+            if key in ("width_mm", "depth_mm", "height_mm") and key not in stated.assumed:
+                require(abs(spec[key] - value) <= 0.001,
+                        f"The layout spans {spec[key]:g} mm in {key[:-3]}. You specified {value:g} mm.")
+                spec.setdefault("dimension_provenance", {})[key] = {
+                    "provenance": "measured", "evidence": "Specified in the prompt",
+                }
+    if not wood_packet and (domain == "wood" or (member_layout and dom_ov == "auto")):
+        # Only read explicit cut rows from embedded document text. Captions
+        # and notes in a drawing cannot request additional features.
+        check_program_request(spec, prompt or "", drawing=drawing)
+        if member_layout:
+            require("wood_program" in spec, "The references need individual wood pieces. Check the proposed layout.")
     if extras and provider == "offline":
         summary += f" Saved {len(intake_ids)} views. Offline dimensions use the main reference and your notes."
     spec["intake_id"] = intake_id
     spec = designer.normalize_spec(spec)
+    if "wood_program" in spec:
+        if mime in ("image/png", "image/jpeg", "image/webp"):
+            apply_photo_tone(spec, preview_png, prompt or "")
+        if spec["appearance"].get("color_source") == "photo":
+            warnings.append("The photo color is an estimate. Confirm the actual finish.")
+        if spec["material"] in ("wood", "timber", "lumber") and any(
+                p.get("material", spec["material"]) in ("wood", "timber", "lumber")
+                for p in spec["wood_program"]["parts"]):
+            warnings.append("Wood species unspecified. Confirm the stock before purchasing.")
     preview = designer.preview_spec(spec, cache_dir=cache_dir)
     dimensions = designer.spec_dimensions(spec)
     missing_dimensions = _compute_missing_dimensions(dimensions, domain, vision_missing)

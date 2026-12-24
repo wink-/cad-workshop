@@ -471,6 +471,47 @@ body.zen-mode #screen:has(.zenDesignMode) {
   display: none;
 }
 
+/* Frame the model in the space between controls, including wrapped titles
+   and toolbars. Keep the canvas usable when reference details are expanded. */
+.zenDesignGrid .zenStageCard:has(#zenCanvas) {
+  overflow-y: auto;
+}
+.zenViewportWrap:has(#zenCanvas) {
+  flex-shrink: 0;
+}
+.zenViewportWrap:has(#zenRenderStudio[aria-pressed="true"]) {
+  background: #eef1ec;
+}
+.zenViewportWrap:has(#zenCanvas) .zenViewportTopBar {
+  position: static;
+  padding: 10px 16px 0;
+  gap: 6px 12px;
+}
+.zenViewportWrap:has(#zenCanvas) .zenSummaryPill {
+  overflow-wrap: anywhere;
+  gap: 4px 10px;
+}
+.zenViewportWrap:has(#zenCanvas) .zenCanvasCamBar {
+  position: static;
+  align-self: flex-end;
+  flex-wrap: wrap;
+  justify-content: center;
+  max-width: calc(100% - 24px);
+  margin: 0 12px 10px;
+}
+.zenDesignGrid .draftActivity details {
+  margin-top: 0;
+}
+.zenDesignGrid .draftActivity summary {
+  padding-block: 4px;
+}
+.zenDesignGrid .draftActivity .row > details {
+  border-top: 0;
+}
+.zenDesignGrid .draftActivity .tryScene {
+  padding-block: 6px;
+}
+
 .zenConceptStripWrap {
   padding: 10px 18px 12px;
   background: rgba(251, 250, 247, 0.85);
@@ -724,6 +765,35 @@ body.zen-mode #screen:has(.zenDesignMode) {
   border-color: #b7d0cb;
   color: var(--zen-accent, #1e5f56);
 }
+.zenChatCard .zenPartsSwitch { display: flex; width: 100%; box-sizing: border-box; }
+.zenChatCard .zenPartsSwitch button { flex: 1; }
+.zenChatCard .zenThread[hidden], .zenChatCard #zenParts[hidden] { display: none; }
+.zenChatCard #zenParts:not([hidden]) ~ .zenComposer { display: none; }
+#zenParts { display: flex; flex: 1; flex-direction: column; min-height: 0; }
+.zenPartsControls { display: flex; gap: 8px; }
+.zenPartsControls button { flex: 1; padding: 5px; font-size: 12px; }
+.zenPartScroll { overflow-y: auto; scrollbar-width: thin; padding-right: 4px; }
+.zenPartScroll h3 {
+  display: flex; justify-content: space-between; margin: 14px 4px 6px; font-size: 13px;
+}
+.zenPartScroll .zenPartRow {
+  display: flex; align-items: center; justify-content: flex-start; gap: 10px; border-radius: 8px; text-align: left;
+  width: 100%; padding: 9px 6px; background: transparent; color: inherit; border: 1px solid transparent;
+  font-weight: 400; font-size: 13px; white-space: normal; overflow-wrap: anywhere;
+}
+.zenPartRow .zenPartQty { min-width: 30px; text-align: center; font-variant-numeric: tabular-nums; }
+.zenPartRow strong { font-weight: 600; }
+.zenPartRow small, .zenPartScroll p { display: block; font-size: 12px; margin: 3px 0; opacity: .78; }
+.zenPartScroll p { padding: 6px; }
+.zenStockPlan, .zenJointList { font-size: 12px; padding: 7px 5px; line-height: 1.55; overflow-wrap: anywhere; }
+.zenStockPlan strong { margin-right: 5px; }
+.zenJointList summary { cursor: pointer; font-weight: 600; }
+.zenJointList ul { list-style: none; padding: 0; margin: 4px 0; }
+.zenJointList li { padding: 6px 0; border-bottom: 1px solid var(--line); }
+.zenPartScroll button.zenPartRow:hover:not(:disabled) { background: #14776c0d; }
+.zenPartScroll button.zenPartRow[aria-pressed="true"], .zenPartsControls button[aria-pressed="true"] {
+  background: #14776c18; border-color: var(--zen-accent, #16635b);
+}
 .zenThread {
   position: relative;
   flex: 1 1 auto;
@@ -887,6 +957,18 @@ body.zen-mode #screen:has(.zenDesignMode) {
   cursor: pointer;
   padding: 6px 0;
   color: var(--zen-muted, #66706b);
+}
+.zenPromptDims dl {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 3px 10px;
+  margin: 4px 0 10px;
+}
+.zenPromptDims dd {
+  margin: 0;
+  max-width: none;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
 }
 .zenThread .zenTomlDetails pre,
 .zenTomlDetails pre {

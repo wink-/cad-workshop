@@ -55,6 +55,22 @@ def _atomic_write_json(path: Path, obj: object) -> None:
         raise
 
 
+def record_program_source(folder: Path, rec) -> None:
+    """Only an explicit promotion can mark the source, never a chat or preview."""
+    _atomic_write_json(_concept_dir(folder, create=True) / "wood-source.json",
+                       {"source": records.sha(rec.files["design.toml"])})
+
+
+def is_program_source(folder: Path) -> bool:
+    """Protect manual frames and any external edits, even after a local rebuild."""
+    try:
+        marker = records.regular(_concept_dir(folder) / "wood-source.json")
+        source = json.loads(marker.read_text(encoding="utf-8"))
+        return source == {"source": records.file_sha(records.regular(folder / "design.toml"))}
+    except (OSError, ValueError):
+        return False
+
+
 def save_concepts(folder: Path, spec: dict, concepts: list[dict] | None = None) -> None:
     """Persist Zen Designer spec and concept history under folder/concept (never inside out/)."""
     norm_spec = normalize_spec(spec)
@@ -253,6 +269,7 @@ def spec_from_project(folder: Path, *, allow_preview_only=False) -> dict | None:
     if kind != "wood":
         return spec
     d = wood_params.normalize(data)
+    spec["units"] = data.get("units", "mm")
     if d.get("family") in _WOOD_FAMILIES:
         spec["family"] = d["family"]
     spec["material"] = d.get("material", spec["material"])
@@ -298,8 +315,16 @@ def spec_from_project(folder: Path, *, allow_preview_only=False) -> dict | None:
         else:
             spec["cols"] = 1
         spec["rows"] = max(1, min(6, int(case_tbl.get("shelves", 1)) + 1))
-        if not frame_bays and case_tbl.get("fronts") == "doors":
-            spec.update(case_doors=case_tbl["doors"], hinge_side=case_tbl["single_hinge"])
+        if frame_bays:
+            spec["frame_bays"] = frame_bays
+        styles = frame_bays or [case_tbl.get("fronts")]
+        if "doors" in styles:
+            spec.update(case_doors=case_tbl.get("doors", 2), hinge_side=case_tbl.get("single_hinge", "left"))
+        if "drawers" in styles:
+            spec.update(case_drawers=case_tbl.get("drawers", 2), drawer_mm=case_tbl.get("drawer_mm", 12))
+        if "drawers" in styles or frame_bays:
+            if not any(s in styles for s in ("shelves", "doors")):
+                spec["rows"] = 1
     if isinstance(data.get("appearance"), dict):
         norm_app = normalize_appearance(data["appearance"])
         if norm_app:
@@ -327,6 +352,18 @@ def suggest_project_name(spec: dict, projects_dir: Path) -> str:
         base = f"custom-{spec['shape_kind']}"
     elif domain == "plan":
         base = "floor-plan"
+    elif "wood_program" in spec:
+        base = f"wood-{spec['title']}"
+    elif spec.get("frame_bays"):
+        base = spec["family"]
+        if spec["cols"] > 1:
+            base += f"-{spec['cols']}-bays"
+    elif spec.get("wall_case"):
+        base = "wall-cabinet"
+    elif spec.get("case_drawers"):
+        base = f"cabinet-{spec['case_drawers']}-drawers"
+    elif "case_doors" in spec:
+        base = "bookcase" if spec["family"] == "shelves" and not spec["case_doors"] else "cabinet"
     else:
         base = f"{spec['family']}-{spec['cols']}x{spec['rows']}"
         if spec.get("prop"):
@@ -344,7 +381,7 @@ def suggest_project_name(spec: dict, projects_dir: Path) -> str:
 
 
 def _is_tote_job(d_norm: dict, job) -> bool:
-    return d_norm["family"] in ("garage", "shelves") or any(
+    return any(
         "tote" in (k.id + " " + getattr(k, "label", "")).lower()
         for k in job.keepouts
     )
@@ -525,6 +562,21 @@ def _fff_plan(folder: Path, rec, _data: dict, _checks: dict, appearance: dict) -
     }
 
 
+def _stock_summary(job):
+    """Use the piece's machining axes. A short block can be shorter than its section."""
+    counts = Counter()
+    for p in job.pieces:
+        _, face, thickness = (p.size[k] for k in p.axes)
+        label = f"{face:g} × {thickness:g} mm board" if p.stock == "board" else f"{thickness:g} mm sheet"
+        counts[f"{p.material} ({label})"] += 1
+    return [f"{qty} {'piece' if qty == 1 else 'pieces'} · {label}" for label, qty in sorted(counts.items())]
+
+
+def _no_connections(data, job):
+    return (data.get("frame") == "explicit" and len(job.pieces) > 1 and not job.operations and not job.connections
+            and all(h.kind in ("handle", "slide") for h in job.hardware))
+
+
 def _fff_wood(folder: Path, rec, data: dict, checks: dict, appearance: dict) -> dict:
     d_norm = wood_params.normalize(data)
     job = wood.parse(d_norm)
@@ -567,13 +619,28 @@ def _fff_wood(folder: Path, rec, data: dict, checks: dict, appearance: dict) -> 
     if mounted_h > 0:
         env_val += f" (+ {mounted_h:g} mm casters = {_fmt_dim(h_mm + mounted_h)} rolling height)"
 
+    explicit = d_norm.get("frame") == "explicit"
+    bare = _no_connections(d_norm, job)
+    advisories = []
+    if explicit:
+        advisories = records.wood_dfm_findings(
+            d_norm, rec.table("panels.csv"), rec.table("cut-list.csv"),
+            rec.table("operations.csv"), rec.table("hardware.csv"),
+        )
+    stock = " · ".join(_stock_summary(job)) if explicit else f"{d_norm['material']} ({d_norm['thickness_mm']:g} mm)"
     form_items = [
         {"label": "Overall envelope", "value": env_val, "ok": True},
-        {"label": "Primary stock", "value": f"{d_norm['material']} ({d_norm['thickness_mm']:g} mm)", "ok": True},
+        {"label": "Primary stock", "value": stock, "ok": True},
         {"label": "Wood components", "value": f"{step_solids} solids ({rec.report.get('panels', 0)} panels, {rec.report.get('boards', 0)} boards)", "ok": step_solids > 0},
         {"label": "Finish & color", "value": f"{appearance.get('frame_color', 'natural-birch')} / {appearance.get('panel_color', 'natural-birch')} ({appearance.get('finish', 'clear-coat')})", "ok": True},
     ]
     form_ok = step_solids > 0
+    if d_norm.get("board_lengths_mm"):
+        form_items.append({"label": "Permitted board lengths",
+                           "value": ", ".join(_fmt_dim(value) for value in d_norm["board_lengths_mm"]), "ok": True})
+    for rule in d_norm.get("board_rules", []):
+        form_items.append({"label": "Stock · " + " × ".join(_fmt_dim(x) for x in rule["section_mm"]),
+                           "value": ", ".join(_fmt_dim(x) for x in rule["lengths_mm"]), "ok": True})
 
     is_tote = _is_tote_job(d_norm, job)
     fit_items = [
@@ -617,11 +684,17 @@ def _fff_wood(folder: Path, rec, data: dict, checks: dict, appearance: dict) -> 
             "ok": True,
         }
     )
+    if explicit and not job.keepouts:
+        cap_item = {"label": "Assembly", "value": f"{len(job.pieces)} individually placed pieces", "ok": True}
     func_items = [
         cap_item,
-        {"label": "Hardware fittings", "value": f"{len(job.hardware)} items", "ok": True},
+        {"label": "Hardware fittings", "value": "Unspecified" if bare and not job.hardware
+         else f"{len(job.hardware)} items", "ok": bool(job.hardware) or not bare},
         {"label": "Shop packet exports", "value": f"{checks.get('assembly_html_plates', 1)} assembly plates", "ok": True},
     ]
+    if job.connections:
+        func_items.append({"label": "Named member pairs", "value": f"{len(job.connections)} joints",
+                           "ok": not any(x["code"] == "UNCONFIRMED_CONNECTION" for x in advisories)})
     if isinstance(mobility, dict):
         tip = mobility.get("static_tipping_screening", {})
         f_kgf = tip.get("tipping_horizontal_force_kgf", 0)
@@ -641,13 +714,21 @@ def _fff_wood(folder: Path, rec, data: dict, checks: dict, appearance: dict) -> 
         }
     )
 
-    overall_ok = bool(form_ok and fit_ok and tip_ok)
+    function_ok = bool(tip_ok and not bare and not advisories)
+    overall_ok = bool(form_ok and fit_ok and function_ok)
     form_summary = (
         f'{w_in_str(w_mm)} W × {w_in_str(d_mm)} D × {w_in_str(h_mm)} H'
         + (f" ({w_in_str(h_mm + mounted_h)} rolling)" if mounted_h > 0 else "")
         + f" · {step_solids} pieces"
     )
-    if job.keepouts:
+    if bare:
+        func_summary = "Piece layout only. Specify joints, fasteners and bracing, then check loads."
+        func_items.append({"label": "Frame connections", "value": "Unspecified", "ok": False})
+    elif advisories:
+        func_summary = "Review the flagged connections, hardware and machining before assembly."
+    elif explicit:
+        func_summary = "Layout checked. Verify the actual joints, fasteners, stability and loads."
+    elif job.keepouts:
         func_summary = (
             f"{len(job.keepouts)} tote slots ready"
             if is_tote
@@ -655,6 +736,9 @@ def _fff_wood(folder: Path, rec, data: dict, checks: dict, appearance: dict) -> 
         )
     else:
         func_summary = "Functional layout verified."
+    for note in advisories:
+        func_items.append({"label": note["code"].replace("_", " ").title(),
+                           "value": note["action"], "ok": False})
     return {
         "name": folder.name,
         "revision": rec.directory.name,
@@ -672,13 +756,14 @@ def _fff_wood(folder: Path, rec, data: dict, checks: dict, appearance: dict) -> 
                 else (
                     "Saved wood pose clear. Inspect cart motion and fittings under Collisions."
                     if job.cart_motion
+                    else "No solid clashes detected." if explicit and not job.keepouts
                     else "Zero solid or prop clashes; positive clearances verified."
                 )
             ),
             "items": fit_items,
         },
         "function": {
-            "status": "pass" if tip_ok else "warn",
+            "status": "pass" if function_ok else "warn",
             "summary": func_summary,
             "items": func_items,
         },
@@ -1083,6 +1168,34 @@ def _guide_architecture(
     }
 
 
+def _wood_hardware_list(job, keys=None):
+    """Group only like fasteners, retaining dimensions and confidence."""
+    counts = Counter()
+    for item in job.hardware:
+        if keys is not None and item.piece not in keys:
+            continue
+        label = item.kind
+        if item.mate:
+            if item.diameter_mm:
+                label += f" Ø{item.diameter_mm:g} mm"
+            label += f" · {item.length_mm:g} mm" if item.length_mm else " · length to confirm"
+            if item.basis == "proposed":
+                label += " · proposed"
+        counts[label] += 1
+    lines = [f"{qty}× {label}" for label, qty in sorted(counts.items())]
+    for joint in job.connections:
+        if keys is not None and joint["piece"] not in keys:
+            continue
+        if joint.get("quantity_unknown") or joint["kind"] == "glue":
+            label = joint["kind"] + (" · quantity to confirm" if joint.get("quantity_unknown") else "")
+            if joint.get("length_mm"):
+                label += f" · {joint['length_mm']:g} mm"
+            if joint["basis"] == "proposed":
+                label += " · proposed"
+            lines.append(f'{joint["piece"]} → {joint["mate"]} · {label}')
+    return lines
+
+
 def _guide_wood(
     folder: Path, rec, data: dict, saved_spec, units: str, review_svg: str, has_html: bool, has_pdf: bool
 ) -> dict:
@@ -1093,14 +1206,13 @@ def _guide_wood(
     raw_app = data.get("appearance") or (saved_spec.get("appearance") if saved_spec else None)
     appearance = normalize_appearance(raw_app) if isinstance(raw_app, dict) else default_spec()["appearance"]
 
-    stock_counts: Counter[tuple[str, float, str]] = Counter()
-    for p in job.pieces:
-        thick = min(p.size)
-        stock_counts[(p.material, round(thick, 2), p.stock)] += 1
-    stock_list = [
-        f"{qty} {'piece' if qty == 1 else 'pieces'} · {mat} ({thick:g} mm {kind})"
-        for (mat, thick, kind), qty in sorted(stock_counts.items())
-    ]
+    stock_list = _stock_summary(job)
+    if d_norm.get("board_lengths_mm"):
+        stock_list.append("Permitted lengths · " + ", ".join(_fmt_dim(v) for v in d_norm["board_lengths_mm"]))
+    for rule in d_norm.get("board_rules", []):
+        stock_list.append(" × ".join(_fmt_dim(v) for v in rule["section_mm"])
+                          + " · " + ", ".join(_fmt_dim(v) for v in rule["lengths_mm"]))
+    bare = _no_connections(d_norm, job)
 
     frame_c = appearance.get("frame_color", "natural-birch")
     panel_c = appearance.get("panel_color", "natural-birch")
@@ -1118,11 +1230,16 @@ def _guide_wood(
         finish_list.append(
             f"Shelf/panel finish: {panel_c} ({FINISH_PRESETS.get(panel_c, panel_c)})"
         )
-    finish_list.extend(["120 / 220 grit sandpaper & tack cloth", "Waterborne primer / topcoat as specified"])
+    if appearance.get("color_source") == "photo":
+        finish_list.append("Photo tone is an estimate. Confirm the stock and finish.")
+    finish_list.append("120 / 220 grit sandpaper & tack cloth")
+    if finish_t.startswith("painted"):
+        finish_list.append("Primer and paint compatible with the actual stock")
 
-    hw_counts = Counter(h.kind for h in job.hardware)
-    hardware_list = [f"{qty}× {kind}" for kind, qty in sorted(hw_counts.items())]
-    if any(p.role in ("divider", "shelf") for p in job.pieces):
+    hardware_list = _wood_hardware_list(job)
+    if bare:
+        hardware_list.append("Frame joints and fasteners unspecified. Review the connections and loads before assembly.")
+    elif d_norm.get("frame") != "explicit" and any(p.role == "divider" for p in job.pieces):
         hardware_list.append("Wood glue + 1-1/4 in. pocket/carcase screws for dividers & shelves")
 
     tools_list = [
@@ -1131,22 +1248,28 @@ def _guide_wood(
         "Bar clamps (4+) & framing square",
         "Tape measure & orbital sander",
     ]
-    if job.operations:
-        tools_list.append("Shelf-pin / pocket-hole jig")
+    if any(op.kind == "pin-hole" for op in job.operations):
+        tools_list.append("Shelf-pin jig")
+    if any(op.kind == "hinge-cup" for op in job.operations):
+        tools_list.append("Concealed hinge boring jig")
+    if d_norm.get("pocket_holes"):
+        tools_list.append("Pocket-hole jig")
 
     is_tote = _is_tote_job(d_norm, job)
     plates = wood_instructions._groups(job, d_norm)
     steps: list[dict] = []
     for idx, plate in enumerate(plates, 1):
         keys_set = {p.id for p in plate.pieces}
-        plate_hw = Counter(h.kind for h in job.hardware if h.piece in keys_set)
-        hw_items = [f"{qty}× {kind}" for kind, qty in sorted(plate_hw.items())]
+        hw_items = _wood_hardware_list(job, keys_set)
         action_text = (
             job.steps[plate.step - 1]
             if 1 <= plate.step <= len(job.steps)
             else job.steps[-1]
         )
-        if idx == 1 or "panel" in plate.title.lower() or "fixture" in plate.title.lower():
+        if bare:
+            action_text = f"Dry-fit the {plate.title.lower()} pieces in the positions shown."
+            check_text = "Check dimensions, spacing and face contact. Resolve joints and fasteners before assembly."
+        elif idx == 1 or "panel" in plate.title.lower() or "fixture" in plate.title.lower():
             check_text = (
                 "Measure diagonals within 1.5 mm (1/16 in.) and dry-fit tote clearance before driving final fasteners."
                 if is_tote

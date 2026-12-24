@@ -15,10 +15,10 @@ import { getSetting } from "../settings.js";
 import { all, cloneJson, esc, fmtDims, icon, label } from "../ui.js";
 
 export const STARTER_CHIPS = [
-  "Shelves for 27-gal black totes with yellow lids",
-  "Paint it blue",
-  "Make it 4 wide and 2 tall",
-  "Add heavy-duty casters",
+  "24 × 12 × 30 in wall cabinet, one right-hinged door and two adjustable shelves",
+  "48 × 24 × 30 in desk with open knee space",
+  "3 × 2 shelves for 27-gal black totes with yellow lids",
+  "M6 mounting plate, 100 × 60 × 6 mm",
 ];
 
 export const DEFAULT_FINISHES = [
@@ -26,6 +26,10 @@ export const DEFAULT_FINISHES = [
   { id: "warm-oak", label: "Warm Oak", hex: "#c49a6c" },
   { id: "walnut", label: "Walnut", hex: "#5c3d28" },
   { id: "pine", label: "Pine", hex: "#e0c292" },
+  { id: "cedar", label: "Cedar", hex: "#b47548" },
+  { id: "ash", label: "Ash", hex: "#d6bd94" },
+  { id: "poplar", label: "Poplar", hex: "#d1c094" },
+  { id: "maple", label: "Maple", hex: "#e3c698" },
   { id: "white", label: "White", hex: "#f2f1ed" },
   { id: "slate-blue", label: "Slate Blue", hex: "#4b6b88" },
   { id: "blue", label: "Blue", hex: "#2f5d8a" },
@@ -629,6 +633,18 @@ export function resolveFinishInfo(spec, finishes = DEFAULT_FINISHES, appearance 
   const app = appearance || spec?.appearance || null;
   const frameRaw = app?.frame_color || "";
   const panelRaw = app?.panel_color || "";
+  if (app?.color_source === "photo") {
+    const tone = lookupSingleFinish(frameRaw || panelRaw, "", finishes);
+    const panel = lookupSingleFinish(panelRaw, "", finishes);
+    if (tone) return { ...tone, label: "Photo tone · estimated",
+      ...(panel && panel.hex !== tone.hex ? {secondaryHex: panel.hex} : {}) };
+  }
+  if (app?.color_source === "material" && spec?.wood_program &&
+      ["wood", "lumber", "timber"].includes(spec.material) &&
+      !spec.wood_program.parts.some(p => p.material && !["wood", "lumber", "timber"].includes(p.material))) {
+    const tone = lookupSingleFinish(frameRaw || panelRaw, "", finishes);
+    if (tone) return { ...tone, label: "Wood · species unspecified" };
+  }
   if (frameRaw && panelRaw) {
     const frameInfo = lookupSingleFinish(frameRaw, "", finishes);
     const panelInfo = lookupSingleFinish(panelRaw, "", finishes);
@@ -693,6 +709,10 @@ export function formatSummaryDims(spec, metrics, p, units) {
 }
 
 export function formatToteSummary(spec, metrics) {
+  if (spec?.wood_program) {
+    const n = metrics?.piece_count ?? spec.piece_count;
+    return n ? `${n} wood piece${n === 1 ? "" : "s"}` : "";
+  }
   const cols = spec?.cols || spec?.columns || spec?.bays_x || metrics?.cols;
   const rows = spec?.rows || spec?.tiers || spec?.bays_z || metrics?.rows;
   const toteCount = metrics?.tote_count ?? spec?.tote_count;

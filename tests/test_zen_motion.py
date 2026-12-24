@@ -285,6 +285,28 @@ class Draft(TestCase):
         self.app.dispatch({"op": "zen-draft", "action": "accept", **self.d})
         self.assertTrue((self.home / "projects" / "fixture" / "design.toml").is_file())
 
+    def test_wood_program_stages_without_master_and_preserves_units_on_accept(self):
+        from workshop.intelligence._designer.review import is_program_source
+        from workshop.intelligence.designer import spec_from_project
+        from workshop.wood.program import WoodProgram
+
+        p = WoodProgram(units="in", material="ash", params={"width": 20})
+        p.board("post", (0, 0, 0), (2, 2, 12), count=2, end=("=width-2", 0, 0))
+        p.board("cap", (0, 0, 12), ("=width", 2, 1))
+        self.call("create", kind="wood", spec=p.spec("Pair of posts"))
+        self.call("revise", dimensions={"width_mm": 558.8})
+        self.assertEqual(self.call("preview")["mesh_count"], 3)
+        self.call("promote")
+        target = self.home / "projects" / "fixture"
+        self.assertFalse(target.exists())
+        self.assertTrue(self.call("instructions")["guide"])
+        self.app.dispatch({"op": "zen-draft", "action": "accept", **self.d})
+        spec = spec_from_project(target)
+        self.assertTrue(is_program_source(target))
+        self.assertEqual(spec["units"], "in")
+        self.assertAlmostEqual(spec["wood_program"]["params"]["width"], 22)
+        self.assertIn('units = "in"', (target / "design.toml").read_text(encoding="utf-8"))
+
     def test_create_rejects_empty_and_invalid_name(self):
         (self.home / "projects").mkdir(parents=True, exist_ok=True)
         for bad in ("", "   "):

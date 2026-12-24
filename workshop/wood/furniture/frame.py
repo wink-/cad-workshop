@@ -163,11 +163,12 @@ def frame(b, data):
         cross(name, x + span / 2)
         if style == "open":
             continue
-        front = 0 if style == "shelves" else b.t + b.fittings["reveal_mm"]
-        require(
-            narrow >= max(front, b.case["back_mm"]) + 8,
-            "Keep at least 8 mm of case bearing on each lower rail",
-        )
+        if style != "lower-shelf":
+            front = 0 if style == "shelves" else b.t + b.fittings["reveal_mm"]
+            require(
+                narrow >= max(front, b.case["back_mm"]) + 8,
+                "Keep at least 8 mm of case bearing on each lower rail",
+            )
         for end, y in rows:
             board(
                 f"{name}-support-{end}",
@@ -178,6 +179,11 @@ def frame(b, data):
             )
         z = sill + wide
         clr = 1.5875 if imperial else 2
+        if style == "lower-shelf":
+            require(z + b.t < rail_z, "Leave room above the lower shelf.")
+            b.sheet(f"{name}-lower-shelf", "shelf", (x + clr, inset, z),
+                    (span - 2 * clr, d - 2 * inset, b.t))
+            continue
         cabinet(
             b,
             name,

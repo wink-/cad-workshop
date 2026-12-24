@@ -199,6 +199,7 @@ STATIC = {
     "/js/views/zen-fff.js": ("js/views/zen-fff.js", "text/javascript"),
     "/js/views/zen-instructions.js": ("js/views/zen-instructions.js", "text/javascript"),
     "/js/views/zen-intake.js": ("js/views/zen-intake.js", "text/javascript"),
+    "/js/views/zen-parts.js": ("js/views/zen-parts.js", "text/javascript"),
     "/js/views/zen-state.js": ("js/views/zen-state.js", "text/javascript"),
     "/js/studio-materials.js": ("js/studio-materials.js", "text/javascript"),
     "/js/studio-render.js": ("js/studio-render.js", "text/javascript"),

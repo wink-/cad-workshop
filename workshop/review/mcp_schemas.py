@@ -260,6 +260,55 @@ ARSENAL_TOOLS = {
 }
 
 STUDIO_TOOLS = {
+    "check_wood_program": (
+        "Dry-run named boards, panels and drawers before drafting. Returns overall mm, cut quantities, "
+        "face contacts, stock limits, gaps, fasteners and layout issues. Use include_parts for named face coordinates. "
+        "No save, model or renderer. See get_skill(fabrication).",
+        {
+            "program": {
+                "type": "object",
+                "description": "Wood program with actual dimensions. XYZ right, back, up. "
+                "Use id, at and size. A vector entry can reference an earlier face, e.g. "
+                "{\"face\":\"leg-01.x+\"} or {\"between\":[\"leg-01.x+\",\"leg-02.x-\"]}. "
+                "Repeat with count and step or end (last origin). "
+                "Optional cuts are the complete reference list of qty and size.",
+                "properties": {
+                    "units": {"enum": ["in", "mm"], "type": "string"},
+                    "params": {"type": "object", "maxProperties": 128},
+                    "stock": {"type": "object", "maxProperties": 100},
+                    "drawers": {"type": "array", "maxItems": 16,
+                                "items": {"type": "object", "required": ["id", "at", "size"]}},
+                    "pockets": {"type": "array", "maxItems": 100, "items": {"type": "object",
+                                "required": ["id", "piece", "mate", "face", "edge"]}},
+                    "joints": {"type": "array", "maxItems": 100, "items": {"type": "object",
+                               "required": ["id", "piece", "mate", "kind"]},
+                               "description": "Join touching groups. Count per contact, expect total, basis specified or proposed."},
+                    "gaps": {"type": "array", "maxItems": 100, "items": {"type": "object", "required": ["between"]},
+                             "description": "Optional id, two ordered faces and measured size or estimated fraction and relative_to member. Measured gaps stay fixed across revisions."},
+                    "levels": {"type": "array", "items": {"type": "object", "required": ["role", "count"]},
+                               "description": "Required tier count by role with optional id, per_level and min_clearance in program units."},
+                    "edge_profiles": {"type": "array", "items": {"type": "object"},
+                                      "description": "List the piece or group, profile, edges and tool dimensions. Check the generated operations."},
+                    "board_lengths": {"type": "array", "minItems": 1, "maxItems": 32, "items": {"type": "number"},
+                                      "description": "Allowed lumber purchase lengths in program units."},
+                    "board_rules": {"type": "array", "maxItems": 32, "items": {"type": "object",
+                                    "required": ["section", "lengths"]}},
+                    "parts": {"type": "array", "minItems": 1, "maxItems": 100,
+                              "items": {"type": "object", "required": ["id", "at"]}},
+                    "cuts": {"type": "array", "minItems": 1, "maxItems": 100,
+                             "items": {"type": "object", "required": ["qty", "size"]}},
+                },
+                "required": ["units", "parts"],
+                "additionalProperties": False,
+            },
+            "material": _string(63, "Optional lowercase default material, e.g. ash."),
+            "appearance": {"type": "object", "description": "Per-material and per-part maps named materials and parts. Values accept color, finish and sheen. A part takes precedence."},
+            "board_trim_mm": {"type": "number", "minimum": 0, "maximum": 100000,
+                              "description": "Optional trim per raw board end in mm. Preview uses actual project settings."},
+            "include_parts": {"type": "boolean", "description": "List named parts and their XYZ bounds in mm."},
+        },
+        ["program"],
+    ),
     "list_skills": (
         "List vetted CAD Workshop skills with names and short descriptions.",
         {},
@@ -440,6 +489,7 @@ def tools_for(
     arsenal=False,
     cloud_gpu=False,
     settings=False,
+    wood_write=False,
 ):
     if project is None:
         project = not studio
@@ -502,6 +552,35 @@ def tools_for(
             )
     if skills:
         schemas.update(STUDIO_TOOLS)
+    wood_draft = project and not studio and (wood_write or (skills and preview))
+    if wood_draft:
+        schemas["check_wood_program"] = STUDIO_TOOLS["check_wood_program"]
+        document = {
+            "type": "object",
+            "description": "The checked program, or a portable object with kind 'wood', wood_program, material, appearance and optional title and units. Use the identical object to save.",
+            "oneOf": [
+                STUDIO_TOOLS["check_wood_program"][1]["program"],
+                {
+                    "type": "object", "required": ["kind", "wood_program"],
+                    "properties": {
+                        "kind": {"const": "wood"},
+                        "wood_program": STUDIO_TOOLS["check_wood_program"][1]["program"],
+                        "material": STUDIO_TOOLS["check_wood_program"][1]["material"],
+                        "appearance": STUDIO_TOOLS["check_wood_program"][1]["appearance"],
+                        "title": {"type": "string"}, "units": {"enum": ["mm", "in"]},
+                    },
+                    "additionalProperties": False,
+                },
+            ],
+        }
+        props = {"document": document}
+        if preview:
+            props["include_mesh"] = {"type": "boolean", "description": "Return 3D bodies for this staged design."}
+        schemas["preview_wood_program"] = (
+            "Build and verify a wood design in isolation for this project. Check the measured gaps, "
+            "joint locations, materials, stock purchases, intent and findings before saving. No project edits.",
+            props, ["document"],
+        )
     if studio:
         schemas.update(SETTINGS_READ_TOOLS)
     if catalog:
@@ -578,6 +657,15 @@ def tools_for(
             read_only=False,
             idempotent=False,
         )
+    if wood_write and wood_draft:
+        result["save_wood_program"] = _tool_def(
+            "save_wood_program",
+            "Explicitly create or replace this named wood design and publish both verified revisions. "
+            "Requires the exact previewed document and preview_sha256. Refuses a changed project.",
+            {"document": document, "preview_sha256": _string(64, "Digest returned by preview_wood_program.")},
+            ["document", "preview_sha256"], read_only=False, idempotent=False,
+        )
+        result["save_wood_program"]["annotations"]["destructiveHint"] = True
     if ui:
         for tool_name in ("review_revision", "get_3d_preview", "open_3d_viewer"):
             if tool_name in result:

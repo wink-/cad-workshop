@@ -369,15 +369,7 @@ def _diagram_svg(job, data, plate, labels):
 
     for face, polygon in instructions._visible(faces):
         piece = pieces_by_id[face.part]
-        palette = (
-            instructions.SHADE
-            if piece in context
-            else instructions.BOARD
-            if piece.stock == "board"
-            else instructions.PAINT
-            if piece.role in ("door", "drawer-front", "top", "shelf", "rail")
-            else instructions.WOOD
-        )
+        palette = instructions._palette(job, piece, context)
         stroke = "#95abae" if piece in context else instructions.INK
         sw = "0.8" if not plate else "1.05"
         d_str = _path_d(polygon, plot)
@@ -505,6 +497,8 @@ def _locator_svg(job, keys):
     for p in sorted(job.pieces, key=lambda p: (p.id in keys, -p.origin[1])):
         active = p.id in keys
         fill = "#80c9b9" if active else "#d8e1e3"
+        if active and getattr(job, "appearance", None):
+            fill = instructions._palette(job, p, ())[2]
         stroke = instructions.TEAL if active else "#a5b6b9"
         rx = x0 + (p.origin[0] - low[0]) * scale
         ry = y1 - (p.origin[2] - low[2] + p.size[2]) * scale
@@ -527,6 +521,42 @@ def _fitting_labels(fittings):
         if length:
             label += f' (<span data-mm-val="{length:g}">{length:g} mm</span>)'
         yield label
+
+
+def _connection_lines(rows, keys):
+    """Compact only identical patterns. An irregular row keeps its exact set of receivers."""
+    mates = defaultdict(list)
+    for row in rows:
+        if row["piece"] in keys:
+            signature = tuple(row.get(k) for k in (
+                "kind", "basis", "face", "count", "length_mm", "diameter_mm", "quantity_unknown"))
+            mates[signature, row["piece"]].append(row["mate"])
+    groups = defaultdict(list)
+    for (signature, piece), receiving in mates.items():
+        groups[signature, tuple(receiving)].append(piece)
+
+    def names(ids):
+        return escape(", ".join(ids))
+
+    def dim(value):
+        return f'<span data-mm-val="{value:g}">{value:g} mm</span>'
+
+    for (signature, receiving), owners in groups.items():
+        kind, basis, face, count, length, diameter, pending = signature
+        pairs = len(owners) * len(receiving)
+        note = "Proposed · " if basis == "proposed" else ""
+        if kind == "glue":
+            label = "Glue joint"
+        else:
+            size = dim(length) if length else "length to confirm"
+            if diameter:
+                size = "Ø" + dim(diameter) + " × " + size
+            where = "paired bores" if kind == "dowel" else f"entry {face.upper()}"
+            qty = "Quantity to confirm ·" if pending else f"{count * pairs} ×"
+            label = f"{qty} {escape(kind)} · {size} · {where}"
+            if pairs > 1 and not pending:
+                label += f" · {count} per contact"
+        yield f"<strong>{names(owners)} → {names(receiving)}</strong> · {note}{label}"
 
 
 def _joinery_callout(job, plate, ops, fittings, data=None):
@@ -590,7 +620,17 @@ def _joinery_callout(job, plate, ops, fittings, data=None):
     ) or any(
         p.role in ("rail", "apron") and min(p.size) >= 30.0 for p in job.pieces
     )
-    if has_heavy_frame:
+    connections = getattr(job, "connections", ())
+    items.extend(_connection_lines(connections, keys))
+    if (data or {}).get("requirements", {}).get("joints") and any(
+        row["kind"] == "dowel" and row["piece"] in keys for row in connections
+    ):
+        items.append(
+            "<strong>Matched drilling</strong> &middot; Match each station ID in hardware.csv to the "
+            "two operations ending in -a and -b in operations.csv. Use the marked face and local "
+            "origin of each part. Test depth and fit on scrap before clamping the dry assembly."
+        )
+    if has_heavy_frame and not connections and (data or {}).get("frame") != "explicit":
         items.append(
             "<strong>Frame joints:</strong> Fasten rail/post junctions with structural 2×4 face/pocket screws "
             'or 5/16" × 3" lag/carriage bolts; check flush-square alignment across diagonals before tightening.'

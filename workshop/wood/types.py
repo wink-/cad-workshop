@@ -36,6 +36,10 @@ class Hardware:
     at: tuple
     unit_cost: float
     length_mm: float | None = None
+    mate: str | None = None
+    face: str | None = None
+    diameter_mm: float | None = None
+    basis: str | None = None
 
     @property
     def is_mounting_fastener(self) -> bool:
@@ -106,3 +110,4 @@ class Job:
     flip_tops: list[FlipTop] = field(default_factory=list)
     edge_profiles: list[EdgeProfile] = field(default_factory=list)
     pull_mounts: dict[str, tuple[str, float]] = field(default_factory=dict)
+    connections: list[dict] = field(default_factory=list)

@@ -563,7 +563,7 @@ export async function renderFffStage(p, ticket, ctx) {
               name: p.name,
               units,
             },
-            null,
+            p?.digest ? p : null,
             { abortKey: "zen:promote" },
           );
           if (ticket !== getGeneration()) return;

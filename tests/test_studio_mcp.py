@@ -195,6 +195,7 @@ class StudioToolsTests(TestCase):
             {
                 "list_skills",
                 "get_skill",
+                "check_wood_program",
                 "list_templates",
                 "list_projects",
                 "station_profile",
@@ -217,9 +218,49 @@ class StudioToolsTests(TestCase):
             if name == "get_skill":
                 self.assertEqual(schema["required"], ["name"])
                 self.assertEqual(set(schema["properties"]), {"name"})
+            elif name == "check_wood_program":
+                self.assertEqual(schema["required"], ["program"])
+                self.assertEqual(set(schema["properties"]),
+                                 {"program", "material", "include_parts", "appearance", "board_trim_mm"})
+                self.assertEqual(schema["properties"]["appearance"]["type"], "object")
+                self.assertEqual(schema["properties"]["board_trim_mm"]["minimum"], 0)
+                self.assertEqual(schema["properties"]["include_parts"]["type"], "boolean")
             else:
                 self.assertEqual(schema["required"], [])
                 self.assertEqual(schema["properties"], {})
+
+    def test_wood_dry_run_never_writes_or_calls_a_model(self):
+        init = {"jsonrpc": "2.0", "id": 1, "method": "initialize",
+                "params": {"protocolVersion": "2025-06-18"}}
+        instructions = self.server.process(init)["result"]["instructions"]
+        self.assertIn("check_wood_program", instructions)
+        self.assertIn("fabrication", instructions)
+        self.assertNotIn("check_wood_program", server.Server("demo").process(init)["result"]["instructions"])
+        program = {"units": "in", "parts": [
+            {"id": "foot", "at": [0, 0, 0], "size": [2, 3, 4]},
+            {"id": "cap", "at": [0, 0, 3], "size": [4, 3, 1]},
+        ]}
+        before = set(self.ws.rglob("*"))
+        with patch("workshop.intelligence.engines.run_engine_turn") as engine:
+            failure = self.server.call("check_wood_program", {"program": program})
+            result = unpack(failure)
+            self.assertEqual(failure["structuredContent"], result)
+            self.assertFalse(result["ok"])
+            self.assertIn("foot overlaps cap", result["issues"][0])
+            program["parts"][1]["at"][2] = 4
+            result = unpack(self.server.call("check_wood_program", {"program": program}))
+            self.assertEqual(result["size_mm"], [101.6, 76.2, 127])
+            self.assertEqual(result["face_contacts"], 1)
+            self.assertTrue(result["ok"])
+            program["parts"][1]["at"][2] = {"face": "foot.z+"}
+            reply = self.server.call("check_wood_program", {"program": program, "include_parts": True})
+            details = unpack(reply)
+            self.assertEqual(reply["structuredContent"], details)
+            self.assertEqual(details["parts"][1]["id"], "cap")
+            self.assertEqual(details["parts"][1]["min_mm"], [0, 0, 101.6])
+            engine.assert_not_called()
+        self.assertEqual(set(self.ws.rglob("*")), before)
+        self.assertTrue(self.server.call("check_wood_program", {"path": "other"})["isError"])
 
     def test_all_shipped_guides_match_mcp_and_resolve_local_links(self):
         root = Path(__file__).resolve().parents[1]

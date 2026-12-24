@@ -31,6 +31,16 @@ def _hardware(rec, items, lines):
             except (InvalidOperation, TypeError) as exc:
                 raise ValueError(f"Invalid hardware length for {uid}") from exc
             require(length.is_finite() and length > 0, f"Invalid hardware length for {uid}")
+        if row.get("mate"):
+            require(row["mate"] in items and row["mate"] != row["piece"],
+                    f"Hardware {uid} has an invalid receiving piece")
+        diameter = row.get("diameter_mm", "")
+        if diameter:
+            kind += f" Ø{diameter} mm"
+        if row.get("basis") == "proposed":
+            kind += " (proposed)"
+        if row.get("mate") and not length:
+            kind += " (length unknown)"
         lines["hardware", kind, length, "", rate].append(uid)
     return len(seen)
 
@@ -68,6 +78,8 @@ def budget(rec, cfg, items, rows, boards, sheets):
             row["stock"]
         )
     hardware_count = _hardware(rec, items, lines)
+    unpriced = {row["id"] for row in rec.table("hardware.csv")
+                if row.get("mate") and not Decimal(row["unit_cost"])}
     if hardware_count:
         require(
             currency == rec.data["currency"],
@@ -100,6 +112,8 @@ def budget(rec, cfg, items, rows, boards, sheets):
         }[category]
         if category != "hardware" and group in cfg["prices"]:
             source = "prices"
+        if category == "hardware" and unpriced.intersection(ids):
+            source = "unpriced"
         amount = (rate * len(ids)).quantize(Decimal(".01"), rounding=ROUND_HALF_UP)
         costs[category] += amount
         shopping.append(
@@ -134,4 +148,11 @@ def budget(rec, cfg, items, rows, boards, sheets):
         "trim_mm": cfg["trim_mm"],
         "assumptions": "Default stock rates are examples. Hardware uses project unit prices. Verify local quotes, dimensions, grain, kerf and trim. Excludes labour, tax, delivery and unscheduled supplies.",
     }
+    if unpriced:
+        report["unpriced_hardware"] = len(unpriced)
+        report["assumptions"] += f" {len(unpriced)} fasteners have no positive price and add nothing to the estimate."
+    pending = [r for r in rec.data.get("connections", []) if r.get("count") == "unknown"]
+    if pending:
+        report["unquantified_connections"] = len(pending)
+        report["assumptions"] += f" Fastener counts are missing for {len(pending)} joints and excluded from purchases."
     return shopping, report

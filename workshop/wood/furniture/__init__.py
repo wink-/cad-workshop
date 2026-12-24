@@ -5,7 +5,7 @@ from pathlib import Path
 
 from ... import core
 from ...parts.catalog import number, require, schema
-from .. import params, solids
+from .. import connections, params, solids, stock_plan
 from ..appearance import normalize_appearance
 from ..hardware_meshes import caster_collar_width
 from ..types import EdgeProfile, FlipTop, Hardware, Job, Keepout, Op, Piece, Wing
@@ -858,6 +858,7 @@ def _parse_pocket_holes(raw):
     allowed = {
         "id",
         "piece",
+        "mate",
         "face",
         "edge",
         "offsets_mm",
@@ -877,6 +878,9 @@ def _parse_pocket_holes(raw):
         pid = entry["id"]
         material(pid)
         material(entry["piece"])
+        if "mate" in entry:
+            material(entry["mate"])
+            require(entry["mate"] != entry["piece"], f"Pocket {pid} needs a different receiving piece")
         face = entry["face"]
         require(
             face in ("x-", "x+", "y-", "y+", "z-", "z+"),
@@ -925,6 +929,7 @@ def _parse_pocket_holes(raw):
             {
                 "id": pid,
                 "piece": entry["piece"],
+                "mate": entry.get("mate"),
                 "face": face,
                 "edge": edge,
                 "offsets_mm": offsets,
@@ -1371,7 +1376,12 @@ def settings(data):
     framed = clean["family"] in FRAMED
     explicit_family = framed or clean["family"] in ("workshop", "garage")
     is_explicit = explicit_family and clean.get("frame") == "explicit"
+    purchase = stock_plan.read(clean)
+    require(not purchase or is_explicit, "Plan stock lengths require an explicit frame.")
     defaults = {
+        **purchase,
+        "connections": [],
+        "requirements": {},
         "case": {},
         "hardware": {},
         "prices": {},
@@ -1394,6 +1404,7 @@ def settings(data):
         "appearance": None,
     }
     data = defaults | clean
+    require(is_explicit or not data["connections"], "Connections require an explicit frame.")
     keys = [
         "name",
         "kind",
@@ -1457,8 +1468,8 @@ def settings(data):
         require(
             isinstance(bays, list)
             and 1 <= len(bays) <= 8
-            and all(style in (*STYLES, "open") for style in bays),
-            "Choose 1 to 8 frame bays from drawers, doors, shelves and open",
+            and all(style in (*STYLES, "open", "lower-shelf") for style in bays),
+            "Choose 1 to 8 frame bays from drawers, doors, shelves, lower-shelf and open",
         )
         count(frame["top_sections"], "top sections", len(bays))
         case = table(data, "case", CASES)
@@ -1515,6 +1526,7 @@ def settings(data):
     extra_panels = _parse_pieces(
         data["extra_panels"], "sheet", "custom-panel", "extra_panels"
     )
+    stock_plan.check_pieces(purchase, extra_boards)
     extra_hardware_raw = data["extra_hardware"]
     drawer_stacks_raw = data["drawer_stacks"]
     flip_tops_raw = data["flip_tops"]
@@ -1885,6 +1897,14 @@ def _apply_extras(b, data):
         rem_axis = 3 - face_axis - edge_axis
         other = [i for i in range(3) if i != face_axis]
         thickness = piece.size[face_axis]
+        mate = None
+        if ph["mate"] is not None:
+            mate = by_id.get(ph["mate"])
+            require(mate is not None, f"Unknown receiving piece {ph['mate']} for pocket {ph['id']}")
+            exit_plane = piece.origin[edge_axis] + (piece.size[edge_axis] if edge[1] == "+" else 0)
+            receiving_plane = mate.origin[edge_axis] + (mate.size[edge_axis] if edge[1] == "-" else 0)
+            require(abs(exit_plane - receiving_plane) <= 1e-5,
+                    f"{piece.id} at {edge} does not meet {mate.id} for pocket {ph['id']}")
         bore_d = 9.525  # 3/8" standard pocket-hole jig entry bore
         bore_depth = min(12.7, thickness * 0.55)
         span_edge = piece.size[edge_axis]
@@ -1928,6 +1948,13 @@ def _apply_extras(b, data):
                 bore_d / 2.0 < pos < span_rem - bore_d / 2.0,
                 f"Pocket-hole offset ({pos:g} mm) does not fit on {piece.id} ({ph['id']})",
             )
+            if mate is not None:
+                # Test backing on the named interface, at the nominal mid-
+                # thickness exit. Jig angle and physical engagement need review.
+                for axis, local in ((rem_axis, pos), (face_axis, thickness * 0.5)):
+                    station = piece.origin[axis] + local
+                    require(mate.origin[axis] + 1e-5 < station < mate.origin[axis] + mate.size[axis] - 1e-5,
+                            f"Pocket {ph['id']}-{idx:02d} misses {mate.id} at {'XYZ'[axis]}={station:g} mm")
             uv = [edge_coord if ax == edge_axis else pos for ax in other]
             op = Op(
                 f"{ph['id']}-{idx:02d}",
@@ -1947,6 +1974,7 @@ def _apply_extras(b, data):
             b.job.hardware.append(
                 Hardware(f"{ph['id']}-screw-{idx:02d}", screw_kind, piece.id, tuple(world), cost)
             )
+    connections.apply(b.job, data["connections"], data["prices"])
     keepout_ids = {k.id for k in b.job.keepouts}
     for ft in data["flip_tops"]:
         for pid in ft["pieces"]:
@@ -2022,8 +2050,9 @@ def parse(data: dict) -> Job:
         wing_ids = {w.piece for w in b.job.wings} | {
             w.cleat for w in b.job.wings if w.cleat
         }
+        order = _inst.connected_order(b.job)
         present_stages = {
-            _inst.explicit_stage_for(p.role)[0]
+            order.get(p.role, _inst.explicit_stage_for(p.role))[0]
             for p in b.job.pieces
             if p.id not in wing_ids and p.role not in ("wing", "wing-cleat")
         }
@@ -2034,6 +2063,22 @@ def parse(data: dict) -> Job:
             4: "Assemble drawer boxes, align slide pairs or hinges, and set even reveals before attaching fronts and pulls.",
             5: "Fit and secure custom fixture boards and panels. Check alignment and clearances before tightening fasteners.",
         }
+        if b.job.connections:
+            explicit_step_text[1] = "Dry-fit the supporting pieces. Check their positions and square the assembly before fastening."
+            explicit_step_text[2] = "Check spacing and offsets. Match each joint to the receiving piece and confirm the fastener schedule."
+            explicit_step_text[3] = "Check overhangs and movement at the top. Match each joint to the scheduled pieces."
+            explicit_step_text[5] = "Dry-fit the remaining members. Match each fastener to its entry face and receiving piece."
+        if data.get("requirements", {}).get("joints") and any(
+            row["kind"] == "dowel" for row in b.job.connections
+        ):
+            explicit_step_text[1] = (
+                "Match the -a and -b bores by station ID. Test the dowel fit on scrap. "
+                "Dry-fit the supports and square them before clamping."
+            )
+            explicit_step_text[2] = (
+                "Dry-fit each row between the supports. Check clearances and diagonals, "
+                "then close opposing joints together with even clamp pressure."
+            )
         for st in sorted(present_stages):
             steps.append(explicit_step_text[st])
         if data["wings"]:
@@ -2063,10 +2108,18 @@ def parse(data: dict) -> Job:
             steps.append(
                 "Fit hinge cups, mount plates and hang the doors. Set the reveals and check the full swing before installing pulls."
             )
-        if data["case"]["shelves"] and ("doors" in styles or "shelves" in styles):
-            steps.append(
-                "Install four pins per shelf in the middle holes. Keep all four pins at the same level when adjusting."
+        # Assembly plates share a shelf stage after the fronts and before the top.
+        shelf_steps = []
+        if "lower-shelf" in styles:
+            shelf_steps.append(
+                "Fit the lower shelf between the posts on both support rails. Check bearing and confirm the fastening method."
             )
+        if data["case"]["shelves"] and ("doors" in styles or "shelves" in styles):
+            shelf_steps.append(
+                "Install four pins per adjustable shelf in the middle holes. Keep all four pins at the same level when adjusting."
+            )
+        if shelf_steps:
+            steps.append(" ".join(shelf_steps))
         if "frame" in data and data["frame"] != "explicit":
             steps.append(
                 "Check the rail pilots before fastening the replaceable top from above. Set heads flush to suit the chosen fastener."

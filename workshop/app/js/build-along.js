@@ -145,7 +145,14 @@ export function mountGuide(root, data, view, options = {}) {
     return `<label class="ga-check"><input type="checkbox" data-check="${esc(id)}" ${done.has(id) ? "checked" : ""}>${esc(text)}</label>`;
   }
   function fitting(h) {
-    return h.name + (h.length ? " · " + dim(h.length) : "");
+    let text = h.name + (h.length ? " · " + dim(h.length) : "");
+    if (h.mate) {
+      if (h.diameter) text += " · Ø " + dim(h.diameter);
+      if (!h.length) text += " · length to confirm";
+      if (h.basis === "proposed") text += " · proposed";
+      text += (h.kind === "dowel" ? " · paired bores" : " · " + face(h.face)) + " → " + label({id:h.mate});
+    }
+    return text;
   }
   function connections(p) {
     return (p.connections || []).map((j) =>

@@ -612,7 +612,11 @@ _HTML_TAIL = r"""
           if (typeof prim.material === "number" && materials[prim.material]) {
             const pbr = materials[prim.material].pbrMetallicRoughness;
             if (pbr && Array.isArray(pbr.baseColorFactor)) {
-              color = pbr.baseColorFactor.slice(0, 3).map((c) => Math.round(Math.max(0, Math.min(1, c)) * 255));
+              // glTF stores linear factors. The preview consumes sRGB display channels.
+              color = pbr.baseColorFactor.slice(0, 3).map((c) => {
+                const v = Math.max(0, Math.min(1, c));
+                return Math.round(255 * (v <= 0.0031308 ? 12.92 * v : 1.055 * Math.pow(v, 1 / 2.4) - 0.055));
+              });
             }
           }
           bodies.push({ id: node.name || m.name || ("mesh-" + node.mesh), role: "part", color, points: pts, faces });

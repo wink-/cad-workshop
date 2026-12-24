@@ -46,6 +46,7 @@ class Item:
     body: object
     source: str
     driver: object = None
+    finish: dict | None = None
 
 
 def vector(v):

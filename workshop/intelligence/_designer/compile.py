@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import json
 import tomllib
 from pathlib import Path
 
 from ... import core
+from ...wood.appearance import retain_appearance
 from .layout import _compute_layout, resolved_dimensions
 from .spec import (
+    _CASTER_HEIGHT_MM,
     _ascii_label,
     _default_caster_count,
     _fmt_num,
@@ -23,24 +26,31 @@ def compile_spec_to_toml(
     *,
     include_appearance: bool = True,
     units: str = "mm",
+    previous_wood: dict | None = None,
 ) -> str:
     """Compile a Zen Designer spec into a canonical, clash-free wood design.toml string."""
     core.valid_name(name)
     if units not in ("mm", "in"):
         raise ValueError(f"Unsupported units {units!r}; expected 'mm' or 'in'.")
-    spec = normalize_spec(spec)
+    spec = normalize_spec(retain_appearance(spec, previous_wood))
     if "wood_packet" in spec:
         from .._wood_packet import packet_source
 
         return packet_source(name, spec["wood_packet"], units)
     layout = _compute_layout(spec)
+    if previous_wood is not None and "pieces" in layout:
+        from ...wood import requirements
+
+        requirements.retain(layout, previous_wood)
+        if "edge_profiles" not in spec["wood_program"]:
+            layout["edge_profiles"] = previous_wood.get("edge_profiles", [])
     app = spec["appearance"]
     imperial = units == "in"
     suf = "in" if imperial else "mm"
 
     def _u(mm: float) -> str:
         if not imperial:
-            return _fmt_num(mm)
+            return f"{mm:.6f}".rstrip("0").rstrip(".")
         val = round(float(mm) / 25.4, 8)
         if val.is_integer():
             return str(int(val))
@@ -63,6 +73,10 @@ def compile_spec_to_toml(
         f'material = "{spec["material"]}"',
         f"thickness_{suf} = {_u(spec['thickness_mm'])}",
     ]
+    if "pieces" in layout:
+        lines.append('frame = "explicit"')
+        if lengths := layout["purchase"].get("board_lengths_mm"):
+            lines.append(f"board_lengths_{suf} = {_uvec(lengths)}")
 
     if include_appearance and app:
         lines.extend(
@@ -76,6 +90,52 @@ def compile_spec_to_toml(
                 f'sheen = "{app["sheen"]}"',
             ]
         )
+        if app.get("color_source"):
+            lines.append(f'color_source = "{app["color_source"]}"')
+        for group in ("materials", "parts"):
+            for key, entry in sorted(app.get(group, {}).items()):
+                lines.extend(["", f"[appearance.{group}.{key}]"])
+                for field, value in sorted(entry.items()):
+                    lines.append(f"{field} = {json.dumps(value)}")
+
+    if "pieces" in layout:
+        # Identical native inputs drive the preview meshes, STEP and cut lists.
+        for rule in layout["purchase"].get("board_rules", []):
+            lines.extend(["", "[[board_rules]]", f"section_{suf} = {_uvec(rule['section_mm'])}",
+                          f"lengths_{suf} = {_uvec(rule['lengths_mm'])}"])
+        for p in layout["pieces"]:
+            lines.extend([
+                "",
+                "[[extra_boards]]" if p.stock == "board" else "[[extra_panels]]",
+                f'id = "{p.id}"',
+                f'material = "{p.material}"',
+                f'role = "{p.role}"',
+                f"origin_{suf} = {_uvec(p.origin)}",
+                f"size_{suf} = {_uvec(p.size)}",
+                f"axes = {list(p.axes)}",
+                f'grain = "{p.grain}"',
+            ])
+        tables = {k: layout[k] for k in ("drawer_stacks", "pocket_holes", "connections", "edge_profiles")}
+        if previous_wood and previous_wood.get("frame") == "explicit":
+            # Native fitting and screw schedules may be added after a program
+            # is saved. Recheck them on the revised parts instead of losing them.
+            for key in ("extra_hardware", "screw_joints", "pull_mounts", "pending_slides"):
+                if previous_wood.get(key):
+                    tables[key] = previous_wood[key]
+        tables.update({f"requirements.{k}": rows for k, rows in layout["requirements"].items()})
+        for table, entries in tables.items():
+            for entry in entries:
+                lines.extend(["", f"[[{table}]]"])
+                for key, value in entry.items():
+                    if key.endswith("_mm"):
+                        if key == "points_mm":
+                            v = "[" + ", ".join(_uvec(point) for point in value) + "]"
+                        else:
+                            v = _uvec(value) if isinstance(value, list) else _u(value)
+                        lines.append(f"{key[:-3]}_{suf} = {v}")
+                    else:
+                        lines.append(f"{key} = {json.dumps(value, allow_nan=False)}")
+        return "\n".join(lines) + "\n"
 
     if layout["framed"]:
         fr = layout["frame"]
@@ -96,9 +156,10 @@ def compile_spec_to_toml(
 
     lines.extend(["", "[case]"])
     if not layout["framed"]:
+        fronts = "drawers" if spec.get("case_drawers") else ("doors" if spec.get("case_doors") else "shelves")
         lines.extend(
             [
-                'fronts = "doors"' if spec.get("case_doors") else 'fronts = "shelves"',
+                f'fronts = "{fronts}"',
                 f"plinth_{suf} = {_u(spec['plinth_mm'])}",
                 f"toe_{suf} = {_u(60)}",
             ]
@@ -109,12 +170,20 @@ def compile_spec_to_toml(
             f"back_{suf} = {_u(spec['back_mm'])}",
             f"shelves = {layout['case_shelves']}",
             f"shelf_bottoms_{suf} = []",
-            f"doors = {spec.get('case_doors') or 2}",
-            f'single_hinge = "{spec.get("hinge_side", "left")}"',
-            "drawers = 2",
-            "drawer_ratios = []",
+        ]
+    )
+    if spec.get("case_doors"):
+        lines.append(f"doors = {spec['case_doors']}")
+        if spec["case_doors"] == 1:
+            lines.append(f'single_hinge = "{spec["hinge_side"]}"')
+    if spec.get("case_drawers"):
+        lines.extend([
+            f"drawers = {spec['case_drawers']}",
             'drawer_material = "maple-ply"',
-            f"drawer_{suf} = {_u(12)}",
+            f"drawer_{suf} = {_u(spec.get('drawer_mm', 12))}",
+        ])
+    lines.extend(
+        [
             "",
             "[hardware]",
             f"reveal_{suf} = {_u(2)}",
@@ -134,7 +203,7 @@ def compile_spec_to_toml(
                 "",
                 "[casters]",
                 f"count = {c_count}",
-                f"mounted_height_{suf} = {_u(100)}",
+                f"mounted_height_{suf} = {_u(_CASTER_HEIGHT_MM)}",
                 f"plate_{suf} = {_uvec([95, 67])}",
                 "load_rating_kg = 135",
                 f'block_material = "{spec["material"]}"',
@@ -176,9 +245,9 @@ def compile_spec_to_toml(
     return "\n".join(lines) + "\n"
 
 
-def compile_for_wood(name: str, spec: dict, *, units: str = "mm") -> str:
+def compile_for_wood(name: str, spec: dict, *, units: str = "mm", previous_wood: dict | None = None) -> str:
     """Compile design.toml compatible with the active workshop.wood schema."""
-    return compile_spec_to_toml(name, spec, include_appearance=True, units=units)
+    return compile_spec_to_toml(name, spec, include_appearance=True, units=units, previous_wood=previous_wood)
 
 
 def _compile_part_toml(name: str, spec: dict) -> str:
@@ -642,13 +711,34 @@ def preview_spec(spec: dict, cache_dir: Path | None = None) -> dict:
 
     toml_preview = compile_spec_to_toml("concept-preview", spec, include_appearance=True, units=spec["units"])
     data = tomllib.loads(toml_preview)
-    metrics, findings, meshes, drawing = _preview_wood(data, cache_dir)
+    metrics, findings, meshes, drawing = _preview_wood(data, cache_dir, include_cuts=True)
     if "wood_packet" in spec:
         return {"meshes": meshes, "metrics": metrics, "findings": findings,
                 "drawing": drawing, "toml_preview": toml_preview,
                 "warnings": ["Check rough allowances, stock, cut-last parts and fittings against the drawing.",
                              "Pocket-hole centers use jig defaults. Other drilling and edge work are not modeled."]}
     res_dims = resolved_dimensions(spec)
+    if "wood_program" in spec:
+        from ...app.inspection import model_info
+        from ...wood import instructions, parse
+        from ...wood.program import resolve
+
+        layout = resolve(spec["wood_program"], spec["material"]).checked()
+        stock_ids = [m["id"] for m in meshes if m.get("role") != "hardware"]
+        if len(stock_ids) != len(layout.pieces) or set(stock_ids) != {p.id for p in layout.pieces}:
+            raise ValueError("The preview omitted a wood component. Check the assembly.")
+        # Intake and dimension edits also use this preview. Keep fitted motion
+        # and assembly groups with the specific meshes that they describe.
+        job = parse(data)
+        study = model_info(job, meshes)
+        study["groups"] = [{"title": g.title, "ids": [p.id for p in g.pieces]}
+                           for g in instructions._groups(job, data)]
+        meshes[0]["draftStudy"] = study
+        metrics.update(piece_count=len(layout.pieces), tote_count=0, appearance=spec["appearance"])
+        metrics["wood_cuts"].update(contacts=layout.contacts, compared=bool(spec["wood_program"].get("cuts")),
+                                    gaps=layout.gaps, joints=layout.connections, **layout.purchase)
+        return {"meshes": meshes, "metrics": metrics, "findings": findings,
+                "drawing": drawing, "toml_preview": toml_preview, "warnings": res_dims["warnings"]}
     metrics = {
         **metrics,
         "cols": spec["cols"],

@@ -813,7 +813,9 @@ def _overview_parts(bundle):
         hw_sub = str(metrics.get("currency", ""))
         if cutting and isinstance(cutting["report"].get("costs"), dict):
             hw_cost = cutting["report"]["costs"].get("hardware")
-            if hw_cost is not None:
+            if missing := cutting["report"].get("unpriced_hardware"):
+                hw_sub = f"{missing} unpriced"
+            elif hw_cost is not None:
                 hw_sub = f"{cutting['report'].get('currency', hw_sub)} {float(hw_cost):.2f} est."
         cards.append(
             (
@@ -837,7 +839,8 @@ def _overview_parts(bundle):
         cards.append(
             (
                 "Cut Plan Estimate",
-                f"<strong>{escape(cr['currency'])} {cr['estimated_cost']:.2f}</strong>",
+                ("<strong>Incomplete pricing</strong>" if cr.get("unpriced_hardware") else
+                 f"<strong>{escape(cr['currency'])} {cr['estimated_cost']:.2f}</strong>"),
                 f"{cr['stock_count']} stock · <span style='white-space:nowrap'><span data-mm-val=\"{cr['kerf_mm']:g}\" data-mm-unit=\"in\">{cr['kerf_mm']} mm</span> kerf</span>",
             )
         )

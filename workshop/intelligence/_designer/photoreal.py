@@ -83,12 +83,41 @@ def _photoreal_prompt(prompt_text: str, spec: dict, *, is_edit: bool) -> str:
     w_in = dims["width_mm"] / 25.4
     d_in = dims["depth_mm"] / 25.4
     h_in = dims["height_mm"] / 25.4
-    prop_desc = (
-        f"stocked with {spec['cols'] * spec['rows']} {PROP_PRESETS[spec['prop']]['label']}s "
-        f"arranged {spec['cols']} wide by {spec['rows']} tall"
-        if spec["prop"] and spec["prop"] in PROP_PRESETS
-        else f"with {spec['cols']} bays wide by {spec['rows']} shelves tall"
-    )
+    if "wood_program" in spec:
+        import json
+
+        return (
+            f"Photograph a {spec['title']} in {spec['material']}, {w_in:g} x {d_in:g} x {h_in:g} inches. "
+            f"Frame color {frame_hex}, panel color {panel_hex}. Preserve the individual pieces, open spaces "
+            "and exact repeated counts. Coordinates are right, back, up from the front-left floor. "
+            f"Board layout: {json.dumps(spec['wood_program'], separators=(',', ':'))}. "
+            f"Natural light, no text or labels. User focus: {prompt_text.strip()}"
+        )
+    if spec["prop"]:
+        prop_desc = (
+            f"stocked with {spec['cols'] * spec['rows']} {PROP_PRESETS[spec['prop']]['label']}s "
+            f"arranged {spec['cols']} wide by {spec['rows']} tall"
+        )
+    else:
+        shelves = spec["rows"] - 1
+        doors = "paired doors" if spec.get("case_doors") == 2 else f"one {spec.get('hinge_side', 'left')}-hinged door"
+        styles = {
+            "open": "empty knee space under the top with no cabinet, back or shelves",
+            "lower-shelf": "one low shelf on support rails, open on all sides with no case",
+            "drawers": f"a stack of {spec.get('case_drawers', 0)} drawers",
+            "doors": f"{doors} with {shelves} internal shelves",
+            "shelves": f"an open-front case with {shelves} shelves",
+        }
+        if spec.get("frame_bays"):
+            prop_desc = "with these bays from left to right: " + ", ".join(styles[b] for b in spec["frame_bays"])
+        elif spec.get("case_drawers"):
+            prop_desc = "with " + styles["drawers"]
+        elif spec.get("case_doors"):
+            prop_desc = "with " + styles["doors"]
+        else:
+            prop_desc = f"with {spec['cols']} open bays across and {shelves} shelves per bay"
+        if spec.get("wall_case"):
+            prop_desc += ", mounted on the wall with no floor supports"
     caster_note = (
         f"mounted on {_default_caster_count(spec, dims['width_mm'])} heavy-duty locking swivel casters, "
         if spec["casters"]
@@ -98,7 +127,7 @@ def _photoreal_prompt(prompt_text: str, spec: dict, *, is_edit: bool) -> str:
         f"Photorealistic architectural studio photograph of a custom {spec['family']} unit "
         f'measuring {w_in:.1f}" W x {d_in:.1f}" D x {h_in:.1f}" H, '
         f"{prop_desc}, {caster_note}"
-        f"with {app['frame_color']} ({frame_hex}) frame and {app['panel_color']} ({panel_hex}) shelves "
+        f"with {app['frame_color']} ({frame_hex}) frame and {app['panel_color']} ({panel_hex}) panels "
         f"in a {app['finish']} {app['sheen']} finish. "
         "Clean sunlit modern garage/workshop background, crisp edges, natural soft shadows, no text or labels."
     )

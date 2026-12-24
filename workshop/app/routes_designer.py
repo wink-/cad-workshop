@@ -4,6 +4,7 @@ import copy
 import re
 import secrets
 from datetime import datetime, timezone
+from itertools import combinations
 
 from .. import core
 from ..parts.catalog import require
@@ -32,6 +33,42 @@ def _handle_zen_draft(session, q):
         return result
     except (TypeError, KeyError, OSError, OverflowError, RecursionError) as exc:
         raise ValueError("Check the local draft, name and input fields.") from exc
+
+
+def _new_designer_spec(session):
+    """Read workspace preferences at the first prompt, without changing saved concepts."""
+    from ..intelligence import designer
+    from ..wood.params import STOCK_PRESETS
+    from .routes_settings import _handle_settings
+
+    prefs = _handle_settings(session, {"action": "get"})["settings"]
+    spec = designer.default_spec()
+    stock = STOCK_PRESETS[prefs["wood.default_stock_preset"]]
+    for key in ("thickness_mm", "back_mm", "drawer_mm"):
+        spec[key] = stock[key]
+    spec["units"] = prefs["units.display_units"]
+    finish = prefs["designer.default_finish"]
+    if finish != "natural-birch":
+        designer._apply_color_intent(finish.replace("-", " "), spec)
+    return spec
+
+
+def _check_draft_stock(job, size):
+    """Check the rectangular stock in a generated sketch before showing it.
+
+    The prompt compiler produces drilled boards, without interlocking cuts.
+    Full STEP and machining checks still run separately on save.
+    """
+    require(job.pieces, "The draft contains no stock.")
+    for axis, expected in enumerate(size):
+        low = min(p.origin[axis] for p in job.pieces)
+        high = max(p.origin[axis] + p.size[axis] for p in job.pieces)
+        require(abs(low) <= 0.001 and abs(high - expected) <= 0.001,
+                "The stock does not match the requested envelope. Check the layout.")
+    for a, b in combinations([*job.pieces, *job.keepouts], 2):
+        if all(min(x + w, y + d) - max(x, y) > 1e-5
+               for x, w, y, d in zip(a.origin, a.size, b.origin, b.size)):
+            raise ValueError(f"{a.id} overlaps {b.id}. Check the stock thickness and layout.")
 
 
 def _prepare_designer_prompt(session, q, projects_mod):
@@ -161,10 +198,12 @@ def _prepare_designer_prompt(session, q, projects_mod):
                 ):
                     prev_img = item["image_data_url"]
                     break
+    fresh = folder is None and q.get("spec") is None
     if isinstance(q.get("spec"), dict):
         current_spec = designer.normalize_spec(q["spec"])
-    elif current_spec is None:
-        current_spec = designer.default_spec()
+        fresh = folder is None and current_spec == designer.default_spec()
+    if fresh or current_spec is None:
+        current_spec = _new_designer_spec(session)
     require(not current_spec.get("wood_packet"),
             "Save the wood packet and use the selected-piece assistant or edit its explicit boards.")
 
@@ -180,6 +219,7 @@ def _prepare_designer_prompt(session, q, projects_mod):
         "use_photoreal": use_photoreal,
         "folder": folder,
         "current_spec": current_spec,
+        "fresh": fresh,
         "existing_concepts": existing_concepts,
     }
 
@@ -209,6 +249,7 @@ def _attach_wood_study(spec, meshes, *, source=None, concept_id=None, activity=N
     if milestone:
         milestone("sequence", f"Grouped {len(groups)} draft assembly stages · save and verify for cut layouts")
     study.update(groups=groups, activity=activity or [])
+    return job
 
 
 def _execute_designer_prompt(
@@ -253,7 +294,7 @@ def _execute_designer_prompt(
         }
     elif engine_id == "offline":
         interpreted = designer.interpret_prompt(
-            message, current_spec, allow_domain_switch=(folder is None)
+            message, current_spec, allow_domain_switch=(folder is None), fresh=ctx["fresh"]
         )
     else:
         interpreted = designer.interpret_with_engine(
@@ -265,6 +306,7 @@ def _execute_designer_prompt(
             cancel_event=cancel_event,
             demo=session.demo,
             allow_domain_switch=(folder is None),
+            fresh=ctx["fresh"],
         )
 
     if (cancel_event is not None and cancel_event.is_set()) or interpreted.get(
@@ -272,6 +314,10 @@ def _execute_designer_prompt(
     ):
         return None
 
+    if interpreted.get("no_design"):
+        result = {k: interpreted[k] for k in ("no_design", "reply", "warnings", "engine", "model", "spec")}
+        result["warnings"] = [w for w in result["warnings"] if result["reply"] not in w]
+        return result
     new_spec = interpreted["spec"]
     drawing_revision = bool(current_spec and current_spec.get("intake_id")
                             and current_spec.get("intake_id") == new_spec.get("intake_id"))
@@ -300,9 +346,11 @@ def _execute_designer_prompt(
 
     if not use_photoreal:
         milestone("design", f"{new_spec['title']} · preparing a local geometry preview")
-        if designer.spec_domain(new_spec) == "wood":
-            milestone("stock", f"Assumed stock · {new_spec['material']} {new_spec['thickness_mm']:g} mm"
-                      f" · back {new_spec['back_mm']:g} mm. Verify thickness and tools.")
+        if "wood_program" in new_spec:
+            milestone("stock", f"{new_spec['piece_count']} wood pieces. Checking sizes and face contact.")
+        elif designer.spec_domain(new_spec) == "wood":
+            milestone("stock", f"Stock · {new_spec['material']} {new_spec['thickness_mm']:g} mm. "
+                      "Verify actual thickness and tools.")
     if use_photoreal and new_spec == current_spec and (
         folder is not None or is_photoreal_edit
     ):
@@ -317,12 +365,38 @@ def _execute_designer_prompt(
             emit({"type": "status", "text": "Building 3D preview…"})
         cache_dir = projects_mod._safe_cache_dir(folder) if folder else None
         preview_res = designer.preview_spec(new_spec, cache_dir=cache_dir)
+        if ctx["fresh"] and not use_photoreal:
+            # Read back the nominal envelope after compiling the source, before showing any mesh.
+            metrics = preview_res["metrics"]
+            actual = metrics.get("size_mm") or metrics.get("envelope_mm")
+            expected = designer.resolved_dimensions(new_spec)
+            axes = ("width_mm", "depth_mm") if designer.spec_domain(new_spec) == "plan" else (
+                "width_mm", "depth_mm", "height_mm"
+            )
+            require(actual and len(actual) == len(axes)
+                    and all(abs(actual[i] - expected[key]) <= 0.001 for i, key in enumerate(axes)),
+                    "The preview bounds differ from the requested layout. Check the dimensions and units.")
 
     if cancel_event is not None and cancel_event.is_set():
         return None
     if not use_photoreal:
-        _attach_wood_study(new_spec, preview_res["meshes"], source=preview_res["toml_preview"],
+        job = _attach_wood_study(new_spec, preview_res["meshes"], source=preview_res["toml_preview"],
                            concept_id=concept_id, activity=activity, milestone=milestone)
+        if job and ctx["fresh"]:
+            _check_draft_stock(job, preview_res["metrics"]["size_mm"])
+            counts = []
+            for role, singular, plural in (("door", "door", "doors"), ("drawer-front", "drawer", "drawers"),
+                                           ("shelf", "shelf", "shelves")):
+                n = sum(p.role == role for p in job.pieces)
+                if n:
+                    counts.append(f"{n} {singular if n == 1 else plural}")
+            pins = sum(op.kind == "pin-hole" for op in job.operations)
+            if pins:
+                counts.append(f"{pins} shelf-pin holes")
+            if counts and new_spec.get("frame_bays"):
+                interpreted["reply"] += "\n\nModeled " + ", ".join(counts) + "."
+            elif pins:
+                interpreted["reply"] += f" The drilling schedule includes {pins} shelf-pin holes."
     if cancel_event is not None and cancel_event.is_set():
         return None
     concept_mode = "grounded3d"
@@ -423,6 +497,7 @@ def _execute_designer_prompt(
         "concept": concept,
         "toml_preview": preview_res["toml_preview"],
         "activity": activity,
+        "readings": interpreted.get("readings", []) if ctx["fresh"] and not use_photoreal else [],
         "warnings": warnings,
         "engine": interpreted.get("engine", engine_id),
         "model": interpreted.get("model", engine_model),
@@ -688,7 +763,8 @@ def _handle_designer(session, q, projects_mod):
             require(isinstance(concepts, list), "Concepts must be a list.")
         raw_units = q.get("units")
         if raw_units is None:
-            req_units = "mm"
+            # Keep the same stock clearances used by the approved preview.
+            req_units = spec["units"] if domain == "wood" else "mm"
         else:
             require(raw_units in ("in", "mm"), "Units must be 'in' or 'mm'.")
             req_units = raw_units
@@ -717,11 +793,14 @@ def _handle_designer(session, q, projects_mod):
                     records.kind_of(folder) == domain,
                     f"Existing project kind must match {domain}.",
                 )
-                # Concept compilation only knows generated furniture frames.
-                # Never replace the stock, hardware and pivots of a custom build.
+                # A generated board layout can update only its own unchanged source.
+                # Never replace manual stock, hardware or pivots.
                 if domain == "wood":
+                    from ..intelligence._designer.review import is_program_source
+
                     require(
-                        core.read_toml(folder / "design.toml").get("frame") != "explicit",
+                        core.read_toml(folder / "design.toml").get("frame") != "explicit"
+                        or ("wood_program" in spec and q.get("digest") and is_program_source(folder)),
                         "This project has an explicit frame. Save the concept under a "
                         "new project name to preserve its custom stock and hardware.",
                     )
@@ -743,6 +822,10 @@ def _handle_designer(session, q, projects_mod):
             projects_mod.build(folder, session.config)
             info = projects_mod.describe(folder)
             rec = records.read(folder)
+            if "wood_program" in spec:
+                from ..intelligence._designer.review import record_program_source
+
+                record_program_source(folder, rec)
             mesh = (
                 designer.plan_preview_meshes(rec.data)
                 if rec.kind == "plan"

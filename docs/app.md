@@ -97,6 +97,16 @@ Keep outputs under ignored `out/` folders so local captures stay out of Git.
 
 For unattended browser QA without `data:`/`blob:` download prompts, follow the [hands-off Zen dogfood playbook](zen-dogfood.md) — prefer the agent's in-app browser when available (launching Studio with `--no-open`), using viewport screenshots plus headless `studio_capture.py`.
 
+### Inspect a first wood draft
+
+For a custom layout, describe the outside dimensions, openings, part counts and actual stock sizes. Include a cut list with the main view when available. Designer can place each part with [wood code mode](wood-program.md) and check its size and contacts against the transcribed rows. Compare those rows to the original sheet. A missing or misread label can still give a consistent draft.
+
+In **Design → Parts**, select a row to highlight its members. Use **Isolate** to examine them and **Show all** to restore the assembly. Check the open spaces, matched blanks, fittings and joints. Some fittings highlight the stock they mount to. Review inferred spacing and proposed fasteners. A color sampled from the main photo is a visual estimate. Verify the species and coating separately.
+
+Give each stock section its own purchase length, for example `Buy 8 ft 2x4s and 10 ft 2x6s`. If a nominal label could match two sections, state the actual dimensions. A longer board in another section cannot satisfy a shortfall. Where the plan gives a fastening pattern, name both members and the number per contact. A connection with an unknown count needs review before buying hardware.
+
+For individual board layouts, choose **Parts → Save layout**. Drop the resulting `.wood.json` file or a single standalone wood program into **Design** for a checked local preview. This uses no provider and creates no project. Keep the reference images and chat separately. To check STEP and stock allocation from the same file, follow the [project preview guide](wood-program.md#preview-and-save-one-project-without-studio).
+
 ### From a prompt to a wood packet
 
 In a new **Designer** draft, describe the size, material, door count, hinge side and number of shelves. For example, try “A plywood wall cabinet with one right-hinged door and two adjustable shelves, 26 inches wide by 13 inches deep by 32 inches high.” The single-bay cabinet uses the wood engine's pin-hole and concealed-hinge schedules. Inspect the assumed stock and back thickness. A wall case has no designed attachment to a particular building.
